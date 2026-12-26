@@ -1,0 +1,15 @@
+{
+  "ties": {
+    "storey": [],
+    "wall": ["storey"],
+    "room": ["wall"],
+    "ceiling": ["room"],
+    "grid": ["ceiling"],
+    "skirting": ["room", "wall"],
+    "stair": ["storey"],
+    "railing": ["stair"],
+    "column": []
+  },
+  "changes": ["storey"],
+  "failures": {"room": "open boundary"}
+}
