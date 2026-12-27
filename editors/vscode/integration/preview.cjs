@@ -73,16 +73,25 @@ exports.run = async () => {
     assert.deepEqual(restored.bounds, first.bounds);
     assert.equal(fs.readFileSync(editor.document.uri.fsPath, "utf8"), original);
     await vscode.commands.executeCommand("workbench.action.files.revert");
+    const importing = await open("house");
+    const links = await vscode.commands.executeCommand(
+      "vscode.executeLinkProvider",
+      importing.document.uri,
+    );
+    const roofs = links.find((l) => l.target?.path === "/roofs.slopifc");
+    const library = await vscode.workspace.openTextDocument(roofs.target);
+    assert.match(library.getText(), /^gable =/m);
+    assert.equal(library.languageId, "slopifc");
     await open("components/slanted");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);
     editor = await open("components/survey-frame");
     original = editor.document.getText();
     const frame = await next(preview);
-    assert.equal(frame.products, 11);
+    assert.equal(frame.instances, 11);
     const shorter = original.replace("bay = 4m", "bay = 3m");
     const resized = await next(() => replace(editor, shorter));
-    assert.equal(resized.products, 11);
+    assert.equal(resized.instances, 11);
     assert.deepEqual(resized.camera, frame.camera);
     assert.ok(Math.abs(frame.bounds[3] - resized.bounds[3] - 2) < 0.0001);
     const drift = await next(() =>

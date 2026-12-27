@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import { run, Refresh } from "./worker";
 import type { Product } from "./scene";
+import { libraryUri, registerLibrary } from "./library";
 
 type Project = { entry?: string; entries: string[] };
 type Ask = (method: string, params: object) => Promise<Project>;
@@ -54,6 +55,7 @@ export function registerPreview(
   watch: vscode.FileSystemWatcher,
 ) {
   const dir = Uri.joinPath(context.extensionUri, "dist");
+  registerLibrary(context);
   const exe = Uri.joinPath(
     dir,
     process.platform === "win32"
@@ -179,8 +181,12 @@ export function registerPreview(
         ) {
           // Trust only the worker's product table. Never open a webview-supplied path.
           const source = products.find((p) => p.guid === m.guid)?.source;
-          if (!source || !inside(entry, source.path)) return;
-          const doc = await workspace.openTextDocument(Uri.file(source.path));
+          if (!source) return;
+          const library = source.path.startsWith("std:");
+          if (!library && !inside(entry, source.path)) return;
+          const doc = await workspace.openTextDocument(
+            library ? libraryUri(source.path) : Uri.file(source.path),
+          );
           const line = Math.max(
             0,
             Math.min(source.line - 1, doc.lineCount - 1),

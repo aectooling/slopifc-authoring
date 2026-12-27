@@ -13,8 +13,9 @@ The first three commands are needed once. Open the address that the last one pri
 
 - **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens.
 - **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor.
-- **Errors** appear under the line you edited. The last model that worked stays in grey, and *Go back to it* undoes the edit.
+- **Errors** appear under the line you edited, with a link to the place the compiler names. The last model that worked stays in grey, and *Go back to it* undoes the edit.
 - **Levels** cut the model at that height. Click an object to go to its line. The object that the cursor's line makes is highlighted.
+- **Libraries** such as `std:roofs` can be read. Ctrl+click their import line, or click the file's name and pick one. *Save copy* puts the library in your project, where you can change it.
 - **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
 - Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as *not on disk*, and saving makes it again.
 

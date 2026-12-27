@@ -259,7 +259,7 @@ export async function save(root, entry, files, skip) {
     });
     if ((disk?.stamp ?? null) !== stamp)
       throw new Refused(
-        `${basename(file, ".slopifc")} ${disk ? "has changed" : "was deleted"} on disk since you opened it, so nothing was saved.`,
+        `${basename(file, ".slopifc")} ${!disk ? "was deleted on disk since you opened it" : stamp === null ? "already exists on disk" : "has changed on disk since you opened it"}, so nothing was saved.`,
         409,
         { file, disk: disk?.text ?? null, stamp: disk?.stamp ?? null },
       );

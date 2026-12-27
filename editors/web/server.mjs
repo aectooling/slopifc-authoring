@@ -1,6 +1,12 @@
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -38,16 +44,33 @@ if (folder && (folder === examples || inside(examples, folder))) {
   console.log("The examples are read-only. Start with another folder to save.");
   folder = null;
 }
-const starter = `size = 200mm
-height = 3m
+const starter = `import "std:roofs" as roofs
+import "std:windows" as windows
 
-post = part("Post", kind: :member, role: :post, material: "Steel",
-  body: rectangle(size, size) |> extrude(height))
+length = 6m
+depth = 4m
+height = 2.6m
+thick = 300mm
+pitch = 40deg
+
+ground = level("Ground", 0m)
+plan = rect(length, depth)
+window = windows.window(length / 3, 1.2m, panes: 3)
+roof = roofs.gable(plan, 200mm, from: ground + height, pitch: pitch, overhang: thick, material: "Slate")
 
 assemble(
-  a: post |> place((0m, 0m, 0m)),
-  b: post |> place((2m, 0m, 0m)))
+  roof: roof,
+  floor: slab(plan, 200mm, top: ground, material: "Concrete"),
+  walls: plan |> walls(thick, from: ground, to: roof, material: "Brick")
+    |> host(south: {window: window |> at(length / 2)}))
 `;
+// The text of the libraries inside the compiler, for reading and copying.
+const library = {};
+for (const name of readdirSync(join(root, "lib/std")))
+  library["std:" + basename(name, ".slopifc")] = readFileSync(
+    join(root, "lib/std", name),
+    "utf8",
+  ).replaceAll("\r\n", "\n");
 const place = ({ from }) => {
   if (from === "examples") return examples;
   if (from === "folder" && folder) return folder;
@@ -166,7 +189,7 @@ async function build(base, entry, overlays, signal) {
     if (p.source)
       if (known.has(p.source.path))
         p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
-      else p.source = null;
+      else if (!(p.source.path in library)) p.source = null;
   const json = Buffer.from(JSON.stringify(head));
   const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
   prefix.writeUInt32LE(prefix.length - 4);
@@ -201,6 +224,7 @@ const inTurn = (work) => {
 const actions = {
   "/list": async () => ({
     folder,
+    library,
     projects: folder ? await list(folder, examples) : [],
     examples: await list(examples),
   }),

@@ -113,6 +113,7 @@
   },
   "files": [
     "dist/extension.js",
+    "dist/std",
     "dist/ThirdPartyNotices.txt",
     "dist/slopifc-lsp.exe",
     "language-configuration.json",

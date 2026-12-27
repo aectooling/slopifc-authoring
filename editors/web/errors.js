@@ -65,6 +65,19 @@ export const errorBlock = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+// The place in front of a message from the compiler. A library is "std:name".
+export function located(text) {
+  const m = text.match(/^(std:\w+|.+?\.slopifc):(\d+):(\d+):? ([^]*)$/);
+  if (!m) return { message: text };
+  const [, file, line, column, message] = m;
+  return {
+    message,
+    file: file.replaceAll("\\", "/"),
+    line: +line,
+    column: +column,
+  };
+}
+
 // The smallest single replacement that turns text a into text b.
 export function change(a, b) {
   let from = 0,
