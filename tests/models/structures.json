@@ -22,5 +22,11 @@
     ["height = 35m", "height = 39m"],
     ["saddle = 0.3", "saddle = 0.18"],
     ["eye = 71.62m", "eye = 78m"]
+  ],
+  "stars": [
+    ["courses = 17", "courses = 14"],
+    ["sphere = 175.23m", "sphere = 205m"],
+    ["rim = 14m", "rim = 17m"],
+    ["turn = 12deg", "turn = 27deg"]
   ]
 }
