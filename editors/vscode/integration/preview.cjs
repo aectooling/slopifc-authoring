@@ -82,6 +82,22 @@ exports.run = async () => {
     const library = await vscode.workspace.openTextDocument(roofs.target);
     assert.match(library.getText(), /^gable =/m);
     assert.equal(library.languageId, "slopifc");
+    // The cursor on a call to a library selects what the call made.
+    const drawn = await next(preview);
+    assert.equal(drawn.selected, undefined);
+    const doc = importing.document;
+    const at = doc.positionAt(doc.getText().indexOf("roofs.gable("));
+    const house = await vscode.window.showTextDocument(
+      doc,
+      vscode.ViewColumn.One,
+    );
+    house.selection = new vscode.Selection(at, at);
+    await new Promise((done) => setTimeout(done, 300));
+    const kept = await next(() =>
+      house.edit((b) => b.insert(doc.lineAt(doc.lineCount - 1).range.end, " ")),
+    );
+    assert.ok(kept.selected);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
     await open("components/brace");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);

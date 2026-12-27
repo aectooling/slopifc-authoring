@@ -9,12 +9,12 @@ class Block extends WidgetType {
     this.error = error;
   }
   eq({ error }) {
-    return ["message", "shown", "seen", "place"].every(
-      (k) => error[k] === this.error[k],
-    );
+    const key = ({ message, shown, seen, places }) =>
+      [message, shown, seen, ...places.map((p) => p.text)].join("\n");
+    return key(error) === key(this.error);
   }
   toDOM() {
-    const { message, shown, seen, place, go, back } = this.error;
+    const { message, shown, seen, places, back } = this.error;
     const dom = document.createElement("div");
     dom.className = "err";
     dom.setAttribute("role", "alert");
@@ -25,7 +25,7 @@ class Block extends WidgetType {
       b.onclick = action;
       return b;
     };
-    if (place) dom.append(" ", button(place, go));
+    for (const { text, go } of places) dom.append("  ", button(text, go));
     if (back) {
       const more = document.createElement("div");
       more.append(
@@ -65,16 +65,22 @@ export const errorBlock = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-// The place in front of a message from the compiler. A library is "std:name".
+// A message from the compiler: "file:line:column: message", and at its end the
+// place in a library, "(in std:name:line:column)", if that is where it arose.
+// The compiler reports 1:1 when it does not know the place.
 export function located(text) {
-  const m = text.match(/^(std:\w+|.+?\.slopifc):(\d+):(\d+):? ([^]*)$/);
-  if (!m) return { message: text };
-  const [, file, line, column, message] = m;
+  const place = (file, line, column) =>
+    file && (line > 1 || column > 1)
+      ? { file: file.replaceAll("\\", "/"), line: +line, column: +column }
+      : undefined;
+  const [, message, ...library] = text.match(
+    /^([^]*?)(?:\s*\(in (std:\w+):(\d+):(\d+)\))?$/,
+  );
+  const m = message.match(/^(std:\w+|.+?\.slopifc):(\d+):(\d+):? ([^]*)$/);
   return {
-    message,
-    file: file.replaceAll("\\", "/"),
-    line: +line,
-    column: +column,
+    message: m ? m[4] : message,
+    place: m ? place(...m.slice(1, 4)) : undefined,
+    library: place(...library),
   };
 }
 

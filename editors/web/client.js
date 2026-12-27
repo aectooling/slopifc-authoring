@@ -35,7 +35,7 @@ import {
 import { importAt, useCopy } from "./library.js";
 import { numbers } from "./numbers.js";
 import { mount } from "../vscode/src/Model";
-import { decode } from "../vscode/src/scene";
+import { decode, madeAt, placeOf } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, props = {}, ...children) => {
@@ -95,11 +95,11 @@ async function load(id) {
     project: idOf(id),
     also: Object.keys(p?.sources ?? drafts),
   });
-  const { entry, title } = found;
+  const { entry, start = entry, title } = found;
   p ??= {
     ...idOf(id),
     draft,
-    active: entry,
+    active: start,
     was: {},
     stamps: {},
     sources: {},
@@ -128,6 +128,7 @@ const language = StreamLanguage.define({
     if (s.match(/(?:import|as|if|then|else|do|end|and|or|not|true|false)\b/))
       return "keyword";
     if (s.match(/\w+/)) return null;
+    if (s.match(/->|\|>/)) return "operator";
     s.next();
     return null;
   },
@@ -135,6 +136,7 @@ const language = StreamLanguage.define({
 const colors = HighlightStyle.define([
   { tag: tags.comment, color: "var(--soft)" },
   { tag: [tags.keyword, tags.string], color: "var(--mid)" },
+  { tag: tags.operator, whiteSpace: "nowrap" }, // no line break inside ->
 ]);
 async function ask(method, state, pos) {
   if (current.active in library) return null;
@@ -347,35 +349,34 @@ function showError() {
     editor.dispatch({ effects: setError.of(p.failure ? errorHere(p) : null) });
 }
 function errorHere({ failure, active, sources, good, edited }) {
-  const { message, file, line, column } = failure;
+  const { message, place, library: behind } = failure;
   const { doc } = editor.state;
-  const start = (n) => doc.line(Math.min(n, doc.lines)).from;
-  // The compiler reports 1:1 when it does not know the place.
-  const found = textOf(current, file) !== undefined &&
-    (line > 1 || column > 1) && [file, line, column];
-  const edit = edited && [
-    edited.file,
-    sources[edited.file].slice(0, edited.at).split("\n").length,
-  ];
+  const known = (at) => at && textOf(current, at.file) !== undefined && at;
+  const edit = edited && {
+    file: edited.file,
+    line: sources[edited.file].slice(0, edited.at).split("\n").length,
+  };
+  // Under the edit, or else at the first of these places that is in view.
+  let places = [known(place) || edit, known(behind)].filter(Boolean);
   let at = 0,
-    above = false,
-    target;
+    above = false;
+  const here = places.find((p) => p.file === active);
   if (edited?.file === active) {
     at = Math.min(edited.at, doc.length);
-    if (found && (file !== active || line !== edit[1])) target = found;
-  } else if (found && file === active) {
-    at = start(line);
-    target = edit;
-  } else {
-    above = true;
-    target = found || edit;
-  }
+    places = places.filter((p) => p.file !== active || p.line !== edit.line);
+  } else if (here) {
+    at = doc.line(Math.min(here.line, doc.lines)).from;
+    places = places.filter((p) => p !== here);
+    if (!places.length && edit) places = [edit];
+  } else above = true;
   return {
     at,
     above,
     message,
-    place: target && `${short(target[0])}, line ${target[1]}`,
-    go: () => goTo(...target),
+    places: places.map(({ file, line, column }) => ({
+      text: `${short(file)}, line ${line}`,
+      go: () => goTo(file, line, column),
+    })),
     seen: drawn === current,
     shown:
       good && edited && numberBefore(good[edited.file], sources[edited.file]),
@@ -598,14 +599,15 @@ const show = mount($("#model"), {
   selected: [],
   pick(product) {
     show({ selected: product ? [product.guid] : [] });
-    const p = current;
-    if (menu || !product?.exact) return;
-    const { path, line, column } = product.source ?? {};
-    if (!isBuilt(p, path)) return;
-    goTo(path, line, column);
-    highlight(product.guid);
+    if (product) goToProduct(product, placeOf(product));
   },
+  library: (product) => goToProduct(product, product.source),
 });
+function goToProduct({ guid }, place) {
+  if (menu || !place || !isBuilt(current, place.path)) return;
+  goTo(place.path, place.line, place.column);
+  highlight(guid);
+}
 // Places from the compiler hold only for the text it has seen.
 const isBuilt = (p, file) =>
   p === shown &&
@@ -619,17 +621,8 @@ function highlight(first) {
   const { head } = editor.state.selection.main;
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
-  const here = p.products.filter(
-    ({ exact, source }) =>
-      exact && source?.path === p.active && source.line === line.number,
-  );
-  // With several on one line, take the last that starts before the cursor.
-  const starts = here.map((x) => x.source.column).sort((a, b) => a - b);
-  const start = starts.findLast((c) => c <= column) ?? starts[0];
-  const guids = here
-    .filter((x) => x.source.column === start)
-    .map((x) => x.guid);
-  show({ selected: guids.sort((a, b) => (b === first) - (a === first)) });
+  const at = { path: p.active, line: line.number, column };
+  show({ selected: madeAt(p.products, at, first) });
 }
 
 // The footer names the parameters of the call at the cursor.

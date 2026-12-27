@@ -47,7 +47,7 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 
 1. Open `examples/alder/house.slopifc` and start preview. In `lib/datums.slopifc`, change `storey_height` from `2.7m` to `2.9m` without saving.
 2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit** to reframe. Click an object to see its name and IFC class. The rest fades. Windows and doors show overall dimensions when supplied.
-3. Clicking a product with a source in the project jumps to the constructor that made it. A shared constructor can make several products. An object made by a library, such as a roof of `std:roofs`, opens that library read-only at its line.
+3. Clicking a product with a source in the project jumps to the constructor that made it. A shared constructor can make several products. An object made by a library, such as a roof of `std:roofs`, leads to your call. The library line is a second link beside **Fit**. With the cursor on a line, the objects it makes are highlighted.
 4. Click a level to cut the model there. **Whole model** restores it.
 5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
 6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
