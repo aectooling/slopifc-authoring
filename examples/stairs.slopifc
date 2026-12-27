@@ -1,0 +1,28 @@
+# Stairs. Four ways up one storey.
+import "std:stairs" as stairs
+
+ground = level("Ground", 0m)
+upper = level("Upper", 2.8m)
+max_riser = 180mm
+width = 1m
+going = 280mm
+spiral_step = 22.5deg
+helix_step = 12deg
+core = 90mm
+eye = 850mm
+well = 160mm
+
+# Straight flights start at their left corner. Winding flights start due east.
+gap = 1m
+turn = width + gap
+post = turn + 2 * width + well + gap + width + core
+centre = post + width + core + gap + width + eye
+assemble(
+  straight: stairs.straight(ground, upper, width: width, going: going, max_riser: max_riser),
+  dogleg: stairs.dogleg(ground, upper, width: width, going: going, max_riser: max_riser, well: well)
+    |> move(turn, 0m),
+  spiral: stairs.spiral(ground, upper, width: width, step: spiral_step, core: core, max_riser: max_riser)
+    |> move(post, width + core),
+  helix: stairs.helix(ground, upper, width: width, step: helix_step, max_riser: max_riser, eye: eye)
+    |> move(centre, width + eye))
+  |> project(levels: [ground, upper])

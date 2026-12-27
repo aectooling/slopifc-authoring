@@ -32,11 +32,27 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. [Mixed sections](../examples/components/sections.slopifc) use a local record for placement. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/casements.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/fixings.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
-| `std:roofs` | [Gable with plumb panel edges](../lib/std/roofs.slopifc) |
-| `std:stairs` | [Straight flight of treads](../lib/std/stairs.slopifc) |
+| `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
+| `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
 | `std:schedules` | [Partition, Opening, Room, Placement and Tree](../lib/std/schedules.slopifc) are the residential row schemas. |
 | `std:residential` | The built-in [detached-house solver](../zig/house.zig) resolves these rows into a complete building. |
+
+### Editing stairs and roofs
+
+In [Stairs](../examples/stairs.slopifc), raising the upper level adds risers as needed to stay within `max_riser`. The next floor supplies the final step. The dog-leg puts an odd extra riser in the lower flight. `going` sets the distance between straight nosings and `step` sets the angle between winding nosings. To draw another flight, supply `flight` with a function `walk(i, x, z)` returning a 3D point. The first nosing is at station 0, the first post at 0.5, and `x` runs from the left edge to the right looking uphill. Give `railing` the list of post feet.
+
+In [Roofs](../examples/roofs.slopifc), the plan goes to the outside of the walls. To use a wall centreline plan instead, allow at least half the wall thickness for the overhang. The hip ridge follows the longer side and becomes a point on a square. The butterfly's `from` sets the valley height. Sawtooth and folded roofs divide the full depth including the overhang into equal bays.
+
+~~~slopifc
+import "std:roofs" as roofs
+
+ground = level("Ground", 0m)
+eaves = ground + 2.8m
+plan = rect(6m, 6m)
+cover = roofs.hip(plan, from: eaves, pitch: 30deg)
+assemble(roof: cover, walls: walls(plan, 250mm, from: ground, to: cover))
+~~~
 
 ### Residential kit
 
