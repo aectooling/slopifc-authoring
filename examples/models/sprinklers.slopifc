@@ -1,0 +1,106 @@
+# Warehouse sprinklers. A sectional tank and two pumps feed red mains under the open steel roofs and between the racks.
+import "std:layout" as layout
+
+bays = 17
+spans = 2
+heads = 5
+step = 2.88m
+pitch = 3.43deg
+eaves = 11.6m
+tiers = 5
+
+bay = 6m
+length = bays * bay
+half = heads * step
+width = spans * 2 * half
+red = material("Red oxide", appearance: rgb(182, 49, 39))
+blue = material("Blue enamel", appearance: rgb(48, 74, 103))
+steel = material("Structural steel", appearance: rgb(97, 107, 117))
+zinc = material("Zinc", appearance: rgb(159, 164, 166))
+brass = material("Brass", appearance: rgb(189, 144, 70))
+card = material("Kraft paper", appearance: rgb(198, 165, 116))
+green = material("Tank enamel", appearance: rgb(81, 118, 109))
+stone = material("Concrete", appearance: rgb(194, 188, 177))
+pipe = (d, path) -> part(kind: :pipe_segment, role: :rigid_segment, material: red, body: sweep(circle(d), polyline(path)))
+box_part = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+head = part(kind: :fire_suppression_terminal, role: :sprinkler, material: brass,
+  body: [extrude(circle(35mm), 120mm), extrude(circle(80mm), 12mm) |> move(0m, 0m, 120mm)])
+valve = part(kind: :valve, role: :isolating, material: red, body: [extrude(circle(330mm), 380mm),
+  box(450mm, 90mm, 60mm, centred: true) |> move(0m, 0m, 380mm)])
+axis = eaves - 1.05m
+height = y -> eaves + y * tan(pitch)
+
+# Two ranges between portal frames. Heads sit between the purlins.
+range = assemble(
+  line: pipe(60mm, [(0m, 400mm, axis), (0m, 400mm, height(400mm) - 340mm),
+    (0m, half - 200mm, height(half - 200mm) - 340mm)]),
+  heads: repeat(heads, j -> do
+    y = (j + 0.5) * step
+    z = height(y) - 340mm
+    assemble(
+      tee: part(kind: :pipe_fitting, role: :junction, material: red, body: extrude(circle(85mm), 65mm)),
+      sprinkler: head |> move(0m, 0m, 65mm)) |> move(0m, y, z)
+  end))
+slope = assemble(
+  main: pipe(168mm, [(500mm, 400mm, axis), (length - 300mm, 400mm, axis)]),
+  ranges: layout.row(range, (1.5m, 0m), (length - 1.5m, 0m), n: bays * 2),
+  rafters: layout.row(layout.member((0m, 0m, eaves - 400mm), (0m, half, height(half) - 400mm),
+    rectangle(210mm, 480mm), steel, kind: :beam, role: :beam, x: :x), (0m, 0m), (length, 0m), n: bays + 1),
+  purlins: repeat(2 * heads, j -> do
+    y = (j + 0.5) * step / 2
+    box_part(:member, :purlin, zinc, length, 75mm, 160mm) |> move(length / 2, y, height(y) - 160mm)
+  end))
+portal = box_part(:column, :column, steel, 280mm, 360mm, eaves - 640mm)
+roof = assemble(
+  south: slope, north: slope |> place((length, 2 * half, 0m), turn: 180deg),
+  link: pipe(168mm, [(500mm, 400mm, axis), (500mm, 2 * half - 400mm, axis)]))
+
+# A 300 mm flue separates the two banks of pallets.
+places = floor_count((length - 10m) / 2.8m)
+rack = places * 2.8m
+tier = (eaves - 2.1m) / tiers
+bank = assemble(
+  posts: layout.grid(places + 1, 2, 2.8m, 1.1m, box_part(:member, :post, blue, 80mm, 80mm, tiers * tier))
+    |> move(0m, 190mm),
+  rails: layout.grid(1, 2, 0m, 1.1m, part(kind: :beam, role: :beam, material: steel,
+    body: (0 .. tiers - 1) |> map(i -> box(rack, 80mm, 100mm) |> move(0m, 0m, i * tier)))) |> move(0m, 150mm),
+  pallets: repeat(tiers, j -> repeat(places, i -> if(mod(5 * j + 3 * i, 11) == 0, {},
+    box_part(:furniture, :pallet_load, card, 2.58m, 1.16m, tier - 300mm)
+      |> move((i + 0.5) * 2.8m, 740mm, j * tier + 100mm)))))
+row = assemble(
+  north: bank, south: bank |> place((rack, 0m, 0m), turn: 180deg),
+  drop: pipe(76mm, [(0m, 0m, axis - 400mm), (4.5m, 0m, axis - 400mm), (4.5m, 0m, tier)]),
+  lines: repeat(floor_count(tiers / 2), i -> assemble(
+    pipe: pipe(48mm, [(0m, 0m, 0m), (rack, 0m, 0m)]),
+    heads: layout.row(head |> place(turn: 180deg, about: :x), (1.4m, 0m), (rack - 1.4m, 0m), n: places))
+      |> move(0m, 0m, (i + 1) * 2 * tier))) |> move(5m, 0m)
+rows = floor_count((half * 2 - 2m) / 6.4m)
+spacing = 2 * half / rows
+storage = assemble(
+  racks: layout.row(row, (0m, spacing / 2), (0m, width - spacing / 2), n: rows * spans),
+  header: pipe(114mm, [(5m, 1m, axis - 400mm), (5m, width - spacing / 2, axis - 400mm)]))
+
+# The header splits at the west gable into roof and rack risers.
+tank = assemble(
+  base: part(kind: :footing, role: :pad_footing, material: stone, body: extrude(circle(13.5m), 300mm)),
+  shell: part(kind: :tank, role: :storage, material: green, body: extrude(circle(12.7m), 7.5m)) |> move(0m, 0m, 300mm),
+  bands: repeat(6, i -> part(kind: :plate, role: :sheet, material: zinc,
+    body: extrude(chs(12.8m, wall: 50mm), 65mm)) |> move(0m, 0m, 1.48m + 1.25m * i)))
+pump = assemble(
+  set: box_part(:pump, :end_suction, blue, 1.5m, 750mm, 880mm),
+  delivery: pipe(168mm, [(750mm, 0m, 560mm), (1.1m, 0m, 560mm), (1.1m, 0m, 2.1m)]),
+  valve: valve |> move(1.1m, 0m, 1.1m),
+  suction: pipe(220mm, [(-750mm, 0m, 560mm), (-3.9m, 0m, 560mm)]))
+plant = assemble(
+  tank: tank |> move(-17m, 3m),
+  pad: box_part(:slab, :base_slab, stone, 6m, 6m, 250mm) |> move(-7m, 3m, -250mm),
+  pumps: layout.row(pump, (-7m, 1.5m), (-7m, 4.5m), n: 2),
+  discharge: pipe(168mm, [(-5.9m, 4.5m, 2.1m), (-5.9m, 1.5m, 2.1m), (500mm, 1.5m, 2.1m),
+    (500mm, 1.5m, axis)]),
+  valve: valve |> move(500mm, 1.5m, 2.6m),
+  racks: pipe(114mm, [(500mm, 1.5m, 2.1m), (5m, 1.5m, 2.1m), (5m, 1.5m, axis - 400mm)]))
+assemble(plant: plant, storage: storage,
+  roofs: repeat(spans, i -> roof |> move(0m, 2 * i * half)),
+  links: repeat(spans - 1, i -> pipe(168mm, [(500mm, -400mm, axis), (500mm, 400mm, axis)])
+      |> move(0m, (i + 1) * 2 * half)),
+  posts: layout.grid(bays + 1, spans + 1, bay, 2 * half, portal))
