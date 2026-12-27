@@ -10,5 +10,11 @@
     ["bend = 18deg", "bend = 12deg"],
     ["radius = 1200m", "radius = 900m"],
     ["shoulder = 3.3m", "shoulder = 4.2m"]
+  ],
+  "railway": [
+    ["platform = 64m", "platform = 90m"],
+    ["spans = 2", "spans = 3"],
+    ["gauge = 1435mm", "gauge = 1000mm"],
+    ["sleepers = 600mm", "sleepers = 500mm"]
   ]
 }
