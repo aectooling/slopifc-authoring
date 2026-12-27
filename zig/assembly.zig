@@ -432,7 +432,7 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
         const single = field(raw, "grid");
         const all: []const Value = if (single != null) &.{single.?} else grids.list;
         for (all) |grid| if (grid.record.at) |span| {
-            try map.put(a, try g.label(grid, "name"), span.primary());
+            try map.put(a, try g.label(grid, "name"), span);
         };
     };
     try m.visit(root, &.{}, .{});
@@ -447,7 +447,7 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
     }
     for (m.cuts.items) |request| m.cut(request) catch |err| return d.explain(request.v, request.path, err);
     if (sources) |map| for (m.products.items) |p| {
-        if (p.source.record.at) |span| try map.put(a, try diagnostic.displayName(a, p.path), span.primary());
+        if (p.source.record.at) |span| try map.put(a, try diagnostic.displayName(a, p.path), span);
     };
     return m;
 }

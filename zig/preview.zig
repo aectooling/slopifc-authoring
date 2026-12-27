@@ -7,7 +7,7 @@ const eval = @import("eval.zig");
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 const Span = c.SlopIfcSpan;
-const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null };
+const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, caller: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null };
 pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     var buf: [8192]u8 = undefined;
     var input = std.Io.File.stdin().readerStreaming(io, &buf);
@@ -82,7 +82,9 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
         const name = model.get(.text, id, "Name") catch "";
         const raw = try model.typeName(id);
         const kind = canonicalClass(raw);
-        const hit: ?eval.Source = if (sources.products.get(name)) |span|
+        const span_at = sources.products.get(name);
+        const caller = if (span_at) |span| span.caller else null;
+        const hit: ?eval.Source = if (span_at) |span|
             .{ .path = span.file, .line = span.line, .column = span.column }
         else if (design != null) blk: {
             const key = marked.get(guid) orelse if (std.mem.startsWith(u8, name, "Window ") or std.mem.startsWith(u8, name, "Door "))
@@ -91,7 +93,7 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
                 name;
             break :blk sources.marks.get(key) orelse null;
         } else null;
-        p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .exact = hit != null };
+        p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .caller = if (caller) |site| .{ .path = site.file, .line = site.line, .column = site.column } else null, .exact = hit != null };
         if (std.ascii.eqlIgnoreCase(kind, "IfcDoor") or std.ascii.eqlIgnoreCase(kind, "IfcWindow")) {
             p.width = model.get(.real, id, "OverallWidth") catch null;
             p.height = model.get(.real, id, "OverallHeight") catch null;

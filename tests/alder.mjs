@@ -11,6 +11,22 @@ const compiler = process.env.SLOPIFC_WORKER ?? join(root, "zig-out/bin/slopifc-a
 const entry = join(root, "examples/alder/house.slopifc");
 const path = join(root, "examples/alder/lib/datums.slopifc");
 const original = readFileSync(path, "utf8");
+// Preview keeps the constructor in the library and the call that made it.
+const bytes = execFileSync(compiler, ["preview", entry], { input: "[]", maxBuffer: 32 << 20, windowsHide: true });
+const { products, fallbacks } = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE()));
+assert.equal(fallbacks, 0);
+for (const [name, library, call] of [
+  ["ground/outside/south/W01/fill/glass", "std:windows", "win.at_centre("],
+  ["roof/main/south", "std:roofs", "roofs.gable("],
+]) {
+  const { source, caller } = products.find(p => p.name === name);
+  assert.equal(source.path, library);
+  assert(source.line > 0 && source.column > 0);
+  const line = readFileSync(caller.path, "utf8").split("\n")[caller.line - 1];
+  assert(line.slice(caller.column - 1).startsWith(call), line);
+}
+assert.equal(products.find(p => p.name === "ground/study").caller, null);
+
 const edits = {
   pitch: ["25deg", "35deg", "50deg"],
   depth: ["8m", "10m"],
