@@ -4,5 +4,11 @@
     ["lattice = 60mm", "lattice = 90mm"],
     ["gallery_depth = 2.29m", "gallery_depth = 1.85m"],
     ["wave = 420mm", "wave = 300mm"]
+  ],
+  "corridor": [
+    ["lockers = 10", "lockers = 12"],
+    ["racks = 9", "racks = 7"],
+    ["vault_rise = 1.25m", "vault_rise = 900mm"],
+    ["gallery = 850mm", "gallery = 1.2m"]
   ]
 }
