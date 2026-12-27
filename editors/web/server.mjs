@@ -6,7 +6,15 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
-import { list, locate, open, Refused, save, saveCopy } from "./projects.js";
+import {
+  inside,
+  list,
+  locate,
+  open,
+  Refused,
+  save,
+  saveCopy,
+} from "./projects.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync.native(resolve(here, "../.."));
@@ -24,8 +32,12 @@ if (!tools) stopWith("Build the compiler first: zig build -Dsdk=PATH");
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
 
-const examples = join(root, "examples");
-const places = { examples, folder: chosen && realpathSync.native(chosen) };
+const examples = realpathSync.native(join(root, "examples"));
+let folder = chosen ? realpathSync.native(chosen) : null;
+if (folder && (folder === examples || inside(examples, folder))) {
+  console.log("The examples are read-only. Start with another folder to save.");
+  folder = null;
+}
 const starter = `size = 200mm
 height = 3m
 
@@ -36,17 +48,19 @@ assemble(
   a: post |> place((0m, 0m, 0m)),
   b: post |> place((2m, 0m, 0m)))
 `;
-const place = (name) => {
-  if (!Object.hasOwn(places, name) || !places[name])
-    throw new Refused("Unknown project");
-  return places[name];
+const place = ({ from }) => {
+  if (from === "examples") return examples;
+  if (from === "folder" && folder) return folder;
+  throw new Refused("Unknown project");
 };
+// A folder that contains the examples does not own them.
+const skipOf = ({ from }) => (from === "examples" ? undefined : examples);
 // A new model has no file yet. The compiler reads it from memory.
 const isNew = ({ from }) => from === "new";
 const entryOf = (project) =>
   isNew(project)
-    ? join(places.folder ?? examples, "untitled.slopifc")
-    : locate(place(project.from), project.entry);
+    ? join(folder ?? root, "untitled.slopifc")
+    : locate(place(project), project.entry, skipOf(project));
 
 function native(command, args, stdin, signal) {
   return new Promise((ok, fail) => {
@@ -175,37 +189,44 @@ async function ifc(entry, overlays, signal) {
   }
 }
 
+// One save after another, so that each sees what the last one wrote.
+let saving = Promise.resolve();
+const inTurn = (work) => {
+  const turn = saving.then(work);
+  saving = turn.catch(() => {});
+  return turn;
+};
+
 // Every request but the page itself. `project` is { from, entry }.
 const actions = {
   "/list": async () => ({
-    folder: places.folder ?? null,
-    projects: places.folder ? await list(places.folder) : [],
+    folder,
+    projects: folder ? await list(folder, examples) : [],
     examples: await list(examples),
   }),
-  "/open": async ({ project }) =>
+  "/open": async ({ project, also }) =>
     isNew(project)
       ? {
           title: "Untitled",
           entry: "untitled.slopifc",
           files: { "untitled.slopifc": starter },
         }
-      : open(place(project.from), project.entry),
+      : open(
+          place(project),
+          project.entry,
+          skipOf(project),
+          Array.isArray(also) ? also : [],
+        ),
   "/save": async ({ project, files, name }) => {
-    if (!places.folder)
+    if (!folder)
       throw new Refused(
         "Start the playground with your folder to save in it.",
         409,
       );
     if (project.from === "folder")
-      await save(places.folder, project.entry, files);
-    else
-      return saveCopy(
-        places.folder,
-        name,
-        basename(await entryOf(project)),
-        files,
-      );
-    return {};
+      return inTurn(() => save(folder, project.entry, files, examples));
+    const entry = basename(await entryOf(project));
+    return inTurn(() => saveCopy(folder, name, entry, files, examples));
   },
 };
 for (const route of ["/preview", "/ask", "/export"])
@@ -216,7 +237,8 @@ for (const route of ["/preview", "/ask", "/export"])
     for (const [file, source] of Object.entries(sources)) {
       if (typeof source !== "string" || source.length > 1 << 20)
         throw new Refused("Invalid document");
-      overlays.push({ path: await locate(base, file), source });
+      const path = await locate(base, file, skipOf(project));
+      overlays.push({ path, source });
     }
     try {
       if (route === "/ask")
@@ -241,8 +263,8 @@ const mime = {
   woff2: "font/woff2",
 };
 const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
-const page = (name, data) =>
-  pages.set("/" + name, [mime[name.split(".").at(-1)], data]);
+const page = (name, data, path = "/" + name) =>
+  pages.set(path, [mime[name.split(".").at(-1)], data]);
 for (const { path, contents } of buildSync({
   entryPoints: { app: join(here, "client.js") },
   outdir: here,
@@ -260,8 +282,7 @@ for (const font of [
 ])
   page(font, readFileSync(join(here, "fonts", font)));
 page("style.css", readFileSync(join(here, "style.css")));
-page("", readFileSync(join(here, "index.html")));
-pages.get("/")[0] = mime.html;
+page("index.html", readFileSync(join(here, "index.html")), "/");
 
 let running = 0,
   address,
@@ -305,6 +326,12 @@ const server = createServer(async (req, res) => {
       chunks.push(b);
     }
     const body = JSON.parse(Buffer.concat(chunks));
+    // A page from an earlier start can have another folder in mind.
+    if (("folder" in body || req.url === "/save") && body.folder !== folder)
+      throw new Refused(
+        "The playground was started again with another folder. Reload this page.",
+        409,
+      );
     const result = await actions[req.url](
       { project: {}, sources: {}, files: {}, ...body },
       abort.signal,
@@ -313,8 +340,7 @@ const server = createServer(async (req, res) => {
     else reply(200, result);
   } catch (e) {
     const known = e instanceof Refused;
-    if (!known && !["ENOENT", "EACCES", "EPERM", "ENOSPC"].includes(e.code))
-      console.error(e);
+    if (!known && !e.code) console.error(e);
     const message = known
       ? e.message
       : e.code === "ENOENT"
@@ -328,11 +354,7 @@ const server = createServer(async (req, res) => {
 server.listen(Number(process.env.SLOPIFC_PORT || 42741), "127.0.0.1", () => {
   address = "127.0.0.1:" + server.address().port;
   origin = "http://" + address;
-  console.log(
-    "slopifc playground " +
-      origin +
-      (places.folder ? "  " + places.folder : ""),
-  );
+  console.log("slopifc playground " + origin + (folder ? "  " + folder : ""));
   process.send?.(origin);
 });
 function stop() {

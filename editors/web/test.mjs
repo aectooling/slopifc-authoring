@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
+  readdir,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -13,6 +16,7 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, isEntry } from "./projects.js";
+import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { change, numberBefore } from "./errors.js";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
@@ -30,28 +34,35 @@ before(async () => {
   );
   // A directory link needs no special rights on Windows.
   await symlink(outside, join(folder, "up"), "junction");
-  server = fork(new URL("./server.mjs", import.meta.url), [folder], {
+  folder = await realpath(folder);
+  [server, origin] = await start(folder);
+});
+async function start(folder) {
+  const server = fork(new URL("./server.mjs", import.meta.url), [folder], {
     env: { ...process.env, SLOPIFC_PORT: "0" },
     windowsHide: true,
   });
-  [origin] = await once(server, "message", {
+  const [origin] = await once(server, "message", {
     signal: AbortSignal.timeout(10000),
   });
-});
+  return [server, origin];
+}
+async function stop(server) {
+  if (!server?.connected) return;
+  const end = once(server, "exit");
+  server.disconnect();
+  await end;
+}
 after(async () => {
-  if (server?.connected) {
-    const end = once(server, "exit");
-    server.disconnect();
-    await end;
-  }
+  await stop(server);
   await rm(outside, { recursive: true, force: true });
 });
 
-const post = (action, body, headers = {}) =>
-  fetch(origin + "/" + action, {
+const post = (action, body, headers = {}, to = origin) =>
+  fetch(to + "/" + action, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: origin, ...headers },
-    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", Origin: to, ...headers },
+    body: JSON.stringify({ folder, ...body }),
   });
 async function ok(action, body) {
   const response = await post(action, body);
@@ -75,6 +86,7 @@ async function scene(project, edit = (files) => files) {
 }
 const mine = { from: "folder", entry: "frame.slopifc" };
 const alder = { from: "examples", entry: "scratch/alder/house.slopifc" };
+const sizes = "lib/sizes.slopifc";
 const onDisk = (file) => readFile(join(folder, file), "utf8");
 
 test("every example found in the folder builds, and points into its own files", async () => {
@@ -178,33 +190,209 @@ test("saving writes the edited files and keeps their line endings", async () => 
       about: "Two posts",
     },
   ]);
-  const { files } = await open(mine);
+  const { files, stamps } = await open(mine);
   const was = files["frame.slopifc"];
   const text = was.replace("Two posts", "One post");
   await ok("save", {
     project: mine,
-    files: { "frame.slopifc": { text, was } },
+    files: { "frame.slopifc": { text, stamp: stamps["frame.slopifc"] } },
   });
   assert.equal(await onDisk("frame.slopifc"), text.replaceAll("\n", "\r\n"));
   assert.equal((await open(mine)).files["frame.slopifc"], text);
 });
 test("a file that changed on disk is not overwritten, nor is any other", async () => {
-  const { files } = await open(mine);
-  const edit = (f) => ({ text: files[f] + "# mine\n", was: files[f] });
-  await writeFile(join(folder, "lib/sizes.slopifc"), "height = 4m\n");
+  const { files, stamps } = await open(mine);
+  const edit = (f) => ({ text: files[f] + "# mine\n", stamp: stamps[f] });
+  await writeFile(join(folder, sizes), "height = 4m\n");
   const before = await onDisk("frame.slopifc");
   const both = {
     "frame.slopifc": edit("frame.slopifc"),
-    "lib/sizes.slopifc": edit("lib/sizes.slopifc"),
+    [sizes]: edit(sizes),
   };
   const conflict = await refused(409, "save", { project: mine, files: both });
-  assert.equal(conflict.file, "lib/sizes.slopifc");
+  assert.equal(conflict.file, sizes);
   assert.equal(conflict.disk, "height = 4m\n");
-  assert.equal(await onDisk("lib/sizes.slopifc"), "height = 4m\n");
+  assert.equal(await onDisk(sizes), "height = 4m\n");
   assert.equal(await onDisk("frame.slopifc"), before);
-  both["lib/sizes.slopifc"].was = conflict.disk;
+  both[sizes].stamp = conflict.stamp;
   await ok("save", { project: mine, files: both });
-  assert.match(await onDisk("lib/sizes.slopifc"), /# mine/);
+  assert.match(await onDisk(sizes), /# mine/);
+});
+test("of two saves at the same time from the same text, one is refused", async () => {
+  const { files, stamps } = await open(mine);
+  const saves = await Promise.all(
+    ["# one\n", "# two\n", "# three\n"].map((more) =>
+      post("save", {
+        project: mine,
+        files: { [sizes]: { text: files[sizes] + more, stamp: stamps[sizes] } },
+      }),
+    ),
+  );
+  assert.deepEqual(saves.map((r) => r.status).sort(), [200, 409, 409]);
+});
+test("a save from a page of another folder is refused", async () => {
+  const { stamps } = await open(mine);
+  const before = await onDisk(sizes);
+  const files = { [sizes]: { text: "height = 9m\n", stamp: stamps[sizes] } };
+  for (const other of [outside, null, undefined]) {
+    const { message } = await refused(409, "save", {
+      project: mine,
+      files,
+      folder: other,
+    });
+    assert.match(message, /Reload/);
+  }
+  assert.equal(await onDisk(sizes), before);
+});
+test("a save that fails leaves every file as it was", async () => {
+  const { files, stamps } = await open(mine);
+  const before = [await onDisk("frame.slopifc"), await onDisk(sizes)];
+  const good = {
+    "frame.slopifc": {
+      text: files["frame.slopifc"] + "# more\n",
+      stamp: stamps["frame.slopifc"],
+    },
+    "fresh/new.slopifc": { text: "a = 1m\n", stamp: null },
+  };
+  // A folder cannot be made where there is a file.
+  await writeFile(join(folder, "wall"), "");
+  await refused(400, "save", {
+    project: mine,
+    files: { ...good, "wall/new.slopifc": { text: "a = 1m\n", stamp: null } },
+  });
+  await chmod(join(folder, sizes), 0o444);
+  await refused(400, "save", {
+    project: mine,
+    files: { ...good, [sizes]: { text: "a = 1m\n", stamp: stamps[sizes] } },
+  });
+  await chmod(join(folder, sizes), 0o666);
+  await rm(join(folder, "wall"));
+  assert.deepEqual(
+    [await onDisk("frame.slopifc"), await onDisk(sizes)],
+    before,
+  );
+  const names = await readdir(folder, { recursive: true });
+  assert(!names.some((n) => /\.tmp$|fresh/.test(n)), names.join());
+});
+test("a file keeps its byte order mark and the line endings it has", async () => {
+  const file = "lib/mixed.slopifc",
+    path = join(folder, file);
+  const project = { from: "folder", entry: file };
+  const name = "mixed.slopifc";
+  await writeFile(path, "\uFEFFa = 1m\r\nb = 2m\nc = 3m\r\n");
+  const { files, stamps } = await open(project);
+  assert.equal(files[name], "a = 1m\nb = 2m\nc = 3m\n");
+  const text = "a = 1m\nb = 2m\nb2 = 5m\nc = 3m\n";
+  const save = (stamp) => ({ project, files: { [name]: { text, stamp } } });
+  const saved = await (await ok("save", save(stamps[name]))).json();
+  const wanted = "\uFEFFa = 1m\r\nb = 2m\nb2 = 5m\r\nc = 3m\r\n";
+  assert.equal(await onDisk(file), wanted);
+  // The same words with other line endings, or without the mark, are a change.
+  for (const other of [wanted.replaceAll("\r", ""), wanted.slice(1)]) {
+    await writeFile(path, other);
+    await refused(409, "save", save(saved.stamps[name]));
+    assert.equal(await onDisk(file), other);
+  }
+  await rm(path);
+});
+test("names that Windows keeps for devices are refused", async () => {
+  const fresh = { from: "new", entry: "untitled.slopifc" };
+  const files = { "untitled.slopifc": "a = 1m\n" };
+  for (const name of ["NUL", "con", "COM1", "lpt1", "aux.old", "PRN .x"])
+    await refused(400, "save", { project: fresh, name, files });
+  for (const file of ["nul.slopifc", "con/a.slopifc"])
+    await refused(400, "save", {
+      project: mine,
+      files: { [file]: { text: "a = 1m\n", stamp: null } },
+    });
+  await ok("save", { project: fresh, name: "console", files });
+  await rm(join(folder, "console.slopifc"));
+});
+test("the examples stay read-only when the opened folder overlaps them", async () => {
+  const root = await realpath(new URL("../../", import.meta.url));
+  const examples = join(root, "examples");
+  const first = join(examples, alder.entry);
+  const before = await readFile(first);
+  const [within, around] = await Promise.all([
+    start(join(examples, "scratch")),
+    start(root),
+  ]);
+  try {
+    const ask = async ([, to], action, body) => {
+      const response = await post(action, body, {}, to);
+      return { status: response.status, ...(await response.json()) };
+    };
+    const same = await ask(within, "list", { folder: null });
+    assert.equal(same.folder, null);
+    assert.deepEqual(same.projects, []);
+    assert(same.examples.length > 5);
+    const { status } = await ask(within, "save", {
+      folder: null,
+      project: alder,
+      name: "copy",
+      files: { "house.slopifc": "a = 1m\n" },
+    });
+    assert.equal(status, 409);
+
+    const more = await ask(around, "list", { folder: undefined });
+    assert.equal(more.folder, root);
+    assert(!more.projects.some((p) => p.entry.startsWith("examples/")));
+    const entry = "examples/" + alder.entry;
+    const refusal = await ask(around, "save", {
+      folder: root,
+      project: { from: "folder", entry },
+      files: { "house.slopifc": { text: "a = 1m\n", stamp: "" } },
+    });
+    assert.equal(refusal.status, 403);
+    assert.deepEqual(await readFile(first), before);
+  } finally {
+    await Promise.all([stop(within[0]), stop(around[0])]);
+  }
+});
+test("a tab removes only a draft that it wrote or loaded", () => {
+  const drafts = new Map();
+  const storage = {
+    getItem: (k) => drafts.get(k) ?? null,
+    setItem: (k, v) => drafts.set(k, v),
+    removeItem: (k) => drafts.delete(k),
+  };
+  const tab = (text, draft = null) => ({
+    sources: { a: text },
+    was: { a: "disk" },
+    stamps: { a: "1" },
+    draft,
+  });
+  const one = tab("one"),
+    two = tab("two");
+  keepDraft(storage, "k", one);
+  two.sources.a = "disk";
+  keepDraft(storage, "k", two);
+  assert.equal(JSON.parse(drafts.get("k")).a.text, "one");
+  // A tab that shows that draft can undo it.
+  dropDraft(storage, "k", tab("disk", drafts.get("k")));
+  assert.equal(drafts.size, 0);
+  keepDraft(storage, "k", one);
+  one.sources.a = "disk";
+  keepDraft(storage, "k", one);
+  assert.equal(drafts.size, 0);
+});
+test("the draft of a deleted library stays, builds and can be saved again", async () => {
+  const first = await open(mine);
+  const text = first.files[sizes] + "# draft\n";
+  const draft = {
+    [sizes]: { text, was: first.files[sizes], stamp: first.stamps[sizes] },
+  };
+  await rm(join(folder, sizes));
+  const p = { was: {}, stamps: {}, sources: {}, states: {} };
+  const also = Object.keys(draft);
+  merge(p, draft, await (await ok("open", { project: mine, also })).json());
+  assert.deepEqual(Object.keys(p.sources), ["frame.slopifc", sizes]);
+  assert.equal(p.stamps[sizes], null);
+  assert.equal(p.was[sizes], null);
+  await ok("preview", { project: mine, sources: p.sources });
+  const files = { [sizes]: { text, stamp: p.stamps[sizes] } };
+  await ok("save", { project: mine, files });
+  assert.equal(await onDisk(sizes), text);
 });
 test("saving an example makes a copy and never touches the example", async () => {
   const { files } = await open(alder);
@@ -266,11 +454,11 @@ test("nothing outside the open folder is read or written", async () => {
   ]) {
     await refused(403, "save", {
       project: mine,
-      files: { [file]: { text: "x", was: "width = 1m\n" } },
+      files: { [file]: { text: "x", stamp: "" } },
     });
     await refused(403, "save", {
       project: mine,
-      files: { [file]: { text: "x", was: null } },
+      files: { [file]: { text: "x", stamp: null } },
     });
     await refused(403, "preview", { project: mine, sources: { [file]: "x" } });
   }

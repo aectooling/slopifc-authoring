@@ -24,6 +24,7 @@ import {
   closeBracketsKeymap,
   completionKeymap,
 } from "@codemirror/autocomplete";
+import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { change, errorBlock, numberBefore, setError } from "./errors.js";
 import { numbers } from "./numbers.js";
 import { mount } from "../vscode/src/Model";
@@ -41,7 +42,7 @@ async function request(action, body = {}) {
   const response = await fetch("/" + action, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ folder, ...body }),
   }).catch(() => {
     throw Error("The playground has stopped. Start it again in the terminal.");
   });
@@ -53,52 +54,54 @@ async function request(action, body = {}) {
 }
 
 // ---- Projects ----
-// from: "examples", "folder" or "new". was: the text on disk. sources: the text
-// now. good: the text of the last model that built. states: one editor state
-// per file, so each keeps its own undo history.
+// from: "examples", "folder" or "new". was, stamps, sources: see drafts.js.
+// good: the text of the last model that built. states: one editor state per
+// file, so each keeps its own undo history.
 const projects = new Map();
-let folder, // the user's folder, if one is open
+let folder, // the user's folder, null without one
   current, // the project in the editor
-  shown, // the project in the view
+  shown, // the project to view
+  drawn, // the project whose model is in the view
   editor;
 const idOf = ({ from, entry }) => ({ from, entry });
 const keyOf = ({ from, entry }) => from + "/" + entry;
 const isDirty = (p) =>
   Object.keys(p.sources).some((f) => p.sources[f] !== p.was[f]);
 
-// Unsaved text is kept in the browser until it is saved or undone.
 const draftKey = (p) =>
   "slopifc " + (p.from === "folder" ? folder + "/" + p.entry : keyOf(p));
-const draftOf = (p) => JSON.parse(localStorage.getItem(draftKey(p)) ?? "{}");
-function keepDraft(p) {
-  const files = {};
-  for (const [file, text] of Object.entries(p.sources))
-    if (text !== p.was[file]) files[file] = { text, was: p.was[file] };
+function keep(p) {
   try {
-    if (Object.keys(files).length)
-      localStorage.setItem(draftKey(p), JSON.stringify(files));
-    else localStorage.removeItem(draftKey(p));
+    keepDraft(localStorage, draftKey(p), p);
   } catch {
     note("The browser has no room left for unsaved text. Save your work.");
   }
 }
 async function load(id) {
   const key = keyOf(id);
-  const { entry, files, title } = await request("open", { project: idOf(id) });
-  const known = projects.get(key);
-  const p = known ?? { ...id, active: entry, was: {}, sources: {}, states: {} };
-  const drafts = known ? {} : draftOf(p);
-  for (const [file, text] of Object.entries(files)) {
-    if (p.sources[file] === text || p.sources[file] !== p.was[file]) continue;
-    p.was[file] = p.sources[file] = text;
-    delete p.states[file];
-    if (!drafts[file]) continue;
-    // Undo leads from the draft back to the text on disk.
-    const { was, text: draft } = drafts[file];
-    p.was[file] = was;
-    p.sources[file] = draft;
-    p.states[file] = stateOf(was ?? text).update({
-      changes: change(was ?? text, draft),
+  let p = projects.get(key);
+  const draft = p ? null : localStorage.getItem(draftKey(id));
+  const drafts = JSON.parse(draft ?? "{}");
+  const found = await request("open", {
+    project: idOf(id),
+    also: Object.keys(p?.sources ?? drafts),
+  });
+  const { entry, title } = found;
+  p ??= {
+    ...idOf(id),
+    draft,
+    active: entry,
+    was: {},
+    stamps: {},
+    sources: {},
+    states: {},
+  };
+  merge(p, drafts, found);
+  // Undo leads from the draft back to the text it started from.
+  for (const [file, { text, was }] of Object.entries(drafts)) {
+    const start = was ?? text;
+    p.states[file] = stateOf(start).update({
+      changes: change(start, text),
     }).state;
   }
   p.file = entry;
@@ -218,7 +221,7 @@ function edited(update) {
   if (!update.transactions.some((tr) => tr.isUserEvent("drag")))
     p.typedAt = Date.now();
   p.sources[p.active] = update.state.doc.toString();
-  keepDraft(p);
+  keep(p);
   heading();
   build();
 }
@@ -284,6 +287,7 @@ async function build() {
       p.failure = null;
       if (p === shown) draw(p, bytes);
     } catch (e) {
+      if (p === shown && p !== drawn) clearView();
       p.failure = {
         ...located(e.message),
         since: p.failure?.since ?? Date.now(),
@@ -312,7 +316,7 @@ function showError() {
   if (p.failure) {
     const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
     if (wait > 0) return (errorTimer = setTimeout(showError, wait));
-    drawFailure(p);
+    if (p === drawn) show({ stale: true });
     if (menu) about(p.failure.message);
   }
   if (p === current)
@@ -348,6 +352,7 @@ function errorHere({ failure, active, sources, good, edited }) {
     message,
     place: target && `${short(target[0])}, line ${target[1]}`,
     go: () => goTo(...target),
+    seen: drawn === current,
     shown:
       good && edited && numberBefore(good[edited.file], sources[edited.file]),
     back: good && goBack,
@@ -366,7 +371,7 @@ function goBack() {
       sources[file] = good[file];
     }
   }
-  keepDraft(current);
+  keep(current);
   heading();
   build();
 }
@@ -394,8 +399,9 @@ function heading() {
           ? "Save"
           : "Save copy";
 }
-async function save() {
-  const p = current;
+let saving = Promise.resolve();
+const save = (p = current) => (saving = saving.then(() => saveNow(p)));
+async function saveNow(p) {
   note();
   if (p.from !== "folder")
     return folder
@@ -408,24 +414,28 @@ async function save() {
         );
   const files = {};
   for (const [file, text] of Object.entries(p.sources))
-    if (text !== p.was[file]) files[file] = { text, was: p.was[file] };
+    if (text !== p.was[file]) files[file] = { text, stamp: p.stamps[file] };
   if (!Object.keys(files).length) return;
   try {
-    await request("save", { project: idOf(p), files });
+    const { stamps } = await request("save", { project: idOf(p), files });
     for (const file of Object.keys(files)) p.was[file] = files[file].text;
-    keepDraft(p);
+    Object.assign(p.stamps, stamps);
+    keep(p);
     heading();
   } catch (e) {
     if (!("disk" in e)) return note(e.message);
     const mine = link("Overwrite it", () => {
       p.was[e.file] = e.disk;
-      keepDraft(p);
-      save();
+      p.stamps[e.file] = e.stamp;
+      keep(p);
+      save(p);
     });
     const theirs = link("Use the one on disk", () => {
       if (p !== current) return note();
       note();
       p.was[e.file] = e.disk;
+      p.stamps[e.file] = e.stamp;
+      keep(p);
       goTo(e.file);
       editor.dispatch({ changes: change(p.sources[e.file], e.disk) });
     });
@@ -483,18 +493,19 @@ function askName(p) {
   input.select();
 }
 // The copy takes over the text and its undo history. The example is as it was.
-function adopt(p, { entry, title }, saved) {
+function adopt(p, { entry, title, stamps }, saved) {
   projects.delete(keyOf(p));
-  localStorage.removeItem(draftKey(p));
+  dropDraft(localStorage, draftKey(p), p);
   leaveFile();
   if (p.from === "new") p.title = title;
   p.from = "folder";
   p.entry = entry;
   p.was = saved;
+  p.stamps = stamps;
   const file = entry.split("/").at(-1),
     old = p.file;
   if (file !== old) {
-    for (const part of [p.was, p.sources, p.states, p.good ?? {}]) {
+    for (const part of [p.was, p.stamps, p.sources, p.states, p.good ?? {}]) {
       if (!(old in part)) continue;
       part[file] = part[old];
       delete part[old];
@@ -504,7 +515,7 @@ function adopt(p, { entry, title }, saved) {
     p.file = file;
   }
   projects.set(keyOf(p), p);
-  keepDraft(p);
+  keep(p);
   openFile(p.active);
   build();
 }
@@ -513,7 +524,7 @@ addEventListener("keydown", (e) => {
   e.preventDefault();
   if (current && !menu) save();
 });
-$("#save").onclick = save;
+$("#save").onclick = () => save();
 
 $("#export").onclick = async () => {
   const p = shown;
@@ -623,14 +634,16 @@ $("#editor").addEventListener("pointerleave", () => {
 function draw(p, bytes) {
   const scene = decode(bytes);
   p.products = scene.products;
+  drawn = p;
   show({ scene, model: keyOf(p), stale: false });
   if (p !== current || menu) show({ selected: [] });
   highlight();
   showError();
 }
-function drawFailure(p) {
-  // Without a model that worked, the last project's must not stay in view.
-  show(p.good ? { stale: true } : { scene: undefined });
+// Another project's model must not stand in for one that does not build.
+function clearView() {
+  drawn = undefined;
+  show({ scene: undefined, stale: false, selected: [] });
 }
 
 // ---- Open ----
@@ -706,9 +719,8 @@ addEventListener("keydown", (e) => {
 });
 const about = (text) => ($("#about").textContent = text);
 
-async function openProjects() {
-  const found = await request("list");
-  folder = found.folder;
+async function openProjects(found) {
+  found ??= await request("list");
   const items = (from, list) =>
     list.map(({ entry, title, about }) => {
       const p = { from, entry };
@@ -721,18 +733,15 @@ async function openProjects() {
   // The fullest example comes first.
   const examples = found.examples.sort((a, b) => b.files - a.files);
   const blank = { from: "new", entry: "untitled.slopifc" };
+  const unsaved = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
+  const first = { key: keyOf(blank), title: "New", about: "", path: unsaved };
   const groups = [
-    {
-      items: [{ ...items("new", [{ ...blank, title: "New", about: "" }])[0] }],
-    },
+    { items: [{ ...blank, ...first }] },
     ...(folder
       ? [{ label: folder, items: items("folder", found.projects) }]
       : []),
     { label: "Examples", items: items("examples", examples) },
   ];
-  groups[0].items[0].path = localStorage.getItem(draftKey(blank))
-    ? "unsaved"
-    : "";
   let latest;
   openMenu({
     title: "Open",
@@ -776,7 +785,12 @@ function openFiles() {
         items: Object.keys(current.sources).map((key) => ({
           key,
           title: short(key),
-          path: key.includes("/") ? key.replace(/\/[^/]*$/, "") : "",
+          path:
+            current.stamps[key] === null
+              ? "not on disk"
+              : key.includes("/")
+                ? key.replace(/\/[^/]*$/, "")
+                : "",
         })),
       },
     ],
@@ -795,9 +809,10 @@ $("#close").onclick = () => menu.close();
 async function start() {
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
   const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
-  ({ folder } = await request("list"));
+  const found = await request("list");
+  folder = found.folder;
   const p = from && (await load({ from, entry }).catch(() => null));
-  if (!p) return openProjects();
+  if (!p) return openProjects(found);
   if (file in p.sources) p.active = file;
   edit(p);
 }

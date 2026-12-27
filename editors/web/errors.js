@@ -9,12 +9,12 @@ class Block extends WidgetType {
     this.error = error;
   }
   eq({ error }) {
-    return ["message", "shown", "place"].every(
+    return ["message", "shown", "seen", "place"].every(
       (k) => error[k] === this.error[k],
     );
   }
   toDOM() {
-    const { message, shown, place, go, back } = this.error;
+    const { message, shown, seen, place, go, back } = this.error;
     const dom = document.createElement("div");
     dom.className = "err";
     dom.setAttribute("role", "alert");
@@ -29,8 +29,12 @@ class Block extends WidgetType {
     if (back) {
       const more = document.createElement("div");
       more.append(
-        `Showing the last model that worked${shown ? ", " + shown : ""}. `,
-        button("Go back to it", back),
+        ...(seen
+          ? [
+              `Showing the last model that worked${shown ? ", " + shown : ""}. `,
+              button("Go back to it", back),
+            ]
+          : [button("Go back to the text that worked", back)]),
       );
       dom.append(more);
     }
