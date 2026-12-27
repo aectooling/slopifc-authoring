@@ -10,7 +10,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 
 - `if(condition, yes, no)` — Evaluate only the branch selected by a Boolean condition.
 - `record(fields:...)` — Define a record type with named fields and type symbols.
-- `count(scalar)` — Require a nonnegative whole number.
+- `count(scalar)` — Require a nonnegative whole number, or return the size of a list.
 - `ceil_count(scalar)` — Round a nonnegative scalar up to a whole number.
 - `floor_count(scalar)` — Round a nonnegative scalar down to a whole number.
 - `round_to(value, step)` — Round to a positive step with matching units. Ties go to the even multiple.
@@ -19,7 +19,10 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `tan(angle)` — Tangent of an angle. Odd multiples of 90deg are undefined.
 - `atan2(y, x)` — Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate.
 - `sqrt(scalar)` — Square root of a nonnegative scalar.
-- `abs(value)` — Absolute value with the original units.
+- `abs(value)` — Absolute value or Euclidean vector length with the original units.
+- `direction(value)` — Unit vector along a nonzero pair or triple, returned as scalars.
+- `lerp(a, b, t)` — Interpolate matching numbers or points at scalar fraction t. Use 0.5 for the midpoint.
+- `scan(list, initial, fn)` — Return the initial value followed by each running result of fn(previous, item).
 - `min(a, b)` — Smaller of two numbers with matching dimensions.
 - `max(a, b)` — Larger of two numbers with matching dimensions.
 - `mod(a, b)` — Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor.
@@ -37,7 +40,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `part(code?, kind:, role:?, material:?, body:)` — Make a typed product from one solid or a list. Equal bodies share a representation map.
 - `aggregate(group, kind, role:?)` — Create one parent product for the group.
 - `cut(component, holes)` — Cut keyed rings vertically through overlapping products.
-- `place(component, where?, turn:?, on:?)` — Place at a point or frame, optionally on a level. Turn about +Z before translating.
+- `place(component, where?, turn:?, about:?, on:?)` — Place at a point or frame, optionally on a level. Turn about a direction (default +Z) before translating.
+  - `about` — Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.
 - `move(body, dx, dy, dz?)` — Translate a plan, solid or component.
 - `rect(width, depth)` — A footprint with fields x, y, width and depth.
 - `walls(footprint, thickness, from:, to:, material:?)` — Make four counterclockwise joined walls around a rectangle.
@@ -67,7 +71,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `x` — Direction as :x, :y, :z or a triple of scalars.
 - `extrude(section, length)` — Extrude a section along positive Z.
 - `panel(points, thickness, edges:?)` — Grow a flat face by its normal thickness, with :square or :plumb edges.
-- `box(width, depth, height)` — Fill positive X, Y and Z from the origin.
+- `box(width, depth, height, centred:?)` — Fill positive X, Y and Z. Use centred: true to centre the base on the origin.
+  - `centred` — True centres the base in XY and keeps its bottom at Z = 0.
 - `fail(message)` — Stop evaluation with a nonempty text message. Use in an if branch to explain an invalid combination of parameters.
 - `grid(name, x, y, extension:?, elevation:?, frame:?)` — Name orthogonal axes with maps of lengths. Use axes.at(column, row, level) to locate a point.
 - `to_survey(survey, point)` — Convert model XYZ to survey easting, northing and height.
@@ -188,6 +193,16 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `at_centre(spec, centre, sill)` — Place a casement by its centre station measured from the wall start.
 - `Station(code: :text, centre: :length, sill: :length)` — Construct a Station record using all named fields.
 - `schedule(rows, types)` — Resolve Station rows against a window type map, preserving occurrence marks.
+- `screen(width, height, columns: 1, rows: 1, bar: 40mm, depth: bar, material: _frame, glass: _glass, pane: depth / 4, pane_y: 0m, rail: bar)` — Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone.
+  - `columns` — Optional, pass by name. Default is 1.
+  - `rows` — Optional, pass by name. Default is 1.
+  - `bar` — Optional, pass by name. Default is 40mm.
+  - `depth` — Optional, pass by name. Default is bar.
+  - `material` — Optional, pass by name. Default is _frame.
+  - `glass` — Optional, pass by name. Default is _glass.
+  - `pane` — Optional, pass by name. Default is depth / 4.
+  - `pane_y` — Optional, pass by name. Default is 0m.
+  - `rail` — Optional, pass by name. Default is bar.
 
 ## std:materials
 
@@ -277,3 +292,132 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `material` — Optional, pass by name. Default is _oak.
   - `rail` — Optional, pass by name. Default is _iron.
   - `rail_height` — Optional, pass by name. Default is 900mm.
+
+## std:layout
+
+- `row(piece, a, b, spacing: 1m, n: ceil_count(abs(b - a) / spacing) + 1)` — Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point.
+  - `spacing` — Optional, pass by name. Default is 1m.
+  - `n` — Optional, pass by name. Default is ceil_count(abs(b - a) / spacing) + 1.
+- `grid(columns, rows, dx, dy, piece)` — Place a rectangular array from the origin with column and row steps dx and dy.
+- `polar(radius, angle, z)` — XYZ point at radius and angle from +X, with height z.
+- `around(piece, n, radius: 0m, start: 0deg)` — Turn copies about +Z, with local +X pointing out from the circle.
+  - `radius` — Optional, pass by name. Default is 0m.
+  - `start` — Optional, pass by name. Default is 0deg.
+- `along(points, spacing, fn)` — Call fn(point, direction) at exact spacing along a list of points. Use the outgoing tangent at bends.
+- `posts(piece, width, depth, spacing: 2m)` — Place posts around a rectangle from the origin at most spacing apart, sharing corners.
+  - `spacing` — Optional, pass by name. Default is 2m.
+- `catalogue(samples, base, dx: 3m, dy: 9m, columns: 3)` — Display a list of (text key, sample) pairs on copies of a plinth in row order.
+  - `dx` — Optional, pass by name. Default is 3m.
+  - `dy` — Optional, pass by name. Default is 9m.
+  - `columns` — Optional, pass by name. Default is 3.
+- `member(a, b, section, material, role: :notdefined, kind: :member, x: if(abs(direction(b - a).x) < 0.9, :x, :y))` — Sweep a section between two XYZ points. Give x: to control its orientation.
+  - `role` — Optional, pass by name. Default is :notdefined.
+  - `kind` — Optional, pass by name. Default is :member.
+  - `x` — Optional, pass by name. Default is if(abs(direction(b - a).x) < 0.9, :x, :y).
+
+## IFC4 product classes
+
+Use the symbols in the first column for `kind`. Roles ignore case and underscores. Door and window roles describe operation and partitioning. Civil elements store the role as ObjectType.
+
+| Kind | Class | Use | Roles |
+|---|---|---|---|
+| `:actuator` | IfcActuator | both | ELECTRICACTUATOR HANDOPERATEDACTUATOR HYDRAULICACTUATOR PNEUMATICACTUATOR THERMOSTATICACTUATOR |
+| `:air_terminal` | IfcAirTerminal | both | DIFFUSER GRILLE LOUVRE REGISTER |
+| `:air_terminal_box` | IfcAirTerminalBox | both | CONSTANTFLOW VARIABLEFLOWPRESSUREDEPENDANT VARIABLEFLOWPRESSUREINDEPENDANT |
+| `:air_to_air_heat_recovery` | IfcAirToAirHeatRecovery | both | FIXEDPLATECOUNTERFLOWEXCHANGER FIXEDPLATECROSSFLOWEXCHANGER FIXEDPLATEPARALLELFLOWEXCHANGER ROTARYWHEEL RUNAROUNDCOILLOOP HEATPIPE TWINTOWERENTHALPYRECOVERYLOOPS THERMOSIPHONSEALEDTUBEHEATEXCHANGERS THERMOSIPHONCOILTYPEHEATEXCHANGERS |
+| `:alarm` | IfcAlarm | both | BELL BREAKGLASSBUTTON LIGHT MANUALPULLBOX SIREN WHISTLE |
+| `:assembly` | IfcElementAssembly | aggregate | ACCESSORY_ASSEMBLY ARCH BEAM_GRID BRACED_FRAME GIRDER REINFORCEMENT_UNIT RIGID_FRAME SLAB_FIELD TRUSS |
+| `:audio_visual_appliance` | IfcAudioVisualAppliance | both | AMPLIFIER CAMERA DISPLAY MICROPHONE PLAYER PROJECTOR RECEIVER SPEAKER SWITCHER TELEPHONE TUNER |
+| `:beam` | IfcBeam | part | BEAM JOIST HOLLOWCORE LINTEL SPANDREL T_BEAM |
+| `:boiler` | IfcBoiler | both | WATER STEAM |
+| `:building_element_part` | IfcBuildingElementPart | part | INSULATION PRECASTPANEL |
+| `:building_element_proxy` | IfcBuildingElementProxy | both | COMPLEX ELEMENT PARTIAL PROVISIONFORVOID PROVISIONFORSPACE |
+| `:burner` | IfcBurner | both |  |
+| `:cable_carrier_fitting` | IfcCableCarrierFitting | both | BEND CROSS REDUCER TEE |
+| `:cable_carrier_segment` | IfcCableCarrierSegment | both | CABLELADDERSEGMENT CABLETRAYSEGMENT CABLETRUNKINGSEGMENT CONDUITSEGMENT |
+| `:cable_fitting` | IfcCableFitting | both | CONNECTOR ENTRY EXIT JUNCTION TRANSITION |
+| `:cable_segment` | IfcCableSegment | both | BUSBARSEGMENT CABLESEGMENT CONDUCTORSEGMENT CORESEGMENT |
+| `:chiller` | IfcChiller | both | AIRCOOLED WATERCOOLED HEATRECOVERY |
+| `:chimney` | IfcChimney | part |  |
+| `:civil_element` | IfcCivilElement | part |  |
+| `:coil` | IfcCoil | both | DXCOOLINGCOIL ELECTRICHEATINGCOIL GASHEATINGCOIL HYDRONICCOIL STEAMHEATINGCOIL WATERCOOLINGCOIL WATERHEATINGCOIL |
+| `:column` | IfcColumn | part | COLUMN PILASTER |
+| `:communications_appliance` | IfcCommunicationsAppliance | both | ANTENNA COMPUTER FAX GATEWAY MODEM NETWORKAPPLIANCE NETWORKBRIDGE NETWORKHUB PRINTER REPEATER ROUTER SCANNER |
+| `:compressor` | IfcCompressor | both | DYNAMIC RECIPROCATING ROTARY SCROLL TROCHOIDAL SINGLESTAGE BOOSTER OPENTYPE HERMETIC SEMIHERMETIC WELDEDSHELLHERMETIC ROLLINGPISTON ROTARYVANE SINGLESCREW TWINSCREW |
+| `:condenser` | IfcCondenser | both | AIRCOOLED EVAPORATIVECOOLED WATERCOOLED WATERCOOLEDBRAZEDPLATE WATERCOOLEDSHELLCOIL WATERCOOLEDSHELLTUBE WATERCOOLEDTUBEINTUBE |
+| `:controller` | IfcController | both | FLOATING PROGRAMMABLE PROPORTIONAL MULTIPOSITION TWOPOSITION |
+| `:cooled_beam` | IfcCooledBeam | both | ACTIVE PASSIVE |
+| `:cooling_tower` | IfcCoolingTower | both | NATURALDRAFT MECHANICALINDUCEDDRAFT MECHANICALFORCEDDRAFT |
+| `:covering` | IfcCovering | part | CEILING FLOORING CLADDING ROOFING MOLDING SKIRTINGBOARD INSULATION MEMBRANE SLEEVING WRAPPING |
+| `:curtain_wall` | IfcCurtainWall | aggregate |  |
+| `:damper` | IfcDamper | both | BACKDRAFTDAMPER BALANCINGDAMPER BLASTDAMPER CONTROLDAMPER FIREDAMPER FIRESMOKEDAMPER FUMEHOODEXHAUST GRAVITYDAMPER GRAVITYRELIEFDAMPER RELIEFDAMPER SMOKEDAMPER |
+| `:discrete_accessory` | IfcDiscreteAccessory | part | ANCHORPLATE BRACKET SHOE |
+| `:distribution_chamber_element` | IfcDistributionChamberElement | both | FORMEDDUCT INSPECTIONCHAMBER INSPECTIONPIT MANHOLE METERCHAMBER SUMP TRENCH VALVECHAMBER |
+| `:door` | IfcDoor | aggregate | SINGLE_SWING_LEFT SINGLE_SWING_RIGHT DOUBLE_DOOR_SINGLE_SWING DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_LEFT DOUBLE_DOOR_SINGLE_SWING_OPPOSITE_RIGHT DOUBLE_SWING_LEFT DOUBLE_SWING_RIGHT DOUBLE_DOOR_DOUBLE_SWING SLIDING_TO_LEFT SLIDING_TO_RIGHT DOUBLE_DOOR_SLIDING FOLDING_TO_LEFT FOLDING_TO_RIGHT DOUBLE_DOOR_FOLDING REVOLVING ROLLINGUP SWING_FIXED_LEFT SWING_FIXED_RIGHT |
+| `:duct_fitting` | IfcDuctFitting | both | BEND CONNECTOR ENTRY EXIT JUNCTION OBSTRUCTION TRANSITION |
+| `:duct_segment` | IfcDuctSegment | both | RIGIDSEGMENT FLEXIBLESEGMENT |
+| `:duct_silencer` | IfcDuctSilencer | both | FLATOVAL RECTANGULAR ROUND |
+| `:electric_appliance` | IfcElectricAppliance | both | DISHWASHER ELECTRICCOOKER FREESTANDINGELECTRICHEATER FREESTANDINGFAN FREESTANDINGWATERHEATER FREESTANDINGWATERCOOLER FREEZER FRIDGE_FREEZER HANDDRYER KITCHENMACHINE MICROWAVE PHOTOCOPIER REFRIGERATOR TUMBLEDRYER VENDINGMACHINE WASHINGMACHINE |
+| `:electric_distribution_board` | IfcElectricDistributionBoard | both | CONSUMERUNIT DISTRIBUTIONBOARD MOTORCONTROLCENTRE SWITCHBOARD |
+| `:electric_flow_storage_device` | IfcElectricFlowStorageDevice | both | BATTERY CAPACITORBANK HARMONICFILTER INDUCTORBANK UPS |
+| `:electric_generator` | IfcElectricGenerator | both | CHP ENGINEGENERATOR STANDALONE |
+| `:electric_motor` | IfcElectricMotor | both | DC INDUCTION POLYPHASE RELUCTANCESYNCHRONOUS SYNCHRONOUS |
+| `:electric_time_control` | IfcElectricTimeControl | both | TIMECLOCK TIMEDELAY RELAY |
+| `:engine` | IfcEngine | both | EXTERNALCOMBUSTION INTERNALCOMBUSTION |
+| `:evaporative_cooler` | IfcEvaporativeCooler | both | DIRECTEVAPORATIVERANDOMMEDIAAIRCOOLER DIRECTEVAPORATIVERIGIDMEDIAAIRCOOLER DIRECTEVAPORATIVESLINGERSPACKAGEDAIRCOOLER DIRECTEVAPORATIVEPACKAGEDROTARYAIRCOOLER DIRECTEVAPORATIVEAIRWASHER INDIRECTEVAPORATIVEPACKAGEAIRCOOLER INDIRECTEVAPORATIVEWETCOIL INDIRECTEVAPORATIVECOOLINGTOWERORCOILCOOLER INDIRECTDIRECTCOMBINATION |
+| `:evaporator` | IfcEvaporator | both | DIRECTEXPANSION DIRECTEXPANSIONSHELLANDTUBE DIRECTEXPANSIONTUBEINTUBE DIRECTEXPANSIONBRAZEDPLATE FLOODEDSHELLANDTUBE SHELLANDCOIL |
+| `:fan` | IfcFan | both | CENTRIFUGALFORWARDCURVED CENTRIFUGALRADIAL CENTRIFUGALBACKWARDINCLINEDCURVED CENTRIFUGALAIRFOIL TUBEAXIAL VANEAXIAL PROPELLORAXIAL |
+| `:fastener` | IfcMechanicalFastener | part | ANCHORBOLT BOLT DOWEL NAIL NAILPLATE RIVET SCREW SHEARCONNECTOR STAPLE STUDSHEARCONNECTOR |
+| `:filter` | IfcFilter | both | AIRPARTICLEFILTER COMPRESSEDAIRFILTER ODORFILTER OILFILTER STRAINER WATERFILTER |
+| `:fire_suppression_terminal` | IfcFireSuppressionTerminal | both | BREECHINGINLET FIREHYDRANT HOSEREEL SPRINKLER SPRINKLERDEFLECTOR |
+| `:flow_instrument` | IfcFlowInstrument | both | PRESSUREGAUGE THERMOMETER AMMETER FREQUENCYMETER POWERFACTORMETER PHASEANGLEMETER VOLTMETER_PEAK VOLTMETER_RMS |
+| `:flow_meter` | IfcFlowMeter | both | ENERGYMETER GASMETER OILMETER WATERMETER |
+| `:footing` | IfcFooting | part | CAISSON_FOUNDATION FOOTING_BEAM PAD_FOOTING PILE_CAP STRIP_FOOTING |
+| `:furniture` | IfcFurniture | both | CHAIR TABLE DESK BED FILECABINET SHELF SOFA |
+| `:geographic_element` | IfcGeographicElement | part | TERRAIN |
+| `:heat_exchanger` | IfcHeatExchanger | both | PLATE SHELLANDTUBE |
+| `:humidifier` | IfcHumidifier | both | STEAMINJECTION ADIABATICAIRWASHER ADIABATICPAN ADIABATICWETTEDELEMENT ADIABATICATOMIZING ADIABATICULTRASONIC ADIABATICRIGIDMEDIA ADIABATICCOMPRESSEDAIRNOZZLE ASSISTEDELECTRIC ASSISTEDNATURALGAS ASSISTEDPROPANE ASSISTEDBUTANE ASSISTEDSTEAM |
+| `:interceptor` | IfcInterceptor | both | CYCLONIC GREASE OIL PETROL |
+| `:junction_box` | IfcJunctionBox | both | DATA POWER |
+| `:lamp` | IfcLamp | both | COMPACTFLUORESCENT FLUORESCENT HALOGEN HIGHPRESSUREMERCURY HIGHPRESSURESODIUM LED METALHALIDE OLED TUNGSTENFILAMENT |
+| `:light_fixture` | IfcLightFixture | both | POINTSOURCE DIRECTIONSOURCE SECURITYLIGHTING |
+| `:medical_device` | IfcMedicalDevice | both | AIRSTATION FEEDAIRUNIT OXYGENGENERATOR OXYGENPLANT VACUUMSTATION |
+| `:member` | IfcMember | part | BRACE CHORD COLLAR MEMBER MULLION PLATE POST PURLIN RAFTER STRINGER STRUT STUD |
+| `:motor_connection` | IfcMotorConnection | both | BELTDRIVE COUPLING DIRECTDRIVE |
+| `:outlet` | IfcOutlet | both | AUDIOVISUALOUTLET COMMUNICATIONSOUTLET POWEROUTLET DATAOUTLET TELEPHONEOUTLET |
+| `:pile` | IfcPile | part | BORED DRIVEN JETGROUTING COHESION FRICTION SUPPORT |
+| `:pipe_fitting` | IfcPipeFitting | both | BEND CONNECTOR ENTRY EXIT JUNCTION OBSTRUCTION TRANSITION |
+| `:pipe_segment` | IfcPipeSegment | both | CULVERT FLEXIBLESEGMENT RIGIDSEGMENT GUTTER SPOOL |
+| `:plate` | IfcPlate | part | CURTAIN_PANEL SHEET |
+| `:protective_device` | IfcProtectiveDevice | both | CIRCUITBREAKER EARTHLEAKAGECIRCUITBREAKER EARTHINGSWITCH FUSEDISCONNECTOR RESIDUALCURRENTCIRCUITBREAKER RESIDUALCURRENTSWITCH VARISTOR |
+| `:protective_device_tripping_unit` | IfcProtectiveDeviceTrippingUnit | both | ELECTRONIC ELECTROMAGNETIC RESIDUALCURRENT THERMAL |
+| `:pump` | IfcPump | both | CIRCULATOR ENDSUCTION SPLITCASE SUBMERSIBLEPUMP SUMPPUMP VERTICALINLINE VERTICALTURBINE |
+| `:railing` | IfcRailing | both | HANDRAIL GUARDRAIL BALUSTRADE |
+| `:ramp` | IfcRamp | both | STRAIGHT_RUN_RAMP TWO_STRAIGHT_RUN_RAMP QUARTER_TURN_RAMP TWO_QUARTER_TURN_RAMP HALF_TURN_RAMP SPIRAL_RAMP |
+| `:ramp_flight` | IfcRampFlight | part | STRAIGHT SPIRAL |
+| `:reinforcing_bar` | IfcReinforcingBar | part | ANCHORING EDGE LIGATURE MAIN PUNCHING RING SHEAR STUD |
+| `:reinforcing_mesh` | IfcReinforcingMesh | part |  |
+| `:roof` | IfcRoof | aggregate | FLAT_ROOF SHED_ROOF GABLE_ROOF HIP_ROOF HIPPED_GABLE_ROOF GAMBREL_ROOF MANSARD_ROOF BARREL_ROOF RAINBOW_ROOF BUTTERFLY_ROOF PAVILION_ROOF DOME_ROOF FREEFORM |
+| `:sanitary_terminal` | IfcSanitaryTerminal | both | BATH BIDET CISTERN SHOWER SINK SANITARYFOUNTAIN TOILETPAN URINAL WASHHANDBASIN WCSEAT |
+| `:sensor` | IfcSensor | both | COSENSOR CO2SENSOR CONDUCTANCESENSOR CONTACTSENSOR FIRESENSOR FLOWSENSOR FROSTSENSOR GASSENSOR HEATSENSOR HUMIDITYSENSOR IDENTIFIERSENSOR IONCONCENTRATIONSENSOR LEVELSENSOR LIGHTSENSOR MOISTURESENSOR MOVEMENTSENSOR PHSENSOR PRESSURESENSOR RADIATIONSENSOR RADIOACTIVITYSENSOR SMOKESENSOR SOUNDSENSOR TEMPERATURESENSOR WINDSENSOR |
+| `:shading_device` | IfcShadingDevice | both | JALOUSIE SHUTTER AWNING |
+| `:slab` | IfcSlab | part | FLOOR ROOF LANDING BASESLAB |
+| `:solar_device` | IfcSolarDevice | both | SOLARCOLLECTOR SOLARPANEL |
+| `:space_heater` | IfcSpaceHeater | both | CONVECTOR RADIATOR |
+| `:stack_terminal` | IfcStackTerminal | both | BIRDCAGE COWL RAINWATERHOPPER |
+| `:stair` | IfcStair | aggregate | STRAIGHT_RUN_STAIR TWO_STRAIGHT_RUN_STAIR QUARTER_WINDING_STAIR QUARTER_TURN_STAIR HALF_WINDING_STAIR HALF_TURN_STAIR TWO_QUARTER_WINDING_STAIR TWO_QUARTER_TURN_STAIR THREE_QUARTER_WINDING_STAIR THREE_QUARTER_TURN_STAIR SPIRAL_STAIR DOUBLE_RETURN_STAIR CURVED_RUN_STAIR TWO_CURVED_RUN_STAIR |
+| `:stair_flight` | IfcStairFlight | part | STRAIGHT WINDER SPIRAL CURVED FREEFORM |
+| `:switching_device` | IfcSwitchingDevice | both | CONTACTOR DIMMERSWITCH EMERGENCYSTOP KEYPAD MOMENTARYSWITCH SELECTORSWITCH STARTER SWITCHDISCONNECTOR TOGGLESWITCH |
+| `:system_furniture_element` | IfcSystemFurnitureElement | both | PANEL WORKSURFACE |
+| `:tank` | IfcTank | both | BASIN BREAKPRESSURE EXPANSION FEEDANDEXPANSION PRESSUREVESSEL STORAGE VESSEL |
+| `:tendon` | IfcTendon | part | BAR COATED STRAND WIRE |
+| `:tendon_anchor` | IfcTendonAnchor | part | COUPLER FIXED_END TENSIONING_END |
+| `:transformer` | IfcTransformer | both | CURRENT FREQUENCY INVERTER RECTIFIER VOLTAGE |
+| `:transport_element` | IfcTransportElement | both | ELEVATOR ESCALATOR MOVINGWALKWAY CRANEWAY LIFTINGGEAR |
+| `:tube_bundle` | IfcTubeBundle | both | FINNED |
+| `:unitary_control_element` | IfcUnitaryControlElement | both | ALARMPANEL CONTROLPANEL GASDETECTIONPANEL INDICATORPANEL MIMICPANEL HUMIDISTAT THERMOSTAT WEATHERSTATION |
+| `:unitary_equipment` | IfcUnitaryEquipment | both | AIRHANDLER AIRCONDITIONINGUNIT DEHUMIDIFIER SPLITSYSTEM ROOFTOPUNIT |
+| `:valve` | IfcValve | both | AIRRELEASE ANTIVACUUM CHANGEOVER CHECK COMMISSIONING DIVERTING DRAWOFFCOCK DOUBLECHECK DOUBLEREGULATING FAUCET FLUSHING GASCOCK GASTAP ISOLATING MIXING PRESSUREREDUCING PRESSURERELIEF REGULATING SAFETYCUTOFF STEAMTRAP STOPCOCK |
+| `:vibration_isolator` | IfcVibrationIsolator | part | COMPRESSION SPRING |
+| `:waste_terminal` | IfcWasteTerminal | both | FLOORTRAP FLOORWASTE GULLYSUMP GULLYTRAP ROOFDRAIN WASTEDISPOSALUNIT WASTETRAP |
+| `:window` | IfcWindow | aggregate | SINGLE_PANEL DOUBLE_PANEL_VERTICAL DOUBLE_PANEL_HORIZONTAL TRIPLE_PANEL_VERTICAL TRIPLE_PANEL_BOTTOM TRIPLE_PANEL_TOP TRIPLE_PANEL_LEFT TRIPLE_PANEL_RIGHT TRIPLE_PANEL_HORIZONTAL |

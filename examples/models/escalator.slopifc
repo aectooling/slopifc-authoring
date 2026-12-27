@@ -1,4 +1,5 @@
 # Escalators. Six machines from Jesse Reno's Coney Island incline to Piano and Rogers's Pompidou tube.
+import "std:layout" as layout
 rise = 1.5m
 pitch = 30deg
 width = 1m
@@ -15,8 +16,7 @@ glass = material("Glass", appearance: rgb(155, 191, 205, opacity: 0.28))
 rubber = material("Rubber", appearance: rgb(42, 41, 38))
 lime = material("Plaster", appearance: rgb(236, 231, 219))
 stone = material("Concrete", appearance: rgb(172, 170, 163))
-bar = (a, b, size, finish) -> part(kind: :member, role: :brace, material: finish,
-  body: sweep(rectangle(size, size), line(a, b), x: :y))
+bar = (a, b, size, finish) -> layout.member(a, b, rectangle(size, size), finish, role: :brace, x: :y)
 both = (y, f) -> assemble(near: f(-y), far: f(y))
 plate = (w, d, t, finish) -> part(kind: :plate, role: :sheet, material: finish, body: box(w, d, t))
 landing = (x, z, w) -> assemble(
@@ -29,7 +29,7 @@ landing = (x, z, w) -> assemble(
 section = (run, climb, finish, steps) -> do
   bays = ceil_count(run / 680mm)
   truss = y -> do
-    point = (i, z) -> (i * run / bays, y, i * climb / bays + z)
+    point = (i, z) -> (0m, y, z) + (run, 0m, climb) * (i / bays)
     chord = z -> bar(point(0, z), point(bays, z), 85mm, iron)
     assemble(top: chord(810mm), bottom: chord(90mm),
       web: repeat(bays, i -> assemble(
@@ -82,7 +82,7 @@ machine = (run, climb, level_run, finish, side, steps, cut: false) -> do
     slope: section(run, climb, finish, steps), top: section(apron, 0m, steel, false) |> move(run, 0m, climb),
     guards: if(cut, rail(width / 2 + 100mm), both(width / 2 + 100mm, rail)), drive: wheel(end_x + 480mm, climb), return: wheel(-level_run - 480mm, 0m),
     entry: landing(-apron - 350mm, z, width), exit: landing(run + apron, z + climb, width))
-    |> aggregate(:assembly, role: if(steps, :escalator, :moving_walk))
+    |> aggregate(:transport_element, role: if(steps, :escalator, :moving_walkway))
 end
 
 # The earlier ride is a slatted incline on timber trestles.
@@ -91,27 +91,23 @@ reno = assemble(slats: repeat(62, i -> plate(length / 62 - 3mm, 560mm, 65mm, map
     |> move(i * length / 62, -280mm, 635mm + i * 2.134m / 62)),
   bents: both(330mm, y -> assemble(
     posts: repeat(8, i -> part(kind: :column, role: :column, material: maple,
-      body: box(80mm, 80mm, 600mm + 2.134m * i / 7)) |> move(i * length / 7 - 40mm, y - 40mm)),
+      body: box(80mm, 80mm, 600mm + 2.134m * i / 7, centred: true)) |> move(i * length / 7, y)),
     beam: bar((0m, y, 630mm), (length, y, 2.764m), 100mm, teak),
     stanchions: repeat(5, i -> bar((length * i / 4, y, 630mm + 2.134m * i / 4),
       (length * i / 4, y, 1.6m + 2.134m * i / 4), 40mm, iron)),
     rail: bar((0m, y, 1.6m), (length, y, 3.734m), 65mm, iron),
     sides: if(y < 0m, {}, part(kind: :railing, role: :guardrail, material: teak, body: panel([
       (0m, y, 660mm), (length, y, 2.794m), (length, y, 3.734m), (0m, y, 1.6m)], 40mm))))),
-  axle: part(kind: :member, role: :shaft, material: iron,
-    body: sweep(circle(80mm), line((length, -370mm, 2.45m), (length, 370mm, 2.45m)))),
-  wheel: part(kind: :member, role: :drive, material: iron,
-    body: sweep(circle(500mm), line((length, -270mm, 2.45m), (length, 270mm, 2.45m)))))
+  axle: layout.member((length, -370mm, 2.45m), (length, 370mm, 2.45m), circle(80mm), iron, role: :shaft),
+  wheel: layout.member((length, -270mm, 2.45m), (length, 270mm, 2.45m), circle(500mm), iron, role: :drive))
 
 run = rise / tan(pitch)
-axis = (cos(pitch), 0, sin(pitch))
 sleeve = (d, t, span, finish) -> part(kind: :covering, role: :cladding, material: finish,
-  body: extrude(chs(d, wall: t), span)) |> place(frame((0m, 0m, 2.01m), z: axis, x: :y))
+  body: extrude(chs(d, wall: t), span)) |> place(frame((0m, 0m, 2.01m), z: direction((run, 0m, rise)), x: :y))
 tube_length = rise / sin(pitch)
 paris = assemble(stair: machine(run, rise, flat, steel, glass, true),
   tube: sleeve(3.2m, 20mm, tube_length, glass),
-  rings: repeat(hoops, i -> sleeve(3.3m, 50mm, 65mm, lime)
-      |> move(run * i / (hoops - 1), 0m, rise * i / (hoops - 1))))
+  rings: layout.row(sleeve(3.3m, 50mm, 65mm, lime), (0m, 0m, 0m), (run, 0m, rise), n: hoops))
 
 size = max(10m, max(walk_length + 4.5m, run + 2 * flat + 3.7m))
 show = (piece, number, col, row, span) -> assemble(

@@ -1,4 +1,5 @@
 # Opera on the bay. Seven pairs of shells and four low caps share one sphere, after Jørn Utzon.
+import "std:layout" as layout
 radius = 54m
 bay = 170m
 courses = 9
@@ -10,7 +11,6 @@ tile = material("Ivory tile", appearance: rgb(244, 241, 230))
 cast = material("Precast concrete", appearance: rgb(185, 178, 164))
 glass = material("Solar glass", appearance: rgb(98, 125, 139, opacity: 0.67))
 stone = material("Sandstone", appearance: rgb(203, 177, 149))
-polar = (r, a, z) -> (r * cos(a), r * sin(a), z)
 roof = body -> part(kind: :slab, role: :roof, material: tile, body: body)
 pane = points -> part(kind: :plate, role: :curtain_panel, material: glass, body: panel(points, 30mm))
 
@@ -44,29 +44,28 @@ shell = (bearing, span, lean, turn, first, spread) -> do
       sill = point(i, j + 1, base: true)
       head = point(i, j + 1)
       assemble(light: pane([point(i, j), head, sill] <> if(j == 0, [], [point(i, j, base: true)])),
-        bar: part(kind: :member, role: :mullion, material: cast, body: sweep(circle(160mm), line(sill, head))))
+        bar: layout.member(sill, head, circle(160mm), cast, role: :mullion))
     end)
     assemble(tiles: repeat(ribs, strip), beams: repeat(ribs + 1, rib), front: end_wall(0), back: end_wall(ribs))
   end
   assemble(left: hand(1), right: hand(-1)) |> aggregate(:roof, role: :freeform)
-    |> place(polar(bay, bearing, 0m), turn: bearing - 90deg)
+    |> place(layout.polar(bay, bearing, 0m), turn: bearing - 90deg)
 end
 
 # Smaller fans lie flat between the shells, with a level eave.
 cap = (bearing, height, angle) -> do
-  point = (i, j) -> polar(radius * sin(j * angle / 4), i * 10deg, height - radius * (1 - cos(j * angle / 4)))
+  point = (i, j) -> layout.polar(radius * sin(j * angle / 4), i * 10deg, height - radius * (1 - cos(j * angle / 4)))
   wedge = assemble(
     crown: roof(panel([point(0, 0), point(0, 1), point(1, 1)], 90mm)),
     rings: repeat(3, j -> roof(panel([point(0, j + 1), point(0, j + 2), point(1, j + 2), point(1, j + 1)], 90mm))),
-    wall: pane([polar(radius * sin(angle), 0deg, 0m), polar(radius * sin(angle), 10deg, 0m), point(1, 4), point(0, 4)]))
-  repeat(36, i -> wedge |> place(turn: i * 10deg)) |> place(polar(bay + 2m, bearing, 0m))
+    wall: pane([layout.polar(radius * sin(angle), 0deg, 0m), layout.polar(radius * sin(angle), 10deg, 0m), point(1, 4), point(0, 4)]))
+  layout.around(wedge, 36) |> place(layout.polar(bay + 2m, bearing, 0m))
 end
 
 # Concentric treads descend to the quay.
-shore = (r, z) -> (0 .. 68) |> map(i -> polar(r, 130deg + 2deg * i, z))
 band = (inner, outer, depth) -> do
-  back = (0 .. 68) |> map(i -> polar(inner, 266deg - 2deg * i, -depth))
-  panel(shore(outer, -depth) <> back, depth)
+  arc = (r, step) -> (-34 .. 34) |> map(i -> layout.polar(r, 198deg + i * step, -depth))
+  panel(arc(outer, 2deg) <> arc(inner, -2deg), depth)
 end
 lip = bay - 37m
 tread = i -> band(lip - i * 1.1m, lip - (i - 1) * 1.1m, terrace * (1 - i / (steps + 1)))

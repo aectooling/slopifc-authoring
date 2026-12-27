@@ -21,6 +21,8 @@ pub const Kind = enum {
     boolean,
     symbol,
     conditional,
+    index,
+    member,
     name,
     tuple,
     list,
@@ -187,7 +189,11 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             try regions.append(a, nesting);
             nesting = 0;
         } else if (t.is("end")) {
-            nesting = regions.pop() orelse return diagnostic.fail(t, "Unexpected end");
+            const rest = std.mem.trimStart(u8, src[i..], " \t");
+            if (nesting != 0 or (rest.len != 0 and (rest[0] == ':' or rest[0] == '=')) or
+                (tokens.items.len > 0 and tokens.items[tokens.items.len - 1].is(".")))
+                return diagnostic.fail(t, "'end' is reserved for closing a do block. Choose another name.");
+            nesting = regions.pop() orelse return diagnostic.fail(t, "Unexpected 'end', reserved for closing a do block");
         } else if (t.is("(") or t.is("[") or t.is("{")) {
             nesting += 1;
         } else if (t.is(")") or t.is("]") or t.is("}")) {
@@ -340,6 +346,17 @@ const Parser = struct {
         defer p.depth -= 1;
         if (minimum == 1 and p.startsFunction()) return p.function();
         var left = try p.prefix(minimum);
+        while (true) {
+            const t = p.current();
+            if (p.accept("[")) {
+                const index = try p.expression(1);
+                try p.expect("]");
+                left = try p.node(t, .index, "", &.{ left, index });
+            } else if (p.accept(".")) {
+                const field = p.current();
+                left = try p.node(field, .member, try p.id(), &.{left});
+            } else break;
+        }
         var previous: u8 = 10;
         while (p.current().precedence() >= minimum) {
             const t = p.current();
@@ -514,9 +531,9 @@ test "diagnostics and parser limits" {
     var chain: [201]u8 = undefined;
     for (&chain, 0..) |*c, i| c.* = if (i % 2 == 0) '1' else '+';
     for ([_]Text{
-        "1e3",     "2ft",           "x\rx",    "{}",           "f(x:1,2)",            "1 |> f",      "1 |> f() + 2",
-        "a.b.c.d", "x < y < z",     "1..2..3", "(a,a) -> a",   "f(,)",                "(1,)",        "()",
-        "x = 1",   "x -> do x end", "[:do]",   "f(\"key\":1)", "{a:1,\"\\u0061\":2}", "\"\\udfff\"", &nested,
+        "1e3",    "2ft",           "x\rx",    "{}",           "f(x:1,2)",            "1 |> f",      "1 |> f() + 2",
+        "a.b.c.", "x < y < z",     "1..2..3", "(a,a) -> a",   "f(,)",                "(1,)",        "()",
+        "x = 1",  "x -> do x end", "[:do]",   "f(\"key\":1)", "{a:1,\"\\u0061\":2}", "\"\\udfff\"", &nested,
         &chain,
     }, 0..) |src, idx| {
         try std.testing.expectError(error.Syntax, parse(arena.allocator(), src, idx == 3, &diag));

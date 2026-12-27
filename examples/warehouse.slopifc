@@ -21,7 +21,7 @@ ground = level("Ground", 0m)
 length = bays * bay
 width = spans * span
 run = span / 2
-grade = tan(pitch)
+grade = if(pitch < 0deg, fail("Column cap: a negative pitch puts the rafter below its seat. Use pitch >= 0deg."), tan(pitch))
 rise = run * grade
 bottom = eaves - 225mm / cos(pitch)
 under = eaves + 425mm / cos(pitch)

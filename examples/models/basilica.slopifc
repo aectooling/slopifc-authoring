@@ -1,0 +1,141 @@
+# Sagrada Família. Stone trees branch into pierced vaults under eighteen towers, after Antoni Gaudí.
+bays = 5
+bay = 7.5m
+vault = 45m
+fork = 16m
+spire = 172.5m
+rays = 16
+
+stone = material("Montjuïc sandstone", appearance: rgb(194, 164, 131))
+pale = material("Limestone", appearance: rgb(228, 211, 181))
+granite = material("Granite", appearance: rgb(158, 146, 136))
+gold = material("Amber glass", appearance: rgb(226, 163, 62))
+blue = material("Bottle glass", appearance: rgb(64, 122, 128))
+oak = material("Oak", appearance: rgb(141, 89, 51))
+length = bays * bay
+front = -15m - length
+half = bay / 2
+polar = (a, r, z) -> (r * cos(a), r * sin(a), z)
+pair = piece -> assemble(a: piece, b: piece |> place(turn: 180deg))
+block = (kind, finish, w, d, h) -> part(kind: kind, material: finish, body: extrude(rectangle(w, d), h))
+post = (r, h, finish) -> part(kind: :column, role: :column, material: finish, body: extrude(circle(2 * r), h))
+arm = (a, b, d) -> part(kind: :member, role: :strut, material: pale, body: sweep(circle(d), line(a, b)))
+
+# A fluted trunk forks once at the knot and again under the vault.
+tree = (height, radius) -> do
+  knot = height * (fork / vault)
+  shoulder = height * 0.73
+  flute = ring((0 .. 15) |> map(i -> do
+    r = radius * if(mod(i, 2) == 0, 1, 0.86)
+    (r * cos(i * 22.5deg), r * sin(i * 22.5deg))
+  end))
+  joint = (1.6m, 0m, shoulder)
+  branch = side -> arm(joint, (3.75m, side * half, height - 4m), 560mm)
+  assemble(
+    foot: post(radius * 1.3, 700mm, granite),
+    trunk: part(kind: :column, role: :column, material: granite,
+      body: extrude(profile(flute), knot - 1.4m)) |> move(0m, 0m, 700mm),
+    boss: part(kind: :plate, role: :sheet, material: gold,
+      body: sweep(circle(radius * 1.28), line((-radius, 0m, knot), (-radius * 1.48, 0m, knot)))),
+    knot: post(radius * 1.38, 1.5m, pale) |> move(0m, 0m, knot - 700mm),
+    boughs: if(height == vault, assemble(
+      centre: assemble(stem: arm((0m, 0m, knot), joint, 950mm), left: branch(-1), right: branch(1)) |> place(turn: 180deg),
+      aisle: arm((0m, 0m, knot), (2.8m, half, vault * 2 / 3 - 4m), 780mm)),
+      pair(assemble(stem: arm((0m, 0m, knot), joint, 950mm), left: branch(-1), right: branch(1)))))
+end
+
+# The outer points trace a square. Alternating folds rise to a circular light.
+cup = height -> do
+  edge = i -> do
+    a = i * 360deg / rays
+    scale = max(abs(cos(a)), abs(sin(a)))
+    (3.75m * cos(a) / scale, half * sin(a) / scale, height - 4m)
+  end
+  eye = i -> polar(i * 360deg / rays, 850mm, height)
+  lower = i -> panel([edge(i), edge(i + 1), eye(i + 1)], 200mm, edges: :plumb)
+  upper = i -> panel([edge(i), eye(i + 1), eye(i)], 200mm, edges: :plumb)
+  faces = f -> (0 .. rays - 1) |> map(f)
+  assemble(
+    ceiling: part(kind: :slab, role: :roof, material: pale, body: faces(lower) <> faces(upper)),
+    lamp: part(kind: :plate, role: :sheet, material: gold, body: extrude(circle(1.7m), 120mm))
+      |> move(0m, 0m, height),
+    ribs: repeat(rays, i -> arm(edge(i), eye(i), 180mm)))
+end
+aisle = vault * 2 / 3
+light = (h, finish) -> assemble(
+  panel: block(:plate, finish, 200mm, bay, h),
+  bars: repeat(5, i -> block(:member, stone, 600mm, 320mm, h) |> move(0m, (i - 2) * bay / 5)))
+pew = part(kind: :furniture, role: :chair, material: oak, body: [
+  box(5.6m, 450mm, 100mm) |> move(1.4m, 0m, 420mm), box(5.6m, 90mm, 950mm) |> move(1.4m, -90mm)])
+row = pair(assemble(
+  main: cup(vault) |> move(3.75m, 0m),
+  inner: cup(aisle) |> move(11.25m, 0m), outer: cup(aisle) |> move(18.75m, 0m),
+  glass: light(aisle - 4m, blue) |> move(22.5m, 0m),
+  high: light(vault - aisle, gold) |> move(7.5m, 0m, aisle - 4m),
+  seats: repeat(6, i -> pew |> move(0m, (i - 2.5) * bay / 6))))
+trees = pair(assemble(main: tree(vault, 700mm) |> move(7.5m, 0m), side: tree(aisle, 530mm) |> move(15m, 0m)))
+nave = assemble(
+  bays: repeat(bays, i -> row |> move(0m, front + (i + 0.5) * bay)),
+  forest: repeat(bays, i -> trees |> move(0m, front + (i + 0.5) * bay)),
+  inlay: repeat(3 * bays, i -> block(:covering, stone, 1.4m, 1.4m, 10mm)
+      |> place((0m, front + (i + 0.5) * bay / 3, 0m), turn: 45deg)),
+  paving: block(:slab, pale, 45m, length, 350mm) |> move(0m, front + length / 2, -350mm),
+  gable: block(:plate, pale, 15m, 500mm, vault - aisle) |> move(0m, front - 250mm, aisle - 4m),
+  doors: block(:plate, stone, 45m, 500mm, aisle - 4m) |> move(0m, front - 250mm))
+
+# Taper each open belfry in courses, with a stone ring at every change of slope.
+tower = (radius, h, n) -> do
+  z = i -> h * i / n
+  size = i -> radius * (1 - 0.74 * (i / n) * (i / n))
+  tier = i -> do
+    r = size(i)
+    point = k -> (size(k), 0m, z(k))
+    rib = arm(point(i), point(i + 1), 0.22 * r)
+    assemble(
+      shell: part(kind: :covering, role: :cladding, material: stone,
+        body: extrude(chs(1.86 * size(i + 1), wall: 0.2 * size(i + 1)), h / n * 0.78)) |> move(0m, 0m, z(i)),
+      ring: part(kind: :beam, role: :beam, material: stone,
+        body: extrude(chs(2.24 * r, wall: 0.24 * r), 550mm)) |> move(0m, 0m, z(i)),
+      piers: repeat(12, j -> rib |> place(turn: j * 30deg)))
+  end
+  assemble(tiers: repeat(n, tier), tip: post(radius * 0.36, 2m, gold) |> move(0m, 0m, h))
+end
+bells = (offset, h) -> pair(assemble(
+  base: block(:column, stone, 7m, offset + 3.5m, 9m) |> move(0m, (offset + 3.5m) / 2, 16m),
+  feet: repeat(3, i -> post(1.6m, 16m, stone) |> move(0m, 2m + i * offset / 2)),
+  porch: repeat(2, i -> pair(arm((0m, 0m, 16m), (0m, offset / 4, 7m), 1.35m))
+      |> move(0m, 2m + (i + 0.5) * offset / 2)),
+  middle: tower(3.1m, h, 15) |> move(0m, 7.6m, 25m),
+  outside: tower(3.1m, h - 8m, 14) |> move(0m, offset, 25m)))
+crossing = assemble(
+  paving: block(:slab, pale, 61m, 30m, 350mm) |> move(0m, 0m, -350mm),
+  trunks: repeat(4, i -> assemble(
+    shaft: post(1m, 20m, granite), arms: repeat(4, j -> arm((0m, 0m, 20m), polar(j * 90deg, 4m, vault - 4m), 1m)))
+      |> place(polar(45deg + i * 90deg, 15.91m, 0m))),
+  fan: repeat(24, i -> arm(polar(i * 15deg, 11m, vault - 4m), (0m, 0m, vault - 7m), 450mm)),
+  sun: post(2m, 3m, gold) |> move(0m, 0m, vault - 7m),
+  roof: block(:slab, stone, 61m, 30m, 4m) |> move(0m, 0m, vault - 4m),
+  sides: pair(assemble(west: block(:plate, stone, 8m, 30m, vault - 4m) |> move(26.5m, 0m),
+    gable: block(:plate, stone, 7.5m, 500mm, vault - 4m) |> move(18.75m, 14.75m),
+    back: block(:plate, stone, 7.5m, 500mm, vault - 4m) |> move(18.75m, -14.75m))),
+  lintel: pair(block(:plate, stone, 7.5m, 500mm, vault - aisle) |> move(11.25m, 0m, aisle - 4m))
+    |> move(0m, -14.75m),
+  evangelists: repeat(4, i -> tower(4.5m, 116m - vault, 12) |> place(polar(45deg + i * 90deg, 15.91m, vault))),
+  drum: post(9.3m, 60m - vault, stone) |> move(0m, 0m, vault),
+  lantern: tower(9m, spire - 79.5m, 15) |> move(0m, 0m, 60m),
+  cross: post(1.6m, 19.5m, pale) |> move(0m, 0m, spire - 19.5m),
+  arms: block(:beam, pale, 13m, 3m, 3m) |> move(0m, 0m, spire - 8m))
+apse = assemble(
+  floor: block(:slab, pale, 30m, 27m, 350mm) |> move(0m, 28.5m, -350mm),
+  walls: pair(block(:plate, stone, 1m, 12m, 59m) |> move(14m, 0m)) |> move(0m, 21m),
+  screen: block(:plate, stone, 30m, 500mm, 59m - vault) |> move(0m, 15.25m, vault),
+  steps: repeat(5, i -> block(:slab, pale, 15m - i * 1m, 11m - i * 1m, 200mm) |> move(0m, 21m, i * 200mm)),
+  altar: block(:furniture, stone, 6m, 2m, 1.5m) |> move(0m, 21m, 1m),
+  windows: repeat(15, i -> block(:plate, gold, 3m, 400mm, 59m)
+      |> place(polar(i * 12deg + 6deg, 14m, 0m), turn: i * 12deg + 96deg)) |> move(0m, 27m),
+  choir: repeat(16, i -> post(670mm, 59m, stone) |> place(polar(i * 12deg, 14m, 0m))) |> move(0m, 27m),
+  canopy: block(:slab, stone, 30m, 27m, 1m) |> move(0m, 28.5m, 59m),
+  mary: tower(8.4m, 76m, 12) |> move(0m, 23m, 60m))
+assemble(nave: nave, crossing: crossing, apse: apse,
+  nativity: bells(15m, 80m) |> move(34m, 0m), passion: bells(15m, 87m) |> move(-34m, 0m),
+  glory: bells(19.2m, 92m) |> place((0m, front - 4m, 0m), turn: 90deg))

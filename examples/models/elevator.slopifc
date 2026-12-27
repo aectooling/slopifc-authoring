@@ -1,4 +1,5 @@
 # Elevators. Six lifting systems include the Dovenhof paternoster and John Portman's glass capsule in Atlanta.
+import "std:layout" as layout
 travel = 2.7m
 pit = 1.4m
 ropes = 5
@@ -17,12 +18,11 @@ glass = material("Glass", appearance: rgb(170, 202, 211, opacity: 0.34))
 base = level("Plinth", 0m)
 wall_back = (w, y, t, h, finish) -> wall((-w / 2, y), (w / 2, y), t, from: base, to: base + h, material: finish)
 both = (x, f) -> assemble(left: f(-x), right: f(x))
-block = (w, d, h, finish) -> part(kind: :plate, role: :sheet, material: finish, body: extrude(rectangle(w, d), h))
-post = (h, w, finish) -> part(kind: :column, role: :column, material: finish, body: extrude(rectangle(w, w), h))
+block = (w, d, h, finish) -> part(kind: :plate, role: :sheet, material: finish, body: box(w, d, h, centred: true))
+post = (h, w, finish) -> part(kind: :column, role: :column, material: finish, body: box(w, w, h, centred: true))
 slab_at = (w, d, z, finish) -> part(kind: :slab, role: :landing, material: finish,
-  body: extrude(rectangle(w, d), 160mm)) |> move(0m, 0m, z - 160mm)
-sheave = (d, z) -> part(kind: :member, role: :sheave, material: iron,
-  body: sweep(circle(d), line((0m, -75mm, z), (0m, 75mm, z))))
+  body: box(w, d, 160mm, centred: true)) |> move(0m, 0m, z - 160mm)
+sheave = (d, z) -> layout.member((0m, -75mm, z), (0m, 75mm, z), circle(d), iron, role: :sheave)
 line_up = (d, z, h, finish) -> part(kind: :member, role: :rod, material: finish,
   body: extrude(circle(d), h)) |> move(0m, 0m, z)
 car = (w, d, h, finish) -> assemble(
@@ -105,26 +105,25 @@ atlanta = assemble(wall: wall_back(3.05m, 1.125m, 250mm, 7.9m, stone),
   drive: drive(5.7m, 8.4m, 1), crown: cap |> move(0m, 0m, 5.1m),
   glass: part(kind: :plate, role: :curtain_panel, material: glass,
     body: extrude(chs(1.76m, wall: 25mm), 2.3m)) |> move(0m, 0m, 2.8m),
-  bowl: cap |> place(frame((0m, 0m, 2.8m), z: (0, 0, -1), x: :x)))
+  bowl: cap |> place((0m, 0m, 2.8m), turn: 180deg, about: :x))
 
 # Luxor. The girders climb, but the floor of the car stays level.
 rise = x -> 350mm + x * tan(slope)
 span = 5.7m * cos(slope)
+deck_z = rise(1.55m) + 150mm / cos(slope)
 inclined = assemble(
-  tracks: both(520mm, y -> part(kind: :beam, role: :beam, material: iron,
-    body: sweep(rectangle(180mm, 300mm), line((0m, y, rise(0m)), (span, y, rise(span))), x: :y))),
+  tracks: both(520mm, y -> layout.member((0m, y, rise(0m)), (span, y, rise(span)),
+    rectangle(180mm, 300mm), iron, kind: :beam, role: :beam, x: :y)),
   supports: repeat(2, i -> both(520mm, y -> post(rise(span * (0.36 + i * 0.4)), 140mm, steel)
       |> move(span * (0.36 + i * 0.4), y))),
   wedge: part(kind: :plate, role: :carriage, material: iron, body: panel([
-    (350mm, 600mm, rise(350mm) + 150mm / cos(slope)), (1.55m, 600mm, rise(1.55m) + 150mm / cos(slope)),
-    (350mm, 600mm, rise(1.55m) + 150mm / cos(slope))], 1.2m)),
-  framing: both(585mm, x -> both(685mm, y -> post(2.2m, 30mm, iron)
-      |> move(950mm + x, y, rise(1.55m) + 150mm / cos(slope) + 80mm))),
-  cabin: car(1.2m, 1.4m, 2.2m, glass) |> move(950mm, 0m, rise(1.55m) + 150mm / cos(slope) + 80mm)) |> move(-span / 2, 0m)
+    (350mm, 600mm, rise(350mm) + 150mm / cos(slope)), (1.55m, 600mm, deck_z), (350mm, 600mm, deck_z)], 1.2m)),
+  framing: layout.posts(post(2.2m, 30mm, iron), 1.17m, 1.37m) |> move(365mm, -685mm, deck_z + 80mm),
+  cabin: car(1.2m, 1.4m, 2.2m, glass) |> move(950mm, 0m, deck_z + 80mm)) |> move(-span / 2, 0m)
 
 show = (piece, number, x, y, w: 3.6m) -> assemble(
   base: slab_at(w, 3.4m, 0m, lime),
-  lift: piece |> aggregate(:assembly, role: :elevator) |> properties("Elements_Specimen", {Number: number}))
+  lift: piece |> aggregate(:transport_element, role: :elevator) |> properties("Elements_Specimen", {Number: number}))
   |> move(x, y)
 assemble(otis: show(safety, 2, 0m, 0m), edoux: show(hydraulic, 3, 4.2m, 0m),
   dovenhof: show(paternoster, 4, 8.4m, 0m), office: show(office, 7, 0m, 14.4m),

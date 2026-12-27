@@ -162,8 +162,8 @@ fn matches(v: Value, t: Text) bool {
     }
     return eq(@tagName(v), t);
 }
-pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs min max mod";
-pub const collection_helpers = "map merge lookup to_map repeat filter runs";
+pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs direction lerp min max mod";
+pub const collection_helpers = "map merge lookup to_map repeat filter runs scan";
 pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
@@ -176,7 +176,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
     .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
     .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
-    .{ "place", "component where? turn:? on:?", "Place at a point or frame, optionally on a level. Turn about +Z before translating." },
+    .{ "place", "component where? turn:? about:? on:?", "Place at a point or frame, optionally on a level. Turn about a direction (default +Z) before translating." },
     .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
     .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
     .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
@@ -204,7 +204,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "subtract", "solid cuts", "Take one solid or a list of solids out of a solid." },
     .{ "extrude", "section length", "Extrude a section along positive Z." },
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
-    .{ "box", "width depth height", "Fill positive X, Y and Z from the origin." },
+    .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
 };
 pub fn geometryCall(name: Text) ?Text {
     for (geometry_calls) |entry| if (eq(name, entry[0])) return entry[1];
@@ -387,6 +387,11 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         return result;
     }
     try checkGeometry(a, msg, name, args.len, kwargs);
+    if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
+        return fail(a, msg, "place: about: needs turn: with an angle", .{});
+    if (eq(name, "box")) if (get(kwargs, "centred")) |v| {
+        if (v != .boolean) return fail(a, msg, "box: centred: expects true or false", .{});
+    };
     if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
         const move = eq(name, "move");
         if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});

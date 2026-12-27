@@ -3,7 +3,7 @@
 const std = @import("std");
 
 fn embedLibraries(b: *std.Build, module: *std.Build.Module) void {
-    inline for (.{ "profiles", "windows", "fittings", "materials", "roofs", "stairs" }) |name| {
+    inline for (.{ "profiles", "windows", "fittings", "materials", "roofs", "stairs", "layout" }) |name| {
         module.addAnonymousImport("std:" ++ name, .{
             .root_source_file = b.path("lib/std/" ++ name ++ ".slopifc"),
         });

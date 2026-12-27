@@ -1,0 +1,56 @@
+# A row includes both ends. Set n for a count or spacing for a maximum interval.
+row = (piece, a, b, spacing: 1m, n: ceil_count(abs(b - a) / spacing) + 1) ->
+  repeat(n, i -> piece |> place(lerp(a, b, i / max(1, n - 1))))
+
+grid = (columns, rows, dx, dy, piece) -> repeat(columns, i ->
+    repeat(rows, j -> piece |> move(i * dx, j * dy)))
+
+polar = (radius, angle, z) -> (radius * cos(angle), radius * sin(angle), z)
+
+around = (piece, n, radius: 0m, start: 0deg) -> repeat(n, i -> do
+  a = start + i * 360deg / n
+  piece |> place(polar(radius, a, 0m), turn: a)
+end)
+
+# Stations continue across bends. At a vertex use the outgoing direction,
+# except at the last point. Keys are segment and station within that segment.
+along = (points, spacing, fn) -> do
+  n = if(count(points) < 2, fail("along needs at least two points"), count(points) - 1)
+  delta = i -> points[i + 1] - points[i]
+  lengths = (0 .. n - 1) |> map(i -> abs(delta(i)))
+  stops = scan(lengths, 0m, (s, d) -> if(d > 0m, s + d, fail("along needs distinct consecutive points")))
+  step = if(spacing > 0m, spacing, fail("along needs positive spacing"))
+  first = i -> ceil_count(max(0, stops[i] / step - 0.000000001))
+  repeat(n, i -> do
+    start = first(i)
+    limit = if(i == n - 1, floor_count(stops[n] / step + 0.000000001) + 1, first(i + 1))
+    tangent = direction(delta(i))
+    repeat(limit - start, j -> fn(points[i] + tangent * ((start + j) * step - stops[i]), tangent))
+  end)
+end
+
+# Each side owns its first corner.
+posts = (piece, width, depth, spacing: 2m) -> do
+  side = (a, b) -> do
+    n = ceil_count(abs(b - a) / spacing)
+    repeat(n, i -> piece |> place(lerp(a, b, i / n)))
+  end
+  if(width <= 0m or depth <= 0m, fail("posts needs positive width and depth"),
+    assemble(south: side((0m, 0m), (width, 0m)), east: side((width, 0m), (width, depth)),
+      north: side((width, depth), (0m, depth)), west: side((0m, depth), (0m, 0m))))
+end
+
+# Pass a list of (text key, sample) pairs in display order.
+catalogue = (samples, base, dx: 3m, dy: 9m, columns: 3) -> do
+  cols = if(columns > 0, count(columns), fail("catalogue needs at least one column"))
+  names = samples |> map((key, piece) -> key)
+  items = samples |> map((key, piece) -> piece)
+  show = i -> (names[i], assemble(base: base, sample: items[i])
+      |> move(mod(i, cols) * dx, floor_count(i / cols) * dy))
+  (1 .. count(samples)) |> map(i -> show(i - 1)) |> to_map()
+end
+
+# Use the same reference as a round sweep unless the section has a specified orientation.
+member = (a, b, section, material, role: :notdefined, kind: :member,
+  x: if(abs(direction(b - a).x) < 0.9, :x, :y)) ->
+  part(kind: kind, role: role, material: material, body: sweep(section, line(a, b), x: x))
