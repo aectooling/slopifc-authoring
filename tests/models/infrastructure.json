@@ -4,5 +4,11 @@
     ["back = 144m", "back = 165m"],
     ["height = 97m", "height = 112m"],
     ["stays = 11", "stays = 7"]
+  ],
+  "motorway": [
+    ["lanes = 2", "lanes = 3"],
+    ["bend = 18deg", "bend = 12deg"],
+    ["radius = 1200m", "radius = 900m"],
+    ["shoulder = 3.3m", "shoulder = 4.2m"]
   ]
 }
