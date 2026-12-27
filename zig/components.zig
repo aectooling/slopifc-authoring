@@ -218,7 +218,7 @@ const Writer = struct {
                 .Name = def.code orelse def.class,
                 .RepresentationMaps = .{map},
                 .ElementType = def.role.custom,
-                .PredefinedType = ifc.Value{ .enumeration = def.role.predefined },
+                .PredefinedType = if (eq(def.class, "IfcCivilElement")) ifc.Value.omitted else ifc.Value{ .enumeration = def.role.predefined },
                 .AssemblyPlace = if (eq(def.class, "IfcFurniture")) ifc.Value{ .enumeration = "NOTDEFINED" } else ifc.Value.omitted,
             });
             try w.assign(id, gid, def.material, null, null);
@@ -278,7 +278,7 @@ const Writer = struct {
             .ObjectType = p.role.custom,
             .ObjectPlacement = loc,
             .Representation = shape_id,
-            .PredefinedType = predefined,
+            .PredefinedType = if (eq(p.class, "IfcCivilElement")) .omitted else predefined,
             .OperationType = if (door) role else .omitted,
             .PartitioningType = if (window) role else .omitted,
             .UserDefinedOperationType = if (door) p.role.custom else null,

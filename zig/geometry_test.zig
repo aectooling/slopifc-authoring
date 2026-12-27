@@ -802,3 +802,27 @@ test "right-handed turns precede translation and leave anchored products upright
     try refuse(box ++ " |> place(on:ground, turn:15deg, about: :y)", "tilt");
     try refuse(box ++ " |> place(turn:15deg, about:(0,0,0))", "nonzero");
 }
+
+test "every IFC4 kind exports its occurrence and mapped type or decomposed parent" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var src = std.Io.Writer.Allocating.init(a);
+    const w = &src.writer;
+    try w.writeAll("p = part(kind: :plate, body: box(1m,1m,1m))\nassemble(");
+    for (@import("kinds.zig").table) |k| {
+        const role = std.mem.sliceTo(k.roles, ' ');
+        const word = if (role.len > 0) role else "custom";
+        if (k.accepts(false)) try w.print("item_{s}: part(kind: :{s}, role: :{s}, body: box(1m,1m,1m)),", .{ k.name, k.name, word });
+        if (k.accepts(true)) try w.print("parent_{s}: assemble(child:p) |> aggregate(:{s},role: :{s}),", .{ k.name, k.name, word });
+    }
+    try w.writeAll(")");
+    const m = try assembly.resolve(a, try evaluate(a, src.written()));
+    const model = try components.emit(a, m, "Kinds", "Kinds");
+    defer model.close();
+    for (@import("kinds.zig").table) |k| {
+        errdefer std.debug.print("{s}\n", .{k.name});
+        try std.testing.expect((try model.ofType(k.class)).len > 0);
+        if (k.accepts(false)) try std.testing.expect((try model.ofType(try std.mem.concat(a, u8, &.{ k.class, "Type" }))).len > 0);
+    }
+}
