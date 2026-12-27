@@ -53,15 +53,20 @@ height = 2.6m
 thick = 300mm
 pitch = 40deg
 
+brick = material("Brick", appearance: rgb(176, 122, 98))
+slate = material("Slate", appearance: rgb(92, 98, 104))
+
 ground = level("Ground", 0m)
 plan = rect(length, depth)
+base = rect(length + thick, depth + thick) |> move(-thick / 2, -thick / 2)
 window = windows.window(length / 3, 1.2m, panes: 3)
-roof = roofs.gable(plan, 200mm, from: ground + height, pitch: pitch, overhang: thick, material: "Slate")
+roof = roofs.gable(plan, 200mm, from: ground + height, pitch: pitch,
+  overhang: 2 * thick, material: slate)
 
 assemble(
   roof: roof,
-  floor: slab(plan, 200mm, top: ground, material: "Concrete"),
-  walls: plan |> walls(thick, from: ground, to: roof, material: "Brick")
+  floor: base |> slab(200mm, top: ground, material: "Concrete"),
+  walls: plan |> walls(thick, from: ground, to: roof, material: brick)
     |> host(south: {window: window |> at(length / 2)}))
 `;
 // The text of the libraries inside the compiler, for reading and copying.
