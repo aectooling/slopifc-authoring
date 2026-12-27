@@ -2,6 +2,7 @@
 //! Results and scratch allocations belong to the request arena.
 const std = @import("std");
 const analysis = @import("analysis.zig");
+const kinds = @import("kinds.zig");
 const catalog = @import("catalog.zig");
 const units = @import("units.zig");
 const editor = @import("editor.zig");
@@ -97,6 +98,7 @@ const Info = struct {
                 return literalType(trim(label[colon + 1 ..])) orelse "";
             }
             if ((eq(self.name, "runs") and eq(self.parameters[index], "every")) or (eq(self.name, "repeat") and eq(self.parameters[index], "n"))) return "integer";
+            if (eq(self.name, "box") and eq(self.parameters[index], "centred")) return "bool";
             if (eq(self.name, "sqrt")) return "scalar";
             return if (@import("infer.zig").dimension(self.name, self.parameters[index], index)) |dim| @tagName(dim) else "";
         }
@@ -277,6 +279,27 @@ const Query = struct {
             return json(a, list.items);
         }
         if (try self.call()) |c| {
+            if (end > 0 and self.tokens[end - 1].is(":") and (eq(c.info.name, "part") or eq(c.info.name, "aggregate"))) {
+                const param = c.info.parameters[c.active];
+                if (eq(param, "kind")) {
+                    const aggregate = eq(c.info.name, "aggregate");
+                    const colon = end >= 2 and self.tokens[end - 2].is("kind");
+                    for (kinds.table) |k| {
+                        if (!k.accepts(aggregate) or !starts(k.name, prefix)) continue;
+                        try list.append(a, .{ .label = k.name, .kind = 20, .detail = k.class, .documentation = k.roles, .insertText = if (colon) try fmt(a, ":{s}", .{k.name}) else k.name });
+                    }
+                    return json(a, list.items);
+                }
+                if (eq(param, "role")) if (c.product) |k| {
+                    var roles = std.mem.tokenizeScalar(u8, k.roles, ' ');
+                    while (roles.next()) |role| {
+                        const label = try std.ascii.allocLowerString(a, role);
+                        if (!starts(label, prefix)) continue;
+                        try list.append(a, .{ .label = label, .kind = 20, .detail = k.class, .insertText = if (end >= 2 and self.tokens[end - 2].is("role")) try fmt(a, ":{s}", .{label}) else label });
+                    }
+                    return json(a, list.items);
+                };
+            }
             if (end > 0 and self.tokens[end - 1].tag == .number and self.tokens[end - 1].end >= self.offset) {
                 const t = self.tokens[end - 1];
                 const dimension = if (c.info.measurement(c.active)) |m| m.dimension else std.meta.stringToEnum(units.Dimension, c.info.paramType(c.active)) orelse return "[]";
@@ -348,6 +371,13 @@ const Query = struct {
             if (!eq(info.kind, "value")) return null;
         } else {
             if (t.tag != .id and !t.is("if")) return null;
+            if (i > 0 and self.tokens[i - 1].is(":")) if (try self.call()) |c| {
+                if (c.product) |k| {
+                    const param = c.info.parameters[c.active];
+                    const help = if (eq(param, "kind")) try fmt(self.a, "{s}\n{s}", .{ k.class, k.roles }) else if (eq(param, "role")) try fmt(self.a, "{s} · {s}", .{ k.class, k.role(t.value) }) else return null;
+                    return try json(self.a, .{ .contents = .{ .kind = "plaintext", .value = help }, .range = editor.range(self.doc.source, t.start, t.end) });
+                }
+            };
             // A named argument can also be the spelling of a global function
             // (e.g. wall(..., material: ...)). Prefer its call-specific help.
             if (starts(std.mem.trimStart(u8, self.doc.source[t.end..], " \t"), ":")) {
@@ -387,6 +417,7 @@ const Call = struct {
     supplied: []bool,
     active: usize = 0,
     suggest_names: bool = false,
+    product: ?kinds.Kind = null,
 
     fn argument(self: *Call, raw: []const Token, complete: bool) void {
         var args = raw;
@@ -402,6 +433,8 @@ const Call = struct {
                 }
             } else return;
         }
+        if (eq(self.info.parameters[self.active], "kind") and args.len >= 2 and args[args.len - 2].is(":"))
+            self.product = kinds.find(args[args.len - 1].value, eq(self.info.name, "aggregate"));
         if (complete) self.supplied[self.active] = true;
     }
 };
@@ -641,4 +674,17 @@ test "assist: defaults retain nested expressions and named-only slots" {
     try std.testing.expect(std.mem.find(u8, names, "\"label\":\"h:\"") == null);
     const units_result = try queryAtEnd(a, "textDocument/completion", src ++ "sill: 90m");
     try std.testing.expect(std.mem.find(u8, units_result, "90mm") != null);
+}
+
+test "IFC completion separates parent classes and suggests roles from the chosen kind" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const classes = try queryAtEnd(a, "textDocument/completion", "part(kind: :san");
+    try std.testing.expect(std.mem.find(u8, classes, "sanitary_terminal") != null);
+    const roles = try queryAtEnd(a, "textDocument/completion", "p |> aggregate(:transport_element, role: :ele");
+    try std.testing.expect(std.mem.find(u8, roles, "elevator") != null);
+    const hover = try queryAtEnd(a, "textDocument/hover", "part(kind: :valve");
+    try std.testing.expect(std.mem.find(u8, hover, "IfcValve") != null);
+    try std.testing.expect(std.mem.find(u8, hover, "ISOLATING") != null);
 }

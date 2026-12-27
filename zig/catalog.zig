@@ -274,6 +274,10 @@ pub fn markdown(a: Allocator) !Text {
             }
         }
     }
+    try w.writeAll("\n## IFC4 product classes\n\nUse the symbols in the first column for \x60kind\x60. Roles ignore case and underscores. Door and window roles describe operation and partitioning. Civil elements store the role as ObjectType.\n\n| Kind | Class | Use | Roles |\n|---|---|---|---|\n");
+    for (@import("kinds.zig").table) |k| {
+        try w.print("| \x60:{s}\x60 | {s} | {s} | {s} |\n", .{ k.name, k.class, @tagName(k.form), k.roles });
+    }
     return out.toOwnedSlice();
 }
 
