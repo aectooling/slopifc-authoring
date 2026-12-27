@@ -28,5 +28,11 @@
     ["spacing = 14m", "spacing = 11m"],
     ["pitch = 1.5m", "pitch = 1.25m"],
     ["lining = 300mm", "lining = 400mm"]
+  ],
+  "dam": [
+    ["gates = 3", "gates = 4"],
+    ["height = 122m", "height = 108m"],
+    ["radius = 220m", "radius = 250m"],
+    ["lifts = 40", "lifts = 32"]
   ]
 }
