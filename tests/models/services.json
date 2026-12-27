@@ -34,5 +34,11 @@
     ["racks = 20", "racks = 24"],
     ["rows = 2", "rows = 1"],
     ["crossing = 3m", "crossing = 4.5m"]
+  ],
+  "theatre": [
+    ["theatre = 6.67m", "theatre = 7.3m"],
+    ["corridor = 3.33m", "corridor = 2.95m"],
+    ["lights = 32deg", "lights = 80deg"],
+    ["scanner = 0deg", "scanner = -30deg"]
   ]
 }
