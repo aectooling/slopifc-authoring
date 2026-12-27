@@ -82,10 +82,10 @@ exports.run = async () => {
     const library = await vscode.workspace.openTextDocument(roofs.target);
     assert.match(library.getText(), /^gable =/m);
     assert.equal(library.languageId, "slopifc");
-    await open("components/slanted");
+    await open("components/brace");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);
-    editor = await open("components/survey-frame");
+    editor = await open("components/survey");
     original = editor.document.getText();
     const frame = await next(preview);
     assert.equal(frame.instances, 11);

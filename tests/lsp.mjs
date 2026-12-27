@@ -136,7 +136,7 @@ async function projects() {
   const app='import "./data.slopifc" as d\nitem = d.make(d.base)\nlimit = item.load / 2\nlimit';
   writeFileSync(main,app); writeFileSync(data,source);
   const file=p=>document('../out/'+dir.split(/[\\/]/).at(-1)+'/'+p+'.slopifc');
-  const d=file('data'),m=file('demo'), unrelated=document('components/custom/frame.slopifc');
+  const d=file('data'),m=file('demo'), unrelated=document('components/bend.slopifc');
   const changed=()=>send('workspace/didChangeWatchedFiles',{changes:[{uri:d.uri,type:2}]});
   try{
     d.open();
@@ -288,40 +288,29 @@ async function alder() {
 }
 
 async function libraries() {
-  const frame = document('components/custom/frame.slopifc');
-  const sections = document('components/custom/sections.slopifc');
-  frame.open();
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R90'));
-  const def = await frame.at('definition', 'local.R90', 7);
-  assert.equal(normalize((Array.isArray(def) ? def[0] : def).uri), normalize(sections.uri));
-  sections.open();
-  sections.change(sections.original + '\nR91 = steel.RectTube(width: 91mm, height: 140mm, wall: 5mm)\n');
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  send('textDocument/didChange', {
-    textDocument: { uri: sections.uri, version: 1 }, contentChanges: [{ text: 'broken =' }]
-  });
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  sections.close();
-  assert.ok(!labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  frame.close();
-  const demo = document('components/materials/frame.slopifc');
-  demo.open();
-  assert.ok(labels(await demo.at('completion', 'materials.steel', 10)).includes('steel'));
-  assert.deepEqual(demo.issues(), []);
-  const catalog = document('components/materials/catalog.slopifc');
-  catalog.open();
-  catalog.change(catalog.original.replace('7850', '-1'));
-  await demo.symbols();
-  assert.ok(demo.issues().some(d => d.code === 'E_ASSEMBLY' && /density/.test(d.message)));
-  catalog.close();
-  await demo.symbols();
-  assert.deepEqual(demo.issues(), []);
-  demo.close();
-
-  const studio = document('components/envelope/building.slopifc');
-  const spec = document('components/envelope/catalog.slopifc');
+  const studio = document('components/studio.slopifc');
+  const spec = document('components/materials.slopifc');
   studio.open();
+  const completions = async () => labels(await studio.at('completion', 'spec.steel', 5));
+  assert.ok((await completions()).includes('steel'));
+  const def = await studio.at('definition', 'spec.steel', 6);
+  assert.equal(normalize((Array.isArray(def) ? def[0] : def).uri), normalize(spec.uri));
   spec.open();
+  spec.change(spec.original + '\nbronze = material("Bronze")\n');
+  assert.ok((await completions()).includes('bronze'));
+  send('textDocument/didChange', {
+    textDocument: { uri: spec.uri, version: 1 }, contentChanges: [{ text: 'broken =' }]
+  });
+  assert.ok((await completions()).includes('bronze'));
+  spec.close();
+  assert.ok(!(await completions()).includes('bronze'));
+  spec.open();
+  spec.change(spec.original.replace('7850', '-1'));
+  await studio.symbols();
+  assert.ok(spec.issues().some(d => d.code === 'E_EVAL' && /density/.test(d.message)));
+  spec.change(spec.original);
+  await studio.symbols();
+  assert.deepEqual(spec.issues(), []);
   assert.ok(labels(await spec.at('completion', 'stock.insulated_wall', 6)).includes('insulated_wall'));
   const hover = await spec.at('hover', 'young_modulus', 4);
   assert.match(JSON.stringify(hover.contents), /210GPa/);
@@ -341,7 +330,7 @@ async function libraries() {
 }
 
 async function casements() {
-  const windows = document('components/casements.slopifc');
+  const windows = document('components/windows.slopifc');
   windows.open();
   const hover = await windows.at('hover', 'glazing.Station', 9);
   assert.match(JSON.stringify(hover.contents), /Station/);
@@ -390,7 +379,7 @@ try {
   await alder();
   await libraries();
   await casements();
-  const gridDoc = document('components/survey-frame.slopifc');
+  const gridDoc = document('components/survey.slopifc');
   gridDoc.open();
   await gridDoc.symbols();
   assert.deepEqual(gridDoc.issues().filter(d => d.severity === 1), []);

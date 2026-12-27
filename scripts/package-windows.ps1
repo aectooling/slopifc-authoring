@@ -18,7 +18,7 @@ try {
     Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md' -Destination "$stage/docs"
     Copy-Item -LiteralPath 'tests/lsp.mjs' -Destination "$stage/tests"
     Copy-Item -LiteralPath 'examples/components' -Destination "$stage/examples" -Recurse
-    Copy-Item -LiteralPath 'examples/house.slopifc' -Destination "$stage/examples"
+    Copy-Item -LiteralPath 'examples/house.slopifc','examples/stairs.slopifc','examples/roofs.slopifc' -Destination "$stage/examples"
     Copy-Item -LiteralPath 'examples/scratch/alder' -Destination "$stage/examples/scratch" -Recurse
     $extension = 'editors/vscode'
     foreach ($name in @('src','scripts','syntaxes','test','integration','README.md','LICENSE','package.json','package-lock.json','tsconfig.json','language-configuration.json')) {
@@ -48,13 +48,12 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Build failed for $Source" }
         }
         Write-ExampleModel 'scratch/alder/house' 'alder' @('--project','Alder Lane, plot 1')
-        Write-ExampleModel 'components/materials/steel' 'steel'
-        Write-ExampleModel 'components/envelope/building' 'studio-release' @('--identity','studio')
-        Write-ExampleModel 'components/custom/frame' 'custom-verified'
-        Write-ExampleModel 'components/materials/frame' 'materials-verified'
-        Write-ExampleModel 'components/slanted' 'slanted'
-        Write-ExampleModel 'components/bend' 'bend'
-        Write-ExampleModel 'components/survey-frame' 'survey-frame'
+        Write-ExampleModel 'stairs' 'stairs'
+        Write-ExampleModel 'roofs' 'roofs'
+        Write-ExampleModel 'components/studio' 'studio' @('--identity','studio')
+        foreach ($example in @('brace','bend','survey','windows','bolts')) {
+            Write-ExampleModel "components/$example" $example
+        }
     } finally { Pop-Location }
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip)
     Get-FileHash -LiteralPath $zip

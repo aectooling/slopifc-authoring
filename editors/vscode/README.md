@@ -13,7 +13,7 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
 6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
-Try `examples/components/slanted.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
+Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 
 ## Libraries
 
@@ -21,7 +21,7 @@ Ctrl+click an import such as `"std:roofs"` to read that library. It is read-only
 
 ## Grids, levels and survey coordinates
 
-Open `examples/components/survey-frame.slopifc` and start preview. **Grid** draws the named axes. **Survey** shows levels as survey heights and gives the easting, northing and height in metres of the point you click. The camera and model stay fixed when the readout changes. The example uses fictional survey data.
+Open `examples/components/survey.slopifc` and start preview. **Grid** draws the named axes. **Survey** shows levels as survey heights and gives the easting, northing and height in metres of the point you click. The camera and model stay fixed when the readout changes. The example uses fictional survey data.
 
 ## Formatting
 

@@ -137,7 +137,7 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
 });
 
 test("sloped custom profile keeps its axes, colour, reusable mesh and pick identity", async () => {
-  const main = file("components/slanted");
+  const main = file("components/brace");
   const scene = decode(await worker(main));
   assert.equal(scene.parts.length, 3);
   const [front, back, rail] = scene.parts;
@@ -168,7 +168,7 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
   );
   const input = fs.readFileSync(main, "utf8");
   const edited = decode(
-    await worker(main, [{ path: main, source: input.replace("4m))", "5m))") }]),
+    await worker(main, [{ path: main, source: input.replace("height = 4m", "height = 5m") }]),
   );
   assert.equal(edited.parts[0].product.guid, front.product.guid);
   assert.ok(edited.bounds.max.z > 5);
@@ -196,7 +196,7 @@ test("quarter arc reaches both caps and stays within its fixed-reference section
 });
 
 test("native survey alignment leaves local geometry, camera bounds and product keys unchanged", async () => {
-  const path = file("components/survey-frame");
+  const path = file("components/survey");
   const src = fs.readFileSync(path, "utf8");
   const mapped = decode(await worker(path));
   const local = decode(
@@ -240,7 +240,7 @@ test("native survey alignment leaves local geometry, camera bounds and product k
 });
 
 test("storey offsets, grid-based walls and rotated plan frames resolve once", async () => {
-  const path = file("components/survey-frame");
+  const path = file("components/survey");
   const source =
     'g = grid("Wing", {A: 0m, B: 4m}, {r: 0m, s: 3m}, frame: frame((10m, 20m, 0m), z: (0,0,1), x: (0,1,0)))\nlo = level("L1", 3m)\nhi = level("L2", 6m)\nassemble(w: wall(g.at("A", "r"), g.at("B", "r"), 200mm, from: lo + 100mm, to: hi - 200mm)) |> project(grid: g)';
   const scene = decode(await worker(path, [{ path, source }]));

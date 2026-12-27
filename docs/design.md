@@ -139,13 +139,13 @@ IFC4. Nothing is written as a mesh.
 
 ## Libraries, in slopifc
 
-`std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth) · `std:stairs` (flight, straight, dog-leg, spiral, railing) · `std:windows` (window, door: an `opening` with a fill).
+`std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
 
 A parameter may have a default, written like a named argument: `window = (width, height, sill: 900mm) -> …`. Parameters with a default come last, are passed by name, and may use earlier parameters. Two bodies, as proof that the builtins are enough:
 
 ```slopifc
 # std:roofs. The underside meets `from` along the plan's south and north edges. Ridge along X.
-gable = (plan, thickness, from, pitch, overhang, material) -> do
+gable = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") -> do
   rise = plan.depth / 2 * tan(pitch)
   drop = -overhang * tan(pitch)
   mid = plan.y + plan.depth / 2
@@ -164,7 +164,8 @@ end
 
 # std:stairs. The foot of the first riser is on the origin. The flight fills +X and climbs toward +Y.
 # The last riser lands on `to`, so there are risers - 1 treads.
-straight = (risers, going, width, tread, from, to, material) -> do
+straight = (from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, material: "Oak") -> do
+  risers = ceil_count((to - from) / max_riser)
   rise = (to - from) / risers
   step = box(width, going, tread)
   treads = (1 .. risers - 1) |> map(i -> step |> move(0m, (i - 1) * going, i * rise - tread))
@@ -204,7 +205,7 @@ eaves = ground + 2.6m
 
 plan = rect(length, depth)
 inside = rect(length - thick, depth - thick) |> move(thick / 2, thick / 2)
-cover = roofs.gable(plan, 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
+cover = roofs.gable(plan, thickness: 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
 
 assemble(
   walls: plan |> walls(thick, from: ground, to: cover, material: "Brick")

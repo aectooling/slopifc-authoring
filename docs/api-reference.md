@@ -217,8 +217,81 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 
 ## std:roofs
 
-- `gable(plan, thickness, from, pitch, overhang, material)` — Specify a pitched roof with tile, dormer and chimney details.
+- `flat(plan, from, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `shed(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `gable(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Specify a pitched roof with tile, dormer and chimney details.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Slate".
+- `butterfly(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `hip(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Slate".
+- `sawtooth(plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm, material: "Zinc", light: _north_light)` — Public function from std:roofs.
+  - `teeth` — Optional, pass by name. Default is 3.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+  - `light` — Optional, pass by name. Default is _north_light.
+- `folded_plate(plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `folds` — Optional, pass by name. Default is 4.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
 
 ## std:stairs
 
-- `straight(risers, going, width, tread, from, to, material)` — Public function from std:stairs.
+- `flight(walk, risers, rise, width, going, tread: 45mm, material: _oak, role: :straight, segments: 1)` — Public function from std:stairs.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `role` — Optional, pass by name. Default is :straight.
+  - `segments` — Optional, pass by name. Default is 1.
+- `railing(feet, height: 900mm, material: _iron)` — Public function from std:stairs.
+  - `height` — Optional, pass by name. Default is 900mm.
+  - `material` — Optional, pass by name. Default is _iron.
+- `straight(from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `going` — Optional, pass by name. Default is 280mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `dogleg(from, to, width: 1m, going: 280mm, max_riser: 180mm, landing: width, well: 160mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `going` — Optional, pass by name. Default is 280mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `landing` — Optional, pass by name. Default is width.
+  - `well` — Optional, pass by name. Default is 160mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `spiral(from, to, width: 1m, step: 22.5deg, core: 90mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `step` — Optional, pass by name. Default is 22.5deg.
+  - `core` — Optional, pass by name. Default is 90mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `helix(from, to, width: 1m, step: 12deg, eye: 850mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `step` — Optional, pass by name. Default is 12deg.
+  - `eye` — Optional, pass by name. Default is 850mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.

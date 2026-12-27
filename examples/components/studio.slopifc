@@ -1,4 +1,5 @@
-import "./catalog.slopifc" as spec
+# Layered studio. A local catalogue sets the layers of the walls and floor.
+import "./materials.slopifc" as spec
 import "std:profiles" as sections
 import "std:windows" as glazing
 
@@ -13,7 +14,6 @@ studio =
     D01: glazing.door(1m, 2.1m) |> at(4m),
     W02: glazing.at_centre(glazing.W18, 6.1m, 750mm)
   })
-
 
 # The two posts flank the entrance on the inside of the south wall.
 post = sections.mullion("Studio post", sections.R80, eaves - ground, spec.steel)

@@ -8,9 +8,9 @@ Try the [local web playground](editors/web/README.md) in a browser or T3 Code Pr
 
 Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/scratch/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/scratch/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
 
-For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey-frame.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
+For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
-For smaller examples, try the [sloped L section](examples/components/slanted.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
+Explore [four stairs](examples/stairs.slopifc) or [seven roofs](examples/roofs.slopifc) by editing the parameters at the top. For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
 
 ## Native Zig compiler
 
@@ -23,7 +23,7 @@ zig build
 zig build test
 .\zig-out\bin\slopifc-authoring.exe check examples/scratch/alder/house.slopifc
 .\zig-out\bin\slopifc-authoring.exe build examples/scratch/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder
-.\zig-out\bin\slopifc-authoring.exe build examples/components/fixings.slopifc --identity detail-01 -o out/joint
+.\zig-out\bin\slopifc-authoring.exe build examples/components/bolts.slopifc --identity detail-01 -o out/joint
 ~~~
 
 Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs and placement keys, then publishes the directory. The native manifest records the namespace, hashes, and product IDs. Furniture and trees include their source marks.
@@ -31,7 +31,7 @@ Use a new directory for each build. `compile FILE` writes the resolved native pl
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
 - [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials and typed schedules
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
-- [Local libraries](examples/components/README.md) and the [layered studio](examples/components/envelope/building.slopifc) with a [material catalogue](examples/components/envelope/catalog.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
+- [Local libraries](examples/components/README.md) and the [layered studio](examples/components/studio.slopifc) with a [material catalogue](examples/components/materials.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
 
 The native build covers keyed detached dwellings, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
 
@@ -40,7 +40,7 @@ The native build covers keyed detached dwellings, joined walls, layered floors, 
 Build the standalone Zig tools with `zig build tools` and run their tests with `zig build test-tools`. The language server uses stdio. The [VS Code extension](editors/vscode/README.md) starts it automatically. Open an entry or an imported library. The server discovers importing entries inside the workspace. Use **slopifc: Select Project Entry** if several entries share a library.
 
 ~~~powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/custom/frame.slopifc
+.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
 .\zig-out\bin\slopifc.exe lint examples/components lib/std
 .\zig-out\bin\slopifc.exe reference --json
 node tests/lsp.mjs
