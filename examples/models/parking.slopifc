@@ -1,0 +1,105 @@
+# Car park. A two-lane spiral climbs the west end of a precast frame.
+import "std:layout" as layout
+import "std:stairs" as stairs
+
+decks = 5  # Above the ground floor.
+bays = 10
+bay = 7.5m
+rise = 3m
+inner = 6m
+lanes = 7.55m
+
+cast = material("Precast concrete", appearance: rgb(206, 201, 191))
+road = material("Concrete topping", appearance: rgb(152, 152, 149))
+steel = material("Steel", appearance: rgb(66, 69, 69))
+slats = material("Bronze aluminium", appearance: rgb(157, 134, 105))
+paint = material("White paint", appearance: rgb(242, 240, 226))
+length = bays * bay
+width = 33m
+top = decks * rise
+floor = i -> level("Deck " <> text(i), i * rise)
+column = (w, d, h) -> part(kind: :column, role: :column, material: cast, body: box(w, d, h, centred: true))
+
+# Each pair of triangles shares a diagonal and has the same vertical thickness.
+outer = inner + lanes
+reach = outer + 1m
+step = 7.5deg
+segments = 330deg / step
+lift = rise / segments
+strip = (r, w, t) -> do
+  point = (radius, i) -> layout.polar(radius, step * i, lift * i)
+  a = point(r, 0)
+  b = point(r + w, 0)
+  c = point(r + w, 1)
+  d = point(r, 1)
+  plate = (points, radius) -> panel(points, t * cos(atan2(lift, radius * sin(step))), edges: :plumb)
+  [plate([a, b, c], r + w), plate([a, c, d], r)]
+end
+sector = assemble(
+  slab: part(kind: :ramp_flight, role: :spiral, material: road, body: strip(inner, lanes, 260mm)) |> move(0m, 0m, -260mm),
+  edges: part(kind: :railing, role: :guardrail, material: cast,
+    body: strip(inner, 200mm, 1m) <> strip(outer - 200mm, 200mm, 1m)),
+  kerb: part(kind: :member, role: :kerb, material: cast, body: strip(inner + lanes / 2 - 150mm, 300mm, 150mm)))
+turn = repeat(segments, i -> sector |> place((0m, 0m, i * lift), turn: 15deg + i * step))
+  |> aggregate(:ramp, role: :spiral_ramp)
+# The last thirty degrees widen to a flat apron at the end of the aisle.
+edge = (r, side) -> (r * cos(15deg), side * r * sin(15deg))
+apron = ring([edge(inner, -1), edge(outer, -1), (reach, -3.5m), (reach, 3.5m),
+  edge(outer, 1), edge(inner, 1)])
+landing = assemble(
+  slab: part(kind: :slab, role: :landing, material: road, body: extrude(profile(apron), 260mm)) |> move(0m, 0m, -260mm),
+  wall: part(kind: :railing, role: :guardrail, material: cast, body: extrude(profile(ring([
+    edge(inner, -1), edge(inner + 200mm, -1), edge(inner + 200mm, 1), edge(inner, 1)])), 1m)))
+# Posts meet the flat face of a chord and finish at the sloping parapet.
+posts = (r, offset) -> repeat(12, i -> do
+  j = min(4 * i, segments - 1) + 0.5
+  a = 15deg + step * j
+  h = top - rise + 1.26m + j * lift
+  column(400mm, 500mm, h) |> place(layout.polar(r * cos(step / 2) + offset, a, -260mm), turn: a)
+end)
+ramp = assemble(
+  inner: posts(inner, -200mm), outer: posts(outer, 200mm),
+  flights: repeat(decks, i -> turn |> place(on: floor(i))),
+  landings: repeat(decks + 1, i -> landing |> place(on: floor(i)))) |> move(-reach, 24.75m)
+
+# Each 7.5 m bay takes three cars. Beams span the two rows of parking.
+stall = bay / 3
+stripe = box(100mm, 5m, 3mm)
+markings = part(kind: :covering, role: :flooring, material: paint,
+  body: (1 .. 3 * bays - 1) |> map(i -> stripe |> move(i * stall - 50mm, 0m)))
+stop = part(kind: :member, role: :wheel_stop, material: steel, body: box(1.7m, 150mm, 100mm, centred: true))
+parking = assemble(lines: markings, stops: layout.grid(3 * bays, 1, stall, 0m, stop) |> move(stall / 2, 500mm))
+rib = part(kind: :beam, role: :t_beam, material: cast, body: box(120mm, 15.5m, 400mm))
+blade = box(length, 35mm, 85mm)
+screen = part(kind: :shading_device, role: :jalousie, material: slats,
+  body: (0 .. 7) |> map(i -> blade |> move(0m, -35mm, 1.1m + 190mm * i)))
+guard = part(kind: :railing, role: :guardrail, material: cast, body: box(length, 150mm, 1.1m)) |> move(0m, -150mm)
+front = assemble(
+  edge: guard,
+  bars: layout.grid(3 * bays + 1, 1, stall, 0m,
+    part(kind: :member, role: :mullion, material: steel, body: box(60mm, 80mm, rise, centred: true))) |> move(0m, -190mm),
+  blades: screen |> move(0m, -230mm))
+deck = i -> do
+  half = assemble(
+    parking: parking |> move(0m, 750mm), centre: parking |> place((length, 15.75m, 0m), turn: 180deg),
+    ribs: if(i == 0, {}, layout.grid(6 * bays, 1, stall / 2, 0m, rib) |> move(stall / 4 - 60mm, 500mm, -600mm)),
+    facade: if(i == 0, {}, if(i == decks, guard, front)),
+    columns: if(i == decks, {}, layout.row(column(500mm, 500mm, rise - 200mm),
+      (250mm, 250mm), (length - 250mm, 250mm), n: bays + 1)))
+  assemble(
+    floor: part(kind: :slab, role: :floor, material: road, body: box(length, width, 200mm)) |> move(0m, 0m, -200mm),
+    south: half, north: half |> place((length, width, 0m), turn: 180deg),
+    middle: if(i == decks, {}, layout.row(column(500mm, 500mm, rise - 200mm),
+      (250mm, width / 2), (length - 250mm, width / 2), n: bays + 1))) |> place(on: floor(i))
+end
+core = assemble(
+  walls: walls(rect(5m, 6m), 200mm, from: floor(0), to: floor(decks) + 2.7m, material: cast)
+    |> host(east: repeat(decks + 1, i -> opening(1.2m, 2.15m, sill: i * rise) |> at(900mm))),
+  landings: repeat(decks + 1, i -> slab(rect(4.8m, 1.6m) |> move(100mm, 100mm), 200mm,
+    top: floor(i), material: cast)),
+  stairs: repeat(decks, i -> stairs.dogleg(floor(i), floor(i + 1), width: 1.2m, material: cast) |> move(1m, 1.7m)),
+  cap: part(kind: :slab, role: :roof, material: cast, body: box(5.2m, 6.2m, 200mm)) |> move(-100mm, -100mm, top + 2.7m))
+assemble(decks: repeat(decks + 1, deck), ramp: ramp,
+  lamps: layout.row(part(kind: :member, role: :post, material: steel,
+    body: extrude(circle(100mm), 4.2m)), (1m, width / 2, top), (length - 1m, width / 2, top), n: bays + 1),
+  west: core |> move(-5.1m, 7m), east: core |> place((length + 5.1m, 25m, 0m), turn: 180deg))

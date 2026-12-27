@@ -1,0 +1,132 @@
+# Airport terminal. Tree columns carry a rippling space frame above the departure hall and boarding bridges.
+import "std:layout" as layout
+import "std:windows" as win
+
+gates = 5
+rows = 4
+high = 21m
+rise = 2.4m
+wave = 950mm
+bay = 24m
+
+steel = material("Steel", appearance: rgb(87, 96, 102))
+zinc = material("Zinc", appearance: rgb(151, 157, 160))
+glass = material("Glass", appearance: rgb(140, 181, 194, opacity: 0.46))
+white = material("White aluminium", appearance: rgb(232, 231, 221))
+blue = material("Blue enamel", appearance: rgb(42, 88, 105))
+cast = material("Concrete", appearance: rgb(185, 182, 173))
+length = 2 * gates * bay
+depth = rows * bay
+step = bay / 4
+nx = 8 * gates + 2
+ny = 4 * rows + 2
+ground = level("Arrivals", 0m)
+upper = level("Departures", 6m)
+
+# The arch across the hall is higher in the middle. The wave grows towards the apron.
+node = (i, j) -> do
+  t = 2 * j / ny - 1
+  z = high - rise * t * t + lerp(450mm, wave, j / ny) * cos((i - nx / 2) * 45deg)
+  ((i - 1) * step, (j - 1) * step, z)
+end
+under = (i, j) -> node(i + 0.5, j + 0.5) - (0m, 0m, 2.12m)
+tube = (a, b, d: 140mm) -> layout.member(a, b, circle(d), steel, role: :chord)
+# Each half of a twisted field uses the slope at its square corner.
+sheet = (a, b, c, finish) -> do
+  gradient = ((a.z - b.z) / step, (c.z - b.z) / step, 1)
+  part(kind: :slab, role: :roof, material: finish, body: panel([a, b, c], 160mm / abs(gradient), edges: :plumb))
+    |> move(0m, 0m, 70mm)
+end
+cell = (i, j) -> do
+  a = node(i, j)
+  b = node(i + 1, j)
+  c = node(i + 1, j + 1)
+  d = node(i, j + 1)
+  p = under(i, j)
+  finish = if(mod(i, 4) == 2 and j > 1 and j < ny - 2, glass, zinc)
+  assemble(
+    south: sheet(a, b, c, finish), north: sheet(c, d, a, finish),
+    x: tube(a, b), y: tube(a, d),
+    east: if(i == nx - 1, tube(b, c), tube(p, under(i + 1, j))),
+    back: if(j == ny - 1, tube(d, c), tube(p, under(i, j + 1))),
+    web: repeat(4, k -> layout.member(p, [a, b, c, d][k], circle(95mm), steel, role: :brace)))
+end
+roof = repeat(nx, i -> repeat(ny, j -> cell(i, j))) |> aggregate(:roof, role: :freeform)
+tree = (i, j) -> do
+  crown = ((i + 0.5) * bay, (j + 0.5) * bay, high - rise - 6m)
+  fork = (x, y) -> layout.member(crown, under(4 * i + 2 + x, 4 * j + 2 + y), circle(350mm), white, role: :brace)
+  assemble(trunk: layout.member((crown.x, crown.y, 6m), crown, circle(850mm), white, kind: :column, role: :column),
+    sw: fork(0, 0), se: fork(1, 0), nw: fork(0, 1), ne: fork(1, 1))
+end
+
+# The glass follows each chord along the head of the wall.
+face = (n, at_node, airside: false) -> repeat(n, i -> do
+  a = at_node(i)
+  b = at_node(i + 1)
+  p = (a.x, a.y, 6m)
+  q = (b.x, b.y, 6m)
+  gate = airside and mod(i, 8) == 2
+  gap = (step - 3m) / 2
+  up = (0m, 0m, 2.7m)
+  pane = if(gate, [p, p - (gap, 0m, 0m), p - (gap, 0m, 0m) + up,
+    q + (gap, 0m, 0m) + up, q + (gap, 0m, 0m), q, b, a], [p, q, b, a])
+  assemble(pane: part(kind: :plate, role: :curtain_panel, material: glass, body: panel(pane, 35mm)),
+    mast: layout.member(p, a, circle(180mm), steel, role: :mullion),
+    rails: repeat(if(gate, 3, 4), k -> tube(lerp(a, p, (k + 1) / 5), lerp(b, q, (k + 1) / 5), d: 90mm)))
+end) |> aggregate(:curtain_wall)
+hall = assemble(
+  floor: slab(rect(length, depth), 400mm, top: ground, material: cast),
+  deck: slab(rect(length, depth), 600mm, top: upper, material: cast),
+  base: walls(rect(length - 200mm, depth - 200mm) |> move(100mm, 100mm), 200mm,
+    from: ground, to: upper - 600mm, material: zinc)
+    |> host(south: repeat(2 * gates, i -> win.door(4m, 3m, role: :double_door_sliding, material: glass)
+        |> at((i + 0.5) * bay - 100mm))),
+  posts: layout.grid(2 * gates, rows, bay, bay,
+    part(kind: :column, role: :column, material: cast, body: extrude(circle(900mm), 5.4m))) |> move(bay / 2, bay / 2),
+  south: face(nx - 2, i -> node(i + 1, 1)), east: face(ny - 2, j -> node(nx - 1, j + 1)),
+  north: face(nx - 2, i -> node(nx - 1 - i, ny - 1), airside: true), west: face(ny - 2, j -> node(1, ny - 1 - j)),
+  islands: layout.grid(2 * gates - 1, 8, bay, 2.7m, part(kind: :furniture, role: :desk,
+    material: white, body: box(4m, 1.9m, 1.1m, centred: true))) |> place((bay, 5m, 0m), on: upper),
+  trees: repeat(2 * gates, i -> repeat(rows, j -> tree(i, j))), roof: roof)
+
+# Two half revolutions of the longitudinal section give a rounded nose and tapered tail.
+skin = profile(ring([(0m, -1.98m), (38m, -1.98m), (38m, -1.75m), (32m, -600mm),
+  (26m, 0m), (5m, 0m), (2m, -250mm), (500mm, -1m), (0m, -1.7m)]))
+half = sweep(skin, arc((2m, 0m, 0m), (0m, 0m, -2m), (-2m, 0m, 0m)), x: :y)
+wing = (span, y, chord) -> panel([(0m, y, 0m), (span, y + span * 0.45, 0m), (span, y + span * 0.45 + 1.5m, 0m),
+  (0m, y + chord, 0m)], 350mm) |> move(0m, 0m, -175mm)
+wings = [wing(18m, 12m, 8m), wing(6m, 28m, 5m)]
+plane = assemble(
+  body: part(kind: :building_element_proxy, role: :aircraft, material: white,
+    body: [half, half |> place(turn: 180deg, about: :y)] <> wings <> (wings |> map(w -> w |> place(turn: 180deg, about: :y)))),
+  engines: repeat(2, i -> part(kind: :building_element_proxy, role: :engine, material: white,
+    body: [sweep(circle(2.2m), line((0m, 13m, -1.8m), (0m, 17m, -1.8m))),
+      box(300mm, 2m, 525mm) |> move(-150mm, 15m, -700mm)]) |> move((2 * i - 1) * 6m, 0m)),
+  fin: part(kind: :building_element_proxy, role: :tail, material: blue,
+    body: panel([(-120mm, 27m, 1.9m), (-120mm, 36m, 800mm), (-120mm, 38m, 8m), (-120mm, 35m, 8m)], 240mm)),
+  gear: part(kind: :building_element_proxy, role: :landing_gear, material: steel,
+    body: [extrude(circle(450mm), 2m) |> move(0m, 6m, -4m),
+      extrude(circle(650mm), 2m) |> move(0m, 19m, -4m)])) |> move(-17m, 47m, 4m)
+bridge = (a, b) -> do
+  run = b - a
+  across = direction((run.y, -run.x, 0m))
+  band = (y, h, finish) -> part(kind: :transport_element, role: :boarding_bridge, material: finish,
+    body: box(3m, h, abs(run)) |> move(-1.5m, y))
+  assemble(roof: band(-1.35m, 450mm, white), windows: band(-900mm, 1.5m, glass),
+    sill: band(600mm, 750mm, white)) |> place(frame(a, z: direction(run), x: across))
+end
+pivot = (x, y, h) -> assemble(
+  support: part(kind: :column, role: :column, material: steel, body: extrude(circle(900mm), h)),
+  cabin: part(kind: :transport_element, role: :bridge_cabin, material: zinc,
+    body: extrude(circle(4m), 3m)) |> move(0m, 0m, h)) |> move(x, y)
+gate = assemble(
+  fixed: bridge((0m, 0m, 7.35m), (0m, 24m, 6.35m)), joint: pivot(0m, 24m, 4.85m),
+  tunnel: bridge((0m, 24m, 6.35m), (-13m, 52m, 4.75m)), cabin: pivot(-13m, 52m, 3.25m),
+  plane: plane,
+  limit: part(kind: :covering, role: :flooring, material: material("Oxide", appearance: rgb(162, 69, 48)),
+    body: [box(42m, 180mm, 4mm) |> move(-38m, 42m), box(180mm, 19m, 4mm) |> move(-38m, 42.18m),
+      box(180mm, 19m, 4mm) |> move(3.82m, 42.18m)]),
+  stripe: part(kind: :covering, role: :flooring, material: material("Ochre", appearance: rgb(215, 164, 40)),
+    body: box(200mm, 42m, 4mm)) |> move(-17m, 45m))
+assemble(hall: hall, apron: slab(rect(length + 20m, 95m) |> move(-10m, depth), 400mm, top: ground, material: cast),
+  gates: repeat(gates, i -> gate |> move((2 * i + 1.375) * bay, depth)))

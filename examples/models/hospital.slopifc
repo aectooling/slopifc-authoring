@@ -1,0 +1,104 @@
+# Hospital. Two ward towers and two treatment wings open onto a glazed street near Arnhem.
+import "std:layout" as layout
+import "std:windows" as win
+
+wards = 8  # Ward floors above the clinic in each tower.
+bays = 20
+module = 3.9m
+rise = 4.5m
+pitch = 46.8m
+hall = 15.6m
+
+panel = material("Pale concrete", appearance: rgb(226, 222, 210))
+ash = material("Ash boards", appearance: rgb(164, 126, 86))
+zinc = material("Zinc", appearance: rgb(132, 141, 144))
+metal = material("Aluminium", appearance: rgb(66, 77, 80))
+glass = material("Grey glass", appearance: rgb(121, 152, 163, opacity: 0.61))
+sedum = material("Sedum", appearance: rgb(148, 159, 128))
+grass = material("Grass", appearance: rgb(171, 189, 144))
+length = bays * module
+depth = 27.9m
+street = 1.5 * pitch + depth
+floor = i -> level("Level " <> text(i), i * rise)
+slab_at = (w, d, finish, role: :floor) -> part(kind: :slab, role: role, material: finish,
+  body: box(w, d, 300mm)) |> move(0m, 0m, -300mm)
+
+# Boards fill the gaps between the windows. The top floor houses the plant.
+front = (i, plant) -> do
+  sill = 800mm
+  light = win.window(2.7m, 1.75m, sill: sill, panes: 2, material: metal, glass: glass)
+  openings = if(plant, repeat(4, j -> win.window(1.5m, 850mm, sill: 1.2m, material: metal, glass: metal)
+      |> at(length * (0.2 + 0.2 * j))),
+    repeat(bays, j -> light |> at((j + 0.5) * module)))
+  board = w -> box(w, 80mm, 1.75m)
+  pier = module - 2.7m
+  pieces = (1 .. bays - 1) |> map(j -> board(pier) |> move(j * module - pier / 2, 0m))
+  assemble(
+    wall: wall((0m, 150mm), (length, 150mm), 300mm, from: floor(i), to: floor(i + 1) - 300mm,
+      material: if(plant, zinc, panel)) |> host(openings),
+    wood: if(plant, {}, part(kind: :covering, role: :cladding, material: ash,
+      body: [board(pier / 2), board(pier / 2) |> move(length - pier / 2, 0m)] <> pieces) |> move(0m, -80mm, sill)))
+end
+wing = (n, west) -> do
+  storey = i -> do
+    plant = i == n - 1
+    face = front(i, plant)
+    end_wall = link -> wall((150mm, 300mm), (150mm, depth - 300mm), 300mm, from: floor(i),
+      to: floor(i + 1) - 300mm, material: if(plant, zinc, panel))
+      |> host(if(link and i < 3, {entry: opening(3m, 3m) |> at(depth / 2 - 300mm)}, {}))
+    assemble(
+      floor: slab_at(length, depth, panel),
+      south: face, north: face |> place((length, depth, 0m), turn: 180deg),
+      west: end_wall(not west), east: end_wall(west) |> move(length - 300mm, 0m),
+      core: walls(rect(5.8m, 4m) |> move(length / 2 - 2.9m, depth / 2 - 2m), 250mm,
+        from: floor(i), to: floor(i + 1) - 300mm, material: panel)) |> place(on: floor(i))
+  end
+  assemble(levels: repeat(n, storey), roof: assemble(
+    cover: slab_at(length, depth, sedum, role: :roof),
+    rim: walls(rect(length - 200mm, depth - 200mm) |> move(100mm, 100mm), 200mm,
+      from: floor(n), to: floor(n) + 820mm, material: zinc)) |> place(on: floor(n)))
+end
+
+# Two bridges on each gallery cross from the east gallery to the wards.
+height = 3 * rise
+screen = w -> win.screen(w, height - 300mm, columns: ceil_count(w / 2.2m), rows: 5,
+  bar: 100mm, glass: glass, material: metal) |> aggregate(:curtain_wall)
+side = x -> do
+  gap = pitch - depth - 160mm
+  assemble(short: screen(gap) |> place((x, depth + 80mm, 0m), turn: 90deg),
+    long: screen(pitch / 2 - 130mm) |> place((x, pitch + depth + 80mm, 0m), turn: 90deg))
+end
+gallery = assemble(walk: slab_at(3m, street - 200mm, panel) |> move(hall - 3.1m, 100mm),
+  bridges: repeat(2, i -> slab_at(hall - 3.1m, 3m, panel) |> move(0m, (i + 0.5) * pitch + depth / 2 - 1.5m)))
+post = part(kind: :column, role: :column, material: metal, body: extrude(circle(380mm), rise - 300mm))
+entrance = assemble(left: screen(hall / 2 - 2m), right: screen(hall / 2 - 2m) |> move(hall / 2 + 2m, 0m),
+  doors: win.screen(4m, 3m, columns: 2, bar: 100mm, glass: glass, material: metal)
+    |> aggregate(:door, role: :double_door_sliding) |> move(hall / 2 - 2m, 0m),
+  head: win.screen(4m, height - 3.3m, columns: 2, rows: 4, bar: 100mm, glass: glass, material: metal)
+    |> aggregate(:curtain_wall) |> move(hall / 2 - 2m, 0m, 3m))
+atrium = assemble(
+  floor: slab_at(hall, street, panel), roof: slab_at(hall, street, glass, role: :roof) |> move(0m, 0m, height),
+  south: entrance |> move(0m, 50mm), north: entrance |> move(0m, street - 50mm),
+  east: side(hall - 50mm), west: side(hall - 50mm) |> place((hall, street, 0m), turn: 180deg),
+  galleries: repeat(2, i -> gallery |> place(on: floor(i + 1))),
+  posts: repeat(3, i -> layout.row(post, (hall - 2m, 4m), (hall - 2m, street - 4m), spacing: 8m)
+      |> place(on: floor(i))))
+tree = assemble(
+  trunk: part(kind: :geographic_element, role: :tree, material: ash, body: extrude(circle(320mm), 2m)),
+  crown: part(kind: :geographic_element, role: :tree, material: material("Lime", appearance: rgb(100, 126, 88)),
+    body: [extrude(circle(4.6m), 2.7m), extrude(circle(3.1m), 1.3m) |> move(0m, 0m, 2.7m)]) |> move(0m, 0m, 2m))
+avenue = layout.row(tree, (0m, 0m), (length, 0m), spacing: 11m)
+ward = wing(wards + 2, true)
+treatment = wing(4, false)
+assemble(
+  street: atrium |> place(on: floor(0)),
+  wards: repeat(2, i -> ward |> move(-length, (i + 0.5) * pitch)),
+  clinics: repeat(2, i -> treatment |> move(hall, i * pitch)),
+  paving: assemble(
+    drive: slab_at(2 * length + 60m + hall, 7m, panel) |> move(-length - 30m, street + 6m),
+    north: slab_at(hall, 6m, panel) |> move(0m, street), south: slab_at(hall, 42m, panel) |> move(0m, -42m)),
+  trees: assemble(north: layout.row(tree, (-length - 20m, street + 26m), (hall + length + 20m, street + 26m), spacing: 11m),
+    west: avenue |> move(-length - 8m, -10m), east: avenue |> move(hall + 8m, -10m),
+    court: avenue |> move(-length - 8m, pitch + depth / 2)) |> move(0m, 0m, -300mm),
+  site: part(kind: :geographic_element, role: :terrain, material: grass,
+    body: box(2 * length + hall + 60m, street + 84m, 350mm)) |> move(-length - 30m, -42m, -650mm))

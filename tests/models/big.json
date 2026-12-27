@@ -1,0 +1,47 @@
+{
+  "tower": [
+    ["storeys = 20", "storeys = 6"],
+    ["storeys = 20", "storeys = 25"],
+    ["rise = 3.15m", "rise = 3.5m"],
+    ["balcony = 1.5m", "balcony = 2m"],
+    ["apron = 6m", "apron = 4m"]
+  ],
+  "hospital": [
+    ["wards = 8", "wards = 5"],
+    ["bays = 20", "bays = 24"],
+    ["hall = 15.6m", "hall = 12m"],
+    ["pitch = 46.8m", "pitch = 54m"]
+  ],
+  "school": [
+    ["bays = 5", "bays = 4"],
+    ["storeys = 2", "storeys = 3"],
+    ["pitch = 14deg", "pitch = 22deg"],
+    ["court = 27m", "court = 22m"]
+  ],
+  "parking": [
+    ["decks = 5", "decks = 2"],
+    ["bays = 10", "bays = 12"],
+    ["inner = 6m", "inner = 7m"],
+    ["rise = 3m", "rise = 3.3m"]
+  ],
+  "village": [
+    ["bays = 29", "bays = 25"],
+    ["bays = 29", "bays = 33"],
+    ["recess = 1.68m", "recess = 2.2m"],
+    ["pilotis = 8.3m", "pilotis = 7m"],
+    ["fins = 4", "fins = 6"]
+  ],
+  "freezer": [
+    ["aisles = 9", "aisles = 5"],
+    ["bays = 35", "bays = 18"],
+    ["docks = 12", "docks = 14"],
+    ["closed = true", "closed = false"],
+    ["tiers = 16", "tiers = 12"]
+  ],
+  "airport": [
+    ["gates = 5", "gates = 3"],
+    ["rows = 4", "rows = 5"],
+    ["rise = 2.4m", "rise = 3.2m"],
+    ["wave = 950mm", "wave = 500mm"]
+  ]
+}
