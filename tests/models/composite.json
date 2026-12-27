@@ -10,5 +10,11 @@
     ["span = 7.2m", "span = 6.6m"],
     ["depth = 6m", "depth = 7.5m"],
     ["pitch = 200mm", "pitch = 160mm"]
+  ],
+  "library": [
+    ["storeys = 4", "storeys = 6"],
+    ["bays = 10", "bays = 6"],
+    ["hall_bays = 5", "hall_bays = 3"],
+    ["tilt = 16.26deg", "tilt = 30deg"]
   ]
 }
