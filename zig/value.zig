@@ -76,6 +76,18 @@ pub fn get(fields: []const Field, key: Text) ?Value {
     return null;
 }
 pub fn field(v: Value, key: Text) ?Value {
+    if (v == .record and v.record.schema == null and eq(v.record.name, "layers") and eq(key, "thickness")) {
+        const items = get(v.record.fields, "items") orelse return null;
+        if (items != .list or items.list.len == 0) return null;
+        var total: f64 = 0;
+        for (items.list) |item| {
+            const layer = @import("layers.zig").Layer.parse(item) catch return null;
+            const next = total + layer.thickness;
+            if (!std.math.isFinite(next) or next <= total) return null;
+            total = next;
+        }
+        return .{ .length = total };
+    }
     if (v == .record and v.record.schema == null and eq(v.record.name, "material")) {
         if (units.measurement(key)) |m| if (eq(key, m.name)) {
             const stored = get(v.record.fields, m.legacy) orelse return null;
@@ -109,7 +121,9 @@ fn matches(v: Value, t: Text) bool {
     }
     return eq(@tagName(v), t);
 }
-fn known(t: Text, options: Text) bool {
+pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs min max mod";
+pub const collection_helpers = "map merge lookup to_map repeat filter runs";
+pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
     return false;
@@ -146,6 +160,10 @@ fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{In
     return error.InvalidArguments;
 }
 
+fn emptyGroup(v: Value) bool {
+    return v == .record and v.record.schema == null and eq(v.record.name, "assemble") and v.record.fields.len == 0;
+}
+
 pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const Field, msg: *Text) !Value {
     if (fn_value == .schema) {
         const s = fn_value.schema;
@@ -165,7 +183,20 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         return .{ .schema = .{ .name = "", .fields = try a.dupe(Field, kwargs) } };
     }
     if (eq(name, "level") and args.len == 1 and kwargs.len == 0 and args[0] == .length) return .{ .level = .{ .name = "", .elevation = args[0].length } };
-    if (eq(name, "assemble") and args.len == 1 and args[0] == .map and kwargs.len == 0) return .{ .record = .{ .name = name, .fields = args[0].map } };
+    if (eq(name, "assemble")) {
+        const members = if (args.len == 0) kwargs else if (args.len == 1 and args[0] == .map and kwargs.len == 0) args[0].map else return fail(a, msg, "assemble needs named members or a keyed map. Pipe a list of (text, value) pairs through to_map().", .{});
+        var count: usize = 0;
+        for (members) |m| count += @intFromBool(!emptyGroup(m.value));
+        if (count == members.len and args.len == 1) return .{ .record = .{ .name = name, .fields = members } };
+        const kept = try a.alloc(Field, count);
+        var i: usize = 0;
+        for (members) |m| {
+            if (emptyGroup(m.value)) continue;
+            kept[i] = m;
+            i += 1;
+        }
+        return .{ .record = .{ .name = name, .fields = kept } };
+    }
     const fields = try a.alloc(Field, args.len + kwargs.len);
     @memcpy(fields[args.len..], kwargs);
     for (signatures) |sig| {
@@ -233,8 +264,9 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         return result;
     }
-    if (!known(name, "assemble part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile")) return fail(a, msg, "unknown function {s}", .{name});
-    for (args, 0..) |v, i| fields[i] = .{ .name = try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
+    if (!known(name, "part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile")) return fail(a, msg, "unknown function {s}", .{name});
+    const keys = [_]Text{ "0", "1", "2", "3" };
+    for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
     return .{ .record = .{ .name = name, .fields = fields } };
 }
 

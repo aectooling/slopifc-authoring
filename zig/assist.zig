@@ -76,6 +76,8 @@ const Info = struct {
     fn paramType(self: Info, index: usize) Text {
         if (!eq(self.kind, "record")) {
             if (index >= self.parameters.len or !eq(self.kind, "function")) return "";
+            if ((eq(self.name, "runs") and eq(self.parameters[index], "every")) or (eq(self.name, "repeat") and eq(self.parameters[index], "n"))) return "integer";
+            if (eq(self.name, "sqrt")) return "scalar";
             return if (@import("infer.zig").dimension(self.name, self.parameters[index], index)) |dim| @tagName(dim) else "";
         }
         const start = std.mem.findScalar(u8, self.signature, '(') orelse return "";
@@ -149,6 +151,8 @@ const Query = struct {
         const bound = try self.lookup(null, key, self.offset) orelse return null;
         if (!eq(bound.kind, "binding")) return null;
         const t = self.doc.inferred.get(key);
+        if (eq(t.name, "layers") or starts(trim(bound.signature[(std.mem.findScalar(u8, bound.signature, '=') orelse return null) + 1 ..]), "layers("))
+            return .{ .kind = "record", .name = "layers", .signature = "layers(name: text, items: list, thickness: length)", .parameters = &.{ "name", "items", "thickness" }, .documentation = "Ordered layers with their total thickness." };
         if (t.schema != null and !t.constructor) {
             var sig: std.ArrayList(u8) = .empty;
             try sig.appendSlice(self.a, try fmt(self.a, "{s}(", .{t.name}));
@@ -284,7 +288,7 @@ const Query = struct {
                         .kind = 5,
                         .detail = if (kind.len == 0) c.info.signature else kind,
                         .documentation = c.info.help(i),
-                        .insertText = try fmt(a, "{s} {s}", .{ label, placeholder(kind) }),
+                        .insertText = try fmt(a, "{s} {s}", .{ label, if (eq(name, "every")) @as(Text, "1") else placeholder(kind) }),
                     });
                 }
                 if (list.items.len > 0 or eq(c.info.kind, "record")) return json(a, list.items);
@@ -592,4 +596,17 @@ test "assist: dirty imported datum, private members and UTF-16 hover range" {
     const result = try std.json.parseFromSliceLeaky(std.json.Value, a, h, .{});
     const start = result.object.get("range").?.object.get("start").?.object;
     try std.testing.expectEqual(@as(i64, 9), start.get("character").?.integer);
+}
+
+test "assist: unit, layer field and run splitting suggestions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const completion = "textDocument/completion";
+    for ([_][2]Text{ .{ "sin(90d", "90deg" }, .{ "1..5 |> runs(i -> true, ev", "every: 1" }, .{ "s = layers(\"Test\", [])\ns.th", "thickness" }, .{ "rep", "repeat" } }) |item| {
+        try std.testing.expect(std.mem.find(u8, try queryAtEnd(a, completion, item[0]), item[1]) != null);
+    }
+    const sig = try queryAtEnd(a, "textDocument/signatureHelp", "1..5 |> runs(i -> true, every: ");
+    try std.testing.expect(std.mem.find(u8, sig, "runs(range, fn, every:?)") != null);
+    try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
 }

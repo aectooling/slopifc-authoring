@@ -16,6 +16,11 @@ pub const Type = struct {
     constructor: bool = false,
     pub fn get(t: Type, key: Text) Type {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
+        if (eq(t.name, "layers")) {
+            if (eq(key, "thickness")) return named("length");
+            if (eq(key, "name")) return named("text");
+            if (eq(key, "items")) return named("list");
+        }
         if (eq(t.name, "material")) if (units.measurement(key)) |m| return named(if (eq(key, m.name)) @tagName(m.dimension) else "scalar");
         return .{};
     }
@@ -51,10 +56,12 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "grid_bearing true_north")) return .angle;
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
+    if (one(name, "sin cos tan")) return .angle;
     if (eq(name, "rotate") and eq(key, "angle")) return .angle;
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
-    if (one(name, "circle chs rhs tee rectangle rect window door") and !eq(key, "panes")) return .length;
+    if (one(name, "window door") and (key.len == 0 or one(key, "height sill frame_width frame_depth"))) return .length;
+    if (one(name, "circle chs rhs tee rectangle rect")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
     if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;
     return null;
@@ -146,6 +153,35 @@ pub const Check = struct {
             defer c.file = prev;
             return c.expr(fnc.node.children[0], try c.frame(bound, fnc.scope));
         }
+        if (eq(name, "layers")) return named("layers");
+        if (one(name, "sin cos tan sqrt abs atan2 min max mod") and args.len > 0) {
+            const first = args[0].ty;
+            const expected: Text = if (one(name, "sin cos tan")) "angle" else if (eq(name, "sqrt")) "scalar" else "";
+            for (args, 0..) |arg, i| {
+                const actual = arg.ty.name;
+                if (actual.len == 0) continue;
+                const at = if (pipe != null and i == 0) n else n.children[i - @as(usize, @intFromBool(pipe != null))].children[0];
+                if (expected.len > 0 and !eq(expected, actual)) return c.fail(at, "{s} expects {s}, got {s}", .{ name, expected, actual });
+                if (!numeric(actual)) return c.fail(at, "{s} expects numbers, got {s}", .{ name, actual });
+                if (first.name.len != 0 and !eq(first.name, actual)) return c.fail(at, "{s} requires matching dimensions, got {s} and {s}", .{ name, first.name, actual });
+            }
+            if (eq(name, "atan2")) return named("angle");
+            return if (expected.len > 0) named("scalar") else first;
+        }
+        if (one(name, "map filter runs repeat") and args.len > 0) {
+            const key: Text = if (eq(name, "runs")) "range" else if (eq(name, "repeat")) "n" else "collection";
+            const input = if (args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get(key);
+            if (input.name.len != 0) {
+                const valid = if (eq(name, "repeat")) eq(input.name, "scalar") else if (eq(name, "runs")) eq(input.name, "list") else one(input.name, "list map");
+                if (!valid) return c.fail(n, "invalid {s} for {s}: got {s}", .{ key, name, input.name });
+            }
+            if (eq(name, "runs")) {
+                const step = (Type{ .fields = args }).get("every");
+                if (step.name.len != 0 and !eq(step.name, "scalar")) return c.fail(n, "runs every: expects a positive integer, got {s}", .{step.name});
+            }
+            return if (one(name, "map filter")) input else named("map");
+        }
+        if (one(name, "merge to_map")) return named("map");
         if (one(name, "plane rotate frame")) return named("frame");
         if (one(name, "sweep orient extrude")) return named("solid");
         if (one(name, "rectangle rhs chs tee circle profile")) return named("profile");

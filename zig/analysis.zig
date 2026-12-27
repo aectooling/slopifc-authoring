@@ -56,7 +56,8 @@ pub fn isKeyword(name: Text) bool {
 }
 pub fn isBuiltin(name: Text) bool {
     for (@import("value.zig").signatures) |sig| if (eq(name, sig.name)) return true;
-    return oneOf(name, "map merge lookup to_map text count ceil_count floor_count round_to record assemble part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile");
+    const values = @import("value.zig");
+    return oneOf(name, values.numeric_helpers) or oneOf(name, values.collection_helpers) or oneOf(name, "record assemble part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile");
 }
 
 fn ident(c: u8) bool {

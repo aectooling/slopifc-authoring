@@ -302,6 +302,11 @@ const Engine = struct {
         while (names.next()) |member| : (segment += 1) {
             if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
             if (n.kind == .call and names.peek() == null and eq(member, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
+            if (obj == .record and eq(obj.record.name, "layers") and eq(member, "thickness")) {
+                if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
+                obj = values.field(obj, member) orelse return self.fail(n, "layers.thickness requires a nonempty list of layers with positive finite thicknesses");
+                continue;
+            }
             obj = (if (obj == .module) try self.lookup(obj.module, member) else values.field(obj, member)) orelse {
                 const fields = if (obj == .module) obj.module else obj.record.fields;
                 var suggestion: ?Text = null;
@@ -399,10 +404,7 @@ const Engine = struct {
             .map => {
                 try self.charge(n, children.len);
                 const fields = try self.a.alloc(Field, children.len);
-                const index = try Index.create(self.a, children.len);
-                for (children, fields, 0..) |child, *item, i| {
-                    if (Index.find(index, fields[0..i], child.value) != null) return self.fail(child, "duplicate key");
-                    if (index) |idx| idx.slots.putAssumeCapacity(child.value, i);
+                for (children, fields) |child, *item| {
                     item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope) };
                 }
                 return .{ .map = fields };
@@ -492,6 +494,10 @@ const Engine = struct {
             if (eq(op, "+")) num = a + b else if (eq(op, "-")) num = a - b else return self.fail(n, "invalid operator");
         }
         if (!std.math.isFinite(num)) return self.fail(n, "arithmetic overflow");
+        return measured(dim, num);
+    }
+
+    fn measured(dim: Value, num: f64) Value {
         return switch (dim) {
             inline .length, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |_, tag| @unionInit(Value, @tagName(tag), num),
             else => unreachable,
@@ -514,7 +520,6 @@ const Engine = struct {
         for (n.children) |arg| named += @intFromBool(arg.named);
         const args = try self.a.alloc(Value, size - named);
         const kwargs = try self.a.alloc(Field, named);
-        const index = try Index.create(self.a, named);
         var i: usize = 0;
         var j: usize = 0;
         if (piped) |v| {
@@ -524,8 +529,6 @@ const Engine = struct {
         for (n.children) |arg| {
             const v = try self.expr(arg.children[0], scope);
             if (arg.named) {
-                if (Index.find(index, kwargs[0..j], arg.value) != null) return self.fail(arg, "duplicate named argument");
-                if (index) |idx| idx.slots.putAssumeCapacity(arg.value, j);
                 kwargs[j] = .{ .name = arg.value, .value = v };
                 j += 1;
             } else {
@@ -564,13 +567,12 @@ const Engine = struct {
         }
         if (target == .builtin) {
             const name = target.builtin;
-            if (eq(name, "map") or eq(name, "merge") or eq(name, "lookup") or eq(name, "to_map")) {
+            if (values.known(name, values.collection_helpers)) {
                 const result = try self.collection(n, name, args, kwargs);
                 return if (eq(name, "lookup")) result else self.checked(n, result);
             }
-            inline for (.{ "count", "ceil_count", "floor_count", "text", "round_to" }) |helper| {
-                if (eq(name, helper)) return self.numeric(n, name, args, kwargs);
-            }
+            if (values.known(name, values.numeric_helpers)) return self.numeric(n, name, args, kwargs);
+            if (eq(name, "assemble") and args.len == 1 and args[0] == .map) try self.charge(n, args[0].map.len);
         }
         var msg: Text = "";
         if (@import("coordinates.zig").is(target, "grid.at")) return @import("coordinates.zig").at(self.a, target, args, kwargs, &msg) catch |err| {
@@ -613,6 +615,49 @@ const Engine = struct {
     }
 
     fn numeric(self: *Engine, n: *const Node, name: Text, args: []const Value, kwargs: []const Field) !Value {
+        if (values.known(name, "sin cos tan")) {
+            const arg = (try self.bind(n, &.{"angle"}, args, kwargs))[0].value;
+            if (arg != .angle) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects an angle such as 30deg, got {s}", .{ name, @tagName(arg) }));
+            const degrees = @rem(arg.angle, 360);
+            if (@rem(degrees, 90) == 0) {
+                const quadrant: usize = @intFromFloat(@mod(degrees, 360) / 90);
+                const sine = [_]f64{ 0, 1, 0, -1 };
+                if (eq(name, "sin")) return .{ .scalar = sine[quadrant] };
+                if (eq(name, "cos")) return .{ .scalar = sine[(quadrant + 1) % 4] };
+                if (quadrant % 2 != 0) return self.fail(n, try std.fmt.allocPrint(self.a, "tan is undefined at {d}deg. Choose an angle other than an odd multiple of 90deg.", .{arg.angle}));
+                return .{ .scalar = 0 };
+            }
+            const rad = std.math.degreesToRadians(degrees);
+            return .{ .scalar = if (eq(name, "sin")) @sin(rad) else if (eq(name, "cos")) @cos(rad) else @tan(rad) };
+        }
+        if (eq(name, "sqrt")) {
+            const v = (try self.bind(n, &.{"scalar"}, args, kwargs))[0].value;
+            if (v != .scalar) return self.fail(n, "sqrt expects a dimensionless scalar");
+            if (v.scalar < 0) return self.fail(n, try std.fmt.allocPrint(self.a, "sqrt expects a nonnegative scalar, got {d}", .{v.scalar}));
+            return .{ .scalar = @sqrt(v.scalar) };
+        }
+        if (eq(name, "abs")) {
+            const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
+            return measured(v, @abs(number(v) orelse return self.fail(n, "abs expects a number")));
+        }
+        if (values.known(name, "atan2 min max mod")) {
+            const angle = eq(name, "atan2");
+            const p = try self.bind(n, if (angle) &.{ "y", "x" } else &.{ "a", "b" }, args, kwargs);
+            const x = p[0].value;
+            const y = p[1].value;
+            if (number(x) == null or std.meta.activeTag(x) != std.meta.activeTag(y))
+                return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects two numbers of one dimension, got {s} and {s}", .{ name, @tagName(x), @tagName(y) }));
+            const a = number(x).?;
+            const b = number(y).?;
+            if (angle) {
+                if (a == 0 and b == 0) return self.fail(n, "atan2(0, 0) has no direction. Supply at least one nonzero coordinate.");
+                return .{ .angle = std.math.radiansToDegrees(std.math.atan2(a, b)) };
+            }
+            if (eq(name, "min")) return if (a < b) x else y;
+            if (eq(name, "max")) return if (a > b) x else y;
+            if (b == 0) return self.fail(n, "mod requires a nonzero divisor");
+            return measured(x, @mod(a, @abs(b)));
+        }
         if (eq(name, "text")) {
             const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
             const result = if (v == .length and std.math.isFinite(v.length * 1000))
@@ -683,29 +728,96 @@ const Engine = struct {
             }
             return .{ .map = result };
         }
-        const p = try self.bind(n, &.{ "collection", "fn" }, args, kwargs);
+        const repeat = eq(name, "repeat");
+        const runs = eq(name, "runs");
+        const filter = eq(name, "filter");
+        const params: []const Text = if (repeat) &.{ "n", "fn" } else if (runs)
+            (if (values.get(kwargs, "every") != null) &.{ "range", "fn", "every" } else &.{ "range", "fn" })
+        else
+            &.{ "collection", "fn" };
+        const p = try self.bind(n, params, args, kwargs);
         const objects = p[0].value;
         const callback = p[1].value;
-        if (callback != .closure and callback != .builtin) return self.fail(n, "map expects a function");
+        if (callback != .closure and callback != .builtin) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects a function", .{name}));
+        if (repeat) {
+            if (!integer(objects) or objects.scalar < 0) return self.fail(n, "repeat expects a nonnegative whole number");
+            const count: usize = @intFromFloat(objects.scalar);
+            try self.charge(n, count);
+            const result = try self.a.alloc(Field, count);
+            for (result, 0..) |*f, i| {
+                const key = try std.fmt.allocPrint(self.a, "{d}", .{i});
+                f.* = .{ .name = key, .value = try self.keyed(n, name, callback, .{ .scalar = @floatFromInt(i) }, key) };
+            }
+            return .{ .map = result };
+        }
+        if (runs) return self.stretches(n, objects, callback, if (p.len == 3) p[2].value else null);
         if (objects == .list) {
             try self.charge(n, objects.list.len);
             const result = try self.a.alloc(Value, objects.list.len);
-            for (objects.list, result) |item, *v| v.* = try self.apply(n, callback, item);
-            return .{ .list = result };
+            var count: usize = 0;
+            for (objects.list) |item| {
+                const value = try self.apply(n, callback, item);
+                if (filter and !try self.predicate(n, value)) continue;
+                result[count] = if (filter) item else value;
+                count += 1;
+            }
+            return .{ .list = result[0..count] };
         }
-        if (objects != .map) return self.fail(n, "map expects a collection");
+        if (objects != .map) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects a list or map", .{name}));
         try self.charge(n, objects.map.len);
         const result = try self.a.dupe(Field, objects.map);
-        std.mem.sort(Field, result, {}, struct {
+        if (!filter) std.mem.sort(Field, result, {}, struct {
             fn less(_: void, a: Field, b: Field) bool {
                 return std.mem.lessThan(u8, a.name, b.name);
             }
         }.less);
-        for (result) |*f| f.value = self.apply(n, callback, f.value) catch |err| {
-            self.diag.message = try std.fmt.allocPrint(self.a, "map key '{s}': {s}", .{ f.name, self.diag.message });
+        var count: usize = 0;
+        for (result) |f| {
+            const value = try self.keyed(n, name, callback, f.value, f.name);
+            if (filter and !try self.predicate(n, value)) continue;
+            result[count] = if (filter) f else .{ .name = f.name, .value = value };
+            count += 1;
+        }
+        return .{ .map = result[0..count] };
+    }
+
+    fn keyed(self: *Engine, n: *const Node, name: Text, callback: Value, item: Value, key: Text) !Value {
+        return self.apply(n, callback, item) catch |err| {
+            self.diag.message = try std.fmt.allocPrint(self.a, "{s} key '{s}': {s}", .{ name, key, self.diag.message });
             return err;
         };
-        return .{ .map = result };
+    }
+
+    fn integer(v: Value) bool {
+        return v == .scalar and @abs(v.scalar) <= 9007199254740991 and @trunc(v.scalar) == v.scalar;
+    }
+
+    fn predicate(self: *Engine, n: *const Node, v: Value) !bool {
+        if (v != .boolean) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} predicate must return a boolean, got {s}", .{ n.value, @tagName(v) }));
+        return v.boolean;
+    }
+
+    fn stretches(self: *Engine, n: *const Node, range: Value, callback: Value, every: ?Value) !Value {
+        if (range != .list) return self.fail(n, "runs expects a range of consecutive integers");
+        if (every) |v| if (!integer(v) or v.scalar <= 0) return self.fail(n, "runs every: expects a positive integer");
+        try self.charge(n, range.list.len);
+        var result: std.ArrayList(Field) = .empty;
+        var current: ?[]Value = null;
+        for (range.list, 0..) |item, i| {
+            if (!integer(item) or (i != 0 and item.scalar != range.list[i - 1].scalar + 1))
+                return self.fail(n, "runs expects consecutive ascending integers");
+            const keep = try self.predicate(n, try self.apply(n, callback, item));
+            if (!keep) {
+                current = null;
+                continue;
+            }
+            if (current == null or (every != null and @rem(item.scalar, every.?.scalar) == 0)) {
+                const pair = try self.a.dupe(Value, &.{ item, item });
+                try result.append(self.a, .{ .name = try std.fmt.allocPrint(self.a, "{d}", .{item.scalar}), .value = .{ .tuple = pair } });
+                current = pair;
+            } else current.?[1] = item;
+        }
+        return .{ .map = result.items };
     }
 };
 
@@ -1120,4 +1232,109 @@ test "work and arena limits reject excessive ranges before allocating" {
     try std.testing.expect(std.mem.find(u8, diag.message, "work") != null);
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "0..30000000", &diag));
     try std.testing.expect(std.mem.find(u8, diag.message, "memory") != null);
+}
+
+test "angles use degrees and exact quarter turns, including negative rotations" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\(sin(0deg), cos(90deg), sin(-450deg), cos(-720deg), tan(180deg),
+        \\ sin(30deg), cos(-60deg), tan(-45deg), atan2(1m, -1m), atan2(x: 0, y: -1))
+    , &diag);
+    for (v.tuple[0..5], [_]f64{ 0, 0, -1, 1, 0 }) |x, expected| try std.testing.expectEqual(expected, x.scalar);
+    for (v.tuple[5..8], [_]f64{ 0.5, 0.5, -1 }) |x, expected| try std.testing.expectApproxEqAbs(expected, x.scalar, 1e-12);
+    try std.testing.expectEqual(135, v.tuple[8].angle);
+    try std.testing.expectEqual(-90, v.tuple[9].angle);
+}
+
+test "scalar roots, matching dimensions, absolute values and Euclidean remainders" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\skin = layers("L", [layer("A", 125mm), layer("B", 375mm)])
+        \\(sqrt(0), sqrt(9), abs(-2MPa), abs(0), min(-5mm, 0m), max(0deg, -30deg),
+        \\ mod(-7m, 3m), mod(6, -3), mod(0, 1), skin.thickness)
+    , &diag);
+    try std.testing.expectEqual(0, v.tuple[0].scalar);
+    try std.testing.expectEqual(3, v.tuple[1].scalar);
+    try std.testing.expectEqual(2e6, v.tuple[2].pressure);
+    try std.testing.expectEqual(0, v.tuple[3].scalar);
+    try std.testing.expectEqual(-0.005, v.tuple[4].length);
+    try std.testing.expectEqual(0, v.tuple[5].angle);
+    try std.testing.expectEqual(2, v.tuple[6].length);
+    try std.testing.expectEqual(0, v.tuple[7].scalar);
+    try std.testing.expectEqual(0, v.tuple[8].scalar);
+    try std.testing.expectEqual(0.5, v.tuple[9].length);
+}
+
+test "repeat and filter preserve decimal keys, source order and tuple unpacking" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\xs = repeat(12, i -> (i, 2 * i)) |> filter((a, b) -> a > 8 and b < 22)
+        \\(xs, repeat(0, i -> 1 / 0), filter([3, -2, 1], x -> x > 0),
+        \\ filter({z: 2, b: 0, a: 1}, x -> x > 0), filter([], x -> true))
+    , &diag);
+    const xs = v.tuple[0].map;
+    try std.testing.expectEqual(2, xs.len);
+    try std.testing.expectEqualStrings("9", xs[0].name);
+    try std.testing.expectEqualStrings("10", xs[1].name);
+    try std.testing.expectEqual(20, xs[1].value.tuple[1].scalar);
+    try std.testing.expectEqual(0, v.tuple[1].map.len);
+    try std.testing.expectEqual(3, v.tuple[2].list[0].scalar);
+    try std.testing.expectEqual(1, v.tuple[2].list[1].scalar);
+    try std.testing.expectEqualStrings("z", v.tuple[3].map[0].name);
+    try std.testing.expectEqualStrings("a", v.tuple[3].map[1].name);
+    try std.testing.expectEqual(0, v.tuple[4].list.len);
+}
+
+test "runs break on gaps and before absolute multiples, keeping singleton and final runs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\a = 1..10 |> runs(i -> i != 5 and i != 7, every: 3)
+        \\(a, runs(1..0, i -> true), runs(0..5, i -> false), runs(0..2, i -> true, every: 1))
+    , &diag);
+    for (v.tuple[0].map, [_]Text{ "1", "3", "6", "8", "9" }, [_]f64{ 2, 4, 6, 8, 10 }) |f, key, last| {
+        try std.testing.expectEqualStrings(key, f.name);
+        try std.testing.expectEqual(try std.fmt.parseFloat(f64, key), f.value.tuple[0].scalar);
+        try std.testing.expectEqual(last, f.value.tuple[1].scalar);
+    }
+    try std.testing.expectEqual(0, v.tuple[1].map.len);
+    try std.testing.expectEqual(0, v.tuple[2].map.len);
+    try std.testing.expectEqual(3, v.tuple[3].map.len);
+}
+
+test "new helpers reject invalid dimensions, domains, collections and predicates" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_]Text{
+        "sin(1)",                             "cos(1m)",                              "tan(-270deg)",          "tan(90deg)",                      "tan(1Pa)",                         "atan2(0, 0)",                      "atan2(1, 1m)",
+        "sqrt(-1)",                           "sqrt(1m)",                             "abs(true)",             "min(1m, 1deg)",                   "max(1, 1Pa)",                      "mod(1m, 0m)",                      "mod(1m, 1)",
+        "repeat(-1, x -> x)",                 "repeat(1m, x -> x)",                   "repeat(1.5, x -> x)",   "repeat(0, 1)",                    "filter(1, x -> true)",             "filter([0], x -> x)",              "filter({x: 1}, x -> x)",
+        "runs(1..2, x -> x)",                 "runs([0, 2], i -> true)",              "runs([0m], i -> true)", "runs(1..3, i -> true, every: 0)", "runs(1..3, i -> true, every: -1)", "runs(1..3, i -> true, every: 1m)", "runs(1..3, i -> true, every: 0.5)",
+        "x = layers(\"X\", [])\nx.thickness", "x = layers(\"X\", [1m])\nx.thickness", "assemble([])",          "if(true, 0m, sin(1m) * 1m)",      "if(true, 1, sqrt(4m))",            "if(true, 1m, min(2m, 2deg))",
+    }) |src| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
+        try std.testing.expect(diag.message.len != 0);
+    }
+}
+
+test "direction symbols agree with triples in frames, rotations and sweep references" {
+    const frames = @import("frames.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\f = (x, y, z) -> frame((0m, 0m, 0m), x: x, z: z) |> rotate(axis: y, angle: 90deg)
+        \\s = ref -> sweep(circle(1m), line((0m, 0m, 0m), (0m, 2m, 0m)), x: ref)
+        \\(f(:x, :y, :z), f((1,0,0), (0,1,0), (0,0,1)), s(:z), s((0,0,1)))
+    , &diag);
+    try std.testing.expectEqualDeep(try frames.parse(v.tuple[0], 0), try frames.parse(v.tuple[1], 0));
+    try std.testing.expectEqualDeep((try frames.body(v.tuple[2], 0)).pose, (try frames.body(v.tuple[3], 0)).pose);
 }

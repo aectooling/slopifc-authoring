@@ -31,12 +31,24 @@ const primitives = [_]struct { Text, Text, Text }{
     .{ "ceil_count", "scalar", "Round a nonnegative scalar up to a whole number." },
     .{ "floor_count", "scalar", "Round a nonnegative scalar down to a whole number." },
     .{ "round_to", "value step", "Round to a positive step with matching units. Ties go to the even multiple." },
+    .{ "sin", "angle", "Sine of an angle, exact at multiples of 90deg." },
+    .{ "cos", "angle", "Cosine of an angle, exact at multiples of 90deg." },
+    .{ "tan", "angle", "Tangent of an angle. Odd multiples of 90deg are undefined." },
+    .{ "atan2", "y x", "Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate." },
+    .{ "sqrt", "scalar", "Square root of a nonnegative scalar." },
+    .{ "abs", "value", "Absolute value with the original units." },
+    .{ "min", "a b", "Smaller of two numbers with matching dimensions." },
+    .{ "max", "a b", "Larger of two numbers with matching dimensions." },
+    .{ "mod", "a b", "Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor." },
     .{ "text", "value", "Format an integer or a length in millimetres as text." },
+    .{ "repeat", "n fn", "Call a function for each index from zero to n minus one, keyed by its decimal text. Zero gives an empty map." },
+    .{ "filter", "collection fn", "Keep list items or map entries whose values satisfy the predicate, preserving order and keys." },
+    .{ "runs", "range fn every:?", "Group consecutive integers satisfying a predicate into inclusive (first, last) pairs keyed by text(first)." },
     .{ "map", "collection fn", "Transform each item of a list or each value of a map, preserving keys." },
     .{ "merge", "a b", "Join two maps. Duplicate keys are errors." },
     .{ "lookup", "map key", "Read a map by text key. A missing key is an error." },
     .{ "to_map", "list", "Build a map from a list of (text, value) pairs with unique keys." },
-    .{ "assemble", "members", "Group a map of marked occurrences. Named members also work." },
+    .{ "assemble", "members", "Group a keyed map or named members. Empty groups vanish. The model must contain a product." },
     .{ "part", "code kind: role:? material: body:? bodies:? diameter:? length:?", "Define a reusable part. Pass a material name, a material(...) definition or a four-field material record. Supply a body, or named head and shank bodies with bolt dimensions." },
     .{ "place", "component position on:?", "Place a component at a 3D point or in a local frame, optionally relative to a named storey." },
     .{ "move", "body x y z?", "Translate a frame, body or occurrence by two or three lengths." },
@@ -70,6 +82,9 @@ const primitives = [_]struct { Text, Text, Text }{
 };
 
 fn parameterHelp(func: Text, arg: Text) Text {
+    if (values.eq(func, "runs") and values.eq(arg, "every")) return "Split before every multiple of this positive integer.";
+    if (values.eq(func, "repeat") and values.eq(arg, "n")) return "Nonnegative whole number of calls.";
+    if ((values.eq(func, "frame") and values.known(arg, "x z")) or (values.eq(func, "rotate") and values.eq(arg, "axis")) or (values.eq(func, "sweep") and values.eq(arg, "x"))) return "Direction as :x, :y, :z or a triple of scalars.";
     const group = values.eq(func, "physical") or values.eq(func, "thermal") or values.eq(func, "mechanical");
     if (values.eq(arg, "material") and (group or values.eq(func, "appearance") or values.eq(func, "properties")))
         return "Input material, supplied automatically when piped.";
@@ -143,7 +158,7 @@ fn summary(name: Text) Text {
         .{ "properties", "Add a named property set or extend it with new keys. Duplicate keys are errors." },
         .{ "rgb", "Use integer red, green and blue channels from 0 to 255. Opacity runs from 0 (transparent) to 1 (opaque, the default)." },
         .{ "layer", "Pair a material with a positive layer thickness." },
-        .{ "layers", "Build a named stack of ordered layers. Its total thickness determines the wall or floor thickness." },
+        .{ "layers", "Build a named stack of ordered layers. Read the total length with .thickness." },
         .{ "insulated_wall", "Build a demonstration wall with facing brick, mineral wool, concrete and plasterboard. Pass the insulation thickness as a length." },
         .{ "grid", "Name orthogonal axes with maps of lengths. Use axes.at(column, row, level) to locate a point." },
         .{ "to_survey", "Convert model XYZ to survey easting, northing and height." },
@@ -224,9 +239,7 @@ pub fn entries(a: Allocator) ![]const Entry {
         var e = try native(a, "", p[0], p[1], "", p[2]);
         // Numeric and collection helpers accept names via Engine.bind. Geometry
         // lowering uses positional indices until the first named argument.
-        const accepts_names = for ([_]Text{ "count", "ceil_count", "floor_count", "round_to", "text", "map", "merge", "lookup", "to_map" }) |helper| {
-            if (values.eq(e.name, helper)) break true;
-        } else false;
+        const accepts_names = values.known(e.name, values.numeric_helpers) or values.known(e.name, values.collection_helpers);
         if (!accepts_names) {
             var it = std.mem.tokenizeScalar(u8, p[1], ' ');
             while (it.next()) |arg| {
