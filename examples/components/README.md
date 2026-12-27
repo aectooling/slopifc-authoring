@@ -64,7 +64,7 @@ steel = Material(
 
 The native part exporter checks the four field names and their declared types. Name and category must be nonblank and both measurements must be positive and finite. A material name has one definition per assembly. The density and conductivity fields have fixed SI units. Fitting helpers use `material_name` to keep the same product codes for a text key and a structured definition with that name.
 
-For a richer specification see [steel.slopifc](materials/steel.slopifc). It uses pipes to assign measurements and a finish in stages, extending one property set twice. [Alder Lane](../scratch/alder/lib/materials.slopifc) uses the same syntax for a whole house.
+For a richer specification see [steel.slopifc](materials/steel.slopifc). It uses pipes to assign measurements and a finish in stages, extending one property set twice. [Alder Lane](../alder/lib/datums.slopifc) shares colours and layered walls across a whole house.
 
 ## Run these examples
 

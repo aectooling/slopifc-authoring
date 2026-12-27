@@ -5,9 +5,6 @@ const coords = @import("coordinates.zig");
 const exchange = @import("coordinate_ifc.zig");
 const eval = @import("eval.zig");
 const val = @import("value.zig");
-const lower = @import("lower.zig");
-const validate = @import("validate.zig").validate;
-const house = @import("house.zig");
 const components = @import("components.zig");
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
@@ -25,7 +22,7 @@ fn digest(bytes: Text) [64]u8 {
     std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
     return std.fmt.bytesToHex(hash, .lower);
 }
-fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, design: ?@import("design.zig").Design, datums: ?coords.Data) !usize {
+fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, datums: ?coords.Data) !usize {
     const a = init.arena.allocator();
     const data = try cwd().readFileAlloc(init.io, file, a, .unlimited);
     var model = try ifc.Model.openBytes(a, data);
@@ -33,25 +30,14 @@ fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, desig
     if (datums) |d| try exchange.verify(model, d);
     const products = try model.ofType("IfcProduct");
     if (products.len == 0) return error.EmptyModel;
-    var keys: std.StringHashMapUnmanaged(Text) = .empty;
-    if (design) |d| {
-        inline for (.{ d.furniture, d.trees }) |items| {
-            for (items) |item| {
-                const guid = try house.placementGuid(a, identity, item.mark);
-                try keys.put(a, try a.dupe(u8, &guid), item.mark);
-            }
-        }
-    }
-    const Row = struct { GlobalId: Text, class: Text, name: Text, mark: ?Text };
+    const Row = struct { GlobalId: Text, class: Text, name: Text };
     const rows = try a.alloc(Row, products.len);
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (products, rows) |id, *row| {
         const guid = try model.get(.text, id, "GlobalId");
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
-        row.* = .{ .mark = keys.get(guid), .GlobalId = guid, .class = try model.typeName(id), .name = model.get(.text, id, "Name") catch "" };
+        row.* = .{ .GlobalId = guid, .class = try model.typeName(id), .name = model.get(.text, id, "Name") catch "" };
     }
-    var marks = keys.keyIterator();
-    while (marks.next()) |guid| if (!seen.contains(guid.*)) return error.MissingPlacement;
     const hash = digest(data);
     const p_hash = digest(plan);
     const manifest = try json(a, .{ .format = "slopifc-native-export/1", .schema = "IFC4", .identity = identity, .ifc_sha256 = @as(Text, &hash), .plan_sha256 = @as(Text, &p_hash), .identities = rows, .coordinates = datums });
@@ -87,29 +73,17 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const raw = try eval.evaluateMapped(a, io, entry, diag, overlays, if (preview) &sources else null);
     const root = coords.unwrap(raw);
     var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
-    const residential = root == .record and eq(root.record.name, "residential.detached");
-    const design = if (residential) try lower.lower(a, root, project, &diag.message) else null;
-    var assembly: @import("assembly.zig").Assembly = undefined;
-    if (design) |d| {
-        if (namespace != null) {
-            diag.message = "Set the residential identity in plot(identity: ...)";
-            return error.InvalidArguments;
-        }
-        try validate(a, d, &diag.message);
-        if (datums) |*metadata| try coords.houseLevels(a, d, metadata, &diag.message);
-    } else {
-        assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
-        if (datums) |*metadata| metadata.levels = assembly.levels.items;
-    }
-    const identity = if (design) |d| d.identity else namespace orelse project;
+    const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
+    if (datums) |*metadata| metadata.levels = assembly.levels.items;
+    const identity = namespace orelse project;
     if (preview) {
-        const model = if (design) |d| try house.author(init.gpa, a, d) else try components.emit(a, assembly, project, identity);
+        const model = try components.emit(a, assembly, project, identity);
         defer model.close();
         if (datums) |d| try exchange.attach(a, model, identity, d);
-        return @import("preview.zig").emit(a, io, try model.bytes(), sources, design, datums orelse .{});
+        return @import("preview.zig").emit(a, io, try model.bytes(), sources, datums orelse .{});
     }
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
-    const plan = if (datums) |data| if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
+    const plan = if (datums) |data| try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
     if (eq(command, "compile")) return stdout.writeStreamingAll(io, plan);
     const output = dest.?;
     if (cwd().access(io, output, .{})) |_| return error.DestinationExists else |err| if (err != error.FileNotFound) return err;
@@ -121,11 +95,11 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     try cwd().createDir(io, tmp, .default_dir);
     errdefer cwd().deleteTree(io, tmp) catch {};
     const path = try std.fs.path.join(a, &.{ tmp, "model.ifc" });
-    const model = if (design) |d| try house.author(init.gpa, a, d) else try components.emit(a, assembly, project, identity);
+    const model = try components.emit(a, assembly, project, identity);
     defer model.close();
     if (datums) |d| try exchange.attach(a, model, identity, d);
     try model.save(path);
-    const count = try publish(init, path, plan, identity, design, datums);
+    const count = try publish(init, path, plan, identity, datums);
     try cwd().renamePreserve(tmp, cwd(), output, io);
     try stdout.writeStreamingAll(io, try std.fmt.allocPrint(a, "{s}  ({d} IFC products)\n", .{ output, count }));
 }
@@ -149,6 +123,5 @@ test {
     _ = eval;
     _ = val;
     _ = @import("parser.zig");
-    _ = @import("validate.zig");
     _ = components;
 }

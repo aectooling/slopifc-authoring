@@ -184,10 +184,6 @@ end
 - An error has a location, the key path if there is one, the values involved, and what would be accepted:
   `ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m`.
 
-## What goes
-
-`std:residential`, `std:schedules`, `house.zig`, `lower.zig`, `design.zig`, `residential_materials.zig`, `shell.zig`, mandatory part codes, the builtins `floor roof flat_roof gable_roof clip_to door window with plane rotate orient path polygon` and every section builtin not listed above, and every chapter of the reference that describes something the compiler cannot do. Alder Lane is written again in the plain language first. If that is awkward, the language is wrong.
-
 ## Target
 
 ```slopifc

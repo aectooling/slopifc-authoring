@@ -63,10 +63,6 @@ fn parameterHelp(func: Text, arg: Text) Text {
         if (values.eq(arg, "name")) return "Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.";
         if (values.eq(arg, "fields")) return "Nonempty map of new text, Boolean or numeric properties with optional units.";
     }
-    if (values.eq(func, "detached")) {
-        if (values.eq(arg, "materials")) return "Map residential material roles to project material definitions.";
-        if (values.eq(arg, "constructions")) return "Map wall, floor and roof roles to ordered layer sets. Keep each role's total thickness.";
-    }
     if (values.eq(func, "material") or group) {
         const descriptions = .{
             .{ "name", "Nonblank material name. Reuse the same definition within an assembly." },
@@ -97,7 +93,7 @@ fn parameterHelp(func: Text, arg: Text) Text {
     return "";
 }
 
-fn native(a: Allocator, module: Text, name: Text, required: Text, optional: Text, doc: Text) !Entry {
+fn native(a: Allocator, name: Text, required: Text, optional: Text, doc: Text) !Entry {
     var names: std.ArrayList(Text) = .empty;
     var out = std.Io.Writer.Allocating.init(a);
     const w = &out.writer;
@@ -114,7 +110,7 @@ fn native(a: Allocator, module: Text, name: Text, required: Text, optional: Text
     try w.writeByte(')');
     const help = try a.alloc(Text, names.items.len);
     for (names.items, help) |arg, *hint| hint.* = parameterHelp(name, arg);
-    return .{ .module = module, .name = name, .signature = out.written(), .parameters = names.items, .parameter_help = help, .documentation = doc };
+    return .{ .name = name, .signature = out.written(), .parameters = names.items, .parameter_help = help, .documentation = doc };
 }
 
 fn summary(name: Text) Text {
@@ -137,12 +133,7 @@ fn summary(name: Text) Text {
         .{ "survey_map", "Map a local anchor into survey metres. Specify grid_bearing clockwise from grid north to project +Y, or a second control mark." },
         .{ "project", "Attach grids, named storeys and one optional survey mapping to a complete model." },
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
-        .{ "plot", "Describe site dimensions, street, planting and optional project metadata." },
-        .{ "storey_plan", "Collect partitions, joins and openings at one level." },
-        .{ "gable", "Specify a pitched roof with tile, dormer and chimney details." },
-        .{ "garage", "Describe the garage extents, floor and roof pitch." },
-        .{ "straight_stair", "Specify risers, going, start position and stairwell." },
-        .{ "detached", "Combine site, storeys, roof, rooms and fittings into a detached house." },
+        .{ "gable", "Build a gable roof with a ridge along X and plumb panel edges." },
         .{ "rectangular", "Build an RHS section from a RectTube specification." },
         .{ "circular", "Build a CHS section from a RoundTube specification." },
         .{ "flanged", "Build a T section from a Tee specification." },
@@ -213,7 +204,7 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
 pub fn entries(a: Allocator) ![]const Entry {
     var result: List = .empty;
     for (primitives) |p| {
-        var e = try native(a, "", p[0], p[1], "", p[2]);
+        var e = try native(a, p[0], p[1], "", p[2]);
         // Numeric and collection helpers accept names via Engine.bind. Geometry
         // lowering uses positional indices until the first named argument.
         const accepts_names = values.known(e.name, values.numeric_helpers) or values.known(e.name, values.collection_helpers);
@@ -228,12 +219,9 @@ pub fn entries(a: Allocator) ![]const Entry {
         try result.append(a, e);
     }
     for (values.signatures) |sig| {
-        const dot = std.mem.indexOfScalar(u8, sig.name, '.');
-        const module = if (dot) |i| try std.fmt.allocPrint(a, "std:{s}", .{sig.name[0..i]}) else "";
-        const name = if (dot) |i| sig.name[i + 1 ..] else sig.name;
-        try result.append(a, try native(a, module, name, sig.required, sig.optional, summary(name)));
+        try result.append(a, try native(a, sig.name, sig.required, sig.optional, summary(sig.name)));
     }
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {
@@ -290,17 +278,13 @@ test "editor entries use public source signatures and native names" {
         } else if (values.eq(e.name, "mullion")) {
             try std.testing.expectEqualStrings("mullion(code, spec, span, material)", e.signature);
             found += 1;
-        } else if (values.eq(e.name, "plot")) {
-            try std.testing.expectEqualStrings("std:residential", e.module);
-            try std.testing.expectEqualStrings("location", e.parameters[6]);
-            found += 1;
         } else if (values.eq(e.name, "walls")) {
             try std.testing.expectEqualStrings("from", e.parameters[2]);
             try std.testing.expectEqual(@as(usize, 2), e.positional_count);
             found += 1;
         }
     }
-    try std.testing.expectEqual(@as(usize, 5), found);
+    try std.testing.expectEqual(@as(usize, 4), found);
     try std.testing.expect(std.mem.indexOf(u8, doc, "_stock") == null);
 }
 

@@ -23,7 +23,7 @@ pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
 }
 fn canonicalClass(raw: Text) Text {
     for (@import("kinds.zig").table) |k| if (std.ascii.eqlIgnoreCase(raw, k.class)) return k.class;
-    for ([_]Text{ "IfcWall", "IfcSpace", "IfcGrid", "IfcOpeningElement", "IfcBuildingElementProxy", "IfcFooting", "IfcFlowTerminal", "IfcFurnishingElement", "IfcBuildingElementPart", "IfcTransportElement", "IfcSanitaryTerminal", "IfcDiscreteAccessory", "IfcFlowFitting", "IfcFlowSegment", "IfcSite", "IfcBuilding", "IfcBuildingStorey" }) |class| if (std.ascii.eqlIgnoreCase(raw, class)) return class;
+    for ([_]Text{ "IfcWall", "IfcSpace", "IfcGrid", "IfcOpeningElement", "IfcSite", "IfcBuilding", "IfcBuildingStorey" }) |class| if (std.ascii.eqlIgnoreCase(raw, class)) return class;
     return raw;
 }
 fn slice(comptime T: type, sp: Span) []const T {
@@ -35,7 +35,7 @@ fn at(sp: Span, i: usize) u32 {
     return slice(u32, sp)[i];
 }
 
-pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@import("design.zig").Design, project: @import("coordinates.zig").Data) !void {
+pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @import("coordinates.zig").Data) !void {
     if (c.slopifc_geometry_abi_version() != 2) return error.GeometryABI;
     var file: ?*c.SlopIfcFile = null;
     if (c.slopifc_native_open_bytes(bytes.ptr, bytes.len, &file) != 0) return error.InvalidIfc;
@@ -54,19 +54,12 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
     if (d.*.products_left_out > 0 or d.*.instance_count == 0) return error.IncompleteScene;
     var model = try ifc.Model.openBytes(a, bytes);
     defer model.close();
-    var marked: std.StringHashMapUnmanaged(Text) = .empty;
-    if (design) |house| {
-        inline for (.{ house.furniture, house.trees }) |list| for (list) |item| {
-            const guid = try @import("house.zig").placementGuid(a, house.identity, item.mark);
-            try marked.put(a, try a.dupe(u8, &guid), item.mark);
-        };
-    }
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     // Mesh entity indices address the prefix. Append unmeshed authored
     // products (parents, openings and spaces) without disturbing that order.
     var ids: std.ArrayList(u64) = .empty;
     try ids.appendSlice(a, slice(u64, d.*.entity_express_ids));
-    if (design == null) {
+    {
         var rendered: std.AutoHashMapUnmanaged(u64, void) = .empty;
         for (ids.items) |id| try rendered.put(a, id, {});
         for (try model.ofType("IfcProduct")) |id| {
@@ -86,13 +79,8 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
         const caller = if (span_at) |span| span.caller else null;
         const hit: ?eval.Source = if (span_at) |span|
             .{ .path = span.file, .line = span.line, .column = span.column }
-        else if (design != null) blk: {
-            const key = marked.get(guid) orelse if (std.mem.startsWith(u8, name, "Window ") or std.mem.startsWith(u8, name, "Door "))
-                name[std.mem.findScalar(u8, name, ' ').? + 1 ..]
-            else
-                name;
-            break :blk sources.marks.get(key) orelse null;
-        } else null;
+        else
+            null;
         p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .caller = if (caller) |site| .{ .path = site.file, .line = site.line, .column = site.column } else null, .exact = hit != null };
         if (std.ascii.eqlIgnoreCase(kind, "IfcDoor") or std.ascii.eqlIgnoreCase(kind, "IfcWindow")) {
             p.width = model.get(.real, id, "OverallWidth") catch null;

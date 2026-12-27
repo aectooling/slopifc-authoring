@@ -491,7 +491,7 @@ test "assist: incomplete imports and named record arguments" {
     try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
 }
 
-test "assist: material pipes skip the input, retain units and offer residential schedules" {
+test "assist: material pipes skip the input and retain units" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -506,9 +506,6 @@ test "assist: material pipes skip the input, retain units and offer residential 
     const help = try queryAtEnd(a, "textDocument/signatureHelp", chain);
     try std.testing.expect(std.mem.find(u8, help, "\"activeParameter\":2") != null);
     try std.testing.expect(std.mem.find(u8, help, "Nonempty map") != null);
-    const house = try queryAtEnd(a, "textDocument/completion", "import \"std:residential\" as kit\nplot |> kit.detached(\"Example\", ");
-    try std.testing.expect(std.mem.find(u8, house, "\"label\":\"materials:\"") != null);
-    try std.testing.expect(std.mem.find(u8, house, "\"label\":\"constructions:\"") != null);
 }
 
 test "assist: material signatures, units, local assignment and bundled examples" {
@@ -539,10 +536,10 @@ test "assist: pipeline consumes the first parameter and nested commas do not cou
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const src = "import \"std:residential\" as kit\nsite.plot\n  |> kit.detached(";
+    const src = "import \"std:roofs\" as roofs\nrect(11m,9m)\n  |> roofs.gable(";
     const piped = try queryAtEnd(a, "textDocument/signatureHelp", src);
     try std.testing.expect(std.mem.find(u8, piped, "\"activeParameter\":1") != null);
-    const after = try queryAtEnd(a, "textDocument/signatureHelp", src ++ "\"Alder\", size: (11m, 9m), ");
+    const after = try queryAtEnd(a, "textDocument/signatureHelp", src ++ "250mm, from: level(\"Plate\", 3m), ");
     try std.testing.expect(std.mem.find(u8, after, "\"activeParameter\":3") != null);
 }
 

@@ -85,7 +85,7 @@ async function scene(project, edit = (files) => files) {
   return JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0)));
 }
 const mine = { from: "folder", entry: "frame.slopifc" };
-const alder = { from: "examples", entry: "scratch/alder/house.slopifc" };
+const alder = { from: "examples", entry: "alder/house.slopifc" };
 const sizes = "lib/sizes.slopifc";
 const onDisk = (file) => readFile(join(folder, file), "utf8");
 
@@ -144,7 +144,7 @@ test("unsaved text reaches the model, its errors and the exported IFC", async ()
     project: alder,
     sources: to("3.1deg")(files),
   });
-  assert.match(message, /^lib[\\/]datums\.slopifc:\d+:\d+ .*length/);
+  assert.match(message, /^lib[\\/]datums\.slopifc:\d+:\d+: .*length/);
   const ifc = await (
     await ok("export", { project: alder, sources: to("3.1m")(files) })
   ).text();
@@ -161,14 +161,12 @@ test("the language server answers for unsaved text", async () => {
         question: { method, file, position: { line, character } },
       })
     ).json();
+  const line = files[file].split("\n").findIndex((l) => l.startsWith("ground ="));
   assert.match(
-    (await ask("hover", 2, 11)).contents.value,
+    (await ask("hover", line, 11)).contents.value,
     /level\(name, elevation\)/,
   );
-  assert((await ask("completion", 2, 11)).some((o) => o.label === "level"));
-  const line = files[file]
-    .split("\n")
-    .findIndex((l) => l.startsWith("ground ="));
+  assert((await ask("completion", line, 11)).some((o) => o.label === "level"));
   const help = await ask(
     "signatureHelp",
     line,
@@ -314,7 +312,7 @@ test("the examples stay read-only when the opened folder overlaps them", async (
   const first = join(examples, alder.entry);
   const before = await readFile(first);
   const [within, around] = await Promise.all([
-    start(join(examples, "scratch")),
+    start(join(examples, "alder")),
     start(root),
   ]);
   try {

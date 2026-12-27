@@ -423,16 +423,15 @@ test "Alder and component libraries resolve without lexical errors" {
     defer arena.deinit();
     const a = arena.allocator();
     const samples = [_]Text{
-        "examples/scratch/alder/house.slopifc",
-        "examples/scratch/alder/lib/datums.slopifc",
-        "examples/scratch/alder/lib/envelope.slopifc",
-        "examples/scratch/alder/lib/fitout.slopifc",
-        "examples/scratch/alder/lib/ground.slopifc",
-        "examples/scratch/alder/lib/materials.slopifc",
-        "examples/scratch/alder/lib/openings.slopifc",
-        "examples/scratch/alder/lib/site.slopifc",
-        "examples/scratch/alder/lib/spaces.slopifc",
-        "examples/scratch/alder/lib/upper.slopifc",
+        "examples/alder/house.slopifc",
+        "examples/alder/lib/datums.slopifc",
+        "examples/alder/lib/fitout.slopifc",
+        "examples/alder/lib/floors.slopifc",
+        "examples/alder/lib/garage.slopifc",
+        "examples/alder/lib/roof.slopifc",
+        "examples/alder/lib/site.slopifc",
+        "examples/alder/lib/spaces.slopifc",
+        "examples/alder/lib/walls.slopifc",
         "examples/components/casements.slopifc",
         "examples/components/mullions.slopifc",
         "examples/components/sections.slopifc",
@@ -446,7 +445,6 @@ test "Alder and component libraries resolve without lexical errors" {
         "lib/std/materials.slopifc",
         "lib/std/fittings.slopifc",
         "lib/std/profiles.slopifc",
-        "lib/std/schedules.slopifc",
         "lib/std/windows.slopifc",
     };
     for (samples) |name| {

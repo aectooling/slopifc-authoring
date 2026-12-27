@@ -6,7 +6,7 @@ Write a building in `.slopifc`, compile it to a deterministic JSON plan and insp
 
 Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The playground uses the same Zig language server and native geometry worker as the VS Code extension.
 
-Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/scratch/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/scratch/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
+Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
 
 For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey-frame.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
@@ -14,26 +14,27 @@ For smaller examples, try the [sloped L section](examples/components/slanted.slo
 
 ## Native Zig compiler
 
-Start with [Alder Lane](examples/scratch/alder/README.md), the [small gable-roof house](examples/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
+Start with [Alder Lane](examples/alder/house.slopifc), the [small gable-roof house](examples/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
 
 Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
 
 ~~~powershell
 zig build
 zig build test
-.\zig-out\bin\slopifc-authoring.exe check examples/scratch/alder/house.slopifc
-.\zig-out\bin\slopifc-authoring.exe build examples/scratch/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder
+node tests/alder.mjs
+.\zig-out\bin\slopifc-authoring.exe check examples/alder/house.slopifc
+.\zig-out\bin\slopifc-authoring.exe build examples/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder
 .\zig-out\bin\slopifc-authoring.exe build examples/components/fixings.slopifc --identity detail-01 -o out/joint
 ~~~
 
-Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs and placement keys, then publishes the directory. The native manifest records the namespace, hashes, and product IDs. Furniture and trees include their source marks.
+Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs, then publishes the directory. The native manifest records the namespace, hashes, and product IDs.
 
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
-- [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials and typed schedules
+- [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials, stairs and roofs
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
 - [Local libraries](examples/components/README.md) and the [layered studio](examples/components/envelope/building.slopifc) with a [material catalogue](examples/components/envelope/catalog.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
 
-The native build covers keyed detached dwellings, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
+The native build covers keyed assemblies, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
 
 ## Editing without the IFC SDK
 

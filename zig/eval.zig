@@ -39,17 +39,7 @@ const path = std.Io.Dir.path;
 pub const Source = struct { path: Text, line: usize, column: usize };
 pub const Sources = struct {
     products: @import("diagnostic.zig").Products = .empty,
-    marks: std.StringHashMapUnmanaged(?Source) = .empty,
     fallback: ?Source = null,
-    fn collect(m: *Sources, a: Allocator, file: Text, n: *const Node) !void {
-        if (n.kind == .arg and n.named) {
-            const value = n.children[0];
-            const key = if (value.kind == .string and (eq(n.value, "mark") or eq(n.value, "number") or eq(n.value, "title"))) value.value else n.value;
-            const item = try m.marks.getOrPut(a, key);
-            item.value_ptr.* = if (item.found_existing) null else .{ .path = file, .line = n.line, .column = n.column };
-        }
-        for (n.children) |child| try m.collect(a, file, child);
-    }
 };
 pub const Diagnostic = @import("diagnostic.zig").Diagnostic;
 
@@ -95,20 +85,10 @@ fn inside(root: Text, child: Text) bool {
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
-}
-
-fn kit() Value {
-    const names = [_]Text{ "plot", "storey_plan", "garage", "gable", "straight_stair", "detached" };
-    const fields = comptime blk: {
-        var members: [names.len]Field = undefined;
-        for (names, 0..) |name, i| members[i] = .{ .name = name, .value = .{ .builtin = "residential." ++ name } };
-        break :blk members;
-    };
-    return .{ .module = &fields };
 }
 
 // One frame per block or call. Capturing a prefix keeps subsequent bindings
@@ -208,12 +188,9 @@ const Engine = struct {
             self.diag.* = .{ .file = key, .line = problem.line, .column = problem.column, .message = problem.message };
             return err;
         };
-        if (self.sources) |map| if (!std.mem.startsWith(u8, key, "std:")) {
-            try map.collect(self.a, key, tree);
-            if (!library) {
-                const last = tree.children[tree.children.len - 1];
-                map.fallback = .{ .path = key, .line = last.line, .column = last.column };
-            }
+        if (self.sources) |map| if (!library) {
+            const last = tree.children[tree.children.len - 1];
+            map.fallback = .{ .path = key, .line = last.line, .column = last.column };
         };
         const result = try self.forms(tree, null, library);
         var check = infer.Check{ .a = self.a, .file = key };
@@ -239,11 +216,10 @@ const Engine = struct {
 
     fn importModule(self: *Engine, n: *const Node) !Value {
         const name = n.value;
-        if (eq(name, "std:residential")) return kit();
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:schedules or std:residential.", .{name}));
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs or std:stairs.", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)
@@ -929,21 +905,6 @@ test "private members and unsupported standard modules fail" {
     var diag: Diagnostic = .{};
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "import \"std:windows\" as kit\nkit._stock", &diag));
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "import \"std:missing\" as kit\nkit", &diag));
-}
-
-test "evaluate the complete Alder project, including shared imports and keyed inventories" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    var diag: Diagnostic = .{};
-    const result = evaluate(arena.allocator(), std.testing.io, "examples/scratch/alder/house.slopifc", &diag) catch |err| {
-        std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
-        return err;
-    };
-    try std.testing.expectEqualStrings("residential.detached", result.record.name);
-    try std.testing.expectEqual(@as(usize, 52), values.field(result, "furniture").?.map.len);
-    try std.testing.expectEqual(@as(usize, 13), values.field(result, "rooms").?.list.len);
-    const plot = values.field(result, "plot").?;
-    try std.testing.expectEqual(@as(usize, 3), values.field(plot, "trees").?.map.len);
 }
 
 test "evaluate component examples with embedded libraries" {
