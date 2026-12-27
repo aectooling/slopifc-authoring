@@ -208,7 +208,7 @@ cover = roofs.gable(plan, 250mm, from: eaves, pitch: pitch, overhang: 500mm, mat
 
 assemble(
   walls: plan |> walls(thick, from: ground, to: cover, material: "Brick")
-    |> host(south: {door: win.door(1m, 2.1m) |> at(4m), kitchen: win.window(1.6m, 1.3m, 900mm) |> at(1.8m)}),
+    |> host(south: {door: win.door(1m, 2.1m) |> at(4m), kitchen: win.window(1.6m, 1.3m, sill: 900mm) |> at(1.8m)}),
   floor: plan |> slab(200mm, top: ground, material: "Concrete"),
   roof: cover,
   room: inside |> space("Living room", from: ground, to: cover))
