@@ -52,9 +52,9 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 
 **Sweep.** On a polyline or a curve the section stands at every point square to the path there, its X toward `x:`, and the faces between two points are straight. A corner mitres: the section there lies in the plane that halves the corner, stretched so each leg keeps its size. On a path in one plane with `x:` square to that plane or in it, every leg is an exact prism. Any section follows any path; holes follow too.
 
-**Loft.** `sections` are two or more rings of 3D points with the same count of at least three. Point k of a ring joins point k of the next, by a flat face or, where the four points are not in one plane, by two triangles along the shorter diagonal. The first and the last ring are flat and closed by a face. A ring whose points coincide in one point or on one line needs no face, so a body may end in a tip or an edge; a single point may be written in place of such a ring. When the last ring repeats the first, the body is a closed loop. Rings may run either way round, all the same way.
+**Loft.** `sections` are two or more rings of 3D points with the same count of at least three. Point k of a ring joins point k of the next, by a flat face or, where the four points are not in one plane, by four triangles around their mean point. The first and the last ring are flat and closed by a face. A ring whose points coincide in one point or on one line needs no face, so a body may end in a tip or an edge; a single point may be written in place of such a ring. When the last ring repeats the first, the body is a closed loop. Rings may run either way round, all the same way.
 
-**Surface.** `rows` are two or more rows of 3D points with the same count of at least two. They are one face of the skin. It grows by `thickness` toward the side from which each row reads from left to right and the rows follow from bottom to top: rows listed from south to north, each from west to east, grow upward. Thickness is measured at each point along the mean normal of the faces around it. A cell of four points in one plane is one face, else two triangles along the shorter diagonal. Rows that end on their first point close the skin around; a last row that repeats the first closes it the other way; a row of one repeated point is a pole.
+**Surface.** `rows` are two or more rows of 3D points with the same count of at least two. They are one face of the skin. It grows by `thickness` toward the side from which each row reads from left to right and the rows follow from bottom to top: rows listed from south to north, each from west to east, grow upward. Thickness is measured at each point along the mean normal of the faces around it. A cell of four points in one plane is one face, else four triangles around their mean point. Rows that end on their first point close the skin around; a last row that repeats the first closes it the other way; a row of one repeated point is a pole.
 
 **Subtract.** The cuts are solids in the frame the solid has at that point of the pipe: a move before `subtract` moves the solid alone, a move after it moves both. Cuts may touch or pass through faces. The compiler checks that each cut reaches the solid's box. It does not form the difference; the program that reads the file does.
 
@@ -146,13 +146,13 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Sweep turns back | `sweep: the path turns back at point 3` |
 | Corner too tight | `sweep: the mitre between points 2 and 3 needs more than 80 mm, but the segment is 50 mm` |
 | Loft sections differ | `loft: section 3 has 5 points, section 1 has 4` |
-| Loft end not flat | `loft: point 4 of section 1 is 12 mm off the plane of that end. The first and last sections are flat.` |
+| Loft end not flat | `loft: point 2 of section 1 is 6 mm off the plane of that end. The first and last sections are flat.` |
 | Loft end crosses itself | `loft: section 1 crosses itself or has no area` |
 | Loft section reversed | `loft: section 4 runs the other way round than section 3` |
 | Nothing enclosed | `loft: the sections enclose no volume` |
 | Surface rows differ | `surface: row 2 has 5 points, row 1 has 6` |
 | Skin too thick | `surface: 300 mm is too thick at point 4 of row 3. The skin curves tighter than that.` |
-| Revolve across the axis | `revolve: the section reaches 50 mm across the axis. Draw it at x ≥ 0.` |
+| Revolve across the axis | `revolve: the section reaches 50 mm across the axis. Keep it on the positive side of X.` |
 | Cut misses | `subtract: cut 2 does not reach the solid` |
 | Hole outside | `profile: hole 2 is not inside the outer ring` / `touches the outer ring` / `overlaps hole 1` |
 | One code, two shapes | `part "Rail": straight/left/rail (4200 mm) and dogleg/left/rail (1960 mm) differ. Drop the code or use two.` |

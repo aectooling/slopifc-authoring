@@ -51,7 +51,7 @@ pub const Host = struct {
     height: f64 = 0,
     lights: List(Light) = .empty,
 };
-pub const Opening = struct { host: *Product, width: f64 = 0, height: f64, depth: f64 = 0, ring: Ring = &.{} };
+pub const Opening = struct { host: *Product, width: f64 = 0, height: f64, depth: f64 = 0, ring: Ring = &.{}, section: ?g.Section = null };
 pub const Product = struct {
     path: Path,
     source: Value,
@@ -105,7 +105,7 @@ fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) voi
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .float => h.update(std.mem.asBytes(&@as(f64, @round(x / (if (angular) 1e-10 else eps)) + 0.0))),
-        .@"enum", .bool => h.update(std.mem.asBytes(&x)),
+        .@"enum", .bool, .int => h.update(std.mem.asBytes(&x)),
         .pointer => {
             h.update(std.mem.asBytes(&x.len));
             if (std.meta.Elem(T) == u8) h.update(x) else for (x) |item| hash(h, item, angular);
@@ -117,8 +117,12 @@ fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) voi
         },
         .@"struct" => inline for (comptime std.meta.fieldNames(T)) |key| {
             const unitless = comptime (T == Frame and !eq(key, "origin")) or
-                (T == g.Solid and (eq(key, "direction") or eq(key, "radians")));
-            hash(h, @field(x, key), unitless);
+                (T == g.Solid and (eq(key, "direction") or eq(key, "radians") or eq(key, "turn")));
+            // What the first solids did not have counts only where it is used,
+            // so every type they made keeps its GlobalId.
+            const later = comptime (T == g.Solid and (eq(key, "mesh") or eq(key, "turn") or eq(key, "cuts"))) or
+                ((T == g.Section or T == g.Disc) and eq(key, "at"));
+            if (!later or !unused(@field(x, key))) hash(h, @field(x, key), unitless);
         },
         .@"union" => {
             hash(h, std.meta.activeTag(x), angular);
@@ -128,6 +132,15 @@ fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) voi
         },
         else => @compileError(@typeName(T)),
     }
+}
+fn unused(x: anytype) bool {
+    return switch (@typeInfo(@TypeOf(x))) {
+        .optional => x == null,
+        .float => x == 0,
+        .pointer => x.len == 0,
+        .array => x[0] == 0 and x[1] == 0,
+        else => false,
+    };
 }
 pub const Assembly = struct {
     a: Alloc,
@@ -440,8 +453,19 @@ pub const Assembly = struct {
         if (!is(v, "at") or !is(try arg(v, "0"), "opening")) return m.diag.fail(v, path, "use opening(width, height) |> at(centre)", .{});
         const win = try arg(v, "0");
         const z = h.from.level orelse return m.diag.fail(win, path, "an opening needs a wall that starts on a level", .{});
-        const width = try g.size(win, "0");
-        const height = try g.size(win, "1");
+        // A section stands in for width and height by its box, wherever it is drawn.
+        var section: ?g.Section = null;
+        if ((try arg(win, "0")) == .record) {
+            if (field(win, "1") != null) return m.diag.fail(win, path, "opening: a section brings its own height. Drop the second argument", .{});
+            var note: Text = "";
+            const drawn = g.Section.parse(m.a, try arg(win, "0"), &note) catch |err| return if (err == error.InvalidHole) m.diag.fail(win, path, "profile: {s}", .{note}) else err;
+            if (drawn.holes.len > 0 or drawn.wall > 0) return m.diag.fail(win, path, "opening: use a section without holes", .{});
+            const corner = drawn.box();
+            section = try drawn.shift(m.a, .{ -corner[0][0], -corner[0][1] });
+        } else if (field(win, "1") == null) return m.diag.fail(win, path, "opening: supply a width and a height, or one section", .{});
+        const size: [2]Point = if (section) |drawn| drawn.box() else .{ .{ 0, 0 }, .{ try g.size(win, "0"), try g.size(win, "1") } };
+        const width = size[1][0];
+        const height = size[1][1];
         const x = try f.length(try arg(v, "1")) - width / 2;
         const sill = if (field(win, "sill")) |s| try f.length(s) else 0;
         const head = z + sill + height;
@@ -469,7 +493,7 @@ pub const Assembly = struct {
         }
         const pose = p.pose.compose(.{ .origin = .{ x, 0, sill } });
         const opening = try m.add(win, path, .{ .pose = pose }, "IfcOpeningElement");
-        opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width };
+        opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width, .section = section };
         if (field(win, "fill")) |fill| {
             const offset = m.products.items.len;
             try m.visit(fill, try m.keyed(win, path, .{ .name = "fill", .value = fill }), .{ .pose = pose, .fill = opening });
