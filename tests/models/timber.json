@@ -35,5 +35,11 @@
     ["shelves = 8", "shelves = 9"],
     ["drawer = 330mm", "drawer = 0mm"],
     ["risers = 15", "risers = 17"]
+  ],
+  "fallingwater": [
+    ["projection = 6", "projection = 3"],
+    ["east = 62.79", "east = 68"],
+    ["panes = 10", "panes = 8"],
+    ["course = 165mm", "course = 125mm"]
   ]
 }
