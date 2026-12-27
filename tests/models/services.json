@@ -16,5 +16,11 @@
     ["spans = 2", "spans = 1"],
     ["pitch = 3.43deg", "pitch = 7deg"],
     ["tiers = 5", "tiers = 6"]
+  ],
+  "refinery": [
+    ["bays = 17", "bays = 20"],
+    ["trays = 38", "trays = 30"],
+    ["diameter = 2.1m", "diameter = 2.4m"],
+    ["landings = 5", "landings = 4"]
   ]
 }

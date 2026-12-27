@@ -1,0 +1,123 @@
+# Distillation unit. A tall fractionating column overlooks three storage tanks and a three-level pipe rack.
+import "std:layout" as layout
+import "std:windows" as win
+
+bays = 17
+bay = 6m
+trays = 38
+spacing = 600mm
+diameter = 2.1m
+landings = 5
+
+length = bays * bay
+top = trays * spacing + 7.2m
+white = material("Aluminium jacket", appearance: rgb(213, 213, 206))
+steel = material("Mill steel", appearance: rgb(72, 78, 83))
+pipework = material("Galvanised steel", appearance: rgb(154, 161, 164))
+yellow = material("Ochre enamel", appearance: rgb(186, 145, 61))
+concrete = material("Concrete", appearance: rgb(190, 185, 170))
+block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+pipe = (d, points, mat: pipework) -> part(kind: :pipe_segment, role: :rigid_segment, material: mat,
+  body: sweep(circle(d), polyline(points)))
+post = h -> block(:column, :column, steel, 240mm, 240mm, h)
+beam = (w, d, h) -> block(:beam, :beam, steel, w, d, h)
+
+# Cooling water below, insulated lines above and three cable trays on top.
+rack_level = i -> do
+  z = 4.8m + 1.8m * i
+  d = if(i == 0, 320mm, 220mm)
+  assemble(
+    cross: layout.row(beam(180mm, 5.76m, 300mm), (0m, 0m), (length, 0m), n: bays + 1),
+    edge: layout.row(beam(length, 180mm, 300mm), (length / 2, -3m), (length / 2, 3m), n: 2),
+    services: if(i == 2, layout.row(block(:cable_carrier_segment, :cable_tray_segment, steel, length, 580mm, 120mm),
+      (length / 2, -2.2m, 300mm), (length / 2, -500mm, 300mm), n: 3),
+      layout.row(pipe(d, [(0m, 0m, 0m), (length, 0m, 0m)], mat: if(i == 0, pipework, white)),
+        (0m, -2.4m, 300mm + d / 2), (0m, 2.4m, 300mm + d / 2), n: 9)))
+    |> move(0m, 0m, z - 300mm)
+end
+rack = assemble(
+  posts: layout.grid(bays + 1, 2, bay, 6m, post(8.4m)) |> move(0m, -3m),
+  levels: repeat(3, rack_level),
+  braces: layout.grid(3, 2, (length - 3 * bay) / 2, 6m,
+    layout.member((0m, 0m, 0m), (bay, 0m, 4.5m), rectangle(120mm, 120mm), steel, role: :brace))
+    |> move(bay, -3m))
+
+rail = d -> assemble(
+  bars: layout.around(block(:member, :post, yellow, 45mm, 45mm, 1.1m), ceil_count(d / 500mm), radius: d / 2),
+  rings: repeat(2, i -> part(kind: :railing, role: :guardrail, material: yellow,
+    body: extrude(chs(d + 50mm, wall: 50mm), 50mm)) |> move(0m, 0m, 500mm + i * 550mm)))
+ladder = h -> assemble(
+  side: layout.row(block(:member, :post, yellow, 55mm, 55mm, h), (-300mm, 0m), (300mm, 0m), n: 2),
+  rungs: layout.row(beam(550mm, 45mm, 45mm), (0m, 0m, 200mm), (0m, 0m, h - 100mm), spacing: 300mm))
+tank = (d, h) -> assemble(
+  drum: part(kind: :tank, role: :storage, material: white, body: extrude(circle(d), h)),
+  rail: rail(d - 160mm) |> move(0m, 0m, h), ladder: ladder(h) |> move(0m, -d / 2 - 30mm),
+  outlet: pipe(200mm, [(0m, d / 2, 1.3m), (0m, 13.5m, 1.3m), (0m, 13.5m, 4.96m), (0m, 15.6m, 4.96m)]))
+ground = level("Yard", 0m)
+basin = assemble(
+  bund: walls(rect(42m, 16.5m), 250mm, from: ground, to: ground + 1.1m, material: concrete) |> move(1m, -26.25m),
+  feed: tank(9m, 9m) |> move(8m, -18m), light: tank(7.5m, 8m) |> move(23.5m, -18m),
+  heavy: tank(8.5m, 9m) |> move(36.5m, -18m))
+
+# Two tangent elbows take the vapour over the column and down beside the platforms.
+bend = part(kind: :pipe_fitting, role: :bend, material: white,
+  body: sweep(circle(420mm), arc((0m, 0m, 0m), (1m - 1m / sqrt(2), 0m, 1m / sqrt(2)), (1m, 0m, 1m))))
+deck = diameter + 2m
+column = assemble(
+  shell: part(kind: :tank, role: :vessel, material: white, body: extrude(chs(diameter, wall: 25mm), top)),
+  trays: repeat(trays, i -> part(kind: :plate, role: :sheet, material: steel,
+    body: extrude(circle(diameter - 50mm), 40mm)) |> move(0m, 0m, 4m + i * spacing)),
+  lid: part(kind: :plate, role: :sheet, material: white, body: extrude(circle(diameter), 100mm)) |> move(0m, 0m, top),
+  deck: repeat(landings, i -> assemble(
+    floor: part(kind: :slab, role: :landing, material: steel, body: extrude(chs(deck, wall: 1m), 120mm)),
+    guard: rail(deck - 100mm) |> move(0m, 0m, 120mm)) |> move(0m, 0m, (top - 1.5m) * (i + 1) / landings)),
+  ladder: ladder(top) |> move(0m, deck / 2 + 30mm),
+  neck: pipe(420mm, [(0m, 0m, top + 100mm), (0m, 0m, top + 700mm)], mat: white),
+  elbow: bend |> move(0m, 0m, top + 700mm),
+  crown: pipe(420mm, [(1m, 0m, top + 1.7m), (2m, 0m, top + 1.7m)], mat: white),
+  turn: bend |> place((3m, 0m, top + 700mm), turn: 180deg),
+  vapour: pipe(420mm, [(3m, 0m, top + 700mm), (3m, 0m, 11.8m), (16m, 0m, 11.8m),
+    (16m, -3m, 11.8m), (16m, -3m, 10.8m)], mat: white))
+exchanger = part(kind: :heat_exchanger, role: :shell_and_tube, material: white,
+  body: sweep(circle(1.8m), line((-3m, 0m, 900mm), (3m, 0m, 900mm))))
+cooler = assemble(
+  vessel: exchanger |> place((0m, 0m, 350mm), turn: 90deg),
+  shoes: layout.row(block(:footing, :pad_footing, concrete, 1.6m, 450mm, 350mm), (0m, -2m), (0m, 2m), n: 2),
+  inlet: pipe(200mm, [(0m, -3m, 1.25m), (0m, -4m, 1.25m), (0m, -4m, 4.96m), (0m, -6m, 4.96m)]),
+  return: pipe(160mm, [(0m, 3m, 1.25m), (0m, 4m, 1.25m), (1.6m, 4m, 1.25m),
+    (1.6m, 4m, 3.5m), (1.6m, -4.3m, 3.5m), (1.6m, -4.3m, 4.96m), (1.6m, -6m, 4.96m)]),
+  valve: part(kind: :valve, role: :regulating, material: steel, body: extrude(circle(340mm), 500mm))
+    |> move(1.6m, 4m, 2m))
+guard = assemble(
+  posts: layout.posts(block(:member, :post, yellow, 50mm, 50mm, 1.1m), 7.8m, 4.8m),
+  rails: repeat(2, i -> part(kind: :railing, role: :guardrail, material: yellow,
+    body: sweep(circle(55mm), polyline([(0m, 0m, 0m), (7.8m, 0m, 0m), (7.8m, 4.8m, 0m),
+      (0m, 4.8m, 0m), (0m, 0m, 0m)]))) |> move(0m, 0m, 550mm * (i + 1)))) |> move(-3.9m, -2.4m, 200mm)
+stand = assemble(
+  feed: pipe(260mm, [(-3m, 0m, 5.9m), (-4.5m, 0m, 5.9m), (-4.5m, 0m, 6.71m), (-4.5m, -6.6m, 6.71m)], mat: white),
+  return: pipe(220mm, [(3m, 0m, 9.9m), (4.7m, 0m, 9.9m), (4.7m, 0m, 4.96m), (4.7m, -6.6m, 4.96m)]),
+  posts: layout.grid(2, 2, 7m, 4m, assemble(low: post(4.8m), high: post(3.8m) |> move(0m, 0m, 5m))) |> move(-3.5m, -2m),
+  levels: repeat(2, i -> assemble(
+    deck: block(:slab, :landing, steel, 8m, 5m, 200mm),
+    guard: guard, unit: exchanger |> move(0m, 0m, 200mm)) |> move(0m, 0m, 4.8m + 4m * i)),
+  ladder: ladder(9m) |> move(0m, 2.53m))
+pump = assemble(
+  motor: block(:electric_motor, :induction, steel, 680mm, 1m, 680mm),
+  pump: block(:pump, :end_suction, pipework, 600mm, 700mm, 600mm) |> move(0m, -850mm),
+  feed: pipe(120mm, [(0m, -850mm, 600mm), (0m, -850mm, 4.96m), (0m, -5.6m, 4.96m)]))
+control = assemble(
+  walls: walls(rect(17m, 12m), 250mm, from: ground, to: ground + 6m, material: concrete)
+    |> host(north: repeat(5, i -> win.window(2.5m, 1.8m, sill: 2.4m, glass: steel) |> at(2.5m + i * 3m))),
+  cover: block(:slab, :roof, steel, 17.4m, 12.4m, 300mm) |> move(8.5m, 6m, 6m))
+assemble(
+  yard: slab(rect(length + 4m, 48m), 300mm, top: ground, material: concrete) |> move(-2m, -29m),
+  rack: rack, basin: basin, tower: column |> move(44m, 12m),
+  coolers: layout.row(cooler, (8m, 8.4m), (24m, 8.4m), n: 4),
+  condenser: stand |> move(60m, 9m), expansion: stand |> move(length - 18m, 9m),
+  pumps: layout.grid(2, 1, 2.5m, 0m, pump) |> move(52.5m, 8m),
+  oil: pipe(220mm, [(length - 9m, 11.5m, 3m), (length - 9m, 9m, 3m), (length - 9m, 9m, 6.71m),
+    (length - 9m, 2.4m, 6.71m)], mat: white),
+  heater: block(:boiler, :hot_oil, white, 5m, 5m, 6m) |> move(length - 9m, 14m),
+  stack: part(kind: :chimney, material: steel, body: extrude(chs(1.1m, wall: 65mm), 10m))
+    |> move(length - 9m, 14m, 6m),
+  control: control |> move(50m, -23m))
