@@ -434,6 +434,17 @@ const Engine = struct {
         }
     }
 
+    fn vector(self: *Engine, n: *const Node, v: Value) ![]const Value {
+        if (v == .tuple and (v.tuple.len == 2 or v.tuple.len == 3)) {
+            const first = v.tuple[0];
+            if (first == .scalar or first == .length) {
+                for (v.tuple[1..]) |item| if (std.meta.activeTag(first) != std.meta.activeTag(item)) return self.fail(n, "vector coordinates must have matching units");
+                return v.tuple;
+            }
+        }
+        return self.fail(n, "expected two or three lengths or scalars");
+    }
+
     fn arithmetic(self: *Engine, n: *const Node, x: Value, y: Value, op: Text) !Value {
         if (eq(op, "<>")) {
             if (x == .text and y == .text) {
@@ -472,6 +483,21 @@ const Engine = struct {
             result.level.base = x.level.base orelse x.level.elevation;
             result.level.elevation += if (eq(op, "+")) y.length else -y.length;
             return result;
+        }
+        if (x == .tuple or y == .tuple) {
+            const xs = if (x == .tuple) try self.vector(n, x) else null;
+            const ys = if (y == .tuple) try self.vector(n, y) else null;
+            if (xs != null and ys != null) {
+                if (xs.?.len != ys.?.len) return self.fail(n, "cannot mix 2D and 3D points");
+                if (!values.known(op, "+ -")) return self.fail(n, "two vectors can only be added or subtracted");
+            } else {
+                const k = if (xs == null) x else y;
+                if ((k != .scalar and k != .length) or !(eq(op, "*") or (xs != null and eq(op, "/"))))
+                    return self.fail(n, "scale a vector by a scalar, or convert between lengths and scalars with a length");
+            }
+            const items = try self.a.alloc(Value, (xs orelse ys.?).len);
+            for (items, 0..) |*item, i| item.* = try self.arithmetic(n, if (xs) |a| a[i] else x, if (ys) |b| b[i] else y, op);
+            return .{ .tuple = items };
         }
         const a = number(x) orelse return self.fail(n, "expected numeric operands");
         const b = number(y) orelse return self.fail(n, "expected numeric operands");
@@ -678,9 +704,27 @@ const Engine = struct {
             if (v.scalar < 0) return self.fail(n, try std.fmt.allocPrint(self.a, "sqrt expects a nonnegative scalar, got {d}", .{v.scalar}));
             return .{ .scalar = @sqrt(v.scalar) };
         }
-        if (eq(name, "abs")) {
+        if (eq(name, "lerp")) {
+            const p = try self.bind(n, &.{ "a", "b", "t" }, args, kwargs);
+            const a = p[0].value;
+            const b = p[1].value;
+            const t = p[2].value;
+            if (t != .scalar or (a != .tuple and number(a) == null) or std.meta.activeTag(a) != std.meta.activeTag(b))
+                return self.fail(n, "lerp expects matching numbers or points and a scalar fraction");
+            const delta = try self.arithmetic(n, b, a, "-");
+            return self.arithmetic(n, a, try self.arithmetic(n, delta, t, "*"), "+");
+        }
+        if (values.known(name, "abs direction")) {
             const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
-            return measured(v, @abs(number(v) orelse return self.fail(n, "abs expects a number")));
+            if (v != .tuple and eq(name, "abs")) return measured(v, @abs(number(v) orelse return self.fail(n, "abs expects a number or vector")));
+            const items = try self.vector(n, v);
+            var length: f64 = 0;
+            for (items) |item| length = std.math.hypot(length, number(item).?);
+            if (!std.math.isFinite(length)) return self.fail(n, "vector length overflow");
+            const magnitude = measured(items[0], length);
+            if (eq(name, "abs")) return magnitude;
+            if (length == 0) return self.fail(n, "the zero vector has no direction");
+            return self.arithmetic(n, v, magnitude, "/");
         }
         if (values.known(name, "atan2 min max mod")) {
             const angle = eq(name, "atan2");
@@ -725,6 +769,7 @@ const Engine = struct {
             return self.arithmetic(n, .{ .scalar = nearest }, step, "*");
         }
         const x = (try self.bind(n, &.{"scalar"}, args, kwargs))[0].value;
+        if (x == .list and eq(name, "count")) return .{ .scalar = @floatFromInt(x.list.len) };
         if (x != .scalar or x.scalar < 0) return self.fail(n, "expected a nonnegative scalar");
         if (eq(name, "count") and @trunc(x.scalar) != x.scalar) return self.fail(n, "count expects a whole number");
         return .{ .scalar = if (eq(name, "ceil_count")) @ceil(x.scalar) else @floor(x.scalar) };
@@ -739,6 +784,16 @@ const Engine = struct {
     }
 
     fn collection(self: *Engine, n: *const Node, name: Text, args: []const Value, kwargs: []const Field) !Value {
+        if (eq(name, "scan")) {
+            const p = try self.bind(n, &.{ "list", "initial", "fn" }, args, kwargs);
+            if (p[0].value != .list or p[2].value != .closure) return self.fail(n, "scan expects a list, an initial value and a function of two arguments");
+            const items = p[0].value.list;
+            try self.charge(n, items.len);
+            const out = try self.a.alloc(Value, items.len + 1);
+            out[0] = p[1].value;
+            for (items, 0..) |item, i| out[i + 1] = try self.invoke(n, p[2].value, &.{ out[i], item }, &.{});
+            return .{ .list = out };
+        }
         if (eq(name, "merge")) {
             const p = try self.bind(n, &.{ "a", "b" }, args, kwargs);
             const lhs = p[0].value;
@@ -1585,4 +1640,26 @@ test "reserved end and concatenation before a pipe explain the source of the mis
     try std.testing.expect(std.mem.find(u8, d.message, "whole concatenation") != null);
     const v = try runTest(arena.allocator(), "[1] <> (1..2) |> map(x -> x + 1)", &d);
     try std.testing.expectEqual(2, v.list[0].scalar);
+}
+
+test "point arithmetic preserves arity and dimensions, even in skipped branches" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\a = (1m, 2m, 3m)
+        \\b = a + (3m, 4m, 0m)
+        \\(abs(b - a), direction(b - a), lerp(a, b, 0.5), lerp(20deg, 40deg, 0.25),
+        \\ 2m * direction((0m, 4m)), -(b - a) / 2, scan([1m, 2m], 0m, (x,y) -> x + y), count([1,2]))
+    , &d);
+    try std.testing.expectEqual(5, v.tuple[0].length);
+    try std.testing.expectApproxEqAbs(0.6, v.tuple[1].tuple[0].scalar, 1e-12);
+    try std.testing.expectEqual(4, v.tuple[2].tuple[1].length);
+    try std.testing.expectEqual(25, v.tuple[3].angle);
+    try std.testing.expectEqual(2, v.tuple[4].tuple[1].length);
+    try std.testing.expectEqual(-1.5, v.tuple[5].tuple[0].length);
+    try std.testing.expectEqual(3, v.tuple[6].list[2].length);
+    try std.testing.expectEqual(2, v.tuple[7].scalar);
+    for ([_]Text{ "direction((0m,0m))", "lerp(1m,2deg,1)", "(1m,1m) + (1m,1m,1m)", "(1m,1) * 2", "(1m,1m) * 2m", "(1m,1m) / 0", "if(true,1,abs((1m,1m)+(1m,1m,1m)))", "if(true,1m,lerp(1m,2m,2deg))" }) |s|
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), s, &d));
 }

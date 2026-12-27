@@ -162,8 +162,8 @@ fn matches(v: Value, t: Text) bool {
     }
     return eq(@tagName(v), t);
 }
-pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs min max mod";
-pub const collection_helpers = "map merge lookup to_map repeat filter runs";
+pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs direction lerp min max mod";
+pub const collection_helpers = "map merge lookup to_map repeat filter runs scan";
 pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
