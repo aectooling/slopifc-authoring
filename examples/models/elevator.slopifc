@@ -1,0 +1,131 @@
+# Elevators. Six lifting systems include the Dovenhof paternoster and John Portman's glass capsule in Atlanta.
+travel = 2.7m
+pit = 1.4m
+ropes = 5
+slope = 39deg
+ram_height = 3.75m
+shaft_height = 7.15m
+
+oak = material("Oak", appearance: rgb(151, 103, 65))
+iron = material("Cast iron", appearance: rgb(65, 67, 69))
+steel = material("Steel", appearance: rgb(126, 135, 140))
+lime = material("Plaster", appearance: rgb(235, 230, 218))
+stone = material("Concrete", appearance: rgb(190, 185, 173))
+brick = material("Brick", appearance: rgb(157, 93, 69))
+bronze = material("Bronze", appearance: rgb(160, 126, 74))
+glass = material("Glass", appearance: rgb(170, 202, 211, opacity: 0.34))
+base = level("Plinth", 0m)
+wall_back = (w, y, t, h, finish) -> wall((-w / 2, y), (w / 2, y), t, from: base, to: base + h, material: finish)
+both = (x, f) -> assemble(left: f(-x), right: f(x))
+block = (w, d, h, finish) -> part(kind: :plate, role: :sheet, material: finish, body: extrude(rectangle(w, d), h))
+post = (h, w, finish) -> part(kind: :column, role: :column, material: finish, body: extrude(rectangle(w, w), h))
+slab_at = (w, d, z, finish) -> part(kind: :slab, role: :landing, material: finish,
+  body: extrude(rectangle(w, d), 160mm)) |> move(0m, 0m, z - 160mm)
+sheave = (d, z) -> part(kind: :member, role: :sheave, material: iron,
+  body: sweep(circle(d), line((0m, -75mm, z), (0m, 75mm, z))))
+line_up = (d, z, h, finish) -> part(kind: :member, role: :rod, material: finish,
+  body: extrude(circle(d), h)) |> move(0m, 0m, z)
+car = (w, d, h, finish) -> assemble(
+  floor: block(w, d, 80mm, finish) |> move(0m, 0m, -80mm),
+  roof: block(w, d, 80mm, finish) |> move(0m, 0m, h),
+  sides: both(w / 2 - 25mm, x -> block(50mm, d, h, finish) |> move(x, 0m)),
+  back: block(w - 100mm, 50mm, h, finish) |> move(0m, d / 2 - 25mm))
+  |> aggregate(:assembly, role: :lift_car)
+
+# The cut rope leaves the loaded platform on its two guides.
+safety = assemble(floor: slab_at(3.1m, 2.8m, 160mm, oak),
+  guides: both(1m, x -> post(4.54m, 160mm, oak) |> move(x, 0m, 160mm)),
+  head: block(2.16m, 160mm, 190mm, oak) |> move(0m, 0m, 4.7m),
+  platform: slab_at(1.84m, 1.5m, 1.5m, oak),
+  frame: both(870mm, x -> post(2m, 80mm, iron) |> move(x, 0m, 1.5m)),
+  spring: block(1.84m, 120mm, 120mm, iron) |> move(0m, 0m, 3.5m),
+  rope: line_up(22mm, 3.62m, 860mm, iron),
+  load: repeat(3, i -> line_up(440mm, 1.5m, 750mm, oak) |> move((i - 1) * 510mm, -300mm)),
+  drum: sheave(460mm, 4.66m) |> move(0m, -155mm))
+
+# Edoux's car rides a single water ram between the two timber stages.
+hydraulic = assemble(
+  ground: both(1.05m, x -> post(2.44m, 650mm, stone) |> move(x, 0m)),
+  cylinder: line_up(360mm, 0m, 2.6m, iron), piston: line_up(200mm, 2.6m, ram_height - 2.68m, steel),
+  car: car(1.3m, 1.1m, 2.15m, oak) |> move(0m, 0m, ram_height),
+  uprights: both(900mm, x -> assemble(lower: post(2.14m, 110mm, iron) |> move(x, 0m, 2.6m),
+    upper: post(2.6m, 110mm, iron) |> move(x, 0m, 4.9m))),
+  stages: repeat(2, i -> assemble(
+    sides: both(1.14m, x -> slab_at(820mm, 2.3m, 0m, oak) |> move(x, 0m)),
+    front: slab_at(1.46m, 400mm, 0m, oak) |> move(0m, -950mm),
+    back: slab_at(1.46m, 400mm, 0m, oak) |> move(0m, 950mm)) |> move(0m, 0m, 2.6m + i * 2.3m)),
+  cap: block(2.1m, 220mm, 150mm, iron) |> move(0m, 0m, 7.5m),
+  tank: block(1m, 850mm, 770mm, iron) |> move(460mm, 0m, 7.65m))
+
+# Four open cars on the two sides of an endless chain.
+high = shaft_height - 1m
+low = 2.95m
+landing = (high + low) / 2 - 1.05m
+cab = assemble(car: car(830mm, 850mm, 2.15m, oak),
+  hanger: block(90mm, 95mm, 300mm, iron) |> move(0m, 472.5mm, 1.75m))
+paternoster = assemble(
+  shaft: wall_back(2.71m, 750mm, 250mm, shaft_height, brick),
+  jamb: block(250mm, 1.4m, shaft_height, brick) |> move(-1.23m, -75mm),
+  stage: slab_at(2.71m, 850mm, landing, oak) |> move(0m, -1.2m),
+  posts: both(1.21m, x -> post(landing - 160mm, 95mm, iron) |> move(x, -1.45m)),
+  wheels: assemble(top: sheave(1m, high), foot: sheave(1m, low)) |> move(0m, 550mm),
+  chains: both(500mm, x -> line_up(35mm, low - 600mm, high - low + 1.2m, iron) |> move(x, 520mm)),
+  up: cab |> move(-500mm, 0m, landing - 1.12m), down: cab |> move(500mm, 0m, landing),
+  over: cab |> move(-500mm, 0m, high - 1.35m), under: cab |> move(500mm, 0m, low - 2.45m))
+
+# Open the near side of a traction lift, from pit to machine room.
+ground = pit + 200mm
+deck = ground + travel + 3.6m
+drive = (bottom, top, x) -> assemble(
+  ropes: repeat(ropes, i -> line_up(16mm, bottom, top - bottom, iron)
+      |> move(0m, (i - (ropes - 1) / 2) * 21mm)),
+  wheel: sheave(480mm, top) |> move(x * 240mm, 0m),
+  weight: block(230mm, 520mm, 1.6m, steel) |> move(x * 480mm, 0m, top - 2.9m),
+  return: line_up(32mm, top - 1.3m, 1.3m, iron) |> move(x * 480mm, 0m))
+office = assemble(back: wall_back(2.35m, 925mm, 200mm, deck + 2.2m, stone),
+  side: block(200mm, 1.65m, deck + 2.2m, stone) |> move(-1.075m, 0m),
+  floors: repeat(2, i -> slab_at(2.35m, 850mm, ground + travel * i, stone) |> move(0m, -1.25m)),
+  rails: both(660mm, x -> post(deck - 160mm, 90mm, iron) |> move(x, 0m)),
+  cabin: car(1.1m, 1.4m, 2.1m, oak) |> move(0m, 0m, ground),
+  sills: both(1.07m, x -> assemble(lower: post(ground - 160mm, 110mm, steel) |> move(x, -880mm),
+    upper: post(travel - 160mm, 110mm, steel) |> move(x, -880mm, ground))),
+  mount: block(180mm, 800mm, 310mm, iron) |> move(600mm, 0m, deck),
+  machine: drive(ground + 2.18m, deck + 550mm, 1) |> move(360mm, 0m),
+  slab: slab_at(1.95m, 1.65m, deck, stone) |> cut({
+    lift: ring([(300mm, -120mm), (420mm, -120mm), (420mm, 120mm), (300mm, 120mm)]),
+    weight: ring([(780mm, -80mm), (900mm, -80mm), (900mm, 80mm), (780mm, 80mm)])}))
+
+# Circular observation car, with stepped bronze caps.
+cap = part(kind: :plate, role: :shell, material: bronze,
+  body: (0 .. 11) |> map(i -> extrude(circle(1.76m * sqrt(1 - i * i / 144)), 50mm) |> move(0m, 0m, i * 50mm)))
+atlanta = assemble(wall: wall_back(3.05m, 1.125m, 250mm, 7.9m, stone),
+  rails: both(1.085m, x -> post(7.9m, 90mm, iron) |> move(x, 700mm)),
+  beam: block(2.6m, 740mm, 200mm, iron) |> move(0m, 630mm, 7.9m),
+  bearing: block(120mm, 600mm, 260mm, iron) |> move(240mm, 200mm, 8.1m),
+  drive: drive(5.7m, 8.4m, 1), crown: cap |> move(0m, 0m, 5.1m),
+  glass: part(kind: :plate, role: :curtain_panel, material: glass,
+    body: extrude(chs(1.76m, wall: 25mm), 2.3m)) |> move(0m, 0m, 2.8m),
+  bowl: cap |> place(frame((0m, 0m, 2.8m), z: (0, 0, -1), x: :x)))
+
+# Luxor. The girders climb, but the floor of the car stays level.
+rise = x -> 350mm + x * tan(slope)
+span = 5.7m * cos(slope)
+inclined = assemble(
+  tracks: both(520mm, y -> part(kind: :beam, role: :beam, material: iron,
+    body: sweep(rectangle(180mm, 300mm), line((0m, y, rise(0m)), (span, y, rise(span))), x: :y))),
+  supports: repeat(2, i -> both(520mm, y -> post(rise(span * (0.36 + i * 0.4)), 140mm, steel)
+      |> move(span * (0.36 + i * 0.4), y))),
+  wedge: part(kind: :plate, role: :carriage, material: iron, body: panel([
+    (350mm, 600mm, rise(350mm) + 150mm / cos(slope)), (1.55m, 600mm, rise(1.55m) + 150mm / cos(slope)),
+    (350mm, 600mm, rise(1.55m) + 150mm / cos(slope))], 1.2m)),
+  framing: both(585mm, x -> both(685mm, y -> post(2.2m, 30mm, iron)
+      |> move(950mm + x, y, rise(1.55m) + 150mm / cos(slope) + 80mm))),
+  cabin: car(1.2m, 1.4m, 2.2m, glass) |> move(950mm, 0m, rise(1.55m) + 150mm / cos(slope) + 80mm)) |> move(-span / 2, 0m)
+
+show = (piece, number, x, y, w: 3.6m) -> assemble(
+  base: slab_at(w, 3.4m, 0m, lime),
+  lift: piece |> aggregate(:assembly, role: :elevator) |> properties("Elements_Specimen", {Number: number}))
+  |> move(x, y)
+assemble(otis: show(safety, 2, 0m, 0m), edoux: show(hydraulic, 3, 4.2m, 0m),
+  dovenhof: show(paternoster, 4, 8.4m, 0m), office: show(office, 7, 0m, 14.4m),
+  atlanta: show(atlanta, 8, 4.2m, 14.4m), luxor: show(inclined, 9, 9.4m, 14.4m, w: span + 800mm))
