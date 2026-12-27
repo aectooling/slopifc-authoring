@@ -1,0 +1,62 @@
+# Palazzetto dello Sport. Crossing spirals carry a thin concrete shell, after Pier Luigi Nervi.
+legs = 36
+rows = 15
+sphere = 47.79m
+rim = 29.42m
+eye = 5.3m
+spring = 7.76m
+shell = 50mm
+rib = rectangle(110mm, 180mm)
+arm = rectangle(300mm, 500mm)
+
+cast = material("Cast concrete", category: "Concrete", appearance: rgb(181, 175, 164))
+skin = material("Ferrocement", appearance: rgb(213, 209, 199))
+modules = 3 * legs
+step = 360deg / modules
+polar = (r, a, z) -> (r * cos(a), r * sin(a), z)
+
+# Measure down from the pole. Changing the sphere leaves the bearings fixed.
+tilt = r -> atan2(r / sphere, sqrt(1 - (r / sphere) * (r / sphere)))
+angle = i -> tilt(rim) + (tilt(eye) - tilt(rim)) * i / rows
+height = i -> spring + sphere * (cos(angle(i)) - cos(angle(0)))
+radius = i -> sphere * sin(angle(i))
+node = (i, j) -> polar(radius(i), j * step, height(i))
+beam = (section, p, q) -> part(kind: :beam, role: :beam, material: cast,
+  body: sweep(section, line(p, q), x: :y))
+tile = (p, q, r, rise, run) -> part(kind: :slab, role: :roof, material: skin,
+  body: panel([p, q, r], shell * cos(atan2(rise, run)), edges: :plumb))
+
+# Advance half a module per row. Two flat triangles close each twisted bay.
+course = i -> do
+  a = node(i, 0)
+  b = node(i, 1)
+  c = node(i + 1, 0.5)
+  d = node(i + 1, 1.5)
+  pair = assemble(left: beam(rib, a, c), right: beam(rib, b, c)) |> move(0m, 0m, -90mm)
+  # Keep the vertical depth constant across both slopes.
+  rise = height(i + 1) - height(i)
+  bay = assemble(ribs: pair,
+    outer: tile(a, b, c, rise, radius(i) * cos(step / 2) - radius(i + 1)),
+    inner: tile(b, d, c, rise, radius(i) - radius(i + 1) * cos(step / 2)))
+  repeat(modules, j -> bay |> place(turn: (j + i / 2) * step))
+end
+hoop = (i, r, width) -> do
+  edge = size -> ring((0..(modules - 1)) |> map(j ->
+    (size * cos(j * step), size * sin(j * step))))
+  belt = profile(edge(r + width / 2), holes: [edge(r - width / 2)])
+  part(kind: :beam, role: :beam, material: cast, body: extrude(belt, 350mm))
+    |> place((0m, 0m, height(i) - 350mm), turn: i * step / 2)
+end
+
+# Each Y spreads from a single knee to the two adjacent bearings.
+fork = (rim + 3.1m, 0m, spring * 0.61)
+branch = side -> beam(arm, fork, polar(rim, side * 1.5 * step, spring - 200mm))
+stem = panel([(rim + 9.1m, 350mm, 0m), (rim + 10m, 350mm, 0m),
+  (rim + 3.8m, 350mm, spring * 0.61), (rim + 2.4m, 350mm, spring * 0.61)], 700mm)
+support = assemble(
+  stem: part(kind: :column, role: :column, material: cast, body: stem),
+  left: branch(-1), right: branch(1))
+assemble(
+  roof: assemble(net: repeat(rows, course), rim: hoop(0, rim, 420mm), eye: hoop(rows, eye - 400mm, 800mm))
+    |> aggregate(:roof, role: :dome_roof),
+  supports: repeat(legs, j -> support |> place(turn: (j + 0.5) * 360deg / legs)))

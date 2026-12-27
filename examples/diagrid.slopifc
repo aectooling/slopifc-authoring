@@ -1,0 +1,65 @@
+# Diagrid tower. Two parabolas shape a steel net around a folded glass skin.
+storeys = 36
+bays = 18
+rise = 4.2m
+foot = 23m
+belly = 29m
+crown = 12m
+widest = storeys / 3
+gap = 1.2m
+tube = chs(610mm, wall: 36mm)
+deck = 250mm
+
+steel = material("White steel", category: "Steel", appearance: rgb(235, 234, 226))
+glass = material("Sea glass", category: "Glass", appearance: rgb(78, 105, 116, opacity: 0.62))
+concrete = material("Concrete", appearance: rgb(183, 179, 171))
+step = 360deg / bays
+radius = n -> do
+  t = if(n < widest, (widest - n) / widest, (n - widest) / (storeys - widest))
+  belly - (belly - if(n < widest, foot, crown)) * t * t
+end
+
+# One bay spans two floors, or just one at the top of an odd stack.
+node = (r, j, z) -> (r * cos(j * step), r * sin(j * step), z)
+brace = (a, b) -> part(kind: :member, role: :brace, material: steel,
+  body: sweep(tube, line(a, b)))
+tie = (r, j, h) -> part(kind: :member, role: :chord, material: steel,
+  body: sweep(chs(300mm, wall: 18mm), line(node(r, j, h), node(r, j + 1, h))))
+pane = (a, b, c) -> part(kind: :plate, role: :curtain_panel, material: glass,
+  body: panel([a, b, c], 24mm))
+floor_at = n -> level("L" <> text(n), n * rise)
+band = k -> do
+  n = 2 * k
+  next = min(n + 2, storeys)
+  h = (next - n) * rise
+  a = radius(n)
+  b = radius(next)
+  tip = node(b, 0.5, h)
+  low = j -> node(a - gap, j, 0m)
+  high = j -> node(b - gap, j + 0.5, h)
+  bay = assemble(
+    left: brace(node(a, 0, 0m), tip),
+    right: brace(node(a, 1, 0m), tip),
+    tie: tie(a, 0, 0m),
+    up: pane(low(0), low(1), high(0)),
+    down: pane(high(1), high(0), low(1)))
+  repeat(bays, j -> bay |> place(turn: (j + k / 2) * step)) |> place(on: floor_at(n))
+end
+
+# Fit both faces of the slab inside the chords, even on the steepest band.
+floor = n -> do
+  start = n - mod(n, 2)
+  slope = (radius(min(storeys, start + 2)) - radius(start)) / min(2, storeys - start)
+  clear = radius(start) + slope * (n - start) - gap + min(0m, slope * (deck / rise))
+  disk = circle(2 * clear * cos(step / 2)) |> extrude(deck)
+  assemble(
+    plate: part(kind: :slab, role: :floor, material: concrete, body: disk),
+    core: part(kind: :column, role: :column, material: concrete,
+      body: extrude(circle(min(10m, crown)), rise - deck)) |> move(0m, 0m, deck))
+    |> place(on: floor_at(n))
+end
+bands = ceil_count(storeys / 2)
+cap = (0..(bays - 1)) |> map(j -> node(crown - gap, j + bands / 2, storeys * rise))
+assemble(net: repeat(bands, band), floors: repeat(storeys, floor),
+  rim: repeat(bays, j -> tie(crown, j + bands / 2, storeys * rise)),
+  roof: part(kind: :slab, role: :roof, material: concrete, body: panel(cap, deck)))
