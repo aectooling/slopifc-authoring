@@ -145,6 +145,7 @@ pub fn main(init: std.process.Init) !u8 {
 
 test {
     _ = @import("integration.zig");
+    _ = @import("geometry_test.zig");
     _ = eval;
     _ = val;
     _ = @import("parser.zig");

@@ -26,7 +26,7 @@ member = local.post("frame-post-3000", 3m)
 assemble(stations |> map(x -> member |> place((x, 0m, 0m))))
 ~~~
 
-The stock R80 is also a DSL value. The library calls the Zig geometry primitive `rhs` to construct the hollow section. [sections.slopifc](sections.slopifc) uses circular hollow sections and tees with a project-defined placement record. Adding a size or combining existing shapes is a library change. A new primitive or an unsupported IFC representation still needs compiler work.
+The stock R80 is also a DSL value. The library builds the hollow section from two rectangular rings. [sections.slopifc](sections.slopifc) uses circular hollow sections and tees with a project-defined placement record. Adding a size or combining existing shapes is a library change. A new primitive or an unsupported IFC representation still needs compiler work.
 
 ## A studio with layered walls and floors
 
