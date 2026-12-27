@@ -4,5 +4,11 @@
     ["stations = 3", "stations = 4"],
     ["ceiling = 2.8m", "ceiling = 2.55m"],
     ["rise = 4.2m", "rise = 4.7m"]
+  ],
+  "power": [
+    ["floors = 6", "floors = 3"],
+    ["bays = 9", "bays = 11"],
+    ["strings = 7", "strings = 4"],
+    ["rise = 3.9m", "rise = 4.3m"]
   ]
 }
