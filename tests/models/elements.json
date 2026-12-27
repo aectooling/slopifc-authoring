@@ -5,5 +5,12 @@
     ["pedestal = 270mm", "pedestal = 410mm"],
     ["cores = 6", "cores = 5"],
     ["width = 2.4m", "width = 2.8m"]
+  ],
+  "walls": [
+    ["lifts = 12", "lifts = 9"],
+    ["bow = 195mm", "bow = 270mm"],
+    ["courses = 26", "courses = 32"],
+    ["rows = 6", "rows = 4"],
+    ["height = 2.5m", "height = 2.8m"]
   ]
 }
