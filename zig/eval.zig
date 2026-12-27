@@ -545,18 +545,51 @@ const Engine = struct {
         return result;
     }
 
+    fn bindClosure(self: *Engine, n: *const Node, fnc: *const Closure, args: []const Value, kwargs: []const Field) !*const Scope {
+        const node = fnc.node;
+        const required = node.requiredParams();
+        if (required == node.params.len) {
+            const fields = try self.bind(n, node.params, args, kwargs);
+            return self.frame(fnc.scope, fields, try Index.build(self.a, fields));
+        }
+        if (args.len > required) return self.fail(n, try std.fmt.allocPrint(self.a, "parameter '{s}' has a default. Pass it by name as {s}: ...", .{ node.params[required], node.params[required] }));
+        try self.charge(n, node.params.len);
+        const fields = try self.a.alloc(Field, node.params.len);
+        for (fields, node.params) |*f, name| f.name = name;
+        const index = try Index.build(self.a, fields);
+        for (kwargs) |kw| {
+            const i = Index.find(index, fields, kw.name) orelse return self.fail(n, try std.fmt.allocPrint(self.a, "unknown parameter '{s}'", .{kw.name}));
+            if (i < args.len) return self.fail(n, try std.fmt.allocPrint(self.a, "parameter '{s}' was already supplied", .{kw.name}));
+        }
+        for (fields, 0..) |*f, i| {
+            if (i < args.len) {
+                f.value = args[i];
+            } else if (try self.lookup(kwargs, f.name)) |supplied| {
+                f.value = supplied;
+            } else if (i < required) {
+                return self.fail(n, try std.fmt.allocPrint(self.a, "missing parameter '{s}'", .{f.name}));
+            } else {
+                const previous = self.file;
+                self.file = fnc.file;
+                defer self.file = previous;
+                const prefix = try self.frame(fnc.scope, fields[0..i], index);
+                f.value = try self.expr(node.children[1 + i - required], prefix);
+            }
+        }
+        return self.frame(fnc.scope, fields, index);
+    }
+
     fn invoke(self: *Engine, n: *const Node, target: Value, args: []const Value, kwargs: []const Field) anyerror!Value {
         if (self.calls >= 64) return self.fail(n, "too many nested calls");
         self.calls += 1;
         defer self.calls -= 1;
         if (target == .closure) {
             const fnc: *const Closure = @ptrCast(@alignCast(target.closure));
-            const bound = try self.bind(n, fnc.node.params, args, kwargs);
+            const scope = try self.bindClosure(n, fnc, args, kwargs);
             const previous = self.file;
             self.file = fnc.file;
             defer self.file = previous;
-            const index = try Index.build(self.a, bound);
-            return self.expr(fnc.node.children[0], try self.frame(fnc.scope, bound, index));
+            return self.expr(fnc.node.children[0], scope);
         }
         if (target == .builtin) {
             const name = target.builtin;
@@ -689,7 +722,7 @@ const Engine = struct {
     fn apply(self: *Engine, n: *const Node, callback: Value, item: Value) !Value {
         if (callback == .closure) {
             const function: *const Closure = @ptrCast(@alignCast(callback.closure));
-            if (function.node.params.len != 1 and item == .tuple) return self.invoke(n, callback, item.tuple, &.{});
+            if (function.node.requiredParams() > 1 and item == .tuple) return self.invoke(n, callback, item.tuple, &.{});
         }
         return self.invoke(n, callback, &.{item}, &.{});
     }
@@ -1434,4 +1467,86 @@ test "ten thousand placements and seventy thousand candidate crossings" {
         \\assemble(repeat(100, row))
     , &diag);
     try std.testing.expectEqual(10000, (try resolve(a, lattice)).products);
+}
+
+test "named defaults see earlier arguments including overrides and keep captured prefixes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\base = 50mm
+        \\make = (w, h: w * 2, sill: h / 2 + base, project: x -> x + sill) -> project(w)
+        \\caller = base -> make(1m)
+        \\lazy = (x: 1 / 0) -> x
+        \\(caller(100m), 1m |> make(h: 4m), make(sill: 900mm, w: 1m), lazy(x: 42))
+    , &diag);
+    try std.testing.expectApproxEqAbs(2.05, v.tuple[0].length, 1e-12);
+    try std.testing.expectApproxEqAbs(3.05, v.tuple[1].length, 1e-12);
+    try std.testing.expectApproxEqAbs(1.9, v.tuple[2].length, 1e-12);
+    try std.testing.expectEqual(42, v.tuple[3].scalar);
+}
+
+test "defaults respect storeys, callback arity and inferred dimensions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\ground = level("Ground", 2m)
+        \\height = (base, sill: 900mm, top: base + sill + 1m) -> (top, top - base)
+        \\calc = (i, step: 2) -> i * step
+        \\rows = [(2, 3)] |> map((a, b, delta: 1) -> a + b + delta)
+        \\keep = (i, cap: 2) -> i < cap
+        \\(height(ground), repeat(3, calc), rows, filter(1..4, keep), runs(0..5, keep))
+    , &diag);
+    const record = v.tuple[0].tuple;
+    try std.testing.expectEqualStrings("Ground", record[0].level.name);
+    try std.testing.expectEqual(2, record[0].level.base.?);
+    try std.testing.expectApproxEqAbs(3.9, record[0].level.elevation, 1e-12);
+    try std.testing.expectApproxEqAbs(1.9, record[1].length, 1e-12);
+    try std.testing.expectEqual(4, v.tuple[1].map[2].value.scalar);
+    try std.testing.expectEqual(6, v.tuple[2].list[0].scalar);
+    try std.testing.expectEqual(1, v.tuple[3].list.len);
+    try std.testing.expectEqual(1, v.tuple[4].map[0].value.tuple[1].scalar);
+}
+
+test "default errors and constructor spans belong to the defining module" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const entry = "defaults.slopifc";
+    const library =
+        \\offset = 1m
+        \\make = (width, shape: rectangle(width, offset)) -> shape
+        \\bad = (x, y: sqrt(x)) -> y
+    ;
+    var overlays = [_]Overlay{
+        .{ .path = entry, .source = "import \"sizes.slopifc\" as s\noffset = 2m\ns.make(3m)" },
+        .{ .path = "sizes.slopifc", .source = library },
+    };
+    const shape = try evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays);
+    try std.testing.expectEqual(1, values.field(shape, "1").?.length);
+    try std.testing.expect(std.mem.endsWith(u8, shape.record.at.?.file, "sizes.slopifc"));
+    try std.testing.expectEqual(2, shape.record.at.?.line);
+    overlays[0].source = "import \"sizes.slopifc\" as s\ns.bad(-1)";
+    try std.testing.expectError(error.EvaluationFailed, evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays));
+    try std.testing.expect(std.mem.endsWith(u8, diag.file, "sizes.slopifc"));
+    try std.testing.expectEqual(3, diag.line);
+    try std.testing.expectEqual(14, diag.column);
+}
+
+test "default parameters reject positional overrides, forward references and bad dimensions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_]Text{
+        "f = (x, y: 1) -> y\nf(1, 2)",
+        "f = (x, y: 1) -> y\nf(1, x: 2)",
+        "f = (x, y: 1) -> y\nf(1, z: 2)",
+        "f = (x, y: 1) -> y\nf(y: 2)",
+        "f = (x: y, y: 1) -> x\nf(y: 2)",
+        "f = (x: later) -> x\nlater = 1\nf()",
+        "f = (x, y: x + 1m) -> y\nif(true, 1m, f(1deg))",
+        "f = (x, y: 1m) -> x + y\nif(true, 1m, f(1m, y: 2deg))",
+    }) |src| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
 }

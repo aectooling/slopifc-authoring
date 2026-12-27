@@ -264,3 +264,7 @@ test "formatter keeps range, callback and named split boundaries" {
     try example("1..20|>runs(i->mod(i,2)==0,every:4)", "1 .. 20 |> runs(i -> mod(i, 2) == 0, every: 4)");
     try example("repeat(2,i->sin(i*90deg))|>filter(x->x>0)", "repeat(2, i -> sin(i * 90deg)) |> filter(x -> x > 0)");
 }
+
+test "formatter preserves defaults with nested arguments and expressions" {
+    try example("f=(w,h:max(w,2m),sill:900mm)->h+sill\nf(1m,sill:0mm)", "f = (w, h: max(w, 2m), sill: 900mm) -> h + sill\nf(1m, sill: 0mm)");
+}

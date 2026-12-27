@@ -190,7 +190,7 @@ const Scanner = struct {
 
     fn declare(self: *Scanner, scope: *Scope, t: Token, kind: Text, detail: Text, visible: usize) !usize {
         const id = self.symbols.items.len;
-        var cut = @min(detail.len, 256);
+        var cut = if (eq(kind, "function")) detail.len else @min(detail.len, 256);
         while (cut < detail.len and cut > 0 and detail[cut] & 0xc0 == 0x80) cut -= 1;
         try self.symbols.append(self.a, .{
             .name = t.value,
@@ -234,12 +234,6 @@ const Scanner = struct {
         if (!t.is("(")) return null;
         const close = self.mate[start];
         if (close + 1 >= stop or !self.ts[close + 1].is("->")) return null;
-        var i = start + 1;
-        while (i < close) : (i += 1) {
-            if ((i - start) % 2 == 1) {
-                if (self.ts[i].tag != .id) return null;
-            } else if (!self.ts[i].is(",")) return null;
-        }
         return close + 1;
     }
 
@@ -294,10 +288,19 @@ const Scanner = struct {
                 const last = self.boundary(at + 1, stop);
                 const end = if (self.ts[last].tag == .eof) self.source.len + 1 else self.ts[last].start;
                 var local = Scope{ .parent = scope, .end = end };
-                for (self.ts[i..at]) |param| {
-                    if (param.tag != .id) continue;
-                    const id = try self.declare(&local, param, "parameter", param.value, self.ts[at].end);
-                    try self.bind(&local, id);
+                const parens = t.is("(");
+                var j = if (parens) i + 1 else i;
+                const close = if (parens) at - 1 else at;
+                while (j < close) {
+                    const param = self.ts[j];
+                    const next = self.boundary(j, close);
+                    if (param.tag == .id) {
+                        // The new name becomes visible only after its default.
+                        if (j + 1 < next and self.ts[j + 1].is(":")) try self.expr(&local, j + 2, next, depth + 1);
+                        const id = try self.declare(&local, param, "parameter", param.value, self.ts[next].end);
+                        try self.bind(&local, id);
+                    }
+                    j = next + 1;
                 }
                 try self.expr(&local, at + 1, last, depth + 1);
                 i = last;
@@ -452,4 +455,16 @@ test "Alder and component libraries resolve without lexical errors" {
         for (index.diagnostics) |d| std.debug.print("{s} at {d}: {s}\n", .{ name, d.start, d.message });
         try std.testing.expectEqual(0, index.diagnostics.len);
     }
+}
+
+test "defaults use the defining scope and earlier parameters in the tolerant index" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const index = try analyze(arena.allocator(), "base = 1m\nf = (x, y: max(x, base), z: y) -> z\nf(2m)");
+    try std.testing.expectEqual(0, index.diagnostics.len);
+    try std.testing.expectEqual(5, index.symbols.len);
+    try std.testing.expectEqualStrings("function", index.symbols[1].kind);
+    try std.testing.expect(index.symbols[2].used and index.symbols[3].used);
+    const bad = try analyze(arena.allocator(), "f = (x: y, y: 1) -> x");
+    try std.testing.expectEqualStrings("E_NAME", bad.diagnostics[0].code);
 }

@@ -32,6 +32,7 @@ const Info = struct {
     documentation: Text,
     parameters: []const Text = &.{},
     parameter_help: []const Text = &.{},
+    param_labels: []const Text = &.{},
     positional_count: usize = 0,
 
     fn entry(e: catalog.Entry) Info {
@@ -51,8 +52,22 @@ const Info = struct {
     fn local(a: Allocator, doc: Document, sym: analysis.Symbol) !Info {
         var result: Info = .{ .name = sym.name, .kind = sym.kind, .signature = sym.detail, .documentation = doc.path };
         const rhs = trim(sym.detail[(std.mem.findScalar(u8, sym.detail, '=') orelse return result) + 1 ..]);
-        if (eq(sym.kind, "record") or eq(sym.kind, "function")) {
-            const header = rhs[0 .. std.mem.find(u8, rhs, "->") orelse rhs.len];
+        if (eq(sym.kind, "function")) {
+            // The index retains the complete header even while the caller is
+            // unfinished. Parse it so commas in nested defaults stay together.
+            const parser = @import("parser.zig");
+            var problem: parser.Diagnostic = .{};
+            const tree = parser.parse(a, try fmt(a, "{s} 0", .{rhs}), false, &problem) catch |err| switch (err) {
+                error.Syntax => return result,
+                else => return err,
+            };
+            const lambda = tree.children[0];
+            if (lambda.kind != .lambda) return result;
+            result.parameters = lambda.params;
+            result.param_labels = lambda.param_labels;
+            result.signature = try fmt(a, "{s}({s})", .{ sym.name, try std.mem.join(a, ", ", lambda.param_labels) });
+        } else if (eq(sym.kind, "record")) {
+            const header = rhs;
             const args = if (std.mem.findScalar(u8, header, '(')) |open|
                 header[open + 1 .. std.mem.findScalarPos(u8, header, open + 1, ')') orelse return result]
             else
@@ -76,6 +91,11 @@ const Info = struct {
     fn paramType(self: Info, index: usize) Text {
         if (!eq(self.kind, "record")) {
             if (index >= self.parameters.len or !eq(self.kind, "function")) return "";
+            if (index < self.param_labels.len) {
+                const label = self.param_labels[index];
+                const colon = std.mem.findScalar(u8, label, ':') orelse return "";
+                return literalType(trim(label[colon + 1 ..])) orelse "";
+            }
             if ((eq(self.name, "runs") and eq(self.parameters[index], "every")) or (eq(self.name, "repeat") and eq(self.parameters[index], "n"))) return "integer";
             if (eq(self.name, "sqrt")) return "scalar";
             return if (@import("infer.zig").dimension(self.name, self.parameters[index], index)) |dim| @tagName(dim) else "";
@@ -609,4 +629,19 @@ test "assist: unit, layer field and run splitting suggestions" {
     const sig = try queryAtEnd(a, "textDocument/signatureHelp", "1..5 |> runs(i -> true, every: ");
     try std.testing.expect(std.mem.find(u8, sig, "runs(range, fn, every:?)") != null);
     try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
+}
+
+test "assist: defaults retain nested expressions and named-only slots" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "opening = (w, h: max(w, 2m), sill: 900mm) -> h + sill\n1m |> opening(";
+    const sig = try queryAtEnd(a, "textDocument/signatureHelp", src ++ "sill: ");
+    try std.testing.expect(std.mem.find(u8, sig, "opening(w, h: max(w, 2m), sill: 900mm)") != null);
+    try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
+    const names = try queryAtEnd(a, "textDocument/completion", src ++ "h: 1m, ");
+    try std.testing.expect(std.mem.find(u8, names, "sill: 0mm") != null);
+    try std.testing.expect(std.mem.find(u8, names, "\"label\":\"h:\"") == null);
+    const units_result = try queryAtEnd(a, "textDocument/completion", src ++ "sill: 90m");
+    try std.testing.expect(std.mem.find(u8, units_result, "90mm") != null);
 }

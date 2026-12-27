@@ -196,7 +196,14 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
     if (expr.kind == .lambda) {
         result.kind = "function";
         result.parameters = expr.params;
-        result.signature = try std.fmt.allocPrint(a, "{s}({s})", .{ node.value, try std.mem.join(a, ", ", expr.params) });
+        if (expr.requiredParams() < expr.params.len) {
+            const help = try a.alloc(Text, expr.params.len);
+            for (expr.param_labels, help, 0..) |label, *hint, i| {
+                hint.* = if (i < expr.requiredParams()) "" else try std.fmt.allocPrint(a, "Optional, pass by name. Default is {s}.", .{std.mem.trim(u8, label[std.mem.findScalar(u8, label, ':').? + 1 ..], " \t\r\n")});
+            }
+            result.parameter_help = help;
+        }
+        result.signature = try std.fmt.allocPrint(a, "{s}({s})", .{ node.value, try std.mem.join(a, ", ", expr.param_labels) });
     } else if (expr.kind == .call and values.eq(expr.value, "record")) {
         const names = try a.alloc(Text, expr.children.len);
         var out = std.Io.Writer.Allocating.init(a);
@@ -325,4 +332,16 @@ test "editor entries use public source signatures and native names" {
     }
     try std.testing.expectEqual(@as(usize, 5), found);
     try std.testing.expect(std.mem.indexOf(u8, doc, "_stock") == null);
+}
+
+test "library signatures include defaults without splitting nested calls" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: parser.Diagnostic = .{};
+    const tree = try parser.parse(a, "make = (x, width: max(x, 50mm)) -> width", true, &diag);
+    const entry = try declaration(a, "lib", tree.children[0]);
+    try std.testing.expectEqualStrings("make(x, width: max(x, 50mm))", entry.signature);
+    try std.testing.expectEqualStrings("width", entry.parameters[1]);
+    try std.testing.expect(std.mem.find(u8, entry.parameter_help[1], "by name") != null);
 }
