@@ -781,3 +781,15 @@ test "warehouse: portal grid, sheet pitch, eaves and dock openings follow the pa
         try std.testing.expectApproxEqAbs(eaves + span / 2 * @tan(angle) + 0.425 / @cos(angle), point[2], 1e-8);
     }
 }
+
+test "warehouse names the cap and pitch before constructing an inverted bearing" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "examples/warehouse.slopifc";
+    const source = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
+    const edited = try std.mem.replaceOwned(u8, a, source, "pitch = 6deg", "pitch = -6deg");
+    var d: eval.Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &d, &.{.{ .path = entry, .source = edited }}));
+    try std.testing.expect(std.mem.find(u8, d.message, "Column cap: a negative pitch") != null);
+}
