@@ -40,5 +40,11 @@
     ["vault = 45m", "vault = 48m"],
     ["fork = 16m", "fork = 14m"],
     ["spire = 172.5m", "spire = 185m"]
+  ],
+  "river": [
+    ["lean = 18deg", "lean = 10deg"],
+    ["lantern = 48m", "lantern = 55m"],
+    ["ribs = 18", "ribs = 24"],
+    ["curve = 7m", "curve = 4m"]
   ]
 }
