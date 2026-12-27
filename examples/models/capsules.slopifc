@@ -1,0 +1,83 @@
+# Nakagin Capsule Tower. Staggered steel rooms hang from two cores, after Kisho Kurokawa.
+high = 13
+low = 11
+rise = 2.8m
+length = 4m
+window = 1.3m
+width = 2.5m
+height = 2.55m
+base = 8.3m
+
+white = material("Painted steel", appearance: rgb(226, 224, 215))
+brown = material("Weathering steel", appearance: rgb(79, 61, 54))
+dark = material("Smoked glass", appearance: rgb(46, 56, 61))
+grey = material("Concrete", appearance: rgb(156, 150, 141))
+core = 2.775m
+gap = 160mm
+spacing = 2 * (core + gap + width) + 600mm
+skin = 80mm
+
+# The front face lies across Y and Z. Set the glass back behind the projecting ring.
+w = width / 2
+h = height / 2
+face = ring([(-w, -h), (w, -h), (w, h), (-w, h)])
+end_plate = profile(face, holes: [circle(window)])
+port = assemble(
+  end_plate: part(kind: :plate, role: :sheet, material: white, body: extrude(end_plate, skin)),
+  rim: part(kind: :member, role: :collar, material: white,
+    body: extrude(chs(window, wall: 52mm), 180mm)),
+  pane: part(kind: :plate, role: :sheet, material: dark, body: extrude(circle(window - 104mm), 20mm)))
+  |> place(frame((length / 2 - skin, 0m, 0m), z: :x, x: :y))
+inside = ring([(-w + skin, -h + skin), (w - skin, -h + skin), (w - skin, h - skin), (-w + skin, h - skin)])
+room = assemble(
+  shell: part(kind: :covering, role: :cladding, material: white,
+    body: extrude(profile(face, holes: [inside]), length - 2 * skin))
+    |> place(frame((-length / 2 + skin, 0m, 0m), z: :x, x: :y)),
+  back: part(kind: :plate, role: :sheet, material: white, body: box(skin, width, height))
+    |> move(-length / 2, -w, -h),
+  window: port)
+  |> aggregate(:assembly, role: :accessory_assembly)
+
+# Read each stack from the roof down. A third of a storey separates stair landings.
+stack = (top, rows, turn, hand, flight, sideways, skip: -1) -> repeat(rows, i -> do
+  across = sideways(i)
+  depth = if(across, width, length)
+  offset = hand * (205mm + if(across, length, width) / 2)
+  z = base + (top - i - 3 + flight / 3) * rise + h
+  arm = part(kind: :beam, role: :beam, material: grey, body: box(gap, 1.5m, 300mm))
+  if(skip >= 0 and mod(i, 3) == skip, {}, assemble(
+    cell: room |> place((gap + depth / 2, offset, 0m), turn: if(across, hand * 90deg, 0deg)),
+    bracket: arm |> move(0m, hand * 1.35m - 750mm, -h))
+      |> move(core, 0m, z) |> place(turn: turn))
+end)
+along = i -> true
+out = i -> false
+mixed = i -> mod(i, 3) == 1 or mod(i, 5) == 3
+shaft = floors -> do
+  top = base + (floors - 1) * rise
+  a = top + 9.3m
+  b = top + 1.8m
+  assemble(
+    trunk: part(kind: :column, role: :column, material: grey, body: box(2 * core, 2 * core, top - base))
+      |> move(-core, -core, base),
+    hood: part(kind: :covering, role: :cladding, material: brown,
+      body: panel([(-core, core, top), (core, core, top), (core, core, b), (-core, core, a)], 2 * core)))
+end
+a = assemble(core: shaft(high),
+  north: stack(high, high - 2, 90deg, 1, 1, mixed), front: stack(high, high - 3, 90deg, -1, 0, out),
+  east: stack(high, high - 3, 0deg, 1, 0, along), gaps: stack(high, high - 3, 0deg, -1, 0, along, skip: 1),
+  south: stack(high - 1, high - 6, -90deg, 1, 0, out), rear: stack(high, high - 3, -90deg, -1, 2, out),
+  west: stack(high, high - 3, 180deg, 1, 2, along), corner: stack(high, high - 2, 180deg, -1, 1, i -> not mixed(i)))
+b = assemble(core: shaft(low),
+  rear: stack(low, low - 3, -90deg, -1, 0, out), west: stack(low, low - 3, 180deg, 1, 0, along, skip: 2),
+  side: stack(low, low - 3, 180deg, -1, 0, along), north: stack(low, low - 3, 90deg, 1, 0, out),
+  front: stack(low, low - 3, 90deg, -1, 1, mixed), east: stack(low, low - 2, 0deg, 1, 1, i -> not mixed(i)),
+  end_room: stack(low, low - 2, 0deg, -1, 2, out), south: stack(low, low - 3, -90deg, 1, 2, along))
+
+outline = ring([(-2m, -12m), (spacing + 11m, -2m), (spacing + 7m, 7m), (-5m, 7m), (-9m, 3m)])
+band = (z, thick, finish) -> part(kind: :slab, role: :floor, material: finish,
+  body: extrude(profile(outline), thick)) |> move(0m, 0m, z)
+assemble(tall: a, short: b |> move(spacing, 0m),
+  shops: part(kind: :plate, role: :curtain_panel, material: dark,
+    body: box(spacing + 10m, 8m, 3m)) |> move(-5m, -3m),
+  sill: band(3m, 2.1m, grey), ribbon: band(5.1m, 1.58m, dark), roof: band(6.68m, base - 6.68m, grey))

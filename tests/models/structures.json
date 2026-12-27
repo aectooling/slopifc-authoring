@@ -1,0 +1,8 @@
+{
+  "capsules": [
+    ["high = 13", "high = 10"],
+    ["low = 11", "low = 14"],
+    ["window = 1.3m", "window = 1.7m"],
+    ["length = 4m", "length = 3.5m"]
+  ]
+}
