@@ -22,5 +22,11 @@
     ["trays = 38", "trays = 30"],
     ["diameter = 2.1m", "diameter = 2.4m"],
     ["landings = 5", "landings = 4"]
+  ],
+  "water": [
+    ["daily = 12000", "daily = 7500"],
+    ["streams = 2", "streams = 3"],
+    ["cells = 6", "cells = 4"],
+    ["bridge_angle = 0deg", "bridge_angle = 45deg"]
   ]
 }
