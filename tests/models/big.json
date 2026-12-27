@@ -17,5 +17,11 @@
     ["storeys = 2", "storeys = 3"],
     ["pitch = 14deg", "pitch = 22deg"],
     ["court = 27m", "court = 22m"]
+  ],
+  "parking": [
+    ["decks = 5", "decks = 2"],
+    ["bays = 10", "bays = 12"],
+    ["inner = 6m", "inner = 7m"],
+    ["rise = 3m", "rise = 3.3m"]
   ]
 }
