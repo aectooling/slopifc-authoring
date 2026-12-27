@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>slopifc · Local playground</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <strong><span>◩</span> slopifc</strong
+      ><select aria-label="Example" id="sample"></select
+      ><button id="download">Export IFC ↓</button>
+    </header>
+    <main>
+      <div id="source">
+        <div id="files">
+          <select id="file" aria-label="Source file"></select
+          ><button
+            id="reset"
+            title="Restore this file's original source"
+            disabled
+          >
+            Reset file
+          </button>
+        </div>
+        <div id="editor"></div>
+        <div id="help">
+          <span id="hint"></span>
+          <div id="status">
+            Edits stay in this tab · Ctrl+Space for suggestions
+          </div>
+        </div>
+      </div>
+      <iframe id="view" title="Live IFC preview"></iframe>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
