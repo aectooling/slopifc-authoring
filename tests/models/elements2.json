@@ -1,0 +1,44 @@
+{
+  "balcony": [
+    ["width = 2.9m", "width = 3.4m"],
+    ["lattice = 60mm", "lattice = 90mm"],
+    ["gallery_depth = 2.29m", "gallery_depth = 1.85m"],
+    ["wave = 420mm", "wave = 300mm"]
+  ],
+  "corridor": [
+    ["lockers = 10", "lockers = 12"],
+    ["racks = 9", "racks = 7"],
+    ["vault_rise = 1.25m", "vault_rise = 900mm"],
+    ["gallery = 850mm", "gallery = 1.2m"]
+  ],
+  "fireplace": [
+    ["courses = 17", "courses = 12"],
+    ["stack = 1.8m", "stack = 2.4m"],
+    ["ceiling = 2.6m", "ceiling = 3m"],
+    ["loops = 8", "loops = 6"]
+  ],
+  "toilet": [
+    ["seats = 3", "seats = 4"],
+    ["room = 2.2m", "room = 2.5m"],
+    ["cistern = 1.9m", "cistern = 1.5m"],
+    ["spacing = 560mm", "spacing = 500mm"]
+  ],
+  "escalator": [
+    ["pitch = 30deg", "pitch = 26deg"],
+    ["rise = 1.5m", "rise = 1.2m"],
+    ["width = 1m", "width = 1.2m"],
+    ["hoops = 5", "hoops = 7"]
+  ],
+  "elevator": [
+    ["slope = 39deg", "slope = 31deg"],
+    ["travel = 2.7m", "travel = 3.3m"],
+    ["ropes = 5", "ropes = 3"],
+    ["ram_height = 3.75m", "ram_height = 4.15m"]
+  ],
+  "ramp": [
+    ["slats = 21", "slats = 15"],
+    ["rise = 600mm", "rise = 760mm"],
+    ["tide = 1.55m", "tide = 1.2m"],
+    ["turn = 190deg", "turn = 180deg"]
+  ]
+}
