@@ -40,5 +40,11 @@
     ["rings = 60", "rings = 18"],
     ["bay = 8m", "bay = 7.5m"],
     ["opened = true", "opened = false"]
+  ],
+  "town": [
+    ["fronts = 15", "fronts = 11"],
+    ["river_width = 108m", "river_width = 122m"],
+    ["tower = 138m", "tower = 165m"],
+    ["pitch = 32deg", "pitch = 25deg"]
   ]
 }

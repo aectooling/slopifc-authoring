@@ -1,0 +1,123 @@
+# Averfleth. The Aver widens into a container harbour between the old town and a hill crowned by a wind turbine.
+import "std:layout" as layout
+
+fronts = 15
+river_width = 108m
+tower = 138m
+blade = 78m
+trees = 135
+pitch = 32deg
+
+earth = material("Subsoil", appearance: rgb(172, 157, 138))
+grass = material("Meadow", appearance: rgb(206, 218, 186))
+hill = material("Pasture", appearance: rgb(133, 163, 91))
+wheat = material("Stubble", appearance: rgb(226, 220, 191))
+water = material("River", appearance: rgb(156, 179, 188))
+stone = material("Paving", appearance: rgb(161, 158, 150))
+oak = material("Oak", appearance: rgb(90, 121, 69))
+steel = material("Iron", appearance: rgb(63, 72, 76))
+lime = material("Limewash", appearance: rgb(225, 216, 199))
+brick = material("Brick", appearance: rgb(181, 122, 94))
+tile = material("Clay tile", appearance: rgb(175, 145, 125))
+zinc = material("Zinc", appearance: rgb(138, 146, 150))
+land = (shape, h, mat) -> part(kind: :geographic_element, role: :terrain, material: mat, body: extrude(profile(shape), h))
+road = (w, d, h, mat) -> part(kind: :civil_element, role: :paving, material: mat, body: box(w, d, h))
+mass = (w, d, h, mat) -> part(kind: :building_element_proxy, role: :building, material: mat, body: box(w, d, h))
+
+# Each station gives the centre of the river and its half-width relative to the bridge.
+stations = [(0m, 955m, 3), (70m, 955m, 3), (410m, 965m, 2.6), (420m, 965m, 2.6), (700m, 1010m, 1.85), (1000m, 1042m, 1.33),
+  (1480m, 1020m, 1), (1800m, 1004m, 1), (2080m, 1006m, 1), (2650m, 1090m, 0.89), (2960m, 1090m, 0.89)]
+bank = side -> stations |> map((x, y, scale) -> (x, y + side * scale * river_width / 2))
+last = count(stations) - 1
+north = bank(1) |> map((x, y) -> (x, if(x == 70m or x == 410m, 1085m, y)))
+south = bank(-1)
+reverse = points -> (0 .. last) |> map(i -> points[last - i])
+site = assemble(
+  earth: land(rect(2960m, 2200m), 45m, earth) |> move(0m, 0m, -45m),
+  town: land(ring(north <> [(2960m, 2200m), (0m, 2200m)]), 7.5m, grass),
+  fields: land(ring([(0m, 0m), (2960m, 0m)] <> reverse(south)), 7.5m, grass),
+  river: part(kind: :geographic_element, role: :water, material: water, body: extrude(profile(ring(south <> reverse(north))), 4.5m)))
+  |> move(0m, 0m, -4.5m)
+
+# Small octagonal crowns keep the woods light enough to draw at town scale.
+octagon = r -> ring((0 .. 7) |> map(i -> (r * cos(i * 45deg), r * sin(i * 45deg))))
+tree = part(kind: :geographic_element, role: :tree, material: oak, body: [extrude(profile(octagon(500mm)), 4m),
+  extrude(profile(octagon(3m)), 7m) |> move(0m, 0m, 4m)])
+# Deep courts in the west give way to detached houses east of the crossing.
+house = (w, h, mat) -> do
+  ridge = (0m, 6m, h + 6m * tan(pitch))
+  assemble(walls: mass(w, 12m, h, lime), roof: part(kind: :slab, role: :roof, material: mat,
+    body: panel([(0m, 0m, h), (0m, 12m, h), ridge], w)))
+end
+street = (n, run, seed, sparse) -> repeat(n, i -> do
+  lot = run / n
+  size = mod(i * 7 + seed, 5)
+  w = min(19m, lot * if(sparse, 0.54, 0.94))
+  house(w, (if(sparse, 2, 3) + mod(size, 3)) * 3.1m, if(size < 3, tile, zinc)) |> move(lot * i, 0m)
+end)
+block = (i, j) -> do
+  sparse = i > 5
+  n = if(sparse, floor_count(fronts * 0.7), fronts)
+  edge = street(n, 212m, i + j, sparse)
+  court = if(i == 2 and j == 1, {}, if(sparse or mod(i + j, 3) == 0,
+    repeat(19, k -> tree |> move(45m + mod(53 * k, 170) * 1m, 38m + mod(41 * k + 13 * i + 7 * j, 96) * 1m)),
+    assemble(south: street(10, 152m, i, false) |> move(55m, 56m),
+      lane: road(199m, 7m, 150mm, stone) |> move(32m, 81m),
+      north: street(10, 152m, j, false) |> move(55m, 101m))))
+  short = street(6, 100m, i + 2 * j, sparse)
+  assemble(
+    court: court,
+    front: edge |> move(25m, 18m), back: edge |> move(25m, 142m),
+    left: short |> place((31m, 36m), turn: 90deg), right: short |> place((244m, 36m), turn: 90deg))
+    |> move(50m + i * 250m, 1190m + j * 160m)
+end
+quarter = assemble(
+  roads: layout.grid(1, 5, 0m, 160m, road(2762m, 12m, 150mm, stone)) |> move(50m, 1190m),
+  links: layout.grid(12, 4, 250m, 160m, road(12m, 148m, 150mm, stone)) |> move(50m, 1202m),
+  blocks: repeat(11, i -> repeat(4, j -> if(i == 8 and j == 3, {}, block(i, j)))),
+  bank: layout.row(tree, (440m, 1160m), (1515m, 1160m), spacing: 15m),
+  avenue: layout.row(tree, (470m, 1880m), (2690m, 1880m), spacing: 18m),
+  park: layout.grid(14, 5, 13m, 12m, tree) |> move(1880m, 1090m),
+  station: layout.grid(4, 1, 62m, 0m, mass(56m, 24m, 15m, stone)) |> move(81m, 1910m))
+oval = r -> ring((0 .. 31) |> map(i -> (1.38 * r * cos(i * 11.25deg), r * sin(i * 11.25deg))))
+arena = part(kind: :building_element_proxy, role: :stadium, material: zinc,
+  body: extrude(profile(oval(69m)), 24m)) |> cut({field: oval(45m)}) |> move(2181m, 1756m)
+church = assemble(nave: mass(84m, 24m, 25m, stone), towers: layout.row(mass(14m, 14m, 56m, stone),
+  (0m, 0m), (0m, 16m), n: 2) |> move(-14m, -3m)) |> move(646m, 1418m)
+rail = [(0m, 2085m, 3.5m), (520m, 1965m, 3.5m), (915m, 1936m, 3.5m),
+  (1830m, 2070m, 3.5m), (2960m, 2110m, 3.5m)]
+railway = repeat(count(rail) - 1, i -> layout.member(rail[i], rail[i + 1], rectangle(15m, 1m), steel, kind: :civil_element,
+  role: :railway, x: :y))
+
+# An arch carries the road between the village and the old town.
+arch = part(kind: :member, role: :arch, material: steel,
+  body: sweep(circle(2m), arc((0m, 0m, 0m), (90m, 0m, 29m), (180m, 0m, 0m))))
+crossing = assemble(road: road(433m, 16m, 150mm, stone) |> move(-244m, -8m, -150mm),
+  girder: road(180m, 16m, 1.85m, steel) |> move(-90m, -8m, -2m),
+  ribs: layout.row(arch, (-90m, -7m), (-90m, 7m), n: 2)) |> place((1480m, 1020m, 3.15m), turn: 65.393deg)
+cargo = part(kind: :civil_element, role: :container, material: brick, body: box(12m, 2.4m, 7.8m))
+port = assemble(quay: road(340m, 50m, 300mm, stone) |> move(-20m, 0m, 3m),
+  stacks: layout.grid(21, 8, 14m, 4m, cargo) |> move(0m, 4m, 3.3m),
+  ship: part(kind: :civil_element, role: :ship, material: steel, body: box(210m, 30m, 9m)) |> move(21m, -34m),
+  cargo: layout.grid(14, 7, 13m, 3.5m, cargo) |> move(32m, -32m, 9m)) |> move(90m, 1085m)
+
+# The three blades turn together in a vertical plane.
+sail = part(kind: :member, role: :blade, material: lime, body: panel([
+  (0m, 0m, 0m), (blade / 4, -4m, 0m), (blade, 0m, 0m), (blade / 4, 3m, 0m)], 2m))
+mill = assemble(mast: part(kind: :column, role: :column, material: lime, body: extrude(circle(7m), tower)),
+  hub: part(kind: :electric_generator, role: :standalone, material: zinc, body: box(6m, 14m, 6m)) |> move(-3m, -7m, tower),
+  blades: layout.around(sail, 3, start: 15deg) |> place((0m, -7m, tower + 3m), turn: 90deg, about: :x))
+wood = repeat(trees, i -> tree |> place(layout.polar(120m * sqrt(i / trees), i * 137.5deg, 0m)))
+country = assemble(
+  farms: repeat(8, i -> repeat(6, j -> land(rect(150m, 110m), 100mm, if(mod(i + 2 * j, 3) == 0, grass, wheat))
+      |> move(i * 150m, j * 110m))),
+  hill: repeat(6, i -> land(rect(1100m - i * 32m, 675m - i * 12m), 29m / 6, hill)
+      |> move(1300m + i * 16m, 0m, i * 29m / 6)),
+  mill: mill |> move(2146m, 225m, 29m), lane: road(762m, 9m, 300mm, stone) |> move(1380m, 220m, 29m),
+  west: wood |> move(560m, 525m, 100mm), east: wood |> move(2540m, 360m), grove: wood |> move(980m, 285m, 100mm),
+  village: assemble(south: street(68, 1880m, 1, true) |> move(640m, 770m),
+    west: street(26, 720m, 2, true) |> move(640m, 820m), east: street(39, 1090m, 3, true) |> move(1430m, 820m)),
+  street: road(1880m, 8m, 150mm, stone) |> move(640m, 799m))
+assemble(site: site, town: assemble(blocks: quarter, arena: arena, church: church,
+  tower: mass(32m, 24m, 80m, zinc) |> move(400m, 1850m), country: country) |> move(0m, 0m, 3m),
+  crossing: crossing, port: port, tracks: railway)
