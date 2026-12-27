@@ -28,5 +28,11 @@
     ["panels = 22", "panels = 18"],
     ["width = 46m", "width = 50m"],
     ["wave = 2.4m", "wave = 1.5m"]
+  ],
+  "cave": [
+    ["pinch = 0.6", "pinch = 0.48"],
+    ["height = 32m", "height = 36m"],
+    ["lights = 12", "lights = 9"],
+    ["flare = 4m", "flare = 5m"]
   ]
 }
