@@ -12,5 +12,12 @@
     ["courses = 26", "courses = 32"],
     ["rows = 6", "rows = 4"],
     ["height = 2.5m", "height = 2.8m"]
+  ],
+  "ceilings": [
+    ["coffers = 3", "coffers = 4"],
+    ["boards = 6", "boards = 5"],
+    ["turn = 22deg", "turn = -12deg"],
+    ["blades = 14", "blades = 10"],
+    ["plenum = 750mm", "plenum = 960mm"]
   ]
 }
