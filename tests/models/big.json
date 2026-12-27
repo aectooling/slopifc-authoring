@@ -5,5 +5,11 @@
     ["rise = 3.15m", "rise = 3.5m"],
     ["balcony = 1.5m", "balcony = 2m"],
     ["apron = 6m", "apron = 4m"]
+  ],
+  "hospital": [
+    ["wards = 8", "wards = 5"],
+    ["bays = 20", "bays = 24"],
+    ["hall = 15.6m", "hall = 12m"],
+    ["pitch = 46.8m", "pitch = 54m"]
   ]
 }
