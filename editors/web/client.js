@@ -81,7 +81,7 @@ function keepDraft(p) {
 }
 async function load(id) {
   const key = keyOf(id);
-  const { entry, files } = await request("open", { project: idOf(id) });
+  const { entry, files, title } = await request("open", { project: idOf(id) });
   const known = projects.get(key);
   const p = known ?? { ...id, active: entry, was: {}, sources: {}, states: {} };
   const drafts = known ? {} : draftOf(p);
@@ -99,6 +99,7 @@ async function load(id) {
     }).state;
   }
   p.file = entry;
+  p.title = title;
   projects.set(key, p);
   return p;
 }
@@ -289,6 +290,7 @@ function showError() {
     const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
     if (wait > 0) return (errorTimer = setTimeout(showError, wait));
     drawFailure(p);
+    if (menu) about(p.failure.message);
   }
   if (p === current)
     editor.dispatch({ effects: setError.of(p.failure ? errorHere(p) : null) });
@@ -341,6 +343,10 @@ function note(...content) {
 const link = (textContent, onclick) => element("button", { textContent, onclick });
 function heading() {
   const p = current;
+  const several = Object.keys(p.sources).length > 1;
+  $("#project").textContent = p.title;
+  $("#file").textContent = short(p.active);
+  $("#file").hidden = $("#slash").hidden = !several;
   $("#save").textContent =
     p.from === "new" ? "Save" : !isDirty(p) ? "" : p.from === "folder" ? "Save" : "Save copy";
 }
@@ -388,8 +394,8 @@ function askName(p) {
     e.preventDefault();
     const sources = { ...p.sources };
     try {
-      const { entry } = await request("save", { project: idOf(p), name: input.value.trim(), files: sources });
-      adopt(p, entry, sources);
+      const copy = await request("save", { project: idOf(p), name: input.value.trim(), files: sources });
+      adopt(p, copy, sources);
       note();
     } catch (e) {
       problem.textContent = e.message;
@@ -405,10 +411,11 @@ function askName(p) {
   input.select();
 }
 // The copy takes over the text and its undo history. The example is as it was.
-function adopt(p, entry, saved) {
+function adopt(p, { entry, title }, saved) {
   projects.delete(keyOf(p));
   localStorage.removeItem(draftKey(p));
   leaveFile();
+  if (p.from === "new") p.title = title;
   p.from = "folder";
   p.entry = entry;
   p.was = saved;
@@ -428,12 +435,11 @@ function adopt(p, entry, saved) {
   keepDraft(p);
   openFile(p.active);
   build();
-  listProjects();
 }
 addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
   e.preventDefault();
-  if (current) save();
+  if (current && !menu) save();
 });
 $("#save").onclick = save;
 
@@ -449,7 +455,7 @@ $("#export").onclick = async () => {
   }
 };
 // ---- View ----
-const frame = $("#view");
+const frame = $("#view iframe");
 const post = (type, values = {}) =>
   frame.contentWindow.postMessage({ type, revision, ...values }, location.origin);
 function draw(p, data) {
@@ -471,40 +477,140 @@ addEventListener("message", ({ origin, source, data: m }) => {
   }
 });
 
-// ---- Choose ----
-const picker = $("#project"),
-  fileMenu = $("#file");
-async function listProjects() {
+// ---- Open ----
+// One list for projects and for the files of a project. `look` runs on the row
+// the keyboard or the mouse is at, `pick` on the one that is opened.
+let menu;
+function openMenu({ title, groups, at, look, pick, close }) {
+  const rows = [];
+  const list = $("#list");
+  list.replaceChildren(
+    ...groups.flatMap(({ label, items }) => [
+      ...(label ? [element("h2", { textContent: label })] : []),
+      ...items.map((item) => {
+        const row = element("button", { role: "option", tabIndex: -1 }, element("span", { textContent: item.title }));
+        if (item.path) row.append(element("small", { textContent: item.path }));
+        const index = rows.push({ ...item, row }) - 1;
+        row.onclick = () => pick(item);
+        // Scrolling under a still mouse is not a choice.
+        row.onpointermove = (e) => (e.movementX || e.movementY) && go(index);
+        return row;
+      }),
+    ]),
+  );
+  function go(index) {
+    if (index === menu.index || !rows[index]) return;
+    rows[menu.index]?.row.setAttribute("aria-selected", "false");
+    menu.index = index;
+    const { row, ...item } = rows[index];
+    row.setAttribute("aria-selected", "true");
+    row.scrollIntoView({ block: "nearest" });
+    look?.(item);
+  }
+  menu = { close, go, open: () => pick(rows[menu.index]) };
+  note();
+  $("#title").textContent = title;
+  $("#foot").textContent = (look ? "↑ ↓ look" : "↑ ↓ move") + "  ·  Enter open";
+  document.body.classList.add("choosing");
+  list.focus();
+  go(Math.max(0, rows.findIndex((r) => r.key === at)));
+}
+function closeMenu() {
+  menu = null;
+  $("#foot").textContent = "";
+  document.body.classList.remove("choosing");
+  about("");
+}
+addEventListener("keydown", (e) => {
+  if (!menu) return;
+  const move = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[e.key];
+  if (move) menu.go(Math.min(Math.max(0, menu.index + move), $("#list").querySelectorAll("button").length - 1));
+  else if (e.key === "Enter") menu.open();
+  else if (e.key === "Escape") menu.close();
+  else return;
+  e.preventDefault();
+});
+const about = (text) => ($("#about").textContent = text);
+
+async function openProjects() {
   const found = await request("list");
   folder = found.folder;
-  const group = (label, from, rows) =>
-    element("optgroup", { label }, ...rows.map((r) => new Option(r.title, from + "/" + r.entry)));
-  picker.replaceChildren(
-    new Option("New", "new/untitled.slopifc"),
-    ...(folder ? [group(folder, "folder", found.projects)] : []),
-    group("Examples", "examples", found.examples),
-  );
-  if (current) picker.value = keyOf(current);
-  return found;
+  const items = (from, list) =>
+    list.map(({ entry, title, about }) => {
+      const p = { from, entry };
+      const path = entry.replace(/\.slopifc$/, "");
+      const unsaved = localStorage.getItem(draftKey(p)) ? "unsaved · " : "";
+      // The examples are grouped by folder. That first folder says little here.
+      const shown = from === "examples" ? path.replace(/^[^/]+\//, "") : path;
+      return { ...p, key: keyOf(p), title, about, path: unsaved + shown };
+    });
+  // The fullest example comes first.
+  const examples = found.examples.sort((a, b) => b.files - a.files);
+  const blank = { from: "new", entry: "untitled.slopifc" };
+  const groups = [
+    { items: [{ ...items("new", [{ ...blank, title: "New", about: "" }])[0] }] },
+    ...(folder ? [{ label: folder, items: items("folder", found.projects) }] : []),
+    { label: "Examples", items: items("examples", examples) },
+  ];
+  groups[0].items[0].path = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
+  let latest;
+  openMenu({
+    title: "Open",
+    groups,
+    at: current ? keyOf(current) : groups.at(-1).items[0]?.key,
+    async look(item) {
+      latest = item;
+      const p = await load(item).catch((e) => about(e.message));
+      if (!p || latest !== item || !menu) return;
+      about(item.about);
+      shown = p;
+      build();
+    },
+    async pick(item) {
+      latest = null;
+      try {
+        const p = await load(item);
+        closeMenu();
+        edit(p);
+      } catch (e) {
+        about(e.message);
+      }
+    },
+    close() {
+      if (!current) return menu.open();
+      latest = null;
+      closeMenu();
+      edit(current);
+    },
+  });
 }
-const parse = (key) => {
-  const [, from, entry] = key.match(/^([^/]+)\/(.*)$/);
-  return { from, entry };
-};
-async function choose(key, file) {
-  const p = await load(parse(key));
-  if (file in p.sources) p.active = file;
-  picker.value = key;
-  fileMenu.replaceChildren(...Object.keys(p.sources).map((f) => new Option(short(f), f)));
-  fileMenu.value = p.active;
-  edit(p);
+function openFiles() {
+  const close = () => {
+    closeMenu();
+    editor.focus();
+  };
+  openMenu({
+    title: current.title,
+    groups: [{ items: Object.keys(current.sources).map((key) => ({ key, title: short(key), path: key.includes("/") ? key.replace(/\/[^/]*$/, "") : "" })) }],
+    at: current.active,
+    pick({ key }) {
+      closeMenu();
+      goTo(key);
+    },
+    close,
+  });
 }
-picker.onchange = () => choose(picker.value);
-fileMenu.onchange = () => goTo(fileMenu.value);
+$("#project").onclick = () => openProjects().catch((e) => note(e.message));
+$("#file").onclick = openFiles;
+$("#close").onclick = () => menu.close();
+
 async function start() {
-  const { examples } = await listProjects();
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
-  const first = "examples/" + examples[0].entry;
-  await choose(key || first, file).catch(() => choose(first));
+  const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
+  if (from === "folder") ({ folder } = await request("list"));
+  const p = from && (await load({ from, entry }).catch(() => null));
+  if (!p) return openProjects();
+  if (file in p.sources) p.active = file;
+  edit(p);
 }
 frame.src = "/view.html";

@@ -123,12 +123,12 @@ const actions = {
   }),
   "/open": async ({ project }) =>
     isNew(project)
-      ? { entry: "untitled.slopifc", files: { "untitled.slopifc": starter } }
+      ? { title: "Untitled", entry: "untitled.slopifc", files: { "untitled.slopifc": starter } }
       : open(place(project.from), project.entry),
   "/save": async ({ project, files, name }) => {
     if (!places.folder) throw new Refused("Start the playground with your folder to save in it.", 409);
     if (project.from === "folder") await save(places.folder, project.entry, files);
-    else return { entry: await saveCopy(places.folder, name, basename(await entryOf(project)), files) };
+    else return saveCopy(places.folder, name, basename(await entryOf(project)), files);
     return {};
   },
 };

@@ -82,7 +82,7 @@ export async function open(root, entry) {
     }
   };
   await visit(basename(full));
-  return { entry: basename(full), files };
+  return { entry: basename(full), files, ...describe(files[basename(full)], full) };
 }
 
 export async function list(root) {
@@ -97,8 +97,8 @@ export async function list(root) {
         const text = await read(path).then(lines, () => "");
         if (!isEntry(text)) continue;
         const entry = slashes(relative(root, path));
-        const { files } = await open(root, entry);
-        found.push({ entry, files: Object.keys(files).length, ...describe(text, path) });
+        const { files, title, about } = await open(root, entry);
+        found.push({ entry, files: Object.keys(files).length, title, about });
       }
     }
   };
@@ -150,5 +150,5 @@ export async function saveCopy(root, name, entry, files) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, text, { flag: "wx" });
   }
-  return target;
+  return { entry: target, ...describe(files[entry], target) };
 }
