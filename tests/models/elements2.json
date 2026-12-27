@@ -16,5 +16,11 @@
     ["stack = 1.8m", "stack = 2.4m"],
     ["ceiling = 2.6m", "ceiling = 3m"],
     ["loops = 8", "loops = 6"]
+  ],
+  "toilet": [
+    ["seats = 3", "seats = 4"],
+    ["room = 2.2m", "room = 2.5m"],
+    ["cistern = 1.9m", "cistern = 1.5m"],
+    ["spacing = 560mm", "spacing = 500mm"]
   ]
 }
