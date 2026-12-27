@@ -10,11 +10,11 @@ _stock = (w, h, n) -> Casement(
 W18 = _stock(1800mm, 1350mm, 3)
 W15 = _stock(1500mm, 1200mm, 2)
 W12 = _stock(1200mm, 1200mm, 2)
-WK  = _stock(1200mm, 1050mm, 2)
+WK = _stock(1200mm, 1050mm, 2)
 W09 = _stock(900mm, 1200mm, 1)
 W06 = _stock(600mm, 900mm, 1)
-WG  = _stock(900mm, 900mm, 1)
-WD  = _stock(1000mm, 1000mm, 2)
+WG = _stock(900mm, 900mm, 1)
+WD = _stock(1000mm, 1000mm, 2)
 catalog = {W18: W18, W15: W15, W12: W12, WK: WK, W09: W09, W06: W06, WG: WG, WD: WD}
 
 _glass = material("Glass", appearance: rgb(141, 191, 217, opacity: 0.28))
@@ -26,8 +26,8 @@ window = (width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material
   rail = box(width, depth, bar) |> move(0m, -depth / 2)
   upright = box(bar, depth, clear) |> move(0m, -depth / 2, bar)
   pane = box(pitch - bar, depth / 4, clear) |> move(bar, -depth / 8, bar)
-  bars = (0..panes) |> map(i -> upright |> move(i * pitch, 0m))
-  lights = (1..panes) |> map(i -> pane |> move((i - 1) * pitch, 0m))
+  bars = (0 .. panes) |> map(i -> upright |> move(i * pitch, 0m))
+  lights = (1 .. panes) |> map(i -> pane |> move((i - 1) * pitch, 0m))
   unit = assemble(
     rails: part(kind: :member, material: material, body: [rail, rail |> move(0m, 0m, height - bar)]),
     frame: part(kind: :member, material: material, body: bars),
@@ -54,4 +54,4 @@ at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre)
 
 Station = record(code: :text, centre: :length, sill: :length)
 schedule = (rows, types) -> rows |> map(row ->
-  at_centre(lookup(types, row.code), row.centre, row.sill))
+    at_centre(lookup(types, row.code), row.centre, row.sill))

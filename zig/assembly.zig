@@ -151,12 +151,18 @@ pub const Assembly = struct {
             m.diag.fail(v, path, "a product key cannot be empty", .{})
         else
             m.diag.fail(v, path, "the product path has {d} characters. Shorten it to at most 255", .{count});
-        if (entry.key_at) |at| {
-            m.diag.out.file = at.file;
-            m.diag.out.line = at.line;
-            m.diag.out.column = at.column;
-        }
+        if (entry.key_at) |at| m.diag.out.locate(m.a, at.*);
         return err;
+    }
+    fn openingPath(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
+        const key = try m.keyed(v, path, entry);
+        const name = try diagnostic.displayName(m.a, key);
+        if ((try m.openings.getOrPut(m.a, name)).found_existing) {
+            const err = m.diag.fail(v, key, "duplicate opening key. Give each cut or opening on this product a different key", .{});
+            if (entry.key_at) |at| m.diag.out.locate(m.a, at.*);
+            return err;
+        }
+        return key;
     }
     fn register(m: *Assembly, v: Value) !val.Level {
         if (v != .level or v.level.name.len == 0) return error.ExpectedNamedLevel;
@@ -176,10 +182,6 @@ pub const Assembly = struct {
     }
     fn add(m: *Assembly, v: Value, path: Path, c: Context, class: Text) !*Product {
         if (m.products.items.len >= 1_000_000) return m.diag.fail(v, path, "the model exceeds 1000000 products", .{});
-        if (eq(class, "IfcOpeningElement")) {
-            const key = try diagnostic.displayName(m.a, path);
-            if ((try m.openings.getOrPut(m.a, key)).found_existing) return m.diag.fail(v, path, "duplicate opening key. Give each cut or opening on this product a different key", .{});
-        }
         const p = try m.a.create(Product);
         p.* = .{ .source = v, .path = path, .class = class, .pose = c.world(), .level = if (c.on) |l| l.name else null, .parent = c.parent, .fill = c.fill };
         try m.products.append(m.a, p);
@@ -215,8 +217,11 @@ pub const Assembly = struct {
                     const x = prev.body[i];
                     const y = body[i];
                     for ([_]f64{ x.section.width, x.section.depth, x.section.wall, x.depth }, [_]f64{ y.section.width, y.section.depth, y.section.wall, y.depth }, [_]Text{ "width ", "section depth ", "wall thickness ", "" }) |left, right, label| {
-                        if (@round(left / eps) == @round(right / eps)) continue;
-                        return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({s}{d} mm) and {s} ({s}{d} mm) differ. Drop the code or use two.", .{ code.?, first, label, g.mm(left), second, label, g.mm(right) });
+                        // Report the same hundredth of a millimetre used for type equality.
+                        const lhs = @round(left / eps);
+                        const rhs = @round(right / eps);
+                        if (lhs == rhs) continue;
+                        return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({s}{d} mm) and {s} ({s}{d} mm) differ. Drop the code or use two.", .{ code.?, first, label, lhs / 100, second, label, rhs / 100 });
                     }
                 }
                 return m.diag.fail(v, &.{}, "part \"{s}\": {s} and {s} differ in geometry, kind, role or material. Drop the code or use two.", .{ code.?, first, second });
@@ -424,7 +429,7 @@ pub const Assembly = struct {
         for (h.lights.items) |entry| {
             const light = entry.field;
             const offset = m.products.items.len;
-            const path = try m.keyed(light.value, p.path, light);
+            const path = try m.openingPath(light.value, p.path, light);
             m.openLight(p, light.value, path, start) catch |err| return m.diag.explain(light.value, path, err);
             for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
         }
@@ -451,10 +456,10 @@ pub const Assembly = struct {
         }
         const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, -w.width / 2, width, w.width), h.from, h.to);
         if (head > limits.low + eps) {
-            if (h.to.level) |top| return m.diag.fail(win, path, "window head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
+            if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
             const sign: f64 = if (limits.at[0] < x + width / 2) -1 else 1;
             const jamb: Text = if (@abs(w.axis[0]) > @abs(w.axis[1])) (if (w.axis[0] * sign > 0) "east" else "west") else if (w.axis[1] * sign > 0) "north" else "south";
-            return m.diag.fail(win, path, "window head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
+            return m.diag.fail(win, path, "opening head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
         }
         for (m.products.items[start..]) |prev| {
             const hole = prev.opening orelse continue;
@@ -490,7 +495,7 @@ pub const Assembly = struct {
                 if (!range.hit) continue;
                 if (eq(p.class, "IfcSpace")) return m.diag.fail(request.v, p.path, "a space cannot have a cut. Draw its boundary with a ring", .{});
                 hit = true;
-                const path = try m.keyed(request.v, p.path, item);
+                const path = try m.openingPath(request.v, p.path, item);
                 const hole = try m.add(request.v, path, .{ .pose = request.pose.compose(.{ .origin = .{ 0, 0, range.lo - 0.01 } }) }, "IfcOpeningElement");
                 hole.opening = .{ .host = p, .height = range.hi - range.lo + 0.02, .ring = ring };
             }

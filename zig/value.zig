@@ -49,7 +49,16 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Span = struct { file: Text, line: usize, column: usize };
+pub const Span = struct {
+    file: Text,
+    line: usize,
+    column: usize,
+    caller: ?*const Span = null,
+
+    pub fn primary(self: Span) Span {
+        return if (self.caller) |c| c.* else self;
+    }
+};
 pub const Record = struct {
     name: Text,
     fields: []const Field,
@@ -229,6 +238,7 @@ fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const
 }
 const Signature = struct { name: Text, required: Text, optional: Text = "" };
 pub const signatures = [_]Signature{
+    .{ .name = "fail", .required = "message" },
     .{ .name = "grid", .required = "name x y", .optional = "extension elevation frame" },
     .{ .name = "to_survey", .required = "survey point" },
     .{ .name = "to_model", .required = "survey point" },
@@ -246,12 +256,6 @@ pub const signatures = [_]Signature{
     .{ .name = "rgb", .required = "red green blue", .optional = "opacity" },
     .{ .name = "layer", .required = "material thickness" },
     .{ .name = "layers", .required = "name items" },
-    .{ .name = "residential.plot", .required = "street frontage depth setback trees", .optional = "identity location" },
-    .{ .name = "residential.storey_plan", .required = "level partitions joins openings" },
-    .{ .name = "residential.gable", .required = "pitch tile dormer chimney" },
-    .{ .name = "residential.garage", .required = "width start finish floor pitch" },
-    .{ .name = "residential.straight_stair", .required = "risers going start well" },
-    .{ .name = "residential.detached", .required = "plot name size hall foundation ground first loft brick roof garage stair rooms furniture", .optional = "materials constructions" },
 };
 
 fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{InvalidArguments} {
@@ -316,6 +320,12 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         if (i < args.len) return fail(a, msg, "too many arguments for {s}", .{name});
         for (kwargs) |kw| if (!known(kw.name, sig.required) and !known(kw.name, sig.optional)) return fail(a, msg, "unknown {s}.{s}", .{ name, kw.name });
+        if (eq(name, "fail")) {
+            const message = get(fields, "message").?;
+            if (message != .text or std.mem.trim(u8, message.text, " \t\r\n").len == 0)
+                return fail(a, msg, "fail expects a nonempty text message", .{});
+            return fail(a, msg, "{s}", .{message.text});
+        }
         if (eq(name, "level")) {
             const key = get(fields, "name").?;
             const z = get(fields, "elevation").?;

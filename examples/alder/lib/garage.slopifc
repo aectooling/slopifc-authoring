@@ -1,0 +1,26 @@
+import "std:windows" as win
+import "./datums.slopifc" as d
+
+# Three walls against the east gable. The roof falls away from the house.
+build = width -> do
+  x = d.width
+  g = 215mm
+  outer = x + width - g / 2
+  near = 600mm + g / 2
+  far = 6.6m - g / 2
+  edge = x + width + 250mm
+  high = (edge - x) * tan(d.garage_pitch)
+  sheet = panel([(x, 350mm, high), (edge, 350mm, 0m), (edge, 6.85m, 0m), (x, 6.85m, high)],
+    200mm, edges: :plumb)
+  roof = assemble(slate: part(kind: :slab, role: :roof, body: sheet, material: d.slate))
+    |> aggregate(:roof, role: :shed_roof) |> place(on: d.ground + 2.35m - 250mm * tan(d.garage_pitch))
+  side = (a, b) -> wall(a, b, g, from: d.parking, to: roof, material: d.brick)
+  door = win.door(2.3m, 2.1m, role: :rolling_up, material: d.paint) |> at((width - g) / 2)
+  inside = d.plan(x, 600mm + g, width - g, 6m - 2 * g)
+  assemble(
+    front: side((x, near), (outer, near)) |> host({D10: door}),
+    side: side((outer, near), (outer, far)), rear: side((outer, far), (x, far)),
+    deck: slab(d.plan(x, 600mm, width, 6m), 150mm, top: d.parking, material: d.concrete),
+    roof: roof, G07: space(inside, "Garage", from: d.parking, to: roof)) |> join()
+end
+model = if(d.garage, build(d.garage_width), assemble())

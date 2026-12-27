@@ -30,7 +30,7 @@ exports.run = async () => {
   };
   let editor, original;
   try {
-    await open("scratch/alder/house");
+    await open("alder/house");
     const ext = vscode.extensions.getExtension("aectooling.slopifc");
     const api = await ext.activate();
     log("activated");
@@ -53,7 +53,7 @@ exports.run = async () => {
     const first = await next(preview);
     assert.equal(first.type, "rendered");
     assert.ok(first.products > 100);
-    editor = await open("scratch/alder/lib/datums");
+    editor = await open("alder/lib/datums");
     original = editor.document.getText();
     const revised = original.replace(
       "storey_height = 2.7m",
@@ -82,10 +82,10 @@ exports.run = async () => {
     const library = await vscode.workspace.openTextDocument(roofs.target);
     assert.match(library.getText(), /^gable =/m);
     assert.equal(library.languageId, "slopifc");
-    await open("components/slanted");
+    await open("components/brace");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);
-    editor = await open("components/survey-frame");
+    editor = await open("components/survey");
     original = editor.document.getText();
     const frame = await next(preview);
     assert.equal(frame.instances, 11);

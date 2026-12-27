@@ -29,18 +29,32 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 
 | Import | Exports and working example |
 |---|---|
-| `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. [Mixed sections](../examples/components/sections.slopifc) use a local record for placement. |
-| `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/casements.slopifc) merge custom sizes into the catalogue. |
-| `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/fixings.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
-| `std:roofs` | [Gable with plumb panel edges](../lib/std/roofs.slopifc) |
-| `std:stairs` | [Straight flight of treads](../lib/std/stairs.slopifc) |
+| `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
+| `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
+| `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
+| `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
+| `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
-| `std:schedules` | [Partition, Opening, Room, Placement and Tree](../lib/std/schedules.slopifc) are the residential row schemas. |
-| `std:residential` | The built-in [detached-house solver](../zig/house.zig) resolves these rows into a complete building. |
 
-### Residential kit
+### Editing stairs and roofs
 
-[Alder Lane](../examples/scratch/alder/README.md) uses the separate `std:residential` recipe and `std:schedules` records. Its entry ends with `kit.detached` and its plot supplies the identity namespace.
+In [Stairs](../examples/stairs.slopifc), raising the upper level adds risers as needed to stay within `max_riser`. The next floor supplies the final step. The dog-leg puts an odd extra riser in the lower flight. `going` sets the distance between straight nosings and `step` sets the angle between winding nosings. To draw another flight, supply `flight` with a function `walk(i, x, z)` returning a 3D point. The first nosing is at station 0, the first post at 0.5, and `x` runs from the left edge to the right looking uphill. Give `railing` the list of post feet.
+
+In [Roofs](../examples/roofs.slopifc), the plan goes to the outside of the walls. To use a wall centreline plan instead, allow at least half the wall thickness for the overhang. The hip ridge follows the longer side and becomes a point on a square. The butterfly's `from` sets the valley height. Sawtooth teeth divide the depth of the plan, and a flat eave covers the north overhang. Folds divide the full depth including the overhang.
+
+~~~slopifc
+import "std:roofs" as roofs
+
+ground = level("Ground", 0m)
+eaves = ground + 2.8m
+plan = rect(6m, 6m)
+cover = roofs.hip(plan, from: eaves, pitch: 30deg)
+assemble(roof: cover, walls: walls(plan, 250mm, from: ground, to: cover))
+~~~
+
+### A house in several files
+
+[Alder Lane](../examples/alder/house.slopifc) combines ordinary components. Change the dimensions, colours, roof pitch or stair count at the top of [datums.slopifc](../examples/alder/lib/datums.slopifc). For example, set `pitch = 25deg` to lower the ridge. The [roof](../examples/alder/lib/roof.slopifc) adjusts the dormer cheeks and chimney, and the [walls](../examples/alder/lib/walls.slopifc) lower the loft windows to fit. Set `garage = false` to remove the garage, its connecting door and driveway.
 
 ## Values and units
 
@@ -176,7 +190,7 @@ IFC4. Nothing is written as a mesh.
 
 ### Materials and layers
 
-The native Zig compiler accepts a text key, a measured record or a `material(...)` definition. Define the data in a project library, as in the [studio catalog](../examples/components/envelope/catalog.slopifc), and pass it to a constructor. All values in these examples are illustrative. Use verified project data for design.
+The native Zig compiler accepts a text key, a measured record or a `material(...)` definition. Define the data in a project library, as in the [studio catalog](../examples/components/materials.slopifc), and pass it to a constructor. All values in these examples are illustrative. Use verified project data for design.
 
 ~~~slopifc
 import "std:materials" as stock
@@ -213,7 +227,7 @@ The longer SI field names in the table below still accept plain SI numbers or a 
 
 #### Material pipelines
 
-The native compiler also accepts the [pipe form](../examples/components/materials/steel.slopifc). Each stage returns a new material. The input remains unchanged. The pipe supplies the first argument, so `base |> thermal(conductivity: 50W/mK)` is equivalent to `thermal(base, conductivity: 50W/mK)`.
+The native compiler also accepts the pipe form. Each stage returns a new material. The input remains unchanged. The pipe supplies the first argument, so `base |> thermal(conductivity: 50W/mK)` is equivalent to `thermal(base, conductivity: 50W/mK)`.
 
 ~~~slopifc
 base = material("Studio steel", category: "Steel")
@@ -250,15 +264,13 @@ part(kind: :plate, material: steel, body: box(1m, 1m, 10mm))
 
 Each material name identifies one definition per assembly. The compiler rejects conflicting values, including a bare name reused with additional properties. Property order has no significance. `material_name(value)` returns the name for keys and schedules. A part has one material. Repeated part types share their IfcMaterial. The native [fittings](../lib/std/fittings.slopifc) and [profiles](../lib/std/profiles.slopifc) accept the same forms.
 
-For a uniform wall or floor, supply a length and an optional `material:`. For a layered one, replace the length with `layers(name, [layer(material, thickness), ...])` and omit the separate material. The list must be nonempty with positive finite lengths. A construction name always refers to the same ordered materials and thicknesses. The sum sets the actual size. See the [complete studio](../examples/components/envelope/building.slopifc).
+For a uniform wall or floor, supply a length and an optional `material:`. For a layered one, replace the length with `layers(name, [layer(material, thickness), ...])` and omit the separate material. The list must be nonempty with positive finite lengths. A construction name always refers to the same ordered materials and thicknesses. The sum sets the actual size. See the [complete studio](../examples/components/studio.slopifc).
 
 - `wall` and `walls` use local −Y to +Y, from right to left looking along the wall path. The first layer faces outside a counterclockwise rectangle. Each layer meets its neighbor at a mitre. Hosted openings span the full thickness.
 - `slab` builds upward from the underside to the finished floor level. The last layer is on top.
 - IFC export uses one styled solid per layer within a single wall or slab. Each occurrence has an IfcMaterialLayerSetUsage referencing a shared IfcMaterialLayerSet. The wall offset is minus half the total thickness on AXIS2. Floors start at zero on AXIS3.
 
-Generic component assemblies generate separate layer solids. The [residential kit](#residential-kit) preserves its joined and clipped solids, assigns IFC layer sets and styles the visible face. Generic hip roofs, opening frames and glazing do not accept custom layer stacks.
-
-**Compatibility with measured records.** The [catalog](../examples/components/materials/catalog.slopifc) and [frame](../examples/components/materials/frame.slopifc) show two member types sharing one material. This earlier form accepts exactly four fields by name and declared type, independent of declaration order and the name of the record constructor.
+**Compatibility with measured records.** This earlier form accepts exactly four fields by name and declared type, independent of declaration order and the name of the record constructor.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -273,7 +285,7 @@ The scalar units are part of the field contract. There is no implicit unit conve
 
 The native compiler uses one fixed, right-handed model space. Every imported file shares the entry's origin. X and Y span the horizontal plane and +Z points up. Authored lengths have units. The native plan, IFC geometry, survey distances and preview readouts use metres. Coordinate alignment with another file requires the same origin, units and axis directions.
 
-The [survey frame](../examples/components/survey-frame.slopifc) is a complete working example. This smaller project shows how the pieces fit together.
+The [survey frame](../examples/components/survey.slopifc) is a complete working example. This smaller project shows how the pieces fit together.
 
 ~~~slopifc
 ground = level("Ground", 0m)
@@ -308,4 +320,4 @@ Attach one `survey_map` to an entry with `project(..., survey: site)`. The ancho
 - `scale:` defaults to 1 and must be positive. IFC4 applies it equally on all three axes. For bearing θ, model X maps along (cos θ, −sin θ) and model Y along (sin θ, cos θ). Subtract the anchor, scale and rotate the difference, then add the surveyed position. The exported origin is the mapped position of model zero.
 - `checks:` is a list of independent control marks. A mark takes a name, local XYZ and surveyed ENH. The second mark and all checks must agree within a 3D distance of `tolerance:` (default 1 mm). A failure stops export. The native plan and manifest record the signed residuals in metres. The solver never fits a scale or tilts Z.
 - Optional `true_north:` measures the true north direction clockwise from model +Y. It is independent of the projected grid bearing. Optional `vertical_datum:` and `crs:` identify the survey reference. Without a CRS name the export uses the descriptive name “Local survey grid”. No authority code is inferred. Use surveyor-supplied projected coordinates. This release performs no latitude/longitude projection, datum conversion or CRS database lookup.
-- IFC4 stores the mapping once with `IfcProjectedCRS` and `IfcMapConversion`. The site and geometry stay local. A residential plot's geographic elevation, if present, must agree with the survey height at local zero. Receiving software must support map conversion to display surveyed coordinates.
+- IFC4 stores the mapping once with `IfcProjectedCRS` and `IfcMapConversion`. The site and geometry stay local. Receiving software must support map conversion to display surveyed coordinates.

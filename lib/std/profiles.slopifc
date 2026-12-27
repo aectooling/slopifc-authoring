@@ -1,4 +1,9 @@
-# Section dimensions describe the full outside envelope.
+# Look from +Z down the extrusion. Width runs along X, height along Y.
+# RHS, tee, wide flange and channel are centred on their outer rectangle.
+# Web along Y, tee flange at +Y, channel opens to +X.
+# The angle starts at its outside heel and extends along +X and +Y.
+# The zed is centred on its web, with its upper flange extending toward +X.
+# Width and height always measure the full outside envelope.
 RectTube = record(width: :length, height: :length, wall: :length)
 RoundTube = record(diameter: :length, wall: :length)
 Tee = record(width: :length, height: :length, web: :length, flange: :length)
@@ -9,26 +14,29 @@ C60 = RoundTube(diameter: 60mm, wall: 3mm)
 T100 = Tee(width: 100mm, height: 80mm, web: 8mm, flange: 10mm)
 
 # Polygon sections are drawn looking along the member toward its origin.
+_check = (name, t, limit) -> if(t > 0mm and t < limit, t,
+  fail(name <> " is " <> text(t) <> ". It must be greater than 0mm and less than " <> text(limit)))
 _rect = (x, y) -> ring([(-x, -y), (x, -y), (x, y), (-x, y)])
 rhs = (width, height, wall) -> do
   x = width / 2
   y = height / 2
-  profile(_rect(x, y), holes: [_rect(x - wall, y - wall)])
+  t = _check("rhs wall", wall, min(x, y))
+  profile(_rect(x, y), holes: [_rect(x - t, y - t)])
 end
 
 tee = (width, height, web, flange) -> do
   x = width / 2
   y = height / 2
-  w = web / 2
-  a = y - flange
+  w = _check("tee web", web, width) / 2
+  a = y - _check("tee flange", flange, height)
   profile(ring([(-w, -y), (w, -y), (w, a), (x, a), (x, y), (-x, y), (-x, a), (-w, a)]))
 end
 
 wide_flange = (width, height, web, flange) -> do
   x = width / 2
   y = height / 2
-  w = web / 2
-  a = y - flange
+  w = _check("wide_flange web", web, width) / 2
+  a = y - _check("wide_flange flange", flange, y)
   profile(ring([(-x, -y), (x, -y), (x, -a), (w, -a), (w, a), (x, a),
     (x, y), (-x, y), (-x, a), (-w, a), (-w, -a), (-x, -a)]))
 end
@@ -36,19 +44,22 @@ end
 channel = (width, height, web, flange) -> do
   x = width / 2
   y = height / 2
-  a = y - flange
-  profile(ring([(-x, -y), (x, -y), (x, -a), (web - x, -a), (web - x, a),
+  w = _check("channel web", web, width)
+  a = y - _check("channel flange", flange, y)
+  profile(ring([(-x, -y), (x, -y), (x, -a), (w - x, -a), (w - x, a),
     (x, a), (x, y), (-x, y)]))
 end
 
-angle = (width, height, thickness) -> profile(ring([(0m, 0m), (width, 0m),
-  (width, thickness), (thickness, thickness), (thickness, height), (0m, height)]))
+angle = (width, height, thickness) -> do
+  t = _check("angle thickness", thickness, min(width, height))
+  profile(ring([(0m, 0m), (width, 0m), (width, t), (t, t), (t, height), (0m, height)]))
+end
 
 zed = (width, height, web, flange) -> do
-  x = width - web / 2
+  x = width / 2
   y = height / 2
-  w = web / 2
-  a = y - flange
+  w = _check("zed web", web, width) / 2
+  a = y - _check("zed flange", flange, y)
   profile(ring([(-x, -y), (w, -y), (w, a), (x, a), (x, y), (-w, y), (-w, -a), (-x, -a)]))
 end
 

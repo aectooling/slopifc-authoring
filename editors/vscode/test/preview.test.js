@@ -65,8 +65,8 @@ test("new edits supersede in-flight success and failure before the next debounce
 });
 
 test("Alder unsaved edit reaches real native geometry and matches explicit export", async (t) => {
-  const main = file("scratch/alder/house"),
-    datum = file("scratch/alder/lib/datums");
+  const main = file("alder/house"),
+    datum = file("alder/lib/datums");
   const original = fs.readFileSync(datum, "utf8");
   const base = decode(await worker(main));
   const overlay = [
@@ -89,11 +89,10 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
     new Set(base.products.map((p) => p.guid)),
     new Set(next.products.map((p) => p.guid)),
   );
-  assert.ok(next.products.find((p) => p.name === "Window W01").width > 1);
+  assert.ok(next.products.find((p) => p.name === "ground/outside/south/W01/fill").width > 1);
   for (const [name, mark] of [
-    ["Window W01", "W01:"],
-    ["Partition, study", "Partition, study"],
-    ["Armchair", "armchair1:"],
+    ["ground/study", "wall(a, b, d.stud"],
+    ["furniture/down/armchair", "part(kind: :furniture"],
   ]) {
     const p = next.products.find((p) => p.name === name);
     assert.ok(p.exact, name);
@@ -137,7 +136,7 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
 });
 
 test("sloped custom profile keeps its axes, colour, reusable mesh and pick identity", async () => {
-  const main = file("components/slanted");
+  const main = file("components/brace");
   const scene = decode(await worker(main));
   assert.equal(scene.parts.length, 3);
   const [front, back, rail] = scene.parts;
@@ -168,7 +167,7 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
   );
   const input = fs.readFileSync(main, "utf8");
   const edited = decode(
-    await worker(main, [{ path: main, source: input.replace("4m))", "5m))") }]),
+    await worker(main, [{ path: main, source: input.replace("height = 4m", "height = 5m") }]),
   );
   assert.equal(edited.parts[0].product.guid, front.product.guid);
   assert.ok(edited.bounds.max.z > 5);
@@ -196,7 +195,7 @@ test("quarter arc reaches both caps and stays within its fixed-reference section
 });
 
 test("native survey alignment leaves local geometry, camera bounds and product keys unchanged", async () => {
-  const path = file("components/survey-frame");
+  const path = file("components/survey");
   const src = fs.readFileSync(path, "utf8");
   const mapped = decode(await worker(path));
   const local = decode(
@@ -240,7 +239,7 @@ test("native survey alignment leaves local geometry, camera bounds and product k
 });
 
 test("storey offsets, grid-based walls and rotated plan frames resolve once", async () => {
-  const path = file("components/survey-frame");
+  const path = file("components/survey");
   const source =
     'g = grid("Wing", {A: 0m, B: 4m}, {r: 0m, s: 3m}, frame: frame((10m, 20m, 0m), z: (0,0,1), x: (0,1,0)))\nlo = level("L1", 3m)\nhi = level("L2", 6m)\nassemble(w: wall(g.at("A", "r"), g.at("B", "r"), 200mm, from: lo + 100mm, to: hi - 200mm)) |> project(grid: g)';
   const scene = decode(await worker(path, [{ path, source }]));
@@ -279,20 +278,4 @@ test("a level is cut at plan height, or halfway where there is less room", () =>
   close(cutHeight(levels, "Loft", 5), 5.4);
   assert.equal(cutHeight(levels, undefined, 9), undefined);
   assert.equal(cutHeight(levels, "Gone", 9), undefined);
-});
-
-test("Alder survey is checked against the existing site elevation", async () => {
-  const path = file("scratch/alder/house");
-  const source =
-    fs.readFileSync(path, "utf8") +
-    "\n  |> project(survey: survey_map((0m,0m,0m), 500000m, 300000m, 64.5m, grid_bearing: 0deg, true_north: 5deg))";
-  const scene = decode(await worker(path, [{ path, source }]));
-  assert.equal(scene.coordinates.survey.true_north, 5);
-  assert.equal(scene.coordinates.levels.length, 4);
-  assert(scene.bounds.max.x < 50);
-  await assert.rejects(
-    worker(path, [{ path, source: source.replace("64.5m", "64m") }]),
-    /plot location/,
-  );
-  scene.dispose();
 });

@@ -1,4 +1,4 @@
-# Fictional metric survey. A1 is fixed, with A2 as an independent check.
+# Survey grid. Set out a frame from A1 and check the bearing against A2.
 bay = 4m
 depth = 4m
 axes = grid("Frame", x: {A: 0m, B: bay, C: 2 * bay},

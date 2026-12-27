@@ -376,7 +376,7 @@ test "tool CLI reference shares its public API with JSON clients" {
     const markdown = try invoke(a, &.{"reference"});
     const published = try read(a, std.testing.io, "docs/api-reference.md");
     try std.testing.expectEqualStrings(markdown.out, try std.mem.replaceOwned(u8, a, published, "\r\n", "\n"));
-    try std.testing.expect(std.mem.find(u8, markdown.out, "std:schedules") != null);
+    try std.testing.expect(std.mem.find(u8, markdown.out, "std:windows") != null);
     const result = try invoke(a, &.{ "reference", "--json" });
     const entries = try std.json.parseFromSliceLeaky(std.json.Value, a, result.out, .{});
     try std.testing.expectEqual((try catalog.entries(a)).len, entries.array.items.len);

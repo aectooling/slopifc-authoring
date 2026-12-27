@@ -127,7 +127,7 @@ IFC4. Nothing is written as a mesh.
 | Roof does not cover the wall | `walls/west: the roof stops 150 mm short of the wall's outer face` |
 | Top crosses the base | `dormer/left: the wall top is 40 mm below its base, 1.3 m along the wall` |
 | Roof part is not a panel | `walls/east: roof/vault is a sweep. Only panels can trim a wall.` |
-| Opening through the cut | `walls/east/W08: window head 5.9 m is 140 mm above the roof underside at its north jamb` |
+| Opening through the cut | `walls/east/W08: opening head 5.9 m is 140 mm above the roof underside at its north jamb` |
 | Opening in a join | `walls/south/door: the opening starts 60 mm inside the corner with walls/west` |
 | Opening in a wall that starts on a roof | `dormer/left/light: an opening needs a wall that starts on a level` |
 | Walls cross | `join: kitchen and hall cross at (4 m, 2 m). End one of them there.` |
@@ -139,13 +139,13 @@ IFC4. Nothing is written as a mesh.
 
 ## Libraries, in slopifc
 
-`std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth) · `std:stairs` (flight, straight, dog-leg, spiral, railing) · `std:windows` (window, door: an `opening` with a fill).
+`std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
 
 A parameter may have a default, written like a named argument: `window = (width, height, sill: 900mm) -> …`. Parameters with a default come last, are passed by name, and may use earlier parameters. Two bodies, as proof that the builtins are enough:
 
 ```slopifc
 # std:roofs. The underside meets `from` along the plan's south and north edges. Ridge along X.
-gable = (plan, thickness, from, pitch, overhang, material) -> do
+gable = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") -> do
   rise = plan.depth / 2 * tan(pitch)
   drop = -overhang * tan(pitch)
   mid = plan.y + plan.depth / 2
@@ -164,7 +164,8 @@ end
 
 # std:stairs. The foot of the first riser is on the origin. The flight fills +X and climbs toward +Y.
 # The last riser lands on `to`, so there are risers - 1 treads.
-straight = (risers, going, width, tread, from, to, material) -> do
+straight = (from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, material: "Oak") -> do
+  risers = ceil_count((to - from) / max_riser)
   rise = (to - from) / risers
   step = box(width, going, tread)
   treads = (1 .. risers - 1) |> map(i -> step |> move(0m, (i - 1) * going, i * rise - tread))
@@ -184,11 +185,7 @@ end
 - A model allows 1,000,000 products, including parents and openings. Each key must be nonempty. The escaped product path must fit the IFC label limit of 255 characters.
 - Every record made by a call keeps `at: ?Span` (file, line, column of that call). Every product keeps the span of the call that made it.
 - An error has a location, the key path if there is one, the values involved, and what would be accepted:
-  `ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m`.
-
-## What goes
-
-`std:residential`, `std:schedules`, `house.zig`, `lower.zig`, `design.zig`, `residential_materials.zig`, `shell.zig`, mandatory part codes, the builtins `floor roof flat_roof gable_roof clip_to door window with plane rotate orient path polygon` and every section builtin not listed above, and every chapter of the reference that describes something the compiler cannot do. Alder Lane is written again in the plain language first. If that is awkward, the language is wrong.
+  `ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m`.
 
 ## Target
 
@@ -206,7 +203,7 @@ eaves = ground + 2.6m
 
 plan = rect(length, depth)
 inside = rect(length - thick, depth - thick) |> move(thick / 2, thick / 2)
-cover = roofs.gable(plan, 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
+cover = roofs.gable(plan, thickness: 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
 
 assemble(
   walls: plan |> walls(thick, from: ground, to: cover, material: "Brick")

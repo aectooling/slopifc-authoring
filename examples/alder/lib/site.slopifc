@@ -1,0 +1,53 @@
+import "./datums.slopifc" as d
+
+grass = material("Grass", appearance: rgb(120, 164, 85))
+timber = material("Fence boards", appearance: rgb(171, 132, 89))
+bark = material("Bark", appearance: rgb(98, 72, 48))
+maple = material("Maple", appearance: rgb(82, 132, 53))
+birch = material("Birch", appearance: rgb(157, 183, 79))
+west = -1.85m
+east = d.width + d.drive + 1.85m
+rear = d.depth + 11.5m
+ground = d.ground - 150mm
+lawn = slab(d.plan(west, -6m, east - west, rear + 6m), 100mm, top: ground, material: grass)
+  |> cut({house: rect(d.width, d.depth)})
+pave = plan -> slab(plan, 50mm, top: d.parking, material: d.concrete)
+path = pave(d.plan(d.entry - 650mm, -1.35m, d.width - d.entry + 650mm, 1.35m))
+
+# One continuous run with posts at both ends, rails on the garden side.
+fence = (length, bays) -> do
+  post = box(90mm, 90mm, 1.85m) |> move(-45mm, -45mm)
+  posts = (0 .. bays) |> map(i -> post |> move(i * length / bays, 0m))
+  bay = length / bays - 90mm
+  board = box(bay, 25mm, 1.7m) |> move(45mm, -25mm, 50mm)
+  rail = box(bay, 40mm, 85mm) |> move(45mm, 0m)
+  panels = (0 .. bays - 1) |> map(i -> board |> move(i * length / bays, 0m))
+  rails = (0 .. bays - 1) |> map(i -> rail |> move(i * length / bays, 0m))
+  part(kind: :railing, role: :fence, material: timber, body: posts <> panels
+    <> map(rails, r -> r |> move(0m, 0m, 300mm)) <> map(rails, r -> r |> move(0m, 0m, 1.4m)))
+end
+side = fence(rear - 190mm, 11)
+boundary = assemble(
+  west: side |> place((west + 50mm, rear - 140mm, 0m), turn: -90deg),
+  rear: fence(east - west - 100mm, 10) |> place((east - 50mm, rear - 50mm, 0m), turn: 180deg),
+  east: side |> place((east - 50mm, 50mm, 0m), turn: 90deg)) |> place(on: ground)
+
+# Revolve the outline of the crown around the trunk in two halves.
+tree = (radius, height, leaves) -> do
+  r = 65mm
+  h = height * 0.4
+  outline = profile(ring([(0m, 0m), (h * 2, 0m), (h * 2, radius * 0.32),
+    (h * 1.7, radius * 0.75), (h, radius), (h * 0.15, radius * 0.65)]))
+  half = x -> sweep(outline, arc((x, 0m, 0m), (0m, x, 0m), (-x, 0m, 0m)), x: :z)
+  assemble(
+    trunk: part(kind: :member, material: bark, body: extrude(circle(2 * r), height - 2 * h)),
+    crown: part(kind: :covering, material: leaves, body: [half(r), half(-r), extrude(circle(2 * r), 2 * h)])
+      |> move(0m, 0m, height - 2 * h))
+end
+trees = assemble(
+  front: tree(850mm, 2.9m, maple) |> move(1.8m, -3.2m),
+  back: tree(1.4m, 4.6m, maple) |> move(2.2m, rear - 3.9m),
+  birch: tree(950mm, 5.2m, birch) |> move(east - 4.45m, rear - 3.5m)) |> place(on: ground)
+model = assemble(trees: trees, fence: boundary, path: if(d.garage, path, pave(d.plan(d.entry - 650mm, -6m, 1.3m, 6m))),
+  lawn: if(d.garage, lawn |> cut({garage: d.plan(d.width, 600mm, d.drive, 6m)}), lawn),
+  drive: if(d.garage, pave(d.plan(d.width, -6m, d.drive, 6.6m)), assemble()))

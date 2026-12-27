@@ -11,7 +11,7 @@ eaves = ground + 2.6m
 
 plan = rect(length, depth)
 inside = rect(length - thick, depth - thick) |> move(thick / 2, thick / 2)
-cover = roofs.gable(plan, 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
+cover = roofs.gable(plan, thickness: 250mm, from: eaves, pitch: pitch, overhang: 500mm, material: "Slate")
 
 assemble(
   walls: plan |> walls(thick, from: ground, to: cover, material: "Brick")

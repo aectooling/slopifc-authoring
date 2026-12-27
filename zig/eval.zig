@@ -39,17 +39,7 @@ const path = std.Io.Dir.path;
 pub const Source = struct { path: Text, line: usize, column: usize };
 pub const Sources = struct {
     products: @import("diagnostic.zig").Products = .empty,
-    marks: std.StringHashMapUnmanaged(?Source) = .empty,
     fallback: ?Source = null,
-    fn collect(m: *Sources, a: Allocator, file: Text, n: *const Node) !void {
-        if (n.kind == .arg and n.named) {
-            const value = n.children[0];
-            const key = if (value.kind == .string and (eq(n.value, "mark") or eq(n.value, "number") or eq(n.value, "title"))) value.value else n.value;
-            const item = try m.marks.getOrPut(a, key);
-            item.value_ptr.* = if (item.found_existing) null else .{ .path = file, .line = n.line, .column = n.column };
-        }
-        for (n.children) |child| try m.collect(a, file, child);
-    }
 };
 pub const Diagnostic = @import("diagnostic.zig").Diagnostic;
 
@@ -95,20 +85,10 @@ fn inside(root: Text, child: Text) bool {
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
-}
-
-fn kit() Value {
-    const names = [_]Text{ "plot", "storey_plan", "garage", "gable", "straight_stair", "detached" };
-    const fields = comptime blk: {
-        var members: [names.len]Field = undefined;
-        for (names, 0..) |name, i| members[i] = .{ .name = name, .value = .{ .builtin = "residential." ++ name } };
-        break :blk members;
-    };
-    return .{ .module = &fields };
 }
 
 // One frame per block or call. Capturing a prefix keeps subsequent bindings
@@ -149,9 +129,15 @@ const Engine = struct {
     indexes: std.AutoHashMapUnmanaged([*]const Field, *Index) = .empty,
     depth: usize = 0,
     calls: usize = 0,
+    caller: ?*const values.Span = null,
+
+    fn span(self: *Engine, n: *const Node) values.Span {
+        return .{ .file = self.file, .line = n.line, .column = n.column, .caller = if (std.mem.startsWith(u8, self.file, "std:")) self.caller else null };
+    }
 
     fn fail(self: *Engine, n: *const Node, message: Text) error{EvaluationFailed} {
-        self.diag.* = .{ .file = self.file, .line = n.line, .column = n.column, .message = message };
+        self.diag.message = message;
+        self.diag.locate(self.a, self.span(n));
         return error.EvaluationFailed;
     }
 
@@ -202,12 +188,9 @@ const Engine = struct {
             self.diag.* = .{ .file = key, .line = problem.line, .column = problem.column, .message = problem.message };
             return err;
         };
-        if (self.sources) |map| if (!std.mem.startsWith(u8, key, "std:")) {
-            try map.collect(self.a, key, tree);
-            if (!library) {
-                const last = tree.children[tree.children.len - 1];
-                map.fallback = .{ .path = key, .line = last.line, .column = last.column };
-            }
+        if (self.sources) |map| if (!library) {
+            const last = tree.children[tree.children.len - 1];
+            map.fallback = .{ .path = key, .line = last.line, .column = last.column };
         };
         const result = try self.forms(tree, null, library);
         var check = infer.Check{ .a = self.a, .file = key };
@@ -233,11 +216,10 @@ const Engine = struct {
 
     fn importModule(self: *Engine, n: *const Node) !Value {
         const name = n.value;
-        if (eq(name, "std:residential")) return kit();
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:schedules or std:residential.", .{name}));
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs or std:stairs.", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)
@@ -359,7 +341,7 @@ const Engine = struct {
 
     fn keySpan(self: *Engine, n: *const Node) !*const values.Span {
         const at = try self.a.create(values.Span);
-        at.* = .{ .file = self.file, .line = n.line, .column = n.column };
+        at.* = self.span(n);
         return at;
     }
 
@@ -595,6 +577,16 @@ const Engine = struct {
         defer self.calls -= 1;
         if (target == .closure) {
             const fnc: *const Closure = @ptrCast(@alignCast(target.closure));
+            // Keep the user's call through nested library calls, including callbacks.
+            const caller = self.caller;
+            defer self.caller = caller;
+            if (!std.mem.startsWith(u8, fnc.file, "std:")) {
+                self.caller = null;
+            } else if (!std.mem.startsWith(u8, self.file, "std:")) {
+                const site = try self.a.create(values.Span);
+                site.* = self.span(n);
+                self.caller = site;
+            }
             const scope = try self.bindClosure(n, fnc, args, kwargs);
             const previous = self.file;
             self.file = fnc.file;
@@ -629,7 +621,7 @@ const Engine = struct {
             }
             return self.fail(n, msg);
         };
-        if (result == .record) result.record.at = .{ .file = self.file, .line = n.line, .column = n.column };
+        if (result == .record) result.record.at = self.span(n);
         if (target == .builtin) {
             const name = target.builtin;
             const frames = @import("frames.zig");
@@ -897,6 +889,21 @@ fn runTest(arena: Allocator, source: Text, diag: *Diagnostic) !Value {
     return engine.run(source);
 }
 
+test "fail reports a selected branch's message verbatim" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const valid = try runTest(a, "if(true, 1m, fail(\"unused\"))", &diag);
+    try std.testing.expectEqual(1, valid.length);
+    try std.testing.expectError(error.EvaluationFailed, runTest(a, "if(false, 1m, fail(\"too long: \" <> text(3m)))", &diag));
+    try std.testing.expectEqualStrings("too long: 3000mm", diag.message);
+    for ([_]Text{ "fail(1m)", "fail(\"  \")" }) |src| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(a, src, &diag));
+        try std.testing.expectEqualStrings("fail expects a nonempty text message", diag.message);
+    }
+}
+
 test "imported record access through a pipe and closure" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -926,26 +933,11 @@ test "private members and unsupported standard modules fail" {
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "import \"std:missing\" as kit\nkit", &diag));
 }
 
-test "evaluate the complete Alder project, including shared imports and keyed inventories" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    var diag: Diagnostic = .{};
-    const result = evaluate(arena.allocator(), std.testing.io, "examples/scratch/alder/house.slopifc", &diag) catch |err| {
-        std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
-        return err;
-    };
-    try std.testing.expectEqualStrings("residential.detached", result.record.name);
-    try std.testing.expectEqual(@as(usize, 52), values.field(result, "furniture").?.map.len);
-    try std.testing.expectEqual(@as(usize, 13), values.field(result, "rooms").?.list.len);
-    const plot = values.field(result, "plot").?;
-    try std.testing.expectEqual(@as(usize, 3), values.field(plot, "trees").?.map.len);
-}
-
 test "evaluate component examples with embedded libraries" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var diag: Diagnostic = .{};
-    for ([_]Text{ "examples/components/casements.slopifc", "examples/components/mullions.slopifc", "examples/components/fixings.slopifc" }) |entry| {
+    for ([_]Text{ "examples/components/windows.slopifc", "examples/components/studio.slopifc", "examples/components/bolts.slopifc" }) |entry| {
         const result = evaluate(arena.allocator(), std.testing.io, entry, &diag) catch |err| {
             std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
             return err;
@@ -987,8 +979,9 @@ test "schedule diagnostic identifies the row within its library" {
         \\import "std:windows" as w
         \\w.schedule({W02: w.Station(code: "bogus", centre: 1m, sill: 1m)}, w.catalog)
     , &diag));
-    try std.testing.expectEqualStrings("std:windows", diag.file);
-    try std.testing.expectEqualStrings("map key 'W02': unknown key 'bogus'", diag.message);
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "map key 'W02': unknown key 'bogus' (in std:windows:"));
 }
 
 test "typed measurements survive arithmetic, records, field access and SI aliases" {
@@ -1390,6 +1383,24 @@ test "assembly uses the library constructor, escaped path and exact product sour
     try std.testing.expect(std.mem.endsWith(u8, sources.products.get("a~1b/pin").?.file, entry));
 }
 
+test "a nested library opening points to the innermost project call and the library line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const root = try runTest(a,
+        \\import "std:windows" as win
+        \\light = x -> win.at_centre(win.W12, x, 900mm)
+        \\w = wall((0m,0m), (4m,0m), 200mm, from: level("G",0m), to: level("T",1.79497m))
+        \\host(w, {front: light(2m)})
+    , &diag);
+    try std.testing.expectError(error.InvalidGeometry, @import("assembly.zig").resolveWith(a, root, &diag, null));
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expectEqual(14, diag.column);
+    try std.testing.expect(std.mem.find(u8, diag.message, "opening head 2.1 m is 305 mm above the wall top 1.795 m (in std:windows:") != null);
+}
+
 test "opening diagnostics name both occurrences, dimensions and the failing call" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1403,7 +1414,7 @@ test "opening diagnostics name both occurrences, dimensions and the failing call
     ;
     const high = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
     try std.testing.expectError(error.InvalidGeometry, resolve(a, high, &diag, null));
-    try std.testing.expectEqualStrings("ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
+    try std.testing.expectEqualStrings("ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
     try std.testing.expectEqual(3, diag.line);
     try std.testing.expectEqual(5, diag.column);
     const overlap = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 500mm) |> at(1.4m)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);

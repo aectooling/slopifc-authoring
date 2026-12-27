@@ -1,0 +1,53 @@
+# Outside dimensions from the south-west corner. Edit one line and rebuild.
+width = 11m
+depth = 9m
+storey_height = 2.7m
+outer = 315mm
+pitch = 40deg
+dormer = true
+garage = true
+garage_width = 3.3m
+garage_pitch = 15deg
+risers = 15
+going = 250mm
+study = 3.1m
+brick_colour = rgb(161, 74, 54)
+
+ground = level("Ground floor", 0m)
+first = level("First floor", storey_height)
+loft = level("Loft", 2 * storey_height)
+plate = loft - 100mm
+ceiling = storey_height - 250mm
+brick = material("Facing brick", appearance: brick_colour)
+slate = material("Slate", appearance: rgb(69, 77, 87))
+oak = material("Oak", appearance: rgb(176, 129, 78))
+paint = material("Painted steel", appearance: rgb(62, 79, 89))
+board = material("Plasterboard", appearance: rgb(244, 235, 217))
+concrete = material("Concrete", appearance: rgb(164, 156, 145))
+cavity = layers("Cavity", [layer(brick, 102.5mm), layer("Mineral wool", outer - 215mm),
+  layer("Block", 100mm), layer(board, 12.5mm)])
+stud = layers("Stud", [layer(board, 12.5mm), layer("Timber", 75mm), layer(board, 12.5mm)])
+
+# Hall stays 2.5 m wide between partition axes. Share any extra width equally.
+axis = outer / 2
+half = stud.thickness / 2
+east = width - outer
+north = depth - outer
+living = (width - 2.5m) / 2 + 250mm
+hall = living + 2.5m
+centre = living + 1.25m
+entry = living + 900mm
+utility = hall + 1.4m
+kitchen = 5.2m
+patio = living + 2.3m
+mid = depth / 2
+bath = 6m
+rear = depth - axis
+right = width - axis
+plan = (x, y, w, h) -> rect(w, h) |> move(x, y)
+stack = plan(outer, 2.2m, 450mm, 900mm)
+foot = 1.3m
+run = (risers - 1) * going
+well = plan(living + half, foot, 950mm, run)
+parking = ground - 100mm
+drive = if(garage, garage_width, 0m)

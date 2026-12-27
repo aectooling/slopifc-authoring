@@ -1,0 +1,33 @@
+import "std:stairs" as stairs
+import "./datums.slopifc" as d
+
+deck = layers("Timber floor", [layer(d.board, 12.5mm), layer("Joists", 215.5mm), layer(d.oak, 22mm)])
+base = rect(d.width, d.depth)
+inside = d.plan(d.outer, d.outer, d.east - d.outer, d.north - d.outer)
+floor = z -> slab(inside, deck, top: z) |> cut({chimney: d.stack})
+w = d.well
+rise = d.storey_height / d.risers
+climb = (i, x, z) -> (x, i * d.going, z)
+stair = assemble(flight: stairs.flight(climb, d.risers, rise, w.width, d.going, tread: 40mm, material: d.oak))
+  |> aggregate(:stair, role: :straight_run_stair) |> place((w.x, w.y, 0m), on: d.ground)
+
+# Closed risers support the treads. The last riser is the edge of the deck.
+riser = i -> do
+  bottom = max(0m, i * rise - 40mm)
+  box(w.width, 25mm, (i + 1) * rise - 40mm - bottom) |> move(w.x, w.y + i * d.going, bottom)
+end
+boards = part(kind: :member, material: d.oak, body: (0 .. d.risers - 2) |> map(riser)) |> place(on: d.ground)
+rail = (length, bays) -> do
+  post = box(40mm, 40mm, 950mm)
+  bars = (0 .. bays) |> map(i -> post |> move((length - 40mm) * i / bays, 0m))
+  part(kind: :railing, material: d.oak, body: bars <> [box(length, 40mm, 50mm) |> move(0m, 0m, 950mm)])
+end
+guard = assemble(
+  front: rail(w.width, 7) |> move(w.x, w.y - 40mm),
+  side: rail(w.depth, 26) |> place((w.x + w.width + 40mm, w.y, 0m), turn: 90deg))
+  |> place(on: d.first)
+model = assemble(
+  ground: slab(base, 315mm, top: d.ground, material: d.concrete),
+  first: floor(d.first) |> cut({stair: w}),
+  loft: floor(d.loft) |> cut({hatch: d.plan(d.living + 1.3m, 4.95m, 700mm, 900mm)}),
+  stair: stair, risers: boards, guard: guard)

@@ -1,3 +1,4 @@
+# Studio materials. Change the insulation or floor finish in this local catalogue.
 import "std:materials" as stock
 
 # Example data for checking IFC exchange. Substitute project specifications.

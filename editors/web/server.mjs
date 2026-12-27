@@ -60,7 +60,7 @@ ground = level("Ground", 0m)
 plan = rect(length, depth)
 base = rect(length + thick, depth + thick) |> move(-thick / 2, -thick / 2)
 window = windows.window(length / 3, 1.2m, panes: 3)
-roof = roofs.gable(plan, 200mm, from: ground + height, pitch: pitch,
+roof = roofs.gable(plan, ground + height, pitch,
   overhang: 2 * thick, material: slate)
 
 assemble(
