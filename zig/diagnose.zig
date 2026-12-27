@@ -311,7 +311,7 @@ test "material and wall composition errors describe the fix before export" {
     }
 }
 
-test "an embedded catalogue error points at the bad key in the calling file" {
+test "an embedded catalogue error points at the schedule call and names the bad key" {
     var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer storage.deinit();
     const a = storage.allocator();
@@ -325,8 +325,9 @@ test "an embedded catalogue error points at the bad key in the calling file" {
     const docs = [_]Document{try sample(a, path, src, true)};
     const findings = (try check(a, io, &docs))[0];
     try std.testing.expectEqual(@as(usize, 1), findings.len);
-    const start = std.mem.find(u8, src, "W24").?;
+    const start = std.mem.find(u8, src, "kit.schedule").?;
     try std.testing.expectEqualDeep(editor.range(src, start, start + 3), findings[0].range);
+    try std.testing.expect(std.mem.find(u8, findings[0].message, "W24") != null);
 }
 
 test "a failing residential opening is marked in the edited schedule" {

@@ -149,9 +149,15 @@ const Engine = struct {
     indexes: std.AutoHashMapUnmanaged([*]const Field, *Index) = .empty,
     depth: usize = 0,
     calls: usize = 0,
+    caller: ?*const values.Span = null,
+
+    fn span(self: *Engine, n: *const Node) values.Span {
+        return .{ .file = self.file, .line = n.line, .column = n.column, .caller = if (std.mem.startsWith(u8, self.file, "std:")) self.caller else null };
+    }
 
     fn fail(self: *Engine, n: *const Node, message: Text) error{EvaluationFailed} {
-        self.diag.* = .{ .file = self.file, .line = n.line, .column = n.column, .message = message };
+        self.diag.message = message;
+        self.diag.locate(self.a, self.span(n));
         return error.EvaluationFailed;
     }
 
@@ -585,6 +591,16 @@ const Engine = struct {
         defer self.calls -= 1;
         if (target == .closure) {
             const fnc: *const Closure = @ptrCast(@alignCast(target.closure));
+            // Keep the user's call through nested library calls, including callbacks.
+            const caller = self.caller;
+            defer self.caller = caller;
+            if (!std.mem.startsWith(u8, fnc.file, "std:")) {
+                self.caller = null;
+            } else if (!std.mem.startsWith(u8, self.file, "std:")) {
+                const site = try self.a.create(values.Span);
+                site.* = self.span(n);
+                self.caller = site;
+            }
             const scope = try self.bindClosure(n, fnc, args, kwargs);
             const previous = self.file;
             self.file = fnc.file;
@@ -619,7 +635,7 @@ const Engine = struct {
             }
             return self.fail(n, msg);
         };
-        if (result == .record) result.record.at = .{ .file = self.file, .line = n.line, .column = n.column };
+        if (result == .record) result.record.at = self.span(n);
         if (target == .builtin) {
             const name = target.builtin;
             const frames = @import("frames.zig");
@@ -976,8 +992,9 @@ test "schedule diagnostic identifies the row within its library" {
         \\import "std:windows" as w
         \\w.schedule({W02: w.Station(code: "bogus", centre: 1m, sill: 1m)}, w.catalog)
     , &diag));
-    try std.testing.expectEqualStrings("std:windows", diag.file);
-    try std.testing.expectEqualStrings("map key 'W02': unknown key 'bogus'", diag.message);
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "map key 'W02': unknown key 'bogus' (in std:windows:"));
 }
 
 test "typed measurements survive arithmetic, records, field access and SI aliases" {
@@ -1379,6 +1396,24 @@ test "assembly uses the library constructor, escaped path and exact product sour
     try std.testing.expect(std.mem.endsWith(u8, sources.products.get("a~1b/pin").?.file, entry));
 }
 
+test "a nested library opening points to the innermost project call and the library line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const root = try runTest(a,
+        \\import "std:windows" as win
+        \\light = x -> win.at_centre(win.W12, x, 900mm)
+        \\w = wall((0m,0m), (4m,0m), 200mm, from: level("G",0m), to: level("T",1.79497m))
+        \\host(w, {front: light(2m)})
+    , &diag);
+    try std.testing.expectError(error.InvalidGeometry, @import("assembly.zig").resolveWith(a, root, &diag, null));
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expectEqual(14, diag.column);
+    try std.testing.expect(std.mem.find(u8, diag.message, "opening head 2.1 m is 305 mm above the wall top 1.795 m (in std:windows:") != null);
+}
+
 test "opening diagnostics name both occurrences, dimensions and the failing call" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1392,7 +1427,7 @@ test "opening diagnostics name both occurrences, dimensions and the failing call
     ;
     const high = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
     try std.testing.expectError(error.InvalidGeometry, resolve(a, high, &diag, null));
-    try std.testing.expectEqualStrings("ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
+    try std.testing.expectEqualStrings("ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
     try std.testing.expectEqual(3, diag.line);
     try std.testing.expectEqual(5, diag.column);
     const overlap = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 500mm) |> at(1.4m)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);

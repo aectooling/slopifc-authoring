@@ -41,7 +41,16 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Span = struct { file: Text, line: usize, column: usize };
+pub const Span = struct {
+    file: Text,
+    line: usize,
+    column: usize,
+    caller: ?*const Span = null,
+
+    pub fn primary(self: Span) Span {
+        return if (self.caller) |c| c.* else self;
+    }
+};
 pub const Record = struct {
     name: Text,
     fields: []const Field,

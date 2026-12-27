@@ -26,13 +26,17 @@ pub const Diagnostic = struct {
     column: usize = 1,
     message: Text = "",
 
+    pub fn locate(d: *Diagnostic, a: Alloc, at: values.Span) void {
+        const primary = at.primary();
+        d.file = primary.file;
+        d.line = primary.line;
+        d.column = primary.column;
+        if (at.caller != null) d.message = std.fmt.allocPrint(a, "{s} (in {s}:{d}:{d})", .{ d.message, at.file, at.line, at.column }) catch d.message;
+    }
+
     pub fn fail(d: *Diagnostic, a: Alloc, v: Value, path: Path, comptime format: Text, args: anytype) !void {
-        if (v == .record) if (v.record.at) |at| {
-            d.file = at.file;
-            d.line = at.line;
-            d.column = at.column;
-        };
         const message = try std.fmt.allocPrint(a, format, args);
         d.message = if (path.len == 0) message else try std.fmt.allocPrint(a, "{s}: {s}", .{ try displayName(a, path), message });
+        if (v == .record) if (v.record.at) |at| d.locate(a, at);
     }
 };
