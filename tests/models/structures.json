@@ -34,5 +34,11 @@
     ["arc_span = 180deg", "arc_span = 200deg"],
     ["height = 82m", "height = 90m"],
     ["sag = 14m", "sag = 9m"]
+  ],
+  "basilica": [
+    ["bays = 5", "bays = 4"],
+    ["vault = 45m", "vault = 48m"],
+    ["fork = 16m", "fork = 14m"],
+    ["spire = 172.5m", "spire = 185m"]
   ]
 }
