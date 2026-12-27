@@ -1,0 +1,120 @@
+# Japanese timber house. Two tiled roofs shelter a raised floor and an open veranda facing the garden.
+import "std:windows" as win
+import "std:roofs" as roofs
+
+bays = 6
+module = 910mm
+pitch = 26.565deg
+eaves = 900mm
+upper_height = 2.535m
+
+cedar = material("杉", appearance: rgb(161, 115, 74))
+lime = material("漆喰", appearance: rgb(235, 225, 199))
+stone = material("御影石", appearance: rgb(152, 150, 142))
+tile = material("瓦", appearance: rgb(79, 86, 94))
+grass = material("芝", appearance: rgb(121, 133, 84))
+paper = material("和紙", appearance: rgb(232, 224, 197, opacity: 0.72))
+ground = level("庭", 0m)
+floor = level("一階", 640mm)
+upper = level("二階", 3.615m)
+bay = 2 * module
+w = bays * bay
+d = 4 * bay
+slope = tan(pitch)
+post = h -> part(kind: :column, role: :column, material: cedar, body: extrude(rectangle(115mm, 115mm), h))
+beam = (a, b) -> part(kind: :beam, role: :beam, material: cedar, body: sweep(rectangle(120mm, 150mm), line(a, b), x: :z))
+
+# Start each hip at the outer corner. A half bay of the upper roof continues as a gable.
+cap = (a, b) -> part(kind: :covering, role: :roofing, material: tile, body: sweep(circle(135mm), line(a, b)))
+field = (span, run, hips: true) -> do
+  h = run * slope
+  t = 110mm / cos(pitch)
+  a = (0m, 0m, 0m)
+  cutback = if(hips, run, 0m)
+  b = (cutback, run, h)
+  rows = ceil_count(run / 230mm)
+  ribs = ceil_count(span / 245mm)
+  assemble(
+    plane: part(kind: :slab, role: :roof, material: tile,
+      body: panel([a, (span, 0m, 0m), (span - cutback, run, h), b], 110mm, edges: :plumb)),
+    hip: if(hips, cap(a, b) |> move(0m, 0m, t), {}),
+    courses: repeat(rows, i -> do
+      y = (i + 0.5) * run / rows
+      edge = if(hips, y, 0m)
+      part(kind: :covering, role: :roofing, material: tile, body: box(span - 2 * edge, 25mm, 20mm))
+        |> move(edge, y, t + y * slope)
+    end),
+    rolls: repeat(ribs, i -> do
+      x = (i + 0.5) * span / ribs
+      y = if(hips, min(run, min(x, span - x)), run)
+      part(kind: :covering, role: :roofing, material: tile,
+        body: sweep(circle(52mm), line((x, 0m, t), (x, y, t + y * slope))))
+    end))
+end
+skirt = (width, depth, inset, from) -> do
+  x = width + 2 * eaves
+  y = depth + 2 * eaves
+  long = field(x, inset + eaves)
+  short = field(y, inset + eaves)
+  assemble(south: long, east: short |> place((x, 0m, 0m), turn: 90deg),
+    north: long |> place((x, y, 0m), turn: 180deg), west: short |> place((0m, y, 0m), turn: -90deg))
+    |> aggregate(:roof, role: :hip_roof) |> place((-eaves, -eaves, -eaves * slope), on: from)
+end
+
+# A line of sliding screens between posts, with the end bay left in plaster.
+room = (n, depth, from, to, high) -> do
+  width = n * bay
+  lights = repeat(n - 1, i -> win.window(bay - 200mm, if(high, 1.1m, 1.76m),
+    sill: if(high, 800mm, 25mm), panes: if(high, 12, 4), bar: 34mm, glass: paper, material: cedar) |> at((i + 0.5) * bay))
+  posts = repeat(n + 1, i -> post(to - from) |> move(i * bay, -90mm))
+  face = assemble(posts: posts, sill: beam((0m, -90mm, 60mm), (width, -90mm, 60mm)),
+    head: beam((0m, -90mm, to - from - 60mm), (width, -90mm, to - from - 60mm)))
+  assemble(walls: walls(rect(width, depth), 90mm, from: from, to: to, material: lime)
+      |> host(south: lights, north: lights, east: {entry: if(high, win.window(module, 1m, material: cedar),
+        win.door(module, 1.85m, material: cedar)) |> at(depth / 2)}),
+    front: face |> place(on: from), back: face |> place((width, depth, 0m), turn: 180deg, on: from))
+end
+loft = w - 2 * bay
+head = upper + upper_height
+inset = module / 2
+gable = rect(loft - 2 * inset, 2 * bay - 2 * inset) |> move(inset, inset)
+ridge = head + inset * slope
+slope_tiles = field(gable.width, gable.depth / 2, hips: false)
+top = assemble(front: slope_tiles, back: slope_tiles |> place((gable.width, gable.depth, 0m), turn: 180deg))
+  |> aggregate(:roof, role: :gable_roof) |> place((inset, inset, 0m), on: ridge)
+attic = assemble(walls: walls(rect(gable.width - 100mm, gable.depth - 100mm) |> move(inset + 50mm, inset + 50mm),
+  80mm, from: head, to: top, material: cedar),
+  roof: top, cap: cap((inset, bay, 0m), (loft - inset, bay, 0m)) |> place(on: head + bay * slope + 120mm),
+  skirt: skirt(loft, 2 * bay, inset, head), rooms: room(bays - 2, 2 * bay, upper, head, true),
+  floor: slab(rect(loft, 2 * bay), 165mm, top: upper, material: cedar)) |> move(bay, bay)
+
+porch_height = 3m - (eaves + module) * slope - 120mm
+porch = assemble(
+  roof: roofs.gable(rect(eaves + module, bay), ground + porch_height, pitch, overhang: 0m, thickness: 100mm, material: tile),
+  posts: repeat(2, i -> post(porch_height - 180mm) |> move(eaves + module - 100mm, i * bay, 180mm)),
+  step: slab(rect(eaves + module, bay), 180mm, top: ground + 180mm, material: stone))
+  |> place((w, d / 2 - module / 2, 0m))
+veranda = repeat(bays + 1, i -> assemble(
+  pier: part(kind: :slab, role: :base_slab, material: stone, body: extrude(rectangle(310mm, 310mm), 150mm)),
+  column: post(2.85m) |> move(0m, 0m, 150mm)) |> move(i * bay, 0m))
+
+path = repeat(20, i -> do
+  a = -115deg + 114deg * i / 19
+  part(kind: :covering, role: :paving, material: stone, body: extrude(circle(470mm), 55mm))
+    |> move(w * 0.63 + (w * 0.37 + 2.8m) * cos(a), 1.6m + 5m * sin(a))
+end)
+fence = length -> assemble(
+  wall: wall((0m, 0m), (length, 0m), 190mm, from: ground, to: ground + 1.4m, material: lime),
+  coping: part(kind: :covering, role: :roofing, material: tile, body: box(length, 340mm, 120mm)) |> move(0m, -170mm, 1.4m))
+assemble(
+  garden: slab(rect(w + 8.5m, d + 8.7m) |> move(-3.8m, -6.8m), 100mm, top: ground, material: grass),
+  front: fence(w + 7m) |> move(-3.5m, -6.5m), west: fence(d + 7.7m) |> place((-3.5m, -6.4m, 0m), turn: 90deg),
+  walk: repeat(4, i -> part(kind: :covering, role: :paving, material: stone, body: extrude(circle(470mm), 55mm))
+      |> move(w * 0.63 - (w * 0.37 + 2.8m) * sin(25deg), -2.3m + i * 650mm)),
+  path: path, veranda: veranda, porch: porch,
+  base: slab(rect(w, d - module) |> move(0m, module), 500mm, top: floor - 140mm, material: stone),
+  deck: slab(rect(w, d - module) |> move(0m, module), 140mm, top: floor, material: cedar),
+  rooms: room(bays, d - module, floor, ground + 3m, false) |> move(0m, module),
+  girders: repeat(bays - 1, i -> beam((0m, module, 3.075m), (0m, d - module, 3.075m)) |> move(bay + i * bay, 0m)),
+  struts: repeat(bays - 1, i -> repeat(2, j -> post(300mm) |> move(bay + i * bay, bay + j * 2 * bay, 3.15m))),
+  lower: skirt(w, d, bay, ground + 3m), upper: attic)
