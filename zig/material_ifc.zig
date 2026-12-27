@@ -103,7 +103,7 @@ pub fn WriterFor(comptime Sink: type) type {
             if (count > 0) _ = try w.tx.create("IfcMaterialProperties", .{ set, null, props[0..count], id });
         }
 
-        fn custom(w: *Self, field: values.Field) !Id {
+        pub fn custom(w: *Self, field: values.Field) !Id {
             const v = field.value;
             return switch (v) {
                 .text => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCTEXT", v.text), null }),

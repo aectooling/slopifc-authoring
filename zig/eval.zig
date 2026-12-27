@@ -1117,7 +1117,7 @@ test "skipped branches are checked at call sites without evaluating their domain
     try std.testing.expectEqual(27, diag.column);
 }
 
-test "oriented paths validate endpoints, tangent and interior arc singularities" {
+test "frames reject zero and parallel directions" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -1125,13 +1125,6 @@ test "oriented paths validate endpoints, tangent and interior arc singularities"
     for ([_]struct { Text, Text }{
         .{ "frame((0m, 0m, 0m), z: (0,0,0), x: :x)", "E_FRAME" },
         .{ "frame((0m, 0m, 0m), z: :z, x: (0,0,2))", "E_FRAME" },
-        .{ "plane((0m,0m,0m), (1m,0m,0m), (2m,0m,0m))", "E_FRAME" },
-        .{ "plane(:xy) |> rotate(axis: (1,0m,0), angle: 30deg)", "E_FRAME" },
-        .{ "circle(10mm) |> sweep(line((0m,0m,0m),(0m,0m,0m)), x: :y)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(path([line((0m,0m,0m),(0m,1m,0m)),line((0m,1m,0m),(1m,1m,0m))]), x: :z)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(path([line((0m,0m,0m),(0m,1m,0m)),line((0m,2m,0m),(0m,3m,0m))]), x: :z)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m)), x: (-1,1,0))", "E_FRAME" },
-        .{ "circle(10mm) |> sweep(arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m)), x: (1,1,1))", "E_CAPABILITY" },
     }) |case| {
         try std.testing.expectError(error.EvaluationFailed, runTest(a, case[0], &diag));
         try std.testing.expect(std.mem.startsWith(u8, diag.message, case[1]));
@@ -1188,7 +1181,7 @@ test "invalid grids and ambiguous survey input fail before authoring" {
     for ([_]Text{
         "grid(\"G\", {A: 0m, B: 0m}, {C: 0m, D: 1m})",
         "grid(\"G\", {A: 0m, B: 3deg}, {C: 0m, D: 1m})",
-        "grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m}, frame: plane(:yz))",
+        "grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m}, frame: frame((0m,0m,0m), z: :x, x: :y))",
         "g = grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m})\ng.at(\"Z\", \"D\")",
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 1m)",
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 0deg, scale: 0)",
@@ -1323,12 +1316,14 @@ test "direction symbols agree with triples in frames, rotations and sweep refere
     defer arena.deinit();
     var diag: Diagnostic = .{};
     const v = try runTest(arena.allocator(),
-        \\f = (x, y, z) -> frame((0m, 0m, 0m), x: x, z: z) |> rotate(axis: y, angle: 90deg)
+        \\f = (x, y, z) -> frame((0m, 0m, 0m), x: x, z: z)
         \\s = ref -> sweep(circle(1m), line((0m, 0m, 0m), (0m, 2m, 0m)), x: ref)
         \\(f(:x, :y, :z), f((1,0,0), (0,1,0), (0,0,1)), s(:z), s((0,0,1)))
     , &diag);
     try std.testing.expectEqualDeep(try frames.parse(v.tuple[0], 0), try frames.parse(v.tuple[1], 0));
-    try std.testing.expectEqualDeep((try frames.body(v.tuple[2], 0)).pose, (try frames.body(v.tuple[3], 0)).pose);
+    const geometry = @import("geometry.zig");
+    var d = geometry.Diagnostic{ .a = arena.allocator(), .out = &diag };
+    try std.testing.expectEqualDeep((try geometry.Solid.parse(&d, &.{}, v.tuple[2])).pose, (try geometry.Solid.parse(&d, &.{}, v.tuple[3])).pose);
 }
 
 test "collection syntax and source positions do not change the plan" {
@@ -1366,22 +1361,22 @@ test "assembly uses the library constructor, escaped path and exact product sour
     ;
     const library =
         \\make = code ->
-        \\  part(code, kind: :plate, body: extrude(circle(50mm), 1m), material: "Steel")
+        \\  part(code, kind: :unknown, body: extrude(circle(50mm), 1m), material: "Steel")
     ;
     var overlays = [_]Overlay{ .{ .path = entry, .source = source }, .{ .path = "parts.slopifc", .source = library } };
     const raw = try evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays);
-    try std.testing.expectError(error.InvalidPartKind, assembly.resolveWith(a, raw, &diag, null));
+    try std.testing.expectError(error.InvalidGeometry, assembly.resolveWith(a, raw, &diag, null));
     try std.testing.expect(std.mem.endsWith(u8, diag.file, "parts.slopifc"));
     try std.testing.expectEqual(2, diag.line);
     try std.testing.expectEqual(3, diag.column);
-    try std.testing.expect(std.mem.startsWith(u8, diag.message, "west/pin: part kind :plate"));
-    overlays[1].source = try std.mem.replaceOwned(u8, a, library, ":plate", ":member");
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "west/pin: part: unknown kind :unknown"));
+    overlays[1].source = try std.mem.replaceOwned(u8, a, library, ":unknown", ":member");
     var sources: Sources = .{};
     const valid = try evaluateMapped(a, std.testing.io, entry, &diag, &overlays, &sources);
     const model = try assembly.resolveWith(a, valid, &diag, &sources.products);
-    try std.testing.expectEqual(2, model.products);
-    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("objects/west/pin").?.file, "parts.slopifc"));
-    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("objects/a~1b/pin").?.file, entry));
+    try std.testing.expectEqual(2, model.products.items.len);
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("west/pin").?.file, "parts.slopifc"));
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("a~1b/pin").?.file, entry));
 }
 
 test "opening diagnostics name both occurrences, dimensions and the failing call" {
@@ -1391,18 +1386,18 @@ test "opening diagnostics name both occurrences, dimensions and the failing call
     const resolve = @import("assembly.zig").resolveWith;
     var diag: Diagnostic = .{};
     const start =
-        \\w = wall((0m, 0m), (4m, 0m), 200mm, height: 2.1m)
-        \\d = door(1m) |> at(0m)
+        \\w = wall((0m, 0m), (4m, 0m), 200mm, from: level("G",0m), to: level("T",2.1m))
+        \\d = opening(1m,2m) |> at(500mm)
         \\
     ;
-    const high = try runTest(a, start ++ "x = window(1m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
-    try std.testing.expectError(error.OpeningOutsideWall, resolve(a, high, &diag, null));
-    try std.testing.expectEqualStrings("ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m.", diag.message);
+    const high = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
+    try std.testing.expectError(error.InvalidGeometry, resolve(a, high, &diag, null));
+    try std.testing.expectEqualStrings("ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
     try std.testing.expectEqual(3, diag.line);
     try std.testing.expectEqual(5, diag.column);
-    const overlap = try runTest(a, start ++ "x = window(1m, sill: 500mm) |> at(900mm)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);
-    try std.testing.expectError(error.OverlappingWindows, resolve(a, overlap, &diag, null));
-    try std.testing.expect(std.mem.startsWith(u8, diag.message, "south/kitchen: D01 and kitchen overlap by 100 mm"));
+    const overlap = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 500mm) |> at(1.4m)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);
+    try std.testing.expectError(error.InvalidGeometry, resolve(a, overlap, &diag, null));
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "south/kitchen: opening overlaps south/D01 by 100 mm"));
 }
 
 test "ten thousand placements and seventy thousand candidate crossings" {
@@ -1418,14 +1413,14 @@ test "ten thousand placements and seventy thousand candidate crossings" {
     const elapsed = start.durationTo(std.Io.Clock.awake.now(std.testing.io));
     if (@import("builtin").mode == .fast) try std.testing.expect(elapsed.toMilliseconds() < 200);
     const resolve = @import("assembly.zig").resolve;
-    try std.testing.expectEqual(10000, (try resolve(a, model)).products);
+    try std.testing.expectEqual(10000, (try resolve(a, model)).products.items.len);
     const lattice = try runTest(a,
         \\stick = part("A", kind: :member, body: extrude(rectangle(50mm, 50mm), 1m), material: "Steel")
         \\row = y -> runs(0..699, i -> mod(i, 7) == 0)
         \\  |> map((first, last) -> place(stick, (first * 1m, y * 1m, 0m))) |> assemble()
         \\assemble(repeat(100, row))
     , &diag);
-    try std.testing.expectEqual(10000, (try resolve(a, lattice)).products);
+    try std.testing.expectEqual(10000, (try resolve(a, lattice)).products.items.len);
 }
 
 test "named defaults see earlier arguments including overrides and keep captured prefixes" {

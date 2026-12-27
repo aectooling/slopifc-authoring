@@ -316,7 +316,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
 
 /// Append to a named set by copying only the maps on the modified path.
 /// The original set stays valid when a library value is used in several pipes.
-fn extendSet(a: Allocator, sets: []const Field, name: Value, fields: Value, msg: *Text) !Value {
+pub fn extendSet(a: Allocator, sets: []const Field, name: Value, fields: Value, msg: *Text) !Value {
     if (name != .text or fields != .map or fields.map.len == 0)
         return fail(a, msg, "properties expects a set name and a nonempty map", .{});
     for (sets, 0..) |set, i| {

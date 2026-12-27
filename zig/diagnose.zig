@@ -138,7 +138,7 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
         return add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = code, .message = try a.dupe(u8, message) });
     };
     const root = @import("coordinates.zig").unwrap(evaluated);
-    if (root == .record and std.mem.eql(u8, root.record.name, "assemble")) {
+    if (root == .map or (root == .record and !std.mem.eql(u8, root.record.name, "residential.detached"))) {
         _ = @import("assembly.zig").resolveWith(scratch, evaluated, &diagnostic, null) catch |err| {
             if (err == error.OutOfMemory) return err;
             const where = try locate(scratch, docs, entry, diagnostic);
@@ -303,7 +303,7 @@ test "material and wall composition errors describe the fix before export" {
         .{ "100mm, material: material(\"Clay\", appearance: rgb(300, 0, 0))", "255" },
     };
     for (cases) |case| {
-        const src = try std.fmt.allocPrint(a, "assemble(front: wall((0m, 0m), (4m, 0m), {s}, height: 3m))", .{case[0]});
+        const src = try std.fmt.allocPrint(a, "assemble(front: wall((0m, 0m), (4m, 0m), {s}, from: level(\"G\", 0m), to: level(\"T\", 3m)))", .{case[0]});
         const docs = [_]Document{try sample(a, path, src, true)};
         const findings = (try check(a, io, &docs))[0];
         try std.testing.expectEqual(@as(usize, 1), findings.len);
@@ -356,7 +356,7 @@ test "assembly errors highlight the imported constructor in the editor" {
     defer arena.deinit();
     const a = arena.allocator();
     const io = std.testing.io;
-    const library = "make = code ->\n  part(code, kind: :plate, material: \"S\", body: extrude(circle(1m), 1m))";
+    const library = "make = code ->\n  part(code, kind: :unknown, material: \"S\", body: extrude(circle(1m), 1m))";
     const docs = [_]Document{
         try sample(a, try editor.canonical(a, io, "scene.slopifc"), "import \"kit.slopifc\" as kit\nassemble(beam: kit.make(\"A\"))", true),
         try sample(a, try editor.canonical(a, io, "kit.slopifc"), library, false),
@@ -367,5 +367,5 @@ test "assembly errors highlight the imported constructor in the editor" {
     const offset = std.mem.find(u8, library, "part(").?;
     try std.testing.expectEqualDeep(editor.range(library, offset, offset + 4), issues[1][0].range);
     try std.testing.expectEqualStrings("E_ASSEMBLY", issues[1][0].code);
-    try std.testing.expect(std.mem.startsWith(u8, issues[1][0].message, "beam: part kind :plate"));
+    try std.testing.expect(std.mem.startsWith(u8, issues[1][0].message, "beam: part: unknown kind :unknown"));
 }

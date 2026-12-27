@@ -21,6 +21,11 @@ pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     }
     return result;
 }
+fn canonicalClass(raw: Text) Text {
+    for (@import("kinds.zig").table) |k| if (std.ascii.eqlIgnoreCase(raw, k.class)) return k.class;
+    for ([_]Text{ "IfcWall", "IfcSpace", "IfcGrid", "IfcOpeningElement", "IfcBuildingElementProxy", "IfcFooting", "IfcFlowTerminal", "IfcFurnishingElement", "IfcBuildingElementPart", "IfcTransportElement", "IfcSanitaryTerminal", "IfcDiscreteAccessory", "IfcFlowFitting", "IfcFlowSegment", "IfcSite", "IfcBuilding", "IfcBuildingStorey" }) |class| if (std.ascii.eqlIgnoreCase(raw, class)) return class;
+    return raw;
+}
 fn slice(comptime T: type, sp: Span) []const T {
     if (sp.len == 0) return &.{};
     const data: [*]const T = @ptrCast(@alignCast(sp.ptr.?));
@@ -57,12 +62,26 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
         };
     }
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    const products = try a.alloc(Product, d.*.entity_count);
-    for (products, slice(u64, d.*.entity_express_ids)) |*p, id| {
+    // Mesh entity indices address the prefix. Append unmeshed authored
+    // products (parents, openings and spaces) without disturbing that order.
+    var ids: std.ArrayList(u64) = .empty;
+    try ids.appendSlice(a, slice(u64, d.*.entity_express_ids));
+    if (design == null) {
+        var rendered: std.AutoHashMapUnmanaged(u64, void) = .empty;
+        for (ids.items) |id| try rendered.put(a, id, {});
+        for (try model.ofType("IfcProduct")) |id| {
+            if (rendered.contains(id)) continue;
+            const name = model.get(.text, id, "Name") catch continue;
+            if (sources.products.contains(name)) try ids.append(a, id);
+        }
+    }
+    const products = try a.alloc(Product, ids.items.len);
+    for (products, ids.items) |*p, id| {
         const guid = try model.get(.text, id, "GlobalId");
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
         const name = model.get(.text, id, "Name") catch "";
-        const kind = try model.typeName(id);
+        const raw = try model.typeName(id);
+        const kind = canonicalClass(raw);
         const hit: ?eval.Source = if (sources.products.get(name)) |span|
             .{ .path = span.file, .line = span.line, .column = span.column }
         else if (design != null) blk: {

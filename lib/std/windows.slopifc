@@ -17,12 +17,40 @@ WG  = _stock(900mm, 900mm, 1)
 WD  = _stock(1000mm, 1000mm, 2)
 catalog = {W18: W18, W15: W15, W12: W12, WK: WK, W09: W09, W06: W06, WG: WG, WD: WD}
 
-unit = (spec, sill) -> window(spec.width,
-  height: spec.height, panes: spec.panes, sill: sill,
-  frame_width: spec.frame_width, frame_depth: spec.frame_depth)
+_glass = material("Glass", appearance: rgb(141, 191, 217, opacity: 0.28))
+_frame = material("Joinery", appearance: rgb(228, 220, 199))
 
-# Station increases in the direction of the wall, starting at its first endpoint.
-at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre - spec.width / 2)
+window = (width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material: _frame, glass: _glass) -> do
+  clear = height - 2 * bar
+  pitch = (width - bar) / panes
+  rail = box(width, depth, bar) |> move(0m, -depth / 2)
+  upright = box(bar, depth, clear) |> move(0m, -depth / 2, bar)
+  pane = box(pitch - bar, depth / 4, clear) |> move(bar, -depth / 8, bar)
+  bars = (0..panes) |> map(i -> upright |> move(i * pitch, 0m))
+  lights = (1..panes) |> map(i -> pane |> move((i - 1) * pitch, 0m))
+  unit = assemble(
+    rails: part(kind: :member, material: material, body: [rail, rail |> move(0m, 0m, height - bar)]),
+    frame: part(kind: :member, material: material, body: bars),
+    glass: part(kind: :plate, material: glass, body: lights))
+    |> aggregate(:window, role: if(panes == 1, :single_panel, if(panes == 2, :double_panel_vertical, :triple_panel_vertical)))
+  opening(width, height, sill: sill, fill: unit)
+end
+
+door = (width, height, bar: 50mm, depth: 80mm, material: _frame, role: :single_swing_left) -> do
+  jamb = box(bar, depth, height - bar) |> move(0m, -depth / 2)
+  head = box(width, depth, bar) |> move(0m, -depth / 2, height - bar)
+  leaf = box(width - 2 * bar, depth / 2, height - bar) |> move(bar, -depth / 4)
+  unit = assemble(
+    frame: part(kind: :member, material: material, body: [jamb, jamb |> move(width - bar, 0m), head]),
+    leaf: part(kind: :plate, material: material, body: leaf))
+    |> aggregate(:door, role: role)
+  opening(width, height, fill: unit)
+end
+
+unit = (spec, sill) -> window(spec.width, spec.height, panes: spec.panes, sill: sill,
+  bar: spec.frame_width, depth: spec.frame_depth)
+
+at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre)
 
 Station = record(code: :text, centre: :length, sill: :length)
 schedule = (rows, types) -> rows |> map(row ->

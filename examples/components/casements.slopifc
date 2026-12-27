@@ -9,6 +9,6 @@ south = {
   W01: glazing.Station(code: "W18", centre: 2.3m, sill: 750mm),
   W02: glazing.Station(code: "narrow", centre: 4.5m, sill: 900mm)
 }
-front = wall((0m, 0m), (6m, 0m), 200mm, height: 3m)
+front = wall((0m, 0m), (6m, 0m), 200mm, from: level("Ground", 0m), to: level("Head", 3m))
   |> host(glazing.schedule(south, types))
 assemble(front: front)

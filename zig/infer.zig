@@ -57,11 +57,11 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
     if (one(name, "sin cos tan")) return .angle;
-    if (eq(name, "rotate") and eq(key, "angle")) return .angle;
+    if (eq(name, "place") and eq(key, "turn")) return .angle;
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
-    if (one(name, "window door") and (key.len == 0 or one(key, "height sill frame_width frame_depth"))) return .length;
-    if (one(name, "circle chs rhs tee rectangle rect")) return .length;
+    if (eq(name, "opening") and (key.len == 0 or eq(key, "sill"))) return .length;
+    if (one(name, "circle chs rectangle rect box")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
     if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;
     return null;
@@ -225,8 +225,8 @@ pub const Check = struct {
         }
         if (one(name, "merge to_map")) return named("map");
         if (one(name, "plane rotate frame")) return named("frame");
-        if (one(name, "sweep orient extrude")) return named("solid");
-        if (one(name, "rectangle rhs chs tee circle profile")) return named("profile");
+        if (one(name, "sweep extrude box panel")) return named("solid");
+        if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc path")) return named("path");
         if (eq(name, "move") and args.len > 0) return args[0].ty;
         if (one(name, "material physical thermal mechanical properties appearance")) return named("material");

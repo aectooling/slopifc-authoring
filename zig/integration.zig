@@ -28,14 +28,14 @@ test "layered studio shares definitions while an insulation edit changes geometr
         var model = try ifc.Model.open(a, path);
         defer model.close();
         const products = try model.ofType("IfcProduct");
-        try std.testing.expectEqual(18, products.len);
+        try std.testing.expectEqual(25, products.len);
         if (pass == 0) {
             for (products) |id| try guids.append(a, try model.get(.text, id, "GlobalId"));
         } else for (guids.items) |guid| {
             _ = try model.byGuid(guid);
         }
-        try std.testing.expectEqual(6, (try model.ofType("IfcMaterial")).len);
-        try std.testing.expectEqual(6, (try model.ofType("IfcMaterialDefinitionRepresentation")).len);
+        try std.testing.expectEqual(8, (try model.ofType("IfcMaterial")).len);
+        try std.testing.expectEqual(8, (try model.ofType("IfcMaterialDefinitionRepresentation")).len);
         try std.testing.expectEqual(2, (try model.ofType("IfcMaterialLayerSet")).len);
         try std.testing.expectEqual(3, (try model.ofType("IfcRelVoidsElement")).len);
         const usages = try model.read(struct { ForLayerSet: u64, OffsetFromReferenceLine: f64, LayerSetDirection: []const u8 }, try model.ofType("IfcMaterialLayerSetUsage"));
@@ -86,7 +86,7 @@ test "one finish on a fastener and homogeneous wall shares one IFC material and 
     const code =
         \\import "std:fittings" as fix
         \\alloy = material("Alloy", appearance: rgb(80, 150, 200, opacity: 0.75))
-        \\plate = wall((0m, 0m), (1m, 0m), 12mm, height: 1m, material: alloy)
+        \\plate = wall((0m, 0m), (1m, 0m), 12mm, from: level("G", 0m), to: level("H", 1m), material: alloy)
         \\assemble(plate: plate, pin: fix.bolt(fix.M12x40, alloy) |> place((0m, 1m, 0m)))
     ;
     var diag: eval.Diagnostic = .{};
@@ -115,7 +115,7 @@ test "custom material measurements have explicit units and typed IFC values" {
     const source =
         \\m = material("Alloy")
         \\  |> properties("Trial", {Stress: 2MPa, Density: 7.85g/cm3, K: 50W/mK, C: 0.47kJ/kgK})
-        \\assemble(panel: wall((0m, 0m), (1m, 0m), 12mm, height: 1m, material: m))
+        \\assemble(panel: wall((0m, 0m), (1m, 0m), 12mm, from: level("G", 0m), to: level("H", 1m), material: m))
     ;
     var diag: eval.Diagnostic = .{};
     const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
@@ -308,7 +308,8 @@ test "IFC reopens with oriented local placements and analytical sweeping solids"
             try std.testing.expectEqual(2, (try reopened.ofType("IfcRepresentationMap")).len);
             const solid = (try reopened.ofType("IfcExtrudedAreaSolid"))[0];
             try std.testing.expectEqual(5, try reopened.get(.real, solid, "Depth"));
-            const position = try reopened.get(.ref, solid, "Position");
+            const occurrence = (try reopened.ofType("IfcMember"))[0];
+            const position = try reopened.get(.ref, try reopened.get(.ref, occurrence, "ObjectPlacement"), "RelativePlacement");
             const dir = try reopened.get(.ref, position, "Axis");
             const ref = try reopened.get(.ref, position, "RefDirection");
             const rows = try reopened.read(struct { DirectionRatios: []const f64 }, &.{ dir, ref });

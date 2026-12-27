@@ -8,6 +8,50 @@ R100 = RectTube(width: 100mm, height: 150mm, wall: 5mm)
 C60 = RoundTube(diameter: 60mm, wall: 3mm)
 T100 = Tee(width: 100mm, height: 80mm, web: 8mm, flange: 10mm)
 
+# Polygon sections are drawn looking along the member toward its origin.
+_rect = (x, y) -> ring([(-x, -y), (x, -y), (x, y), (-x, y)])
+rhs = (width, height, wall) -> do
+  x = width / 2
+  y = height / 2
+  profile(_rect(x, y), holes: [_rect(x - wall, y - wall)])
+end
+
+tee = (width, height, web, flange) -> do
+  x = width / 2
+  y = height / 2
+  w = web / 2
+  a = y - flange
+  profile(ring([(-w, -y), (w, -y), (w, a), (x, a), (x, y), (-x, y), (-x, a), (-w, a)]))
+end
+
+wide_flange = (width, height, web, flange) -> do
+  x = width / 2
+  y = height / 2
+  w = web / 2
+  a = y - flange
+  profile(ring([(-x, -y), (x, -y), (x, -a), (w, -a), (w, a), (x, a),
+    (x, y), (-x, y), (-x, a), (-w, a), (-w, -a), (-x, -a)]))
+end
+
+channel = (width, height, web, flange) -> do
+  x = width / 2
+  y = height / 2
+  a = y - flange
+  profile(ring([(-x, -y), (x, -y), (x, -a), (web - x, -a), (web - x, a),
+    (x, a), (x, y), (-x, y)]))
+end
+
+angle = (width, height, thickness) -> profile(ring([(0m, 0m), (width, 0m),
+  (width, thickness), (thickness, thickness), (thickness, height), (0m, height)]))
+
+zed = (width, height, web, flange) -> do
+  x = width - web / 2
+  y = height / 2
+  w = web / 2
+  a = y - flange
+  profile(ring([(-x, -y), (w, -y), (w, a), (x, a), (x, y), (-w, y), (-w, -a), (-x, -a)]))
+end
+
 rectangular = spec -> rhs(spec.width, spec.height, wall: spec.wall)
 circular = spec -> chs(spec.diameter, wall: spec.wall)
 flanged = spec -> tee(spec.width, spec.height, web: spec.web, flange: spec.flange)

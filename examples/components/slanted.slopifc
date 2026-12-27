@@ -11,6 +11,6 @@ rail = part("L-2000", kind: :member, role: :member, material: steel,
   body: section |> extrude(2m))
 top = frame((3m, 0m, 4m), z: (0, 1, 0), x: (-1, 0, 0))
 assemble(
-  front: brace |> place(plane(:xy)),
+  front: brace,
   back: brace |> place((0m, 2m, 0m)),
   return_rail: rail |> place(top))

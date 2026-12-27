@@ -15,9 +15,9 @@ beam = (code, span) -> part(code, kind: :member, role: :member, material: red,
   body: rectangle(200mm, 300mm) |> extrude(span))
 
 row = key -> assemble(
-  A: post |> place(axes.at("A", key, ground)),
-  B: post |> place(axes.at("B", key, ground)),
-  C: post |> place(axes.at("C", key, ground)))
+  A: post |> place(axes.at("A", key), on: ground),
+  B: post |> place(axes.at("B", key), on: ground),
+  C: post |> place(axes.at("C", key), on: ground))
 rail = y -> beam("Rail", 2 * bay) |> place(
   frame((0m, y, 150mm), z: (1, 0, 0), x: (0, 1, 0)), on: head)
 tie = x -> beam("Tie", depth - 200mm) |> place(

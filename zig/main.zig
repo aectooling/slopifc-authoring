@@ -89,6 +89,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
     const residential = root == .record and eq(root.record.name, "residential.detached");
     const design = if (residential) try lower.lower(a, root, project, &diag.message) else null;
+    var assembly: @import("assembly.zig").Assembly = undefined;
     if (design) |d| {
         if (namespace != null) {
             diag.message = "Set the residential identity in plot(identity: ...)";
@@ -97,12 +98,12 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
         try validate(a, d, &diag.message);
         if (datums) |*metadata| try coords.houseLevels(a, d, metadata, &diag.message);
     } else {
-        const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
+        assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
         if (datums) |*metadata| metadata.levels = assembly.levels.items;
     }
     const identity = if (design) |d| d.identity else namespace orelse project;
     if (preview) {
-        const model = if (design) |d| try house.author(init.gpa, a, d) else try components.author(a, raw, project, identity);
+        const model = if (design) |d| try house.author(init.gpa, a, d) else try components.emit(a, assembly, project, identity);
         defer model.close();
         if (datums) |d| try exchange.attach(a, model, identity, d);
         return @import("preview.zig").emit(a, io, try model.bytes(), sources, design, datums orelse .{});
@@ -120,7 +121,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     try cwd().createDir(io, tmp, .default_dir);
     errdefer cwd().deleteTree(io, tmp) catch {};
     const path = try std.fs.path.join(a, &.{ tmp, "model.ifc" });
-    const model = if (design) |d| try house.author(init.gpa, a, d) else try components.author(a, raw, project, identity);
+    const model = if (design) |d| try house.author(init.gpa, a, d) else try components.emit(a, assembly, project, identity);
     defer model.close();
     if (datums) |d| try exchange.attach(a, model, identity, d);
     try model.save(path);

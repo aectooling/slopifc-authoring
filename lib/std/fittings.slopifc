@@ -19,7 +19,7 @@ bolt = (spec, material) -> do
     |> extrude(spec.head_height)
     |> move(0mm, 0mm, -spec.head_height)
   part(_key(spec, material), kind: :fastener, role: :bolt, material: material,
-    diameter: spec.diameter, length: spec.length, bodies: {head: head, shank: shank})
+    body: [shank, head])
 end
 
 washer = (spec, material) -> part(_key(spec, material),
@@ -27,8 +27,9 @@ washer = (spec, material) -> part(_key(spec, material),
   body: chs(spec.outside, wall: (spec.outside - spec.bore) / 2) |> extrude(spec.thickness))
 
 nut = (spec, material) -> do
-  outline = regular_polygon(6, across_flats: spec.flats)
-  bore = hole((0mm, 0mm), spec.bore)
+  radius = spec.flats / sqrt(3)
+  outline = ring(0..5 |> map(i -> (radius * cos(i * 60deg), radius * sin(i * 60deg))))
+  bore = circle(spec.bore)
   blank = profile(outline, holes: [bore]) |> extrude(spec.thickness)
   part(_key(spec, material), kind: :fastener, role: :nut, material: material, body: blank)
 end

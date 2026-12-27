@@ -1,4 +1,4 @@
 bend = arc((1m, 0m, 0m), (0.8m, 0.6m, 0m), (0m, 1m, 0m))
 curved = rectangle(40mm, 20mm) |> sweep(bend, x: (0, 0, 1))
 rail = part("Quarter", kind: :member, role: :member, material: "Steel", body: curved)
-assemble(corner: rail |> place(plane(:xy)))
+assemble(corner: rail)

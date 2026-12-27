@@ -18,23 +18,21 @@ const Text = []const u8;
 pub const Path = []const Text;
 pub const Diagnostic = struct {
     a: Alloc,
-    at: ?values.Span = null,
-    message: Text = "",
-    pub fn fail(d: *Diagnostic, v: Value, path: Path, comptime fmt: Text, args: anytype) error{InvalidGeometry} {
-        d.at = if (v == .record) v.record.at else null;
-        const sentence = std.fmt.allocPrint(d.a, fmt, args) catch "invalid geometry";
-        d.message = if (path.len == 0) sentence else std.fmt.allocPrint(d.a, "{s}: {s}", .{ std.mem.join(d.a, "/", path) catch "", sentence }) catch sentence;
+    out: *@import("diagnostic.zig").Diagnostic,
+    pub fn fail(d: *Diagnostic, v: Value, path: Path, comptime fmt: Text, args: anytype) error{ InvalidGeometry, OutOfMemory } {
+        d.out.fail(d.a, v, path, fmt, args) catch return error.OutOfMemory;
         return error.InvalidGeometry;
     }
     pub fn explain(d: *Diagnostic, v: Value, path: Path, err: anyerror) anyerror {
-        if (err == error.OutOfMemory or d.message.len != 0) return err;
+        if (err == error.OutOfMemory or d.out.message.len != 0) return err;
         const reason: Text = switch (err) {
             error.ExpectedNamedLevel => "use a named level such as level(\"Ground\", 0m)",
             error.ConflictingLevel => "each level name needs one consistent elevation",
             error.ConflictingMaterialDefinition => "a material name must have one consistent definition throughout the assembly",
             error.ConflictingLayerSetDefinition => "reuse the same ordered materials and thicknesses for a layer set name",
-            error.MaterialWithLayerSet => "remove material: when using layers. Each layer already specifies its material",
+            error.MaterialWithLayerSet => "Remove the material argument when using layers. Each layer already specifies its material",
             error.ExpectedLayerSet, error.ExpectedLayer, error.EmptyLayerSet, error.InvalidLayerSetName => "supply a positive thickness or layers(name, [layer(material, thickness), ...])",
+            error.ExpectedPositiveMaterialProperty => "material density, conductivity, specific heat, modulus and strength must be positive",
             error.ExpectedMaterial, error.ExpectedMaterialText => "use a material definition or a nonempty material name",
             error.InvalidProfileWinding, error.DegenerateProfile, error.SelfIntersectingProfile => "use a simple counterclockwise ring of at least three distinct points, without repeating the first",
             error.InvalidWallLength => "use two distinct wall endpoints",

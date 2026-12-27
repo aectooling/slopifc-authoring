@@ -527,7 +527,7 @@ test "assist: material signatures, units, local assignment and bundled examples"
     try std.testing.expect(std.mem.find(u8, suggestions, "kg/m³") != null);
     const help = try queryAtEnd(a, "textDocument/signatureHelp", call ++ "poisson_ratio: ");
     try std.testing.expect(std.mem.find(u8, help, "\"activeParameter\":6") != null);
-    const layer = try queryAtEnd(a, "textDocument/completion", "rect(1m, 2m) |> floor(100mm, ");
+    const layer = try queryAtEnd(a, "textDocument/completion", "rect(1m, 2m) |> slab(100mm, ");
     try std.testing.expect(std.mem.find(u8, layer, "\"label\":\"material:\"") != null);
     const full = call ++ "conductivity_w_mk: 0.8)";
     const doc = Document{ .uri = "file:///m.slopifc", .path = "/m.slopifc", .source = full, .index = try analysis.analyze(a, full) };
@@ -575,9 +575,9 @@ test "assist: respect positional-only geometry arguments" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const first = try queryAtEnd(a, "textDocument/completion", "window(");
+    const first = try queryAtEnd(a, "textDocument/completion", "opening(");
     try std.testing.expect(std.mem.find(u8, first, "\"label\":\"width:\"") == null);
-    const next = try queryAtEnd(a, "textDocument/completion", "window(1m, height: 1.2m, ");
+    const next = try queryAtEnd(a, "textDocument/completion", "opening(1m, 1.2m, ");
     try std.testing.expect(std.mem.find(u8, next, "\"label\":\"height:\"") == null);
     try std.testing.expect(std.mem.find(u8, next, "\"label\":\"sill:\"") != null);
 }
