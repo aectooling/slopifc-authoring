@@ -28,5 +28,11 @@
     ["turn = 30deg", "turn = 42deg"],
     ["bridge = 12m", "bridge = 9m"],
     ["rise = 3.6m", "rise = 4.1m"]
+  ],
+  "energy": [
+    ["storeys = 6", "storeys = 4"],
+    ["strips = 9", "strips = 11"],
+    ["pitch = 16.26deg", "pitch = 26deg"],
+    ["shade = 900mm", "shade = 600mm"]
   ]
 }
