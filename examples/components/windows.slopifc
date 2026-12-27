@@ -1,6 +1,6 @@
+# Window schedule. Add a local size and place it beside a stock casement.
 import "std:windows" as glazing
 
-# Add a project-specific type without modifying the bundled catalogue.
 custom = glazing.Casement(
   width: 1m, height: 1.2m, panes: 2, frame_width: 50mm, frame_depth: 80mm
 )

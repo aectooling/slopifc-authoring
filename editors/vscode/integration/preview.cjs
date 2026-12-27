@@ -73,10 +73,10 @@ exports.run = async () => {
     assert.deepEqual(restored.bounds, first.bounds);
     assert.equal(fs.readFileSync(editor.document.uri.fsPath, "utf8"), original);
     await vscode.commands.executeCommand("workbench.action.files.revert");
-    await open("components/slanted");
+    await open("components/brace");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);
-    editor = await open("components/survey-frame");
+    editor = await open("components/survey");
     original = editor.document.getText();
     const frame = await next(preview);
     assert.equal(frame.products, 11);

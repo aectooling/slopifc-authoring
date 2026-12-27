@@ -1,4 +1,4 @@
-# Native IFC export keeps the bolt, washer and nut as separate fasteners.
+# Bolts. Place two joints with individually countable bolts, washers and nuts.
 import "std:fittings" as fix
 
 pair = fix.pair(fix.M12x40, fix.W13, "steel")

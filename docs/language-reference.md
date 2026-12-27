@@ -29,9 +29,9 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 
 | Import | Exports and working example |
 |---|---|
-| `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. [Mixed sections](../examples/components/sections.slopifc) use a local record for placement. |
-| `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/casements.slopifc) merge custom sizes into the catalogue. |
-| `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/fixings.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
+| `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
+| `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
+| `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
 | `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
 | `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
@@ -192,7 +192,7 @@ IFC4. Nothing is written as a mesh.
 
 ### Materials and layers
 
-The native Zig compiler accepts a text key, a measured record or a `material(...)` definition. Define the data in a project library, as in the [studio catalog](../examples/components/envelope/catalog.slopifc), and pass it to a constructor. All values in these examples are illustrative. Use verified project data for design.
+The native Zig compiler accepts a text key, a measured record or a `material(...)` definition. Define the data in a project library, as in the [studio catalog](../examples/components/materials.slopifc), and pass it to a constructor. All values in these examples are illustrative. Use verified project data for design.
 
 ~~~slopifc
 import "std:materials" as stock
@@ -229,7 +229,7 @@ The longer SI field names in the table below still accept plain SI numbers or a 
 
 #### Material pipelines
 
-The native compiler also accepts the [pipe form](../examples/components/materials/steel.slopifc). Each stage returns a new material. The input remains unchanged. The pipe supplies the first argument, so `base |> thermal(conductivity: 50W/mK)` is equivalent to `thermal(base, conductivity: 50W/mK)`.
+The native compiler also accepts the pipe form. Each stage returns a new material. The input remains unchanged. The pipe supplies the first argument, so `base |> thermal(conductivity: 50W/mK)` is equivalent to `thermal(base, conductivity: 50W/mK)`.
 
 ~~~slopifc
 base = material("Studio steel", category: "Steel")
@@ -266,7 +266,7 @@ part(kind: :plate, material: steel, body: box(1m, 1m, 10mm))
 
 Each material name identifies one definition per assembly. The compiler rejects conflicting values, including a bare name reused with additional properties. Property order has no significance. `material_name(value)` returns the name for keys and schedules. A part has one material. Repeated part types share their IfcMaterial. The native [fittings](../lib/std/fittings.slopifc) and [profiles](../lib/std/profiles.slopifc) accept the same forms.
 
-For a uniform wall or floor, supply a length and an optional `material:`. For a layered one, replace the length with `layers(name, [layer(material, thickness), ...])` and omit the separate material. The list must be nonempty with positive finite lengths. A construction name always refers to the same ordered materials and thicknesses. The sum sets the actual size. See the [complete studio](../examples/components/envelope/building.slopifc).
+For a uniform wall or floor, supply a length and an optional `material:`. For a layered one, replace the length with `layers(name, [layer(material, thickness), ...])` and omit the separate material. The list must be nonempty with positive finite lengths. A construction name always refers to the same ordered materials and thicknesses. The sum sets the actual size. See the [complete studio](../examples/components/studio.slopifc).
 
 - `wall` and `walls` use local −Y to +Y, from right to left looking along the wall path. The first layer faces outside a counterclockwise rectangle. Each layer meets its neighbor at a mitre. Hosted openings span the full thickness.
 - `slab` builds upward from the underside to the finished floor level. The last layer is on top.
@@ -274,7 +274,7 @@ For a uniform wall or floor, supply a length and an optional `material:`. For a 
 
 Generic component assemblies generate separate layer solids. The [residential kit](#residential-kit) preserves its joined and clipped solids, assigns IFC layer sets and styles the visible face. Generic hip roofs, opening frames and glazing do not accept custom layer stacks.
 
-**Compatibility with measured records.** The [catalog](../examples/components/materials/catalog.slopifc) and [frame](../examples/components/materials/frame.slopifc) show two member types sharing one material. This earlier form accepts exactly four fields by name and declared type, independent of declaration order and the name of the record constructor.
+**Compatibility with measured records.** This earlier form accepts exactly four fields by name and declared type, independent of declaration order and the name of the record constructor.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -289,7 +289,7 @@ The scalar units are part of the field contract. There is no implicit unit conve
 
 The native compiler uses one fixed, right-handed model space. Every imported file shares the entry's origin. X and Y span the horizontal plane and +Z points up. Authored lengths have units. The native plan, IFC geometry, survey distances and preview readouts use metres. Coordinate alignment with another file requires the same origin, units and axis directions.
 
-The [survey frame](../examples/components/survey-frame.slopifc) is a complete working example. This smaller project shows how the pieces fit together.
+The [survey frame](../examples/components/survey.slopifc) is a complete working example. This smaller project shows how the pieces fit together.
 
 ~~~slopifc
 ground = level("Ground", 0m)

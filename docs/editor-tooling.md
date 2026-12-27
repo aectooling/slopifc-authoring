@@ -7,8 +7,8 @@
 Run `zig build tools` with Zig 0.17.1 to build `slopifc` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
 
 ~~~powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/custom/frame.slopifc
-.\zig-out\bin\slopifc.exe fmt --check examples/components/materials
+.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
+.\zig-out\bin\slopifc.exe fmt --check examples/components
 .\zig-out\bin\slopifc.exe lint --json examples/components lib/std
 .\zig-out\bin\slopifc.exe reference --json
 ~~~
@@ -33,11 +33,11 @@ Syntax trees and lexical indexes are cached by canonical path and exact text. An
 
 The compiler and editor infer the six measurement dimensions, scalar arithmetic, level offsets, record fields and function results at known call sites, including pipes and imported definitions. Both arms of a conditional are checked where types are known. Only the selected arm runs. Higher-order collections, unknown values and general constraints can still require evaluation. Some assembly errors point to the final call. See the [native geometry limits](language-reference.md#native-member-geometry).
 
-Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/components/casements.slopifc). Completion and signature help work on incomplete calls. A typed record slot can suggest a matching unit, and a misspelled member can suggest a unique nearby name. See the [generated API reference](api-reference.md).
+Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/components/windows.slopifc). Completion and signature help work on incomplete calls. A typed record slot can suggest a matching unit, and a misspelled member can suggest a unique nearby name. See the [generated API reference](api-reference.md).
 
 ## Coordinates in the viewer
 
-Open [the survey frame](../examples/components/survey-frame.slopifc) and start the preview. **Grid** draws axes on the model. The list of levels gives storey heights. **Survey** shows them as survey heights and gives the easting, northing and height of the point you click, without moving the camera. Letters and numbers are axis tags. Labels may hide on collision at low zoom. The point readout clears after a geometry refresh.
+Open [the survey frame](../examples/components/survey.slopifc) and start the preview. **Grid** draws axes on the model. The list of levels gives storey heights. **Survey** shows them as survey heights and gives the easting, northing and height of the point you click, without moving the camera. Letters and numbers are axis tags. Labels may hide on collision at low zoom. The point readout clears after a geometry refresh.
 
 Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change the bearing from 25deg to 35deg to trigger an A2 control error. The preview keeps its last valid scene until the edit is corrected. See [project coordinates](language-reference.md#project-coordinates) for limits and conventions.
 
@@ -52,7 +52,7 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
 6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
-Try `examples/components/slanted.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
+Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 
 ### Local protocol and verification
 
@@ -87,7 +87,7 @@ Build a native Zig library for parsing, resolving names and answering queries. U
 
 | Interaction | Expected behavior |
 |---|---|
-| Type `glazing.` in [casements.slopifc](../examples/components/casements.slopifc) | Offer public `W18`, `Casement`, `Station`, `schedule` and other exports. Hide private `_stock`. |
+| Type `glazing.` in [windows.slopifc](../examples/components/windows.slopifc) | Offer public `W18`, `Casement`, `Station`, `schedule` and other exports. Hide private `_stock`. |
 | Type `glazing.Station(code: "W18", ` | Offer `centre:` and `sill:` with length placeholders. Hide the supplied field. Show the complete constructor signature and current argument. |
 | Type `site.plot \|> kit.detached(` | Count the piped value as argument one. Highlight `name`, then offer remaining parameters. |
 | Hover `d.study` | Show its declaration, file, type and the last valid constant value if available. Mark stale values explicitly. |

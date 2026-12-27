@@ -15,8 +15,8 @@ test "layered studio shares definitions while an insulation edit changes geometr
     defer arena.deinit();
     const a = arena.allocator();
     const folder = try tmp.dir.realPathFileAlloc(io, ".", a);
-    const entry = "examples/components/envelope/building.slopifc";
-    const source = "examples/components/envelope/catalog.slopifc";
+    const entry = "examples/components/studio.slopifc";
+    const source = "examples/components/materials.slopifc";
     const spec = try std.Io.Dir.cwd().readFileAlloc(io, source, a, .limited(1 << 20));
     var guids: std.ArrayList([]const u8) = .empty;
     for ([_]f64{ 0.09, 0.14 }, 0..) |insulation, pass| {
@@ -252,8 +252,7 @@ test "library assemblies produce countable native IFC products" {
     const a = arena.allocator();
     const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
     for ([_]struct { []const u8, []const u8, usize }{
-        .{ "mullions", "IfcMember", 3 },     .{ "casements", "IfcWindow", 2 },       .{ "fixings", "IfcMechanicalFastener", 6 }, .{ "sections", "IfcMember", 2 },
-        .{ "custom/frame", "IfcMember", 3 }, .{ "materials/frame", "IfcMember", 4 },
+        .{ "windows", "IfcWindow", 2 }, .{ "bolts", "IfcMechanicalFastener", 6 },
     }) |fixture| {
         const name, const kind, const count = fixture;
         var diag: eval.Diagnostic = .{};
@@ -265,24 +264,45 @@ test "library assemblies produce countable native IFC products" {
         var model = try ifc.Model.open(a, path);
         defer model.close();
         try std.testing.expectEqual(count, (try model.ofType(kind)).len);
-        if (std.mem.eql(u8, name, "materials/frame")) {
-            try std.testing.expectEqual(2, (try model.ofType("IfcMaterial")).len);
-            try std.testing.expectEqual(2, (try model.ofType("IfcDerivedUnit")).len);
-            const sets = try model.ofType("IfcMaterialProperties");
-            try std.testing.expectEqual(2, sets.len);
-            const steel = try model.get(.ref, sets[0], "Material");
-            try std.testing.expectEqualStrings("Demo steel", try model.get(.text, steel, "Name"));
-            try std.testing.expectEqual(steel, try model.get(.ref, sets[1], "Material"));
-            var uses: usize = 0;
-            for (try model.ofType("IfcRelAssociatesMaterial")) |rel| {
-                if (try model.get(.ref, rel, "RelatingMaterial") == steel) uses += 1;
-            }
-            try std.testing.expectEqual(2, uses);
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
-            try std.testing.expect(std.mem.find(u8, bytes, "IFCMASSDENSITYMEASURE(7850.") != null);
-            try std.testing.expect(std.mem.find(u8, bytes, "IFCTHERMALCONDUCTIVITYMEASURE(50.") != null);
-        }
     }
+}
+
+test "two member types share one measured material record" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const code =
+        \\import "std:profiles" as sections
+        \\Material = record(name: :text, category: :text, density_kg_m3: :scalar, conductivity_w_mk: :scalar)
+        \\steel = Material(name: "Demo steel", category: "Metal", density_kg_m3: 7850, conductivity_w_mk: 50)
+        \\edge = sections.mullion("edge", sections.R100, 3m, steel)
+        \\assemble(left: edge, right: edge |> move(3m, 0m),
+        \\  middle: sections.mullion("post", sections.R80, 3m, steel) |> move(1.5m, 0m),
+        \\  sample: sections.mullion("sample", sections.R80, 1m, "Unspecified alloy") |> move(4m, 0m))
+    ;
+    const entry = "measured.slopifc";
+    var diag: eval.Diagnostic = .{};
+    const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = code }});
+    const authored = try components.author(a, root, "Test", "Test");
+    defer authored.close();
+    const bytes = try authored.bytes();
+    const model = try ifc.Model.openBytes(a, bytes);
+    defer model.close();
+    try std.testing.expectEqual(4, (try model.ofType("IfcMember")).len);
+    try std.testing.expectEqual(2, (try model.ofType("IfcMaterial")).len);
+    try std.testing.expectEqual(2, (try model.ofType("IfcDerivedUnit")).len);
+    const sets = try model.ofType("IfcMaterialProperties");
+    try std.testing.expectEqual(2, sets.len);
+    const steel = try model.get(.ref, sets[0], "Material");
+    try std.testing.expectEqualStrings("Demo steel", try model.get(.text, steel, "Name"));
+    try std.testing.expectEqual(steel, try model.get(.ref, sets[1], "Material"));
+    var uses: usize = 0;
+    for (try model.ofType("IfcRelAssociatesMaterial")) |rel| {
+        if (try model.get(.ref, rel, "RelatingMaterial") == steel) uses += 1;
+    }
+    try std.testing.expectEqual(2, uses);
+    try std.testing.expect(std.mem.find(u8, bytes, "IFCMASSDENSITYMEASURE(7850.") != null);
+    try std.testing.expect(std.mem.find(u8, bytes, "IFCTHERMALCONDUCTIVITYMEASURE(50.") != null);
 }
 
 test "IFC reopens with oriented local placements and analytical sweeping solids" {
@@ -291,7 +311,7 @@ test "IFC reopens with oriented local placements and analytical sweeping solids"
     const a = arena.allocator();
     var diag: eval.Diagnostic = .{};
     for ([_]bool{ false, true }) |bend| {
-        const root = try eval.evaluate(a, io, if (bend) "examples/components/bend.slopifc" else "examples/components/slanted.slopifc", &diag);
+        const root = try eval.evaluate(a, io, if (bend) "examples/components/bend.slopifc" else "examples/components/brace.slopifc", &diag);
         const model = try components.author(a, root, "Test", "Test");
         defer model.close();
         var reopened = try ifc.Model.openBytes(a, try model.bytes());
@@ -327,7 +347,7 @@ test "IFC4 grid and survey survive serialization with separate storey containmen
     const coords = @import("coordinates.zig");
     const exchange = @import("coordinate_ifc.zig");
     var diag: eval.Diagnostic = .{};
-    const root = try eval.evaluate(a, io, "examples/components/survey-frame.slopifc", &diag);
+    const root = try eval.evaluate(a, io, "examples/components/survey.slopifc", &diag);
     const data = try coords.parse(a, root, &diag.message);
     const authored = try components.author(a, root, "Example", "Example");
     defer authored.close();

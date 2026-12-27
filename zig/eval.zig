@@ -934,7 +934,7 @@ test "evaluate component examples with embedded libraries" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var diag: Diagnostic = .{};
-    for ([_]Text{ "examples/components/casements.slopifc", "examples/components/mullions.slopifc", "examples/components/fixings.slopifc" }) |entry| {
+    for ([_]Text{ "examples/components/windows.slopifc", "examples/components/studio.slopifc", "examples/components/bolts.slopifc" }) |entry| {
         const result = evaluate(arena.allocator(), std.testing.io, entry, &diag) catch |err| {
             std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
             return err;
