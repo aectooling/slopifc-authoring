@@ -634,7 +634,7 @@ const Engine = struct {
             const name = target.builtin;
             const frames = @import("frames.zig");
             if (eq(name, "frame")) {
-                _ = frames.parse(result, 0) catch |err| return self.fail(n, frames.reason(err));
+                _ = frames.parse(result) catch |err| return self.fail(n, frames.reason(err));
             }
         }
         // Report a bad thickness at the layer declaration, before the
@@ -1331,7 +1331,7 @@ test "direction symbols agree with triples in frames, rotations and sweep refere
         \\s = ref -> sweep(circle(1m), line((0m, 0m, 0m), (0m, 2m, 0m)), x: ref)
         \\(f(:x, :y, :z), f((1,0,0), (0,1,0), (0,0,1)), s(:z), s((0,0,1)))
     , &diag);
-    try std.testing.expectEqualDeep(try frames.parse(v.tuple[0], 0), try frames.parse(v.tuple[1], 0));
+    try std.testing.expectEqualDeep(try frames.parse(v.tuple[0]), try frames.parse(v.tuple[1]));
     const geometry = @import("geometry.zig");
     var d = geometry.Diagnostic{ .a = arena.allocator(), .out = &diag };
     try std.testing.expectEqualDeep((try geometry.Solid.parse(&d, &.{}, v.tuple[2])).pose, (try geometry.Solid.parse(&d, &.{}, v.tuple[3])).pose);

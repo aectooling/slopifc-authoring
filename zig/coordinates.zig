@@ -73,7 +73,7 @@ fn axes(a: Alloc, v: V, msg: *Text) ![]const Axis {
 }
 const frames = @import("frames.zig");
 fn basis(v: V, msg: *Text) !frames.Frame {
-    const f = if (field(v, "frame")) |raw| frames.parse(raw, 0) catch return bad(msg, "Expected a horizontal grid frame") else frames.Frame{};
+    const f = if (field(v, "frame")) |raw| frames.parse(raw) catch return bad(msg, "Expected a horizontal grid frame") else frames.Frame{};
     if (@abs(f.z[0]) > 1e-10 or @abs(f.z[1]) > 1e-10 or f.z[2] < 0) return bad(msg, "Grid frame must be horizontal with +Z up");
     return f;
 }

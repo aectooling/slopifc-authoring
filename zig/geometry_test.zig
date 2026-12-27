@@ -36,7 +36,7 @@ fn measure(body: Text, volume: f64, lo: f.V, hi: f.V) !void {
     defer tmp.cleanup();
     const file = try std.fs.path.join(a, &.{ try tmp.dir.realPathFileAlloc(io, ".", a), "check.ifc" });
     const raw = try evaluate(a, body);
-    try components.write(std.testing.allocator, a, raw, "Geometry", "test", file);
+    try components.write(a, raw, "Geometry", "test", file);
     const triangles = try ifc.triangles(a, file);
     var min: f.V = @splat(std.math.inf(f64));
     var max: f.V = @splat(-std.math.inf(f64));

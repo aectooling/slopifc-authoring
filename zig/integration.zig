@@ -24,7 +24,7 @@ test "layered studio shares definitions while an insulation edit changes geometr
         var diag: eval.Diagnostic = .{};
         const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &overlay);
         const path = try std.fs.path.join(a, &.{ folder, if (pass == 0) "first.ifc" else "changed.ifc" });
-        try components.write(std.testing.allocator, a, root, "Studio", "studio", path);
+        try components.write(a, root, "Studio", "studio", path);
         var model = try ifc.Model.open(a, path);
         defer model.close();
         const products = try model.ofType("IfcProduct");
@@ -92,7 +92,7 @@ test "one finish on a fastener and homogeneous wall shares one IFC material and 
     var diag: eval.Diagnostic = .{};
     const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = code }});
     const path = try std.fs.path.join(a, &.{ folder, "sample.ifc" });
-    try components.write(std.testing.allocator, a, root, "demo", "demo", path);
+    try components.write(a, root, "demo", "demo", path);
     var model = try ifc.Model.open(a, path);
     defer model.close();
     try std.testing.expectEqual(1, (try model.ofType("IfcMaterial")).len);
@@ -120,7 +120,7 @@ test "custom material measurements have explicit units and typed IFC values" {
     var diag: eval.Diagnostic = .{};
     const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
     const file = try std.fs.path.join(a, &.{ dir, "custom.ifc" });
-    try components.write(std.testing.allocator, a, root, "Custom", "custom", file);
+    try components.write(a, root, "Custom", "custom", file);
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(1 << 20));
     for ([_][]const u8{ "IFCPRESSUREMEASURE(", "IFCMASSDENSITYMEASURE(", "IFCTHERMALCONDUCTIVITYMEASURE(", "IFCSPECIFICHEATCAPACITYMEASURE(" }, [_]f64{ 2e6, 7850, 50, 470 }) |measure, expected| {
         const start = (std.mem.find(u8, bytes, measure) orelse return error.MissingMeasure) + measure.len;
@@ -160,7 +160,7 @@ test "the material pipeline reopens a property set and exports the same IFC as t
         var diag: eval.Diagnostic = .{};
         const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = body }});
         const file = try std.fs.path.join(a, &.{ dir, if (expected == null) "original.ifc" else "pipe.ifc" });
-        try components.write(std.testing.allocator, a, root, "Finish", "example", file);
+        try components.write(a, root, "Finish", "example", file);
         const bytes = try std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(1 << 20));
         if (expected) |prev| try std.testing.expectEqualStrings(prev, bytes);
         expected = bytes;
@@ -261,7 +261,7 @@ test "library assemblies produce countable native IFC products" {
         const root = try eval.evaluate(a, io, entry, &diag);
         try components.check(a, root);
         const path = try std.fs.path.join(a, &.{ dir, "assembly.ifc" });
-        try components.write(std.testing.allocator, a, root, name, "test", path);
+        try components.write(a, root, name, "test", path);
         var model = try ifc.Model.open(a, path);
         defer model.close();
         try std.testing.expectEqual(count, (try model.ofType(kind)).len);

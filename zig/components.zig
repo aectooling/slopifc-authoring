@@ -306,8 +306,7 @@ const Writer = struct {
         }
     }
 };
-pub fn write(gpa: Alloc, arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
-    _ = gpa;
+pub fn write(arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
     const model = try author(arena, root, project, identity);
     defer model.close();
     try model.save(output);

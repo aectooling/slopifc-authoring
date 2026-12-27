@@ -62,23 +62,13 @@ pub fn vector(v: Value) !V {
 }
 pub fn reason(err: anyerror) Text {
     return switch (err) {
-        error.ZeroDirection, error.CollinearPlane => "E_FRAME: use distinct non-collinear points and nonzero directions.",
+        error.ZeroDirection => "E_FRAME: use nonzero directions.",
         error.ExpectedDirection => "E_FRAME: use three dimensionless numbers or :x, :y, :z.",
         error.ParallelReference => "E_FRAME: choose an X reference that stays perpendicular or oblique to the tangent or Z axis.",
-        error.ExpectedAngle => "E_FRAME: use an angle such as 30deg for rotation.",
         error.ExpectedPoint => "E_FRAME: supply three lengths for a point.",
-        error.DisconnectedPath, error.NonTangentPath => "E_PATH: successive lines must meet and have the same forward tangent.",
-        error.ZeroLengthPath, error.DegenerateArc, error.InvalidPath => "E_PATH: use a nonempty path with distinct endpoints and non-collinear arc points.",
-        error.UnsupportedMixedPath, error.UnsupportedArcReference => "E_CAPABILITY: use forward collinear lines or one arc with X normal to its plane.",
-        error.UnsupportedExtrusionDirection => "E_CAPABILITY: extrusion supports only :local_z. Use sweep for a directed path.",
-        error.InvalidGeometryArguments => "Check the geometry arguments. A sweep requires a path and x: reference.",
-        error.FrameLimit => "Frame nesting exceeds 64 levels.",
+        error.DegenerateArc => "E_PATH: use three distinct non-collinear points for an arc.",
+        error.UnsupportedArcReference => "E_CAPABILITY: choose X normal to the plane of the arc.",
         error.ExpectedLength => "Use a length such as 1m or 30mm.",
-        error.NonpositiveDimension => "Use a length greater than zero.",
-        error.ExpectedPlane => "Use :xy, :yz, :zx or three ordered 3D points.",
-        error.ExpectedFrame => "Use a 3D point, frame or plane for placement.",
-        error.ExpectedSweep => "Supply an extrusion or a sweep as the body.",
-        error.InvalidPlacement => "Placement coordinates must be finite.",
         else => "Check the dimensions and directions of this geometry.",
     };
 }
@@ -116,8 +106,7 @@ pub fn translation(v: Value) !Frame {
     if (!is(v, "move") or (v.record.fields.len != 3 and v.record.fields.len != 4)) return error.InvalidGeometryArguments;
     return .{ .origin = .{ try length(try arg(v, "1")), try length(try arg(v, "2")), if (v.record.fields.len == 4) try length(try arg(v, "3")) else 0 } };
 }
-pub fn parse(v: Value, depth: usize) anyerror!Frame {
-    if (depth > 64) return error.FrameLimit;
+pub fn parse(v: Value) !Frame {
     if (v == .tuple) return .{ .origin = try point(v) };
     if (is(v, "frame")) {
         try arity(v, 3);
@@ -128,7 +117,7 @@ pub fn parse(v: Value, depth: usize) anyerror!Frame {
 pub fn placement(v: Value) !Frame {
     if (is(v, "move")) return translation(v);
     const where = val.field(v, "1") orelse val.field(v, "where");
-    var f = if (where) |p| if (p == .tuple and p.tuple.len == 2) Frame{ .origin = .{ try length(p.tuple[0]), try length(p.tuple[1]), 0 } } else try parse(p, 0) else Frame{};
+    var f = if (where) |p| if (p == .tuple and p.tuple.len == 2) Frame{ .origin = .{ try length(p.tuple[0]), try length(p.tuple[1]), 0 } } else try parse(p) else Frame{};
     if (val.field(v, "turn")) |angle| {
         if (angle != .angle or (where != null and where.? != .tuple)) return error.ExpectedAngle;
         const a = std.math.degreesToRadians(angle.angle);
@@ -136,15 +125,14 @@ pub fn placement(v: Value) !Frame {
     }
     return f;
 }
-pub const Body = struct {
-    profile: Value,
+const Bend = struct {
     pose: Frame = .{},
     depth: f64,
     // Signed radius encodes which way the plane normal points along local X.
     radius: f64 = 0,
     radians: f64 = 0,
 };
-pub fn bend(profile: Value, curve: Value, reference: ?V) !Body {
+pub fn bend(curve: Value, reference: ?V) !Bend {
     try arity(curve, 3);
     const a = try point(try arg(curve, "0"));
     const u = sub(try point(try arg(curve, "1")), a);
@@ -171,7 +159,7 @@ pub fn bend(profile: Value, curve: Value, reference: ?V) !Body {
         }
         return error.UnsupportedArcReference;
     }
-    return .{ .profile = profile, .depth = r * theta, .pose = try Frame.basis(a, tangent, ref), .radius = if (dot(normal, ref) > 0) r else -r, .radians = theta };
+    return .{ .depth = r * theta, .pose = try Frame.basis(a, tangent, ref), .radius = if (dot(normal, ref) > 0) r else -r, .radians = theta };
 }
 test "projection is right handed, inner offsets follow rotated axes" {
     const f = try Frame.basis(.{ 1, 2, 3 }, .{ 3, 0, 4 }, .{ 3, 7, 4 });

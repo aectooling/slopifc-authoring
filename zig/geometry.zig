@@ -216,7 +216,7 @@ pub const Solid = struct {
         const ref = if (field(v, "x")) |dir| try f.vector(dir) else null;
         if (ref == null and !section.round()) return d.fail(v, path, "sweep: a {s} needs x: to orient it", .{profile.record.name});
         if (is(route, "arc")) {
-            const arc = try f.bend(profile, route, ref);
+            const arc = try f.bend(route, ref);
             if (@abs(arc.radius) <= section.depth / 2 + eps) return error.FoldedSweep;
             for (section.outer) |p| if ((arc.radius + p[1]) * arc.radius <= 0) return error.FoldedSweep;
             return .{ .section = section, .pose = arc.pose, .depth = arc.depth, .radius = arc.radius, .radians = arc.radians };

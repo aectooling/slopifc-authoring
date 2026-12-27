@@ -292,17 +292,14 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     if (eq(name, "level") and args.len == 1 and kwargs.len == 0 and args[0] == .length) return .{ .level = .{ .name = "", .elevation = args[0].length } };
     if (eq(name, "assemble")) {
         const members = if (args.len == 0) kwargs else if (args.len == 1 and args[0] == .map and kwargs.len == 0) args[0].map else return fail(a, msg, "assemble needs named members or a keyed map. Pipe a list of (text, value) pairs through to_map().", .{});
+        const kept = try a.alloc(Field, members.len);
         var count: usize = 0;
-        for (members) |m| count += @intFromBool(!emptyGroup(m.value));
-        if (count == members.len and args.len == 1) return .{ .record = .{ .name = name, .fields = members } };
-        const kept = try a.alloc(Field, count);
-        var i: usize = 0;
         for (members) |m| {
             if (emptyGroup(m.value)) continue;
-            kept[i] = m;
-            i += 1;
+            kept[count] = m;
+            count += 1;
         }
-        return .{ .record = .{ .name = name, .fields = kept } };
+        return .{ .record = .{ .name = name, .fields = kept[0..count] } };
     }
     const fields = try a.alloc(Field, args.len + kwargs.len);
     @memcpy(fields[args.len..], kwargs);
