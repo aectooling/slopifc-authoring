@@ -22,5 +22,11 @@
     ["room = 2.2m", "room = 2.5m"],
     ["cistern = 1.9m", "cistern = 1.5m"],
     ["spacing = 560mm", "spacing = 500mm"]
+  ],
+  "escalator": [
+    ["pitch = 30deg", "pitch = 26deg"],
+    ["rise = 1.5m", "rise = 1.2m"],
+    ["width = 1m", "width = 1.2m"],
+    ["hoops = 5", "hoops = 7"]
   ]
 }
