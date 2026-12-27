@@ -1,79 +1,155 @@
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import {
-  mkdtempSync,
-  readFileSync,
-  existsSync,
-  mkdirSync,
-  writeFileSync,
-  readdirSync,
-} from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir, homedir } from "node:os";
-import { join, dirname, resolve, relative } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
-import { rmSync } from "node:fs";
-import withGrid from "../vscode/demo/alder-grid.cjs";
+import { list, locate, open, Refused, save, saveCopy } from "./projects.js";
+
 const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, "../..");
-const installed = join(
-  homedir(),
-  ".vscode/extensions/aectooling.slopifc-0.6.0/dist",
+const root = realpathSync.native(resolve(here, "../.."));
+const suffix = process.platform === "win32" ? ".exe" : "";
+const tools = [join(root, "zig-out/bin"), join(here, "../vscode/dist")].find((d) =>
+  existsSync(join(d, "slopifc-lsp" + suffix)),
 );
-const dist = existsSync(join(installed, "slopifc-lsp.exe"))
-  ? installed
-  : join(here, "../vscode/dist");
-const port = Number(process.env.SLOPIFC_PORT || 42741);
-let address, origin;
-const temp = mkdtempSync(join(tmpdir(), "slopifc-web-"));
-process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
-const files = new Map();
-const catalog = {};
-function sample(id, title, folder, entry, focus, hint, libs = []) {
-  const base = join(temp, id);
-  const sources = {};
-  for (const key of [entry, ...libs]) {
-    let text = readFileSync(join(root, folder, key), "utf8").replaceAll(
-      "\r\n",
-      "\n",
-    );
-    if (id === "alder" && key === entry) text = withGrid(text);
-    sources[key] = text;
-    mkdirSync(dirname(join(base, key)), { recursive: true });
-    writeFileSync(join(base, key), text);
-  }
-  catalog[id] = { title, entry, focus, hint, sources };
+const chosen = process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
+function stopWith(message) {
+  console.error(message);
+  process.exit(1);
 }
-const alder = "examples/scratch/alder";
-sample(
-  "alder",
-  "Alder Lane",
-  alder,
-  "house.slopifc",
-  "lib/datums.slopifc",
-  "Change storey_height from 2.7m to 3.1m.",
-  readdirSync(join(root, alder, "lib"))
-    .filter((n) => n.endsWith(".slopifc"))
-    .map((n) => "lib/" + n),
-);
-for (const [id, name, hint] of [
-  ["survey-frame", "Survey frame", "Change bay from 4m to 3m."],
-  [
-    "slanted",
-    "Sloped profiles",
-    "Try a wider section by changing both 120mm values.",
-  ],
-  ["bend", "Curved sweep", "Change the section from 40mm to 120mm."],
-])
-  sample(
-    id,
-    name,
-    "examples/components",
-    id + ".slopifc",
-    id + ".slopifc",
-    hint,
-  );
+if (!tools) stopWith("Build the compiler first: zig build -Dsdk=PATH");
+if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
+  stopWith("There is no folder " + chosen);
+
+const examples = join(root, "examples");
+const places = { examples, folder: chosen && realpathSync.native(chosen) };
+const starter = `size = 200mm
+height = 3m
+
+post = part("Post", kind: :member, role: :post, material: "Steel",
+  body: rectangle(size, size) |> extrude(height))
+
+assemble(
+  a: post |> place((0m, 0m, 0m)),
+  b: post |> place((2m, 0m, 0m)))
+`;
+const place = (name) => {
+  if (!Object.hasOwn(places, name) || !places[name]) throw new Refused("Unknown project");
+  return places[name];
+};
+// A new model has no file yet. The compiler reads it from memory.
+const isNew = ({ from }) => from === "new";
+const entryOf = (project) =>
+  isNew(project)
+    ? join(places.folder ?? examples, "untitled.slopifc")
+    : locate(place(project.from), project.entry);
+
+function native(command, args, stdin, signal) {
+  return new Promise((ok, fail) => {
+    const options = { windowsHide: true, signal, cwd: root, timeout: 12000, encoding: "buffer", maxBuffer: 128 << 20 };
+    const proc = execFile(join(tools, command + suffix), args, options, (err, out, stderr) => {
+      if (err) fail(new Refused(stderr?.toString().trim() || "The compiler did not answer.", 422));
+      else ok(out);
+    });
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(stdin);
+  });
+}
+// One short-lived language server per question keeps browser tabs independent.
+async function ask(base, entry, overlays, { method, file, position }, signal) {
+  if (!["completion", "hover", "signatureHelp"].includes(method)) throw new Refused("Unknown request");
+  const uri = (path) => pathToFileURL(path).href;
+  const path = await locate(base, file),
+    active = overlays.find((o) => o.path === path);
+  if (!active || ![position?.line, position?.character].every((n) => Number.isInteger(n) && n >= 0 && n <= 1 << 20))
+    throw new Refused("Invalid cursor");
+  let input = "";
+  const send = (method, params, id) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", method, params, id });
+    input += `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
+  };
+  send("initialize", { processId: process.pid, rootUri: uri(base), capabilities: {} }, 1);
+  send("initialized", {});
+  for (const { path, source } of overlays)
+    if (path === entry || path === active.path || source !== (await readFile(path, "utf8").catch(() => null)))
+      send("textDocument/didOpen", { textDocument: { uri: uri(path), languageId: "slopifc", version: 1, text: source } });
+  send("textDocument/" + method, { textDocument: { uri: uri(active.path) }, position }, 2);
+  send("shutdown", null, 3);
+  send("exit", null);
+  const bytes = await native("slopifc-lsp", [], input, signal);
+  for (let at = 0; at < bytes.length; ) {
+    const end = bytes.indexOf("\r\n\r\n", at);
+    if (end < 0) break;
+    at = end + 4 + Number(bytes.toString("ascii", at, end).match(/Content-Length:\s*(\d+)/i)?.[1]);
+    const reply = JSON.parse(bytes.toString("utf8", end + 4, at));
+    if (reply.id === 2) return reply.result ?? null;
+  }
+  throw new Refused("No language server reply.", 422);
+}
+async function build(base, entry, overlays, signal) {
+  const scene = await native("slopifc-authoring", ["preview", entry], JSON.stringify(overlays), signal);
+  const end = 4 + scene.readUInt32LE(0);
+  const head = JSON.parse(scene.subarray(4, end));
+  const known = new Set(overlays.map((o) => o.path));
+  for (const p of head.products)
+    if (p.source)
+      if (known.has(p.source.path)) p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
+      else p.source = null;
+  const json = Buffer.from(JSON.stringify(head));
+  const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
+  prefix.writeUInt32LE(prefix.length - 4);
+  json.copy(prefix, 4);
+  return Buffer.concat([prefix, scene.subarray(end)]);
+}
+async function ifc(entry, overlays, signal) {
+  const folder = await mkdtemp(join(tmpdir(), "slopifc-export-"));
+  try {
+    const target = join(folder, "ifc");
+    await native("slopifc-authoring", ["build-buffers", entry, "-o", target], JSON.stringify(overlays), signal);
+    return await readFile(join(target, "model.ifc"));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+// Every request but the page itself. `project` is { from, entry }.
+const actions = {
+  "/list": async () => ({
+    folder: places.folder ?? null,
+    projects: places.folder ? await list(places.folder) : [],
+    examples: await list(examples),
+  }),
+  "/open": async ({ project }) =>
+    isNew(project)
+      ? { entry: "untitled.slopifc", files: { "untitled.slopifc": starter } }
+      : open(place(project.from), project.entry),
+  "/save": async ({ project, files, name }) => {
+    if (!places.folder) throw new Refused("Start the playground with your folder to save in it.", 409);
+    if (project.from === "folder") await save(places.folder, project.entry, files);
+    else return { entry: await saveCopy(places.folder, name, basename(await entryOf(project)), files) };
+    return {};
+  },
+};
+for (const route of ["/preview", "/ask", "/export"])
+  actions[route] = async ({ project, sources, question }, signal) => {
+    const entry = await entryOf(project),
+      base = dirname(entry);
+    const overlays = [];
+    for (const [file, source] of Object.entries(sources)) {
+      if (typeof source !== "string" || source.length > 1 << 20) throw new Refused("Invalid document");
+      overlays.push({ path: await locate(base, file), source });
+    }
+    try {
+      if (route === "/ask") return await ask(base, entry, overlays, question, signal);
+      return await (route === "/preview" ? build(base, entry, overlays, signal) : ifc(entry, overlays, signal));
+    } catch (e) {
+      e.message = e.message.replaceAll(base + "\\", "").replaceAll(base + "/", "").slice(0, 1500);
+      throw e;
+    }
+  };
+
 const app = buildSync({
   entryPoints: [join(here, "client.js")],
   bundle: true,
@@ -81,116 +157,23 @@ const app = buildSync({
   minify: true,
   legalComments: "inline",
 }).outputFiles[0].contents;
-for (const name of [
-  "index.html",
-  "style.css",
-  "view.html",
-  "bridge.js",
-  "viewer.css",
-  "viewer.js",
-]) {
-  const mime = { html: "text/html", css: "text/css", js: "text/javascript" }[
-    name.split(".")[1]
-  ];
-  files.set(name === "index.html" ? "/" : "/" + name, [
-    mime,
-    readFileSync(join(name.startsWith("viewer.") ? dist : here, name)),
+const mime = { html: "text/html", css: "text/css", js: "text/javascript" };
+const pages = new Map([
+  ["/app.js", [mime.js, app]],
+  ["/favicon.ico", ["image/x-icon", ""]],
+]);
+for (const name of ["index.html", "style.css", "view.html", "bridge.js", "viewer.css", "viewer.js"])
+  pages.set(name === "index.html" ? "/" : "/" + name, [
+    mime[name.split(".")[1]],
+    readFileSync(join(name.startsWith("viewer.") ? join(here, "../vscode/dist") : here, name)),
   ]);
-}
-files.set("/app.js", ["text/javascript", app]);
-files.set("/samples", ["application/json", JSON.stringify(catalog)]);
-function native(command, args, stdin, signal) {
-  return new Promise((ok, fail) => {
-    const proc = execFile(
-      join(dist, command + ".exe"),
-      args,
-      {
-        windowsHide: true,
-        signal,
-        cwd: temp,
-        timeout: 12000,
-        encoding: "buffer",
-        maxBuffer: 64 << 20,
-      },
-      (err, out, stderr) => {
-        if (err)
-          fail(
-            Error(
-              stderr?.toString().trim() ||
-                "Native worker unavailable or timed out.",
-            ),
-          );
-        else ok(out);
-      },
-    );
-    proc.stdin.on("error", () => {});
-    proc.stdin.end(stdin);
-  });
-}
-// A self-contained stdio exchange keeps browser tabs' unsaved documents independent.
-async function language(
-  base,
-  entry,
-  overlays,
-  method,
-  active,
-  position,
-  signal,
-) {
-  const uri = (file) => pathToFileURL(file).href;
-  const messages = [];
-  const send = (method, params, id) => {
-    const body = JSON.stringify({ jsonrpc: "2.0", method, params, id });
-    messages.push(
-      "Content-Length: " + Buffer.byteLength(body) + "\r\n\r\n" + body,
-    );
-  };
-  send(
-    "initialize",
-    { processId: process.pid, rootUri: uri(base), capabilities: {} },
-    1,
-  );
-  send("initialized", {});
-  for (const { path, source } of overlays)
-    if (
-      path === entry ||
-      path === active ||
-      source !== readFileSync(path, "utf8")
-    )
-      send("textDocument/didOpen", {
-        textDocument: {
-          uri: uri(path),
-          languageId: "slopifc",
-          version: 1,
-          text: source,
-        },
-      });
-  send(
-    "textDocument/" + method,
-    { textDocument: { uri: uri(active) }, position },
-    2,
-  );
-  send("shutdown", null, 3);
-  send("exit", null);
-  const bytes = await native("slopifc-lsp", [], messages.join(""), signal);
-  let offset = 0;
-  while (offset < bytes.length) {
-    const end = bytes.indexOf("\r\n\r\n", offset);
-    if (end < 0) break;
-    const len = Number(
-      bytes
-        .toString("ascii", offset, end)
-        .match(/Content-Length:\s*(\d+)/i)?.[1],
-    );
-    offset = end + 4 + len;
-    const response = JSON.parse(bytes.toString("utf8", end + 4, offset));
-    if (response.id === 2) return JSON.stringify(response.result ?? null);
-  }
-  throw Error("No language server reply.");
-}
-let running = 0;
+
+let running = 0,
+  address,
+  origin;
 const server = createServer(async (req, res) => {
   const send = (code, type, data) => {
+    if (res.destroyed) return;
     res.writeHead(code, {
       "Content-Type": type,
       "Cache-Control": "no-store",
@@ -200,131 +183,42 @@ const server = createServer(async (req, res) => {
     });
     res.end(data);
   };
-  const error = (code, message) =>
-    send(code, "text/plain; charset=utf-8", message);
-  if (req.headers.host !== address) return error(403, "Local requests only");
-  const route = req.url.split("?")[0];
-  if (req.method === "GET" && files.has(route))
-    return send(200, ...files.get(route));
-  if (
-    req.method !== "POST" ||
-    !["/preview", "/completion", "/hover", "/export"].includes(req.url)
-  )
-    return error(404, "Not found");
-  if (
-    req.headers.origin !== origin ||
-    req.headers["content-type"] !== "application/json"
-  )
-    return error(403, "Use this local editor");
-  if (running >= 6) return error(429, "Too many active requests");
+  const reply = (code, value) => send(code, "application/json", JSON.stringify(value));
+  if (req.headers.host !== address) return reply(403, { message: "Local requests only" });
+  const path = req.url.split("?")[0];
+  if (req.method === "GET" && pages.has(path)) return send(200, ...pages.get(path));
+  if (req.method !== "POST" || !Object.hasOwn(actions, req.url)) return reply(404, { message: "Not found" });
+  if (req.headers.origin !== origin || req.headers["content-type"] !== "application/json")
+    return reply(403, { message: "Use this local editor" });
+  if (running >= 6) return reply(429, { message: "Too many active requests" });
   running++;
   const abort = new AbortController();
   res.on("close", () => abort.abort());
-  let base;
   try {
     let size = 0;
     const chunks = [];
     for await (const b of req) {
       size += b.length;
-      if (size > 2 << 20) return error(413, "Project too large");
+      if (size > 8 << 20) throw new Refused("Project too large", 413);
       chunks.push(b);
     }
-    const {
-      sample: id,
-      sources,
-      file,
-      position,
-    } = JSON.parse(Buffer.concat(chunks));
-    if (!Object.hasOwn(catalog, id)) return error(400, "Unknown example");
-    const project = catalog[id];
-    base = join(temp, id);
-    const entry = join(base, project.entry);
-    const overlays = Object.keys(project.sources).map((key) => {
-      const source = sources[key];
-      if (typeof source !== "string" || source.length > 1 << 20)
-        throw Error("Invalid document");
-      return { path: join(base, key), source };
-    });
-    if (req.url === "/completion" || req.url === "/hover") {
-      if (
-        !Object.hasOwn(project.sources, file) ||
-        ![position.line, position.character].every(
-          (n) => Number.isInteger(n) && n >= 0 && n <= 1 << 20,
-        )
-      )
-        return error(400, "Invalid cursor");
-      return send(
-        200,
-        "application/json",
-        await language(
-          base,
-          entry,
-          overlays,
-          req.url.slice(1),
-          join(base, file),
-          position,
-          abort.signal,
-        ),
-      );
-    }
-    if (req.url === "/export") {
-      const folder = await mkdtemp(join(temp, "download-"));
-      try {
-        const destination = join(folder, "ifc");
-        await native(
-          "slopifc-authoring",
-          ["build-buffers", entry, "-o", destination],
-          JSON.stringify(overlays),
-          abort.signal,
-        );
-        return send(
-          200,
-          "application/octet-stream",
-          await readFile(join(destination, "model.ifc")),
-        );
-      } finally {
-        await rm(folder, { recursive: true, force: true });
-      }
-    }
-    const scene = await native(
-      "slopifc-authoring",
-      ["preview", entry],
-      JSON.stringify(overlays),
-      abort.signal,
-    );
-    const end = 4 + scene.readUInt32LE(0);
-    const head = JSON.parse(scene.subarray(4, end));
-    for (const p of head.products)
-      if (p.source) {
-        const key = relative(base, p.source.path).replaceAll("\\", "/");
-        if (Object.hasOwn(project.sources, key)) p.source.path = key;
-        else p.source = null;
-      }
-    const json = Buffer.from(JSON.stringify(head));
-    const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
-    prefix.writeUInt32LE(prefix.length - 4);
-    json.copy(prefix, 4);
-    send(
-      200,
-      "application/octet-stream",
-      Buffer.concat([prefix, scene.subarray(end)]),
-    );
+    const body = JSON.parse(Buffer.concat(chunks));
+    const result = await actions[req.url]({ project: {}, sources: {}, files: {}, ...body }, abort.signal);
+    if (Buffer.isBuffer(result)) send(200, "application/octet-stream", result);
+    else reply(200, result);
   } catch (e) {
-    if (!res.destroyed)
-      error(
-        422,
-        String(e.message)
-          .replaceAll((base ?? temp) + "\\", "")
-          .slice(0, 1500),
-      );
+    const known = e instanceof Refused;
+    if (!known && !["ENOENT", "EACCES", "EPERM", "ENOSPC"].includes(e.code)) console.error(e);
+    const message = known ? e.message : e.code === "ENOENT" ? "That file is no longer there" : "Could not do that: " + (e.code ?? "invalid request");
+    reply(known ? e.status : 400, { message, ...e.details });
   } finally {
     running--;
   }
 });
-server.listen(port, "127.0.0.1", () => {
+server.listen(Number(process.env.SLOPIFC_PORT || 42741), "127.0.0.1", () => {
   address = "127.0.0.1:" + server.address().port;
   origin = "http://" + address;
-  console.log("slopifc playground " + origin + " using " + dist);
+  console.log("slopifc playground " + origin + (places.folder ? "  " + places.folder : ""));
   process.send?.(origin);
 });
 function stop() {
