@@ -16,5 +16,11 @@
     ["span = 33.6m", "span = 30m"],
     ["rise = 3.9m", "rise = 4.4m"],
     ["lights = 24", "lights = 16"]
+  ],
+  "nest": [
+    ["ribs = 30", "ribs = 23"],
+    ["height = 35m", "height = 39m"],
+    ["saddle = 0.3", "saddle = 0.18"],
+    ["eye = 71.62m", "eye = 78m"]
   ]
 }
