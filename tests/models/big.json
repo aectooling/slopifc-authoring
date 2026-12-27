@@ -37,5 +37,11 @@
     ["docks = 12", "docks = 14"],
     ["closed = true", "closed = false"],
     ["tiers = 16", "tiers = 12"]
+  ],
+  "airport": [
+    ["gates = 5", "gates = 3"],
+    ["rows = 4", "rows = 5"],
+    ["rise = 2.4m", "rise = 3.2m"],
+    ["wave = 950mm", "wave = 500mm"]
   ]
 }
