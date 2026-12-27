@@ -1,0 +1,86 @@
+# Cable-stayed bridge. Two forked pylons carry Road 12 over the river in three spans.
+import "std:profiles" as sections
+
+span = 300m
+back = 144m
+stays = 11  # Per fan, on each edge of the deck.
+height = 97m
+road = 20m
+approach = 48m
+
+concrete = material("Concrete", appearance: rgb(196, 190, 179))
+steel = material("Painted steel", appearance: rgb(95, 108, 116))
+cable = material("Stay sheath", appearance: rgb(84, 84, 79))
+asphalt = material("Asphalt", appearance: rgb(69, 68, 68))
+water = material("River", appearance: rgb(124, 158, 170))
+grass = material("Meadow", appearance: rgb(144, 157, 113))
+half = span / 2 + back
+length = half * 2
+both = item -> assemble(left: item, right: item |> place(turn: 180deg))
+block = (w, d, h) -> extrude(rectangle(w, d), h)
+
+# Longitudinal steel boxes under the footways and cross beams under the road.
+along = (section, y, z) -> extrude(section, length)
+  |> place(frame((-half, y, z), z: :x, x: :y))
+edge = assemble(
+  box: part(kind: :beam, role: :girder, material: steel,
+    body: along(sections.rhs(3.5m, 2m, wall: 16mm), 9.3m, -1.2m)),
+  nose: part(kind: :covering, role: :cladding, material: steel,
+    body: along(profile(ring([(11.05m, -2.2m), (13.3m, -1.35m), (12.15m, -350mm), (11.05m, -320mm)])), 0m, 0m)),
+  rails: repeat(2, i -> do
+    n = ceil_count(length / 2m)
+    post = block(80mm, 80mm, 1.1m)
+    part(kind: :railing, role: :guardrail, material: steel,
+      body: (0 .. n - 1 |> map(j -> post |> move((j + 0.5) * (length / n) - half, 0m)))
+      <> [block(length, 120mm, 80mm) |> move(0m, 0m, 1.1m)]) |> move(0m, 7.85m + 3m * i)
+  end))
+frames = ceil_count(length / 4m)
+deck = assemble(
+  plate: part(kind: :plate, role: :sheet, material: steel, body: block(length, 22.24m, 200mm)) |> move(0m, 0m, -200mm),
+  sides: both(edge),
+  beams: repeat(frames, i -> part(kind: :beam, role: :beam, material: steel,
+    body: block(200mm, 15.1m, 1.25m)) |> move((i + 0.5) * (length / frames) - half, 0m, -1.45m)),
+  road: part(kind: :covering, role: :pavement, material: asphalt, body: block(length + 2 * approach, 14.8m, 75mm)))
+  |> move(0m, 0m, road)
+
+# The inner edges of the legs meet 60 m above water.
+leg = part(kind: :column, role: :column, material: concrete,
+  body: panel([(-3.2m, 19.4m, 4m), (-3.2m, 23.8m, 4m), (-3.2m, 3m, 60m), (-3.2m, 0m, 60m)], 6.4m))
+foot = part(kind: :slab, role: :base_slab, material: concrete, body: block(15m, 15m, 4m))
+dolphin = assemble(
+  base: part(kind: :column, role: :column, material: steel, body: extrude(circle(6m), 1m)),
+  cap: part(kind: :slab, role: :fender, material: concrete, body: extrude(circle(7.2m), 1.2m)) |> move(0m, 0m, 1m))
+seat = road - 2.6m
+reach = z -> 19.4m * ((60m - z) / 56m)
+beam = part(kind: :beam, role: :beam, material: concrete,
+  body: panel([(-2.6m, -reach(seat - 3.6m), seat - 3.6m), (-2.6m, reach(seat - 3.6m), seat - 3.6m),
+    (-2.6m, reach(seat), seat), (-2.6m, -reach(seat), seat)], 5.2m))
+tower = assemble(
+  legs: both(leg), beam: beam,
+  feet: both(foot |> move(0m, 21.6m)),
+  tie: part(kind: :beam, role: :beam, material: concrete, body: block(6m, 28.2m, 3m)),
+  pads: both(part(kind: :plate, role: :bearing, material: steel, body: block(4m, 1.3m, 400mm)) |> move(0m, 9.3m, seat)),
+  head: part(kind: :column, role: :column, material: concrete, body: block(6.4m, 5m, height - 60m)) |> move(0m, 0m, 60m),
+  protection: both(assemble(west: dolphin |> move(-9m, 41m), east: dolphin |> move(9m, 41m))))
+  |> aggregate(:assembly, role: :pylon)
+
+# Draw both planes of each half fan. The longest pair lands half a segment from the end.
+fan = (sign, run) -> repeat(stays, i -> do
+  t = i / (stays - 1)
+  x = sign * run * ((i + 1.5) / (stays + 1))
+  z = 70m + (height - 75m) * t
+  repeat(2, j -> do
+    side = 2 * j - 1
+    part(kind: :member, role: :stay_cable, material: cable,
+      body: sweep(circle(150mm + 65mm * t), line((sign * 3.2m, side * 1m, z), (x, side * 11.6m, road - 650mm))))
+  end)
+end)
+pier = assemble(tower: tower, main: fan(-1, span / 2 - 6m), back: fan(1, back)) |> move(span / 2, 0m)
+shore = assemble(
+  bank: part(kind: :slab, role: :bank, material: grass, body: block(back + approach - 48m, 380m, 6m))
+    |> move((span / 2 + 48m + half + approach) / 2, 0m, -200mm),
+  wall: part(kind: :column, role: :abutment, material: concrete, body: block(4m, 27m, road - 8m)) |> move(half - 2m, 0m, 5.8m),
+  ramp: part(kind: :slab, role: :approach, material: concrete, body: block(approach, 23m, road - 5.8m))
+    |> move(half + approach / 2, 0m, 5.8m))
+assemble(deck: deck, piers: both(pier), banks: both(shore),
+  river: part(kind: :slab, role: :water, material: water, body: block(span + 96m, 380m, 200mm)) |> move(0m, 0m, -200mm))
