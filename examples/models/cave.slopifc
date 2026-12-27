@@ -1,0 +1,110 @@
+# National Taichung Theater. Pinched openings reveal a white cave behind the concrete front, after Toyo Ito.
+length = 123.6m
+depth = 66.6m
+height = 32m
+pinch = 0.6
+rows = 32
+lights = 12
+flare = 4m
+
+grey = material("Grey concrete", appearance: rgb(182, 180, 176))
+white = material("White render", appearance: rgb(244, 242, 233))
+glass = material("Glass", appearance: rgb(103, 124, 135, opacity: 0.62))
+metal = material("Aluminium", appearance: rgb(125, 130, 132))
+grass = material("Roof garden", appearance: rgb(146, 158, 108))
+water = material("Water", appearance: rgb(132, 166, 178))
+stone = material("Granite", appearance: rgb(204, 200, 190))
+z = j -> height * j / rows
+
+# The section opens into the foyer, closes at the gallery and widens at the parapet.
+width = j -> do
+  t = j / rows
+  lower = 0.5 + 0.5 * cos(180deg * min(1, t / 0.4))
+  upper = 0.5 + 0.5 * cos(180deg * min(1, abs(t - 0.77) / if(t < 0.77, 0.35, 0.23)))
+  1 - pinch * (0.84 * lower + upper * upper)
+end
+edge = (centre, span) -> j -> centre + span * width(j)
+bar = (path, d, finish) -> part(kind: :member, role: :mullion, material: finish, body: sweep(circle(d), path))
+strip = (left, right, finish, thick) -> do
+  up = (0 .. rows) |> map(j -> (left(j), 0m, z(j)))
+  down = (0 .. rows - 1) |> map(j -> (right(rows - j), 0m, z(rows - j)))
+  part(kind: :plate, role: :curtain_panel, material: finish, body: panel([(right(0), 0m, 0m)] <> up <> down, thick))
+end
+rim = line_at -> bar(polyline((0 .. rows) |> map(j -> (line_at(j), 0m, z(j)))), 480mm, white)
+window = (centre, span) -> do
+  a = edge(centre, -span)
+  b = edge(centre, span)
+  post = i -> do
+    x = centre + span * (2 * (i + 1) / lights - 1)
+    runs(0 .. rows, j -> x >= a(j) and x <= b(j))
+      |> map((start, finish) -> if(start == finish, {},
+        bar(line((x, 0m, z(start)), (x, 0m, z(finish))), 95mm, metal)))
+  end
+  rail = i -> do
+    j = (i + 1) * rows / 8
+    bar(line((a(j), 0m, z(j)), (b(j), 0m, z(j))), 90mm, metal)
+  end
+  assemble(glass: strip(a, b, glass, 32mm), left: rim(a), right: rim(b),
+    bars: repeat(lights - 1, post), rails: repeat(7, rail))
+end
+# Two large bays on each elevation. The panels and glass share the same curves.
+facade = (a, b, c, d, stop) -> assemble(
+  first: strip(j -> 0m, edge(a, -b), grey, 360mm), foyer: window(a, b),
+  middle: strip(edge(a, b), edge(c, -d), grey, 360mm), lobby: window(c, d),
+  last: strip(edge(c, d), stop, grey, 360mm)) |> aggregate(:curtain_wall)
+radius = j -> length * (0.042 + 0.133 * width(j))
+front = facade(0.361 * length, 0.113 * length, 0.664 * length, 0.096 * length, j -> length - radius(j))
+west = facade(depth * 0.25, depth * 0.12, depth * 0.59, depth * 0.09, j -> depth)
+  |> place((0m, depth, 0m), turn: -90deg)
+
+# A quarter of a flared tube turns the corner. Below the first waist it is glass.
+corner = (i, j) -> (length - radius(j) * cos(i * 7.5deg), radius(j) * sin(i * 7.5deg), z(j))
+cove = (i, j) -> part(kind: :plate, role: :curtain_panel, material: if(j < rows / 7, glass, white),
+  body: panel([corner(i, j), corner(i, j + 1), corner(i + 1, j + 1), corner(i + 1, j)], 260mm))
+east = strip(radius, j -> depth, grey, 360mm) |> place((length, 0m, 0m), turn: 90deg)
+back = facade(length * 0.26, length * 0.1, length * 0.61, length * 0.08, j -> length)
+  |> place((length, depth, 0m), turn: 180deg)
+
+# The roof garden sits below the parapet. Its five chimneys widen into circular wells.
+garden = height * 0.86
+plan = [(100mm, 100mm)] <> (((0 .. 12) |> map(i -> (length - 100mm - radius(rows * 0.86) * cos(i * 7.5deg), 100mm + radius(rows * 0.86) * sin(i * 7.5deg))))
+  <> [(length - 100mm, depth - 100mm), (100mm, depth - 100mm)])
+wells = [("stage", 0.18, 0.46, 4.5m), ("shop", 0.38, 0.74, 3m), ("foyer", 0.47, 0.33, 4m), ("hall", 0.65, 0.64, 5m), ("gallery", 0.84, 0.54, 4m)]
+hole = (name, u, v, r) -> ring((0 .. 23) |> map(i -> (u * length + (r + flare) * cos(i * 15deg),
+  v * depth + (r + flare) * sin(i * 15deg))))
+neck = (u, v, r) -> do
+  # Each storey pinches halfway up, then flares to the slab opening above.
+  throat = (bottom, top) -> do
+    point = (i, j) -> do
+      t = abs(j / 4 - 1)
+      size = r + flare * t * t
+      (size * cos(i * 15deg), size * sin(i * 15deg), bottom + (top - bottom) * j / 8)
+    end
+    part(kind: :plate, role: :sheet, material: white, body: (0 .. 7) |> map(j ->
+        panel([point(0, j), point(1, j), point(1, j + 1), point(0, j + 1)], 250mm)))
+  end
+  point = (i, j) -> do
+    t = 1 - j / 6
+    size = r + flare * t * t * t
+    (size * cos(i * 15deg), size * sin(i * 15deg), height - t * (height - garden))
+  end
+  piece = part(kind: :covering, role: :cladding, material: white, body: (0 .. 5) |> map(j ->
+      panel([point(0, j), point(1, j), point(1, j + 1), point(0, j + 1)], 120mm)))
+  stack = assemble(roof: piece, base: throat(0m, height * 0.23 - 300mm),
+    middle: throat(height * 0.23, height * 0.69 - 300mm), upper: throat(height * 0.69, garden - 400mm))
+  repeat(24, i -> stack |> place(turn: i * 15deg)) |> move(u * length, v * depth)
+end
+roof = part(kind: :slab, role: :roof, material: grass,
+  body: extrude(profile(ring(plan), holes: wells |> map(hole)), 400mm)) |> move(0m, 0m, garden - 400mm)
+inside = ring([(3m, 6m), (length - 24m, 6m), (length - 24m, 25m), (length - 5m, 25m),
+  (length - 5m, depth - 4m), (3m, depth - 4m)])
+floor = j -> part(kind: :slab, role: :floor, material: grey,
+  body: extrude(profile(inside, holes: wells |> map(hole)), 300mm)) |> move(0m, 0m, height * j - 300mm)
+pool = ring((0 .. 47) |> map(i -> (length * 0.66 + 18m * cos(i * 7.5deg), -26m + 11m * sin(i * 7.5deg))))
+assemble(
+  front: front, west: west, east: east, back: back,
+  cove: repeat(12, i -> repeat(rows, j -> cove(i, j))), lip: rim(j -> length - radius(j)),
+  roof: roof, wells: wells |> map((name, u, v, r) -> (name, neck(u, v, r))) |> to_map(),
+  balcony: floor(0.23), gallery: floor(0.69),
+  square: slab(rect(length + 16m, depth + 52m) |> move(-8m, -44m), 350mm, top: level("Square", 0m), material: stone),
+  pool: part(kind: :covering, role: :flooring, material: water, body: extrude(profile(pool), 50mm)))
