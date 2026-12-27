@@ -27,7 +27,7 @@ const Unit = enum {
 pub const Writer = struct {
     const Self = @This();
     a: std.mem.Allocator,
-    tx: ifc.Transaction,
+    tx: *@import("components.zig").Batch,
     context: Id,
     ids: std.StringHashMapUnmanaged(Id) = .empty,
     styles: std.AutoHashMapUnmanaged([4]u64, Id) = .empty,

@@ -298,6 +298,75 @@ test "length precision in representation maps" {
     try std.testing.expect(parts[0].definition != parts[2].definition);
 }
 
+// Apply one editor override at a time, including edits that keep every key.
+// Compare the resolved type and pose so a disconnected slider fails the test.
+const Edit = struct { Text, Text, usize };
+fn edits(entry: Text, cases: []const Edit) !void {
+    var baseline: u64 = undefined;
+    for (cases, 0..) |case, i| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const original = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
+        const source = if (i == 0) original else try std.mem.replaceOwned(u8, a, original, case[0], case[1]);
+        errdefer std.debug.print("editing {s}: {s} -> {s}\n", .{ entry, case[0], case[1] });
+        var diag: eval.Diagnostic = .{};
+        const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
+        const parts = (try assembly.resolve(a, raw)).products.items;
+        try std.testing.expectEqual(case[2], parts.len);
+        var h = std.hash.Wyhash.init(0);
+        for (parts) |p| {
+            if (p.definition) |def| h.update(def.key);
+            h.update(std.mem.asBytes(&p.pose));
+        }
+        if (i == 0) baseline = h.final() else try std.testing.expect(h.final() != baseline);
+    }
+}
+
+test "tower edits include a single-storey final band" {
+    try edits("examples/diagrid.slopifc", &.{
+        .{ "", "", 1711 },
+        .{ "storeys = 36", "storeys = 8", 395 },
+        .{ "storeys = 36", "storeys = 40", 1899 },
+        .{ "storeys = 36", "storeys = 21", 1051 },
+        .{ "bays = 18", "bays = 12", 1165 },
+        .{ "bays = 18", "bays = 30", 2803 },
+        .{ "belly = 29m", "belly = 24m", 1711 },
+        .{ "belly = 29m", "belly = 34m", 1711 },
+        .{ "crown = 12m", "crown = 7m", 1711 },
+        .{ "crown = 12m", "crown = 17m", 1711 },
+        .{ "rise = 4.2m", "rise = 3.2m", 1711 },
+        .{ "rise = 4.2m", "rise = 5m", 1711 },
+    });
+}
+
+test "dome edits change the supports, mesh, curvature and opening" {
+    try edits("examples/dome.slopifc", &.{
+        .{ "", "", 6591 },
+        .{ "legs = 36", "legs = 24", 4395 },
+        .{ "legs = 36", "legs = 48", 8787 },
+        .{ "rows = 15", "rows = 8", 3567 },
+        .{ "rows = 15", "rows = 20", 8751 },
+        .{ "sphere = 47.79m", "sphere = 40m", 6591 },
+        .{ "sphere = 47.79m", "sphere = 60m", 6591 },
+        .{ "eye = 5.3m", "eye = 9m", 6591 },
+    });
+}
+
+test "lattice edits include a partial top block and a larger room" {
+    try edits("examples/lattice.slopifc", &.{
+        .{ "", "", 5484 },
+        .{ "pitch = 500mm", "pitch = 400mm", 5484 },
+        .{ "pitch = 500mm", "pitch = 700mm", 5484 },
+        .{ "height = 16", "height = 8", 2556 },
+        .{ "height = 16", "height = 24", 8520 },
+        .{ "height = 16", "height = 17", 6020 },
+        .{ "room_width = 8", "room_width = 10", 5988 },
+        .{ "room_depth = 12", "room_depth = 16", 4956 },
+        .{ "width = 60mm", "width = 95mm", 5484 },
+    });
+}
+
 test "overlapping roof faces switch within a wall, ignoring a storey below" {
     try measure(
         \\a = face([(0m,-1m,2m),(4m,-1m,6m),(4m,1m,6m),(0m,1m,2m)])
@@ -345,9 +414,9 @@ test "every language reference block authors IFC4" {
     try std.testing.expect(count > 0);
 }
 
-fn catalogue(a: std.mem.Allocator, entry: Text, edits: []const struct { Text, Text }) !assembly.Assembly {
+fn catalogue(a: std.mem.Allocator, entry: Text, changes: []const struct { Text, Text }) !assembly.Assembly {
     var source: Text = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
-    for (edits) |edit| {
+    for (changes) |edit| {
         try std.testing.expectEqual(1, std.mem.count(u8, source, edit[0]));
         source = try std.mem.replaceOwned(u8, a, source, edit[0], edit[1]);
     }
@@ -455,13 +524,7 @@ fn checkRoofs(m: assembly.Assembly, faces: usize) !void {
 // Edit the same top-level assignments that a reader would change, one at a time.
 fn editExample(a: std.mem.Allocator, name: Text, before: Text, after: Text) !assembly.Assembly {
     errdefer std.debug.print("{s}: {s} -> {s}\n", .{ name, before, after });
-    const path = try std.fmt.allocPrint(a, "examples/{s}.slopifc", .{name});
-    const original = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
-    try std.testing.expectEqual(1, std.mem.count(u8, original, before));
-    const source = try std.mem.replaceOwned(u8, a, original, before, after);
-    var diag: eval.Diagnostic = .{};
-    const raw = try eval.evaluateWithOverlays(a, io, path, &diag, &.{.{ .path = path, .source = source }});
-    return assembly.resolve(a, raw);
+    return catalogue(a, try std.fmt.allocPrint(a, "examples/{s}.slopifc", .{name}), &.{.{ before, after }});
 }
 
 fn product(m: assembly.Assembly, name: Text) !*assembly.Product {
