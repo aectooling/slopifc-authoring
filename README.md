@@ -1,5 +1,55 @@
 # slopifc-authoring
 
+Write a building in `.slopifc`, compile it to a deterministic JSON plan and inspect the result before creating IFC. You can also use the Python and JSON tools for keyed changes, dependency reports and layouts.
+
+## Live IFC preview
+
+Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Edit an example, inspect a product, jump to its source and export IFC. The playground uses the same Zig language server and native geometry worker as the VS Code extension.
+
+Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/scratch/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/scratch/alder/lib/datums.slopifc) without saving. The panel keeps its camera across revisions and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
+
+For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey-frame.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
+
+For smaller examples, try the [sloped L section](examples/components/slanted.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
+
+## Native Zig compiler
+
+Start with [Alder Lane](examples/scratch/alder/README.md), the [small hip-roof house](examples/dsl/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
+
+Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
+
+~~~powershell
+zig build
+zig build test
+.\zig-out\bin\slopifc-authoring.exe check examples/scratch/alder/house.slopifc
+.\zig-out\bin\slopifc-authoring.exe build examples/scratch/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder
+.\zig-out\bin\slopifc-authoring.exe build examples/components/fixings.slopifc --identity detail-01 -o out/joint
+~~~
+
+Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs and placement keys, then publishes the directory. The native manifest records the namespace, hashes, and product IDs. Furniture and trees include their source marks.
+
+- [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
+- [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials and typed schedules
+- [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
+- [Local libraries](examples/components/README.md) and the [layered studio](examples/components/envelope/building.slopifc) with a [material catalogue](examples/components/envelope/catalog.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
+
+The native build covers keyed detached dwellings, rectangular shells with named levels and hip roofs, hosted casements, fasteners and members in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
+
+## Editing without the IFC SDK
+
+Build the standalone Zig tools with `zig build tools` and run their tests with `zig build test-tools`. The language server uses stdio. The [VS Code extension](editors/vscode/README.md) starts it automatically. Open an entry or an imported library. The server discovers importing entries inside the workspace. Use **slopifc: Select Project Entry** if several entries share a library.
+
+~~~powershell
+.\zig-out\bin\slopifc.exe fmt examples/components/custom/frame.slopifc
+.\zig-out\bin\slopifc.exe lint examples/components lib/std
+.\zig-out\bin\slopifc.exe reference --json
+node tests/lsp.mjs
+~~~
+
+Only `fmt --write` edits source files. Node is used for the protocol test and VS Code packaging. The compiler, language server and CLI use Zig.
+
+## Python and JSON planners
+
 Python tools for previewing building changes before writing IFC. Start with a window recipe, a graph of explicitly connected elements, or a room outline. Inspect the resulting changes in Python or as JSON.
 
 This is an early alpha. Planning uses the Python standard library. The optional [slopifc](https://github.com/aectooling/slopifc) integration can audit property memberships and, with a compatible source build, regenerate an example IFC4 window assembly.
