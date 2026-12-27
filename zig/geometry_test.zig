@@ -295,3 +295,108 @@ test "every language reference block authors IFC4" {
     }
     try std.testing.expect(count > 0);
 }
+
+// Edit the same top-level assignments that a reader would change, one at a time.
+fn editExample(a: std.mem.Allocator, name: Text, before: Text, after: Text) !assembly.Assembly {
+    errdefer std.debug.print("{s}: {s} -> {s}\n", .{ name, before, after });
+    const path = try std.fmt.allocPrint(a, "examples/{s}.slopifc", .{name});
+    const original = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
+    try std.testing.expectEqual(1, std.mem.count(u8, original, before));
+    const source = try std.mem.replaceOwned(u8, a, original, before, after);
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluateWithOverlays(a, io, path, &diag, &.{.{ .path = path, .source = source }});
+    return assembly.resolve(a, raw);
+}
+
+fn product(m: assembly.Assembly, name: Text) !*assembly.Product {
+    for (m.products.items) |p| if (std.mem.eql(u8, try p.name(m.a), name)) return p;
+    return error.MissingProduct;
+}
+
+test "Farnsworth: the grid, panes and both flights follow their dimensions" {
+    for ([_]struct { Text, Text, usize, f64, f64, usize }{
+        .{ "bay = 6.7056m", "bay = 6m", 12, 6, 2.8956, 4 },
+        .{ "bay = 6.7056m", "bay = 8m", 12, 8, 2.8956, 4 },
+        .{ "clear = 2.8956m", "clear = 2.6m", 12, 6.7056, 2.6, 4 },
+        .{ "clear = 2.8956m", "clear = 3.4m", 12, 6.7056, 3.4, 4 },
+        .{ "bays = 3", "bays = 2", 10, 6.7056, 2.8956, 4 },
+        .{ "bays = 3", "bays = 4", 14, 6.7056, 2.8956, 4 },
+        .{ "steps = 4", "steps = 3", 12, 6.7056, 2.8956, 3 },
+        .{ "steps = 4", "steps = 6", 12, 6.7056, 2.8956, 6 },
+    }) |case| {
+        const before, const after, const posts, const bay, const clear, const steps = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "farnsworth", before, after);
+        const model = try components.emit(a, m, "House", "House");
+        defer model.close();
+        try std.testing.expectEqual(posts, (try model.ofType("IfcColumn")).len);
+        const pane = (try product(m, "walls/south/middle/0/glass")).definition.?.body[0];
+        try std.testing.expectApproxEqAbs(bay / 2 - 0.05, pane.section.width, 1e-8);
+        try std.testing.expectApproxEqAbs(clear - 0.05, pane.depth, 1e-8);
+        for ([_]Text{ "lower/treads", "upper/treads" }) |path|
+            try std.testing.expectEqual(steps, (try product(m, path)).definition.?.body.len);
+    }
+}
+
+test "office: cassette totals, lift cuts and vision heights survive each edit" {
+    for ([_]struct { Text, Text, usize, usize, f64 }{
+        .{ "bays = 6", "bays = 3", 564, 7, 1.03 },
+        .{ "bays = 6", "bays = 9", 1068, 7, 1.03 },
+        .{ "storeys = 7", "storeys = 2", 240, 2, 1.03 },
+        .{ "storeys = 7", "storeys = 20", 2220, 20, 1.03 },
+        .{ "units_per_bay = 6", "units_per_bay = 4", 544, 7, 1.03 },
+        .{ "units_per_bay = 6", "units_per_bay = 8", 1088, 7, 1.03 },
+        .{ "spandrel = 1.03m", "spandrel = 0.6m", 816, 7, 0.6 },
+        .{ "spandrel = 1.03m", "spandrel = 1.4m", 816, 7, 1.4 },
+        .{ "setback_at = 5", "setback_at = 3", 792, 7, 1.03 },
+        .{ "setback_at = 5", "setback_at = 0", 840, 7, 1.03 },
+    }) |case| {
+        const before, const after, const units, const storeys, const spandrel = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "office", before, after);
+        const model = try components.emit(a, m, "Office", "Office");
+        defer model.close();
+        try std.testing.expectEqual(units, (try model.ofType("IfcElementAssembly")).len);
+        try std.testing.expectEqual(4 * storeys, (try model.ofType("IfcCurtainWall")).len);
+        try std.testing.expectEqual(2 * storeys, (try model.ofType("IfcRelVoidsElement")).len);
+        const pane = try product(m, "levels/0/south/units/0/lower/vision");
+        try std.testing.expectApproxEqAbs(5.4 - spandrel - 0.09, pane.definition.?.body[0].depth, 1e-8);
+    }
+}
+
+test "warehouse: portal grid, sheet pitch, eaves and dock openings follow the parameters" {
+    for ([_]struct { Text, Text, usize, f64, f64, f64, usize }{
+        .{ "bays = 12", "bays = 4", 15, 24, 6, 8.5, 3 },
+        .{ "bays = 12", "bays = 20", 63, 24, 6, 8.5, 23 },
+        .{ "spans = 2", "spans = 1", 26, 24, 6, 8.5, 13 },
+        .{ "spans = 2", "spans = 4", 65, 24, 6, 8.5, 13 },
+        .{ "span = 24m", "span = 18m", 39, 18, 6, 8.5, 13 },
+        .{ "span = 24m", "span = 36m", 39, 36, 6, 8.5, 13 },
+        .{ "pitch = 6deg", "pitch = 3deg", 39, 24, 3, 8.5, 13 },
+        .{ "pitch = 6deg", "pitch = 12deg", 39, 24, 12, 8.5, 13 },
+        .{ "eaves = 8.5m", "eaves = 6m", 39, 24, 6, 6, 13 },
+        .{ "eaves = 8.5m", "eaves = 12m", 39, 24, 6, 12, 13 },
+        .{ "docks = true", "docks = false", 39, 24, 6, 8.5, 0 },
+    }) |case| {
+        const before, const after, const columns, const span, const pitch, const eaves, const docks = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "warehouse", before, after);
+        const model = try components.emit(a, m, "Warehouse", "Warehouse");
+        defer model.close();
+        try std.testing.expectEqual(columns, (try model.ofType("IfcColumn")).len);
+        try std.testing.expectEqual(docks, (try model.ofType("IfcDoor")).len);
+        try std.testing.expectEqual(docks, (try model.ofType("IfcRelVoidsElement")).len);
+        const roof = try product(m, "roof/0/front/sheet");
+        const ridge = roof.definition.?.body[0].section.outer[2];
+        const point = roof.pose.pointAt(.{ ridge[0], ridge[1], 0 });
+        const angle = std.math.degreesToRadians(pitch);
+        try std.testing.expectApproxEqAbs(span / 2, point[1], 1e-8);
+        try std.testing.expectApproxEqAbs(eaves + span / 2 * @tan(angle) + 0.425 / @cos(angle), point[2], 1e-8);
+    }
+}
