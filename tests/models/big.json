@@ -1,0 +1,9 @@
+{
+  "tower": [
+    ["storeys = 20", "storeys = 6"],
+    ["storeys = 20", "storeys = 25"],
+    ["rise = 3.15m", "rise = 3.5m"],
+    ["balcony = 1.5m", "balcony = 2m"],
+    ["apron = 6m", "apron = 4m"]
+  ]
+}
