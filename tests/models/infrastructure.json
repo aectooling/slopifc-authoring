@@ -34,5 +34,11 @@
     ["height = 122m", "height = 108m"],
     ["radius = 220m", "radius = 250m"],
     ["lifts = 40", "lifts = 32"]
+  ],
+  "arch": [
+    ["spans = 3", "spans = 4"],
+    ["skew = 55deg", "skew = 72deg"],
+    ["rise = 2.75m", "rise = 2.2m"],
+    ["stones = 47", "stones = 39"]
   ]
 }
