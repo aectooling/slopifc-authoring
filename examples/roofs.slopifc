@@ -16,7 +16,6 @@ lime = material("Lime plaster", appearance: rgb(226, 217, 195))
 clay = material("Clay tile", appearance: rgb(165, 89, 63))
 zinc = material("Weathered zinc", appearance: rgb(91, 113, 119))
 wood = material("Cedar", appearance: rgb(176, 131, 86))
-glass = material("North light", appearance: rgb(140, 182, 191, opacity: 0.6))
 
 # Measure overhang from the outer face. Walls run along their centrelines.
 plan = rect(length, depth)
@@ -38,6 +37,6 @@ assemble(
     |> house() |> move(3 * bay, 0m),
   butterfly: roofs.butterfly(plan, eaves, pitch, overhang: overhang, material: zinc)
     |> house() |> move(bay / 2, row),
-  sawtooth: roofs.sawtooth(plan, eaves, pitch, teeth: teeth, overhang: overhang, material: zinc, light: glass)
+  sawtooth: roofs.sawtooth(plan, eaves, pitch, teeth: teeth, overhang: overhang, material: zinc)
     |> house() |> move(1.5 * bay, row),
   shed: roofs.shed(plan, eaves, pitch, overhang: overhang, material: zinc) |> house() |> move(2.5 * bay, row))

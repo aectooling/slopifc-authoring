@@ -9,8 +9,8 @@ flight = (walk, risers, rise, width, going, tread: 45mm, material: _oak, role: :
     z = i * rise - tread
     # Across the front, up the right edge and back down the left.
     right = (0..segments) |> map(j -> walk(i - 1 + j / segments, width, z))
-    left = (1..segments - 1) |> map(j -> walk(i - j / segments, 0m, z))
-    panel([walk(i - 1, 0m, z)] <> right <> [walk(i, 0m, z)] <> left, tread)
+    left = (0..segments - 1) |> map(j -> walk(i - j / segments, 0m, z))
+    panel([walk(i - 1, 0m, z)] <> right <> left, tread)
   end)
   part(kind: :stair_flight, role: role, material: material, body: boards)
     |> properties("Pset_StairFlightCommon", {NumberOfRiser: risers, NumberOfTreads: risers - 1,
@@ -28,11 +28,12 @@ end
 _edge = (walk, risers, rise, offset) ->
   (1..risers - 1) |> map(i -> walk(i - 0.5, offset, i * rise))
 
-straight = (from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron) -> do
+straight = (from, to, width: 1m, going: 280mm, max_riser: 180mm,
+    tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm) -> do
   n = ceil_count((to - from) / max_riser)
   rise = (to - from) / n
   walk = (i, x, z) -> (x, i * going, z)
-  side = x -> railing(_edge(walk, n, rise, x), material: rail)
+  side = x -> railing(_edge(walk, n, rise, x), height: rail_height, material: rail)
   assemble(
     flight: flight(walk, n, rise, width, going, tread: tread, material: material),
     left: side(_inset), right: side(width - _inset))
@@ -40,7 +41,7 @@ straight = (from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, ma
 end
 
 dogleg = (from, to, width: 1m, going: 280mm, max_riser: 180mm, landing: width, well: 160mm,
-    tread: 45mm, material: _oak, rail: _iron) -> do
+    tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm) -> do
   n = ceil_count((to - from) / max_riser)
   rise = (to - from) / n
   first = ceil_count(n / 2)
@@ -56,7 +57,7 @@ dogleg = (from, to, width: 1m, going: 280mm, max_riser: 180mm, landing: width, w
     across = (0..bays) |> map(i -> (x + i * (span - 2 * x) / bays, y, mid))
     turn_rail = [(x, turn + _inset, mid)] <> if(outside, across, []) <> [(span - x, turn + _inset, mid)]
     feet = _edge(lower, first, rise, x) <> turn_rail <> _edge(upper, n - first, rise, x)
-    railing(feet, material: rail)
+    railing(feet, height: rail_height, material: rail)
   end
   assemble(
     lower: flight(lower, first, rise, width, going, tread: tread, material: material),
@@ -69,27 +70,27 @@ end
 
 # Start on the east radius and climb counterclockwise. The short chords
 # on the inside of each tread are tangent to the newel or open well.
-_wind = (from, to, width, step, inner, max_riser, tread, material, rail, open) -> do
+_wind = (from, to, width, step, inner, max_riser, tread, material, rail, rail_height, open) -> do
   n = ceil_count((to - from) / max_riser)
   rise = (to - from) / n
   segments = ceil_count(step / 5deg)
   radius = inner / cos(step / (2 * segments))
   walk = (i, x, z) -> ((radius + x) * cos(i * step), (radius + x) * sin(i * step), z)
   going = 2 * (radius + width / 2) * sin(step / 2)
-  side = x -> railing(_edge(walk, n, rise, x), material: rail)
+  side = x -> railing(_edge(walk, n, rise, x), height: rail_height, material: rail)
   assemble(
     flight: flight(walk, n, rise, width, going, tread: tread, material: material,
       role: if(open, :curved, :spiral), segments: segments),
     outside: side(width - _inset),
     centre: if(open, side(_inset), part(kind: :member, role: :post, material: rail,
-      body: circle(2 * inner) |> extrude(to - from + 900mm))))
+      body: circle(2 * inner) |> extrude(to - from + rail_height))))
     |> aggregate(:stair, role: if(open, :curved_run_stair, :spiral_stair)) |> place(on: from)
 end
 
 spiral = (from, to, width: 1m, step: 22.5deg, core: 90mm, max_riser: 180mm,
-    tread: 45mm, material: _oak, rail: _iron) ->
-  _wind(from, to, width, step, core, max_riser, tread, material, rail, false)
+    tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm) ->
+  _wind(from, to, width, step, core, max_riser, tread, material, rail, rail_height, false)
 
 helix = (from, to, width: 1m, step: 12deg, eye: 850mm, max_riser: 180mm,
-    tread: 45mm, material: _oak, rail: _iron) ->
-  _wind(from, to, width, step, eye, max_riser, tread, material, rail, true)
+    tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm) ->
+  _wind(from, to, width, step, eye, max_riser, tread, material, rail, rail_height, true)

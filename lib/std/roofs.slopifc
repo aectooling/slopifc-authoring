@@ -84,7 +84,8 @@ _bays = (plan, from, pitch, count_, fraction, overhang, thickness, material, bac
   end) |> aggregate(:roof, role: role) |> place(on: from)
 end
 
-sawtooth = (plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm, material: "Zinc", light: "Glass") ->
+_north_light = material("North light", appearance: rgb(140, 182, 191, opacity: 0.6))
+sawtooth = (plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm, material: "Zinc", light: _north_light) ->
   _bays(plan, from, pitch, teeth, 0.8, overhang, thickness, material, light, :sawtooth)
 
 folded_plate = (plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm, material: "Zinc") ->

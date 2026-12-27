@@ -6,6 +6,7 @@ upper = level("Upper", 2.8m)
 max_riser = 180mm
 width = 1m
 going = 280mm
+rail_height = 900mm
 spiral_step = 22.5deg
 helix_step = 12deg
 core = 90mm
@@ -15,14 +16,20 @@ well = 160mm
 # Straight flights start at their left corner. Winding flights start due east.
 gap = 1m
 turn = width + gap
-post = turn + 2 * width + well + gap + width + core
-centre = post + width + core + gap + width + eye
+spiral_radius = width + core
+helix_radius = width + eye
+post = turn + 2 * width + well + gap + spiral_radius
+centre = post + spiral_radius + gap + helix_radius
 assemble(
-  straight: stairs.straight(ground, upper, width: width, going: going, max_riser: max_riser),
-  dogleg: stairs.dogleg(ground, upper, width: width, going: going, max_riser: max_riser, well: well)
+  straight: stairs.straight(ground, upper, width: width, going: going,
+    max_riser: max_riser, rail_height: rail_height),
+  dogleg: stairs.dogleg(ground, upper, width: width, going: going,
+    max_riser: max_riser, rail_height: rail_height, well: well)
     |> move(turn, 0m),
-  spiral: stairs.spiral(ground, upper, width: width, step: spiral_step, core: core, max_riser: max_riser)
-    |> move(post, width + core),
-  helix: stairs.helix(ground, upper, width: width, step: helix_step, max_riser: max_riser, eye: eye)
-    |> move(centre, width + eye))
+  spiral: stairs.spiral(ground, upper, width: width, step: spiral_step, core: core,
+    max_riser: max_riser, rail_height: rail_height)
+    |> move(post, spiral_radius),
+  helix: stairs.helix(ground, upper, width: width, step: helix_step,
+    max_riser: max_riser, rail_height: rail_height, eye: eye)
+    |> move(centre, helix_radius))
   |> project(levels: [ground, upper])
