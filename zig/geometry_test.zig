@@ -257,3 +257,28 @@ test "a cut in its call frame misses a hollow core and reaches a second product"
     try std.testing.expectEqual(3, m.products.items.len);
     try std.testing.expectEqualStrings("beam/bore", try m.products.items[2].name(a));
 }
+
+test "every language reference block authors IFC4" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const doc = try std.Io.Dir.cwd().readFileAlloc(io, "docs/language-reference.md", a, .limited(1 << 20));
+    var sections = std.mem.splitSequence(u8, doc, "~~~slopifc");
+    _ = sections.next();
+    var count: usize = 0;
+    while (sections.next()) |block| {
+        const end = std.mem.find(u8, block, "~~~") orelse return error.MissingEndFence;
+        const entry = "reference.slopifc";
+        var diag: eval.Diagnostic = .{};
+        const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = block[0..end] }});
+        const model = try components.author(a, raw, "Example", "Example");
+        defer model.close();
+        const data = try @import("coordinates.zig").parse(a, raw, &diag.message);
+        try @import("coordinate_ifc.zig").attach(a, model, "Example", data);
+        const saved = try ifc.Model.openBytes(a, try model.bytes());
+        defer saved.close();
+        try @import("coordinate_ifc.zig").verify(saved, data);
+        count += 1;
+    }
+    try std.testing.expect(count > 0);
+}
