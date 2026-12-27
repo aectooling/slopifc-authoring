@@ -310,9 +310,10 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `dx` — Optional, pass by name. Default is 3m.
   - `dy` — Optional, pass by name. Default is 9m.
   - `columns` — Optional, pass by name. Default is 3.
-- `member(a, b, section, material, role: :notdefined, kind: :member)` — Make a straight member between two XYZ points with a circle or chs section.
+- `member(a, b, section, material, role: :notdefined, kind: :member, x: if(abs(direction(b - a).x) < 0.9, :x, :y))` — Sweep a section between two XYZ points. Give x: to control its orientation.
   - `role` — Optional, pass by name. Default is :notdefined.
   - `kind` — Optional, pass by name. Default is :member.
+  - `x` — Optional, pass by name. Default is if(abs(direction(b - a).x) < 0.9, :x, :y).
 
 ## IFC4 product classes
 

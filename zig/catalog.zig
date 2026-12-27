@@ -170,7 +170,7 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
             .{ "along", "Call fn(point, direction) at exact spacing along a list of points. Use the outgoing tangent at bends." },
             .{ "posts", "Place posts around a rectangle from the origin at most spacing apart, sharing corners." },
             .{ "catalogue", "Display a list of (text key, sample) pairs on copies of a plinth in row order." },
-            .{ "member", "Make a straight member between two XYZ points with a circle or chs section." },
+            .{ "member", "Sweep a section between two XYZ points. Give x: to control its orientation." },
         };
         inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
             result.documentation = pair[1];

@@ -16,6 +16,8 @@ pub const Type = struct {
     constructor: bool = false,
     pub fn get(t: Type, key: Text) Type {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
+        if (vector(t.name) and (one(key, "x y") or (eq(key, "z") and one(t.name, "point3 vector3"))))
+            return named(if (one(t.name, "point2 point3")) "length" else "scalar");
         if (eq(t.name, "layers")) {
             if (eq(key, "thickness")) return named("length");
             if (eq(key, "name")) return named("text");

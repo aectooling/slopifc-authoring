@@ -282,6 +282,13 @@ const Engine = struct {
     }
 
     fn member(self: *Engine, n: *const Node, obj: Value, key: Text, column: usize, callable: bool) !Value {
+        if (obj == .tuple) {
+            const coords = try self.vector(n, obj);
+            if (eq(key, "x")) return coords[0];
+            if (eq(key, "y")) return coords[1];
+            if (eq(key, "z") and coords.len == 3) return coords[2];
+            return self.fail(n, try std.fmt.allocPrint(self.a, "{d}D vector has no coordinate '{s}'", .{ coords.len, key }));
+        }
         if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
         if (callable and eq(key, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
         if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(key, "thickness")) {
@@ -1662,4 +1669,13 @@ test "point arithmetic preserves arity and dimensions, even in skipped branches"
     try std.testing.expectEqual(2, v.tuple[7].scalar);
     for ([_]Text{ "direction((0m,0m))", "lerp(1m,2deg,1)", "(1m,1m) + (1m,1m,1m)", "(1m,1) * 2", "(1m,1m) * 2m", "(1m,1m) / 0", "if(true,1,abs((1m,1m)+(1m,1m,1m)))", "if(true,1m,lerp(1m,2m,2deg))" }) |s|
         try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), s, &d));
+}
+
+test "point and direction coordinates are fields even on calls" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    const v = try runTest(arena.allocator(), "size = n -> (n * 1m, 1m)\nsize(2).x * direction((0m, 1m)).y", &d);
+    try std.testing.expectEqual(2, v.length);
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "(1m, 2m).z", &d));
 }

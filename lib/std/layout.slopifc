@@ -50,6 +50,7 @@ catalogue = (samples, base, dx: 3m, dy: 9m, columns: 3) -> do
   (1 .. count(samples)) |> map(i -> show(i - 1)) |> to_map()
 end
 
-# A straight round bar or tube. Give a non-round section an explicit x in sweep.
-member = (a, b, section, material, role: :notdefined, kind: :member) ->
-  part(kind: kind, role: role, material: material, body: sweep(section, line(a, b)))
+# Use the same reference as a round sweep unless the section has a specified orientation.
+member = (a, b, section, material, role: :notdefined, kind: :member,
+  x: if(abs(direction(b - a).x) < 0.9, :x, :y)) ->
+  part(kind: kind, role: role, material: material, body: sweep(section, line(a, b), x: x))

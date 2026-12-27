@@ -173,6 +173,12 @@ const Query = struct {
         const bound = try self.lookup(null, key, self.offset) orelse return null;
         if (!eq(bound.kind, "binding")) return null;
         const t = self.doc.inferred.get(key);
+        if (t.get("x").name.len > 0 and t.schema == null) {
+            const xyz: []const Text = if (t.get("z").name.len > 0) &.{ "x", "y", "z" } else &.{ "x", "y" };
+            var fields: std.ArrayList(Text) = .empty;
+            for (xyz) |axis| try fields.append(self.a, try fmt(self.a, "{s}: {s}", .{ axis, t.get(axis).name }));
+            return .{ .kind = "record", .name = t.name, .signature = try fmt(self.a, "{s}({s})", .{ t.name, try std.mem.join(self.a, ", ", fields.items) }), .parameters = xyz, .documentation = "Vector coordinates." };
+        }
         if (eq(t.name, "layers") or starts(trim(bound.signature[(std.mem.findScalar(u8, bound.signature, '=') orelse return null) + 1 ..]), "layers("))
             return .{ .kind = "record", .name = "layers", .signature = "layers(name: text, items: list, thickness: length)", .parameters = &.{ "name", "items", "thickness" }, .documentation = "Ordered layers with their total thickness." };
         if (t.schema != null and !t.constructor) {
