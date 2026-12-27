@@ -102,7 +102,7 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 | `panel(points, thickness, edges: :square)` | A flat plate through 3D points. See below. |
 | `frame(origin, z:, x:)` | Axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. |
 | `move(x, dx, dy, dz?)` | Shifts a plan, a solid or a component. |
-| `place(x, where?, turn:?, on:?)` | `where` is a point or a frame. `turn:` is about +Z, counterclockwise seen from above, applied before the shift, and only with a point. Placements nest; the inner one applies first. |
+| `place(x, where?, turn:?, on:?)` | `where` is a point or a frame. `turn:` is about +Z, counterclockwise seen from above, applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
 
 **Panel.** `points` are at least three 3D points in one plane, the first not repeated. They are one face. The panel grows by `thickness`, measured square to that face, toward the side from which the points run counterclockwise. A roof lists its underside counterclockwise seen from above and grows upward; a pane lists its inner face counterclockwise seen from outside. `:square` edges are square to the face. `:plumb` edges are vertical in the frame of the points, so sloping panels meet cleanly at ridges, hips and valleys.
 
@@ -116,11 +116,11 @@ Parts are **equal** when kind, role, material and body agree once the body's own
 
 `assemble` makes a **group**. A group only adds keys; wherever a component is expected a map of components is a group. Keys from `repeat` are positions: adding at the end keeps every id, adding at the start shifts them. Use named keys where position is not identity.
 
-`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
+`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
 
 `properties(component, "Pset_X", {Field: value})` attaches a set. Text, true or false, a number, a length and an angle are accepted. On a group it reaches every product in it; an aggregate counts as its parent alone, and doors and windows in a wall are not reached, so give them their own. A second call with the same set merges; a repeated field is an error.
 
-`cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
+`cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. A cut reaches existing opening fills. A space cannot be cut. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
 
 ## Levels and storeys
 
@@ -145,7 +145,7 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 | `slab(plan, thickness or layers, top:, material:?)` | A floor below `top:`. Layers are listed bottom to top. |
 | `space(plan, name, from:, to:)` | A room. Its plan is drawn, never guessed from walls. |
 
-**Joins.** Two ends on one point make a corner: both walls run to the line through the crossing of their right faces and the crossing of their left faces. Equal walls give a mitre; unequal walls and layered walls use the same line. An end on another wall's centreline makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height.
+**Joins.** Two ends on one point make a corner: both walls run to the line through the crossing of their right faces and the crossing of their left faces. Equal walls give a mitre; unequal walls and layered walls use the same line. An end on another wall's centreline makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height. Walls with disjoint height ranges are left alone. Parallel overlaps and angled ends that overlap a face are errors.
 
 **Openings.** `sill` counts from the wall's `from:` level. The fill is one product, placed with its origin at the foot of the opening's first jamb on the centreline, X along the wall, Y to the wall's left, Z up. A door or window takes its overall size from the opening. An opening must clear both faces of the wall after joins.
 

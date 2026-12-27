@@ -31,7 +31,15 @@ pub const Index = struct {
         return null;
     }
 };
-pub const Field = struct { name: Text, value: Value };
+pub const Field = struct {
+    name: Text,
+    value: Value,
+    key_at: ?*const Span = null,
+
+    pub fn jsonStringify(f: Field, w: *std.json.Stringify) std.json.Stringify.Error!void {
+        return w.write(.{ .name = f.name, .value = f.value });
+    }
+};
 pub const Level = struct {
     name: Text,
     elevation: f64,
@@ -76,6 +84,13 @@ pub const Value = union(enum) {
     schema: Schema,
 
     pub fn jsonStringify(self: Value, writer: *std.json.Stringify) std.json.Stringify.Error!void {
+        // A flat pipeline may produce a deep plan. Start a fresh JSON writer
+        // before the standard writer's 256-container stack fills up.
+        if (writer.indent_level >= 240) {
+            try writer.beginWriteRaw();
+            try std.json.Stringify.value(self, .{}, writer.writer);
+            return writer.endWriteRaw();
+        }
         try writer.beginObject();
         try writer.objectField(@tagName(self));
         switch (self) {
@@ -244,14 +259,16 @@ fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{In
     return error.InvalidArguments;
 }
 
-fn emptyGroup(v: Value) bool {
+pub fn emptyGroup(v: Value) bool {
     var item = v;
     while (item == .record and item.record.schema == null) {
         if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
-        if (!eq(item.record.name, "place") and !eq(item.record.name, "move")) break;
-        item = get(item.record.fields, "0") orelse break;
+        if (!known(item.record.name, "place move aggregate join properties")) break;
+        item = get(item.record.fields, if (eq(item.record.name, "properties")) "material" else "0") orelse break;
     }
-    return false;
+    if (item != .map) return false;
+    for (item.map) |entry| if (!emptyGroup(entry.value)) return false;
+    return true;
 }
 
 pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const Field, msg: *Text) !Value {

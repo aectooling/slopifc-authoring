@@ -51,7 +51,7 @@ fn finalCall(a: Allocator, docs: []const Document, i: usize) Location {
     var diagnostic: parser.Diagnostic = .{};
     const tree = parser.parse(a, source, false, &diagnostic) catch return .{ .doc = i, .range = at(source, 1, 1) };
     var node = tree.children[tree.children.len - 1];
-    if (node.kind == .binary and std.mem.eql(u8, node.value, "|>")) node = node.children[1];
+    if (node.kind == .binary and std.mem.eql(u8, node.value, "|>")) node = node.children[node.children.len - 1];
     return .{ .doc = i, .range = at(source, node.line, node.column) };
 }
 

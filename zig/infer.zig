@@ -277,7 +277,11 @@ pub const Check = struct {
             },
             .binary => {
                 const l = try c.expr(kids[0], s);
-                if (eq(op, "|>")) return c.call(kids[1], s, l);
+                if (eq(op, "|>")) {
+                    var result = l;
+                    for (kids[1..]) |stage| result = try c.call(stage, s, result);
+                    return result;
+                }
                 const r = try c.expr(kids[1], s);
                 const x = l.name;
                 const y = r.name;

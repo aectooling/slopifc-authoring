@@ -45,7 +45,7 @@ pub const Diagnostic = struct {
             error.ExpectedPoint => "supply a point with the required number of length coordinates",
             error.ExpectedSymbol => "use a symbol such as :member",
             error.ExpectedText => "use nonempty text",
-            error.ExpectedAngle => "turn: needs an angle and a point, never a frame",
+            error.ExpectedAngle => "turn: needs an angle and cannot be combined with a frame",
             error.ExpectedFrame => "place at a point or a frame",
             error.ExpectedDirection, error.ZeroDirection, error.ParallelReference, error.DegenerateArc, error.UnsupportedArcReference => f.reason(err),
             else => "check the arguments, units and required fields of this call",
@@ -164,7 +164,7 @@ pub const Solid = struct {
         var pose: Frame = .{};
         while (is(v, "move") or is(v, "place")) {
             if (field(v, "on") != null) return d.fail(v, path, "place a part on a level, not its solid", .{});
-            pose = pose.compose(try f.placement(v));
+            pose = pose.compose(f.placement(v) catch |err| return d.explain(v, path, err));
             v = try arg(v, "0");
         }
         var s = read(d, path, v) catch |err| return d.explain(v, path, err);

@@ -347,8 +347,17 @@ const Parser = struct {
             if (rank > previous) return p.diagnostic.fail(t, "Parenthesize the pipeline first");
             if (rank == previous and (rank == 4 or rank == 6)) return p.diagnostic.fail(t, "Comparisons and ranges cannot be chained");
             p.pos += 1;
-            const right = if (t.is("|>")) try p.name(true) else try p.expression(rank + 1);
-            left = try p.node(t, .binary, t.value, &.{ left, right });
+            if (t.is("|>")) {
+                var stages: Nodes = .empty;
+                try stages.append(p.a, left);
+                while (true) {
+                    try stages.append(p.a, try p.name(true));
+                    if (!p.accept("|>")) break;
+                }
+                left = try p.node(t, .binary, t.value, stages.items);
+            } else {
+                left = try p.node(t, .binary, t.value, &.{ left, try p.expression(rank + 1) });
+            }
             previous = rank;
         }
         return left;

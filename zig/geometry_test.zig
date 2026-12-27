@@ -414,3 +414,43 @@ test "four panes have no matching IFC4 partition enumeration" {
     defer model.close();
     try std.testing.expect(std.mem.find(u8, try model.bytes(), ".WINDOW.,.NOTDEFINED.") != null);
 }
+
+const hole = " |> cut({x:ring([(200mm,200mm),(800mm,200mm),(800mm,800mm),(200mm,800mm)])})";
+
+test "keys for hosted openings and cuts share the product namespace" {
+    try refuse(plate ++ "p" ++ hole ++ hole, "duplicate opening key");
+    try refuse(joined_wall ++ "w |> host({x:opening(1m,2m) |> at(3m)}) |> cut({x:rect(1m,1m)})", "duplicate opening key");
+    try refuse(plate ++ "p |> aggregate(:assembly) |> aggregate(:assembly)", "duplicate aggregate");
+}
+
+test "invalid space relationships and oversized IFC names fail during check" {
+    const room = "space(plan,\"R\",from:ground,to:top)";
+    try refuse(room ++ hole, "space cannot have a cut");
+    try refuse(joined_wall ++ "w |> host({x:opening(1m,2m,fill:" ++ room ++ ") |> at(2m)})", "space cannot fill");
+    try refuse(plate ++ "{\"" ++ @as([256]u8, @splat('x')) ++ "\":p}", "at most 255");
+}
+
+test "type conflict names the differing dimension and keys cannot be empty" {
+    try refuse("f = x -> part(\"X\",kind: :beam,body:box(x,1m,1m))\nassemble(a:f(1m),b:f(2m))", "a (width 1000 mm) and b (width 2000 mm)");
+    try refuse(plate ++ "{\"\":p}", "key cannot be empty");
+}
+
+test "an empty placement creates no storey and a turn defaults to the origin" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, plate ++ "{a:p,b:{} |> place(on:top)}"), "House", "test");
+    defer model.close();
+    try std.testing.expectEqual(0, (try model.ofType("IfcBuildingStorey")).len);
+    try measure(plate ++ "p |> place(turn:90deg)", 6, .{ -2, 0, 0 }, .{ 0, 1, 3 });
+}
+
+test "a long pipeline evaluates sequentially and still serializes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const stages: [180]Text = @splat(" |> move(1m,0m)");
+    const body = try std.mem.concat(a, u8, &.{ plate ++ "p", try std.mem.concat(a, u8, &stages) });
+    try measure(body, 6, .{ 180, 0, 0 }, .{ 181, 2, 3 });
+    _ = try std.json.Stringify.valueAlloc(a, try evaluate(a, body), .{});
+}

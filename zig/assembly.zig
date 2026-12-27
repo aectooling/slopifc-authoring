@@ -23,10 +23,6 @@ const Ring = plan.Ring;
 const Alloc = std.mem.Allocator;
 const Text = []const u8;
 const List = std.ArrayList;
-pub fn child(a: Alloc, path: Path, key: Text) !Path {
-    if (key.len == 0) return error.InvalidComponentPath;
-    return std.mem.concat(a, Text, &.{ path, &.{key} });
-}
 pub const Role = struct {
     predefined: Text,
     custom: ?Text = null,
@@ -139,9 +135,29 @@ pub const Assembly = struct {
     levels: List(val.Level) = .empty,
     catalog: layers.Catalog = .{},
     products: List(*Product) = .empty,
+    openings: std.StringHashMapUnmanaged(void) = .empty,
     defs: std.StringHashMapUnmanaged(*Definition) = .empty,
     joins: List(Join) = .empty,
     cuts: List(*Cut) = .empty,
+    fn keyed(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
+        const key = try std.mem.concat(m.a, Text, &.{ path, &.{entry.name} });
+        var count: usize = path.len;
+        for (key) |part_key| {
+            count += try std.unicode.utf8CountCodepoints(part_key);
+            for (part_key) |ch| count += @intFromBool(ch == '/' or ch == '~');
+        }
+        if (entry.name.len != 0 and count <= 255) return key;
+        const err = if (entry.name.len == 0)
+            m.diag.fail(v, path, "a product key cannot be empty", .{})
+        else
+            m.diag.fail(v, path, "the product path has {d} characters. Shorten it to at most 255", .{count});
+        if (entry.key_at) |at| {
+            m.diag.out.file = at.file;
+            m.diag.out.line = at.line;
+            m.diag.out.column = at.column;
+        }
+        return err;
+    }
     fn register(m: *Assembly, v: Value) !val.Level {
         if (v != .level or v.level.name.len == 0) return error.ExpectedNamedLevel;
         const l = v.level;
@@ -160,6 +176,10 @@ pub const Assembly = struct {
     }
     fn add(m: *Assembly, v: Value, path: Path, c: Context, class: Text) !*Product {
         if (m.products.items.len >= 1_000_000) return m.diag.fail(v, path, "the model exceeds 1000000 products", .{});
+        if (eq(class, "IfcOpeningElement")) {
+            const key = try diagnostic.displayName(m.a, path);
+            if ((try m.openings.getOrPut(m.a, key)).found_existing) return m.diag.fail(v, path, "duplicate opening key. Give each cut or opening on this product a different key", .{});
+        }
         const p = try m.a.create(Product);
         p.* = .{ .source = v, .path = path, .class = class, .pose = c.world(), .level = if (c.on) |l| l.name else null, .parent = c.parent, .fill = c.fill };
         try m.products.append(m.a, p);
@@ -188,7 +208,19 @@ pub const Assembly = struct {
         const slot = try m.defs.getOrPut(m.a, key);
         if (slot.found_existing) {
             const prev = slot.value_ptr.*;
-            if (!eq(prev.content, content)) return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({d} mm) and {s} ({d} mm) differ. Drop the code or use two.", .{ code.?, try std.mem.join(m.a, "/", prev.first), g.mm(prev.body[0].depth), try std.mem.join(m.a, "/", path), g.mm(body[0].depth) });
+            if (!eq(prev.content, content)) {
+                const first = try diagnostic.displayName(m.a, prev.first);
+                const second = try diagnostic.displayName(m.a, path);
+                for (0..@min(prev.body.len, body.len)) |i| {
+                    const x = prev.body[i];
+                    const y = body[i];
+                    for ([_]f64{ x.section.width, x.section.depth, x.section.wall, x.depth }, [_]f64{ y.section.width, y.section.depth, y.section.wall, y.depth }, [_]Text{ "width ", "section depth ", "wall thickness ", "" }) |left, right, label| {
+                        if (@round(left / eps) == @round(right / eps)) continue;
+                        return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({s}{d} mm) and {s} ({s}{d} mm) differ. Drop the code or use two.", .{ code.?, first, label, g.mm(left), second, label, g.mm(right) });
+                    }
+                }
+                return m.diag.fail(v, &.{}, "part \"{s}\": {s} and {s} differ in geometry, kind, role or material. Drop the code or use two.", .{ code.?, first, second });
+            }
         } else {
             const def = try m.a.create(Definition);
             def.* = .{ .key = key, .code = code, .content = content, .first = path, .class = kind.class, .role = role, .material = mat, .body = body };
@@ -219,6 +251,7 @@ pub const Assembly = struct {
         const wall = points != null;
         const slab = is(v, "slab");
         const space = is(v, "space");
+        if (space and c.fill != null) return m.diag.fail(v, path, "a space cannot fill an opening. Use a physical product", .{});
         if (space and c.parent != null) return m.diag.fail(v, path, "a space belongs to a storey and cannot be a child of an aggregate", .{});
         const base = try arg(v, if (slab) "top" else "from");
         const level = if (base == .level) try m.register(base) else if (field(v, "to")) |t| if (t == .level) try m.register(t) else null else return error.ExpectedNamedLevel;
@@ -288,29 +321,37 @@ pub const Assembly = struct {
             }
         }
     }
-    fn visit(m: *Assembly, v: Value, path: Path, c: Context) anyerror!void {
+    fn visit(m: *Assembly, input: Value, path: Path, context: Context) anyerror!void {
+        var v = input;
+        var c = context;
+        if (val.emptyGroup(v)) return;
+        while (is(v, "place") or is(v, "move")) {
+            if (field(v, "on")) |raw| {
+                const l = m.register(raw) catch |err| return m.diag.explain(v, path, err);
+                try m.constrain(v, path, c, l);
+                c.on = l;
+            }
+            c.pose = c.pose.compose(f.placement(v) catch |err| return m.diag.explain(v, path, err));
+            v = try arg(v, "0");
+        }
         m.walk(v, path, c) catch |err| return m.diag.explain(v, path, err);
     }
     fn walk(m: *Assembly, v: Value, path: Path, c: Context) anyerror!void {
         const start = m.products.items.len;
         if (v == .map or is(v, "assemble")) {
             for (if (v == .map) v.map else v.record.fields) |entry| {
-                const key = try child(m.a, path, entry.name);
+                const key = try m.keyed(v, path, entry);
                 if (entry.value != .record and entry.value != .map) return m.diag.fail(v, key, "expected a part, wall, slab, space or group of products", .{});
                 try m.visit(entry.value, key, c);
             }
-        } else if (is(v, "place") or is(v, "move")) {
-            var next = c;
-            if (field(v, "on")) |raw| {
-                const l = try m.register(raw);
-                try m.constrain(v, path, c, l);
-                next.on = l;
-            }
-            next.pose = c.pose.compose(try f.placement(v));
-            try m.visit(try arg(v, "0"), path, next);
         } else if (is(v, "part")) try m.part(v, path, c) else if (is(v, "aggregate")) {
             const name = try g.symbol(v, "1");
             const kind = kinds.find(name, true) orelse return m.diag.fail(v, path, "aggregate: unknown parent kind :{s}", .{name});
+            var ancestor = c.parent;
+            while (ancestor) |parent| : (ancestor = parent.parent) {
+                if (parent.path.len != path.len) break;
+                if (eq(parent.class, kind.class)) return m.diag.fail(parent.source, path, "duplicate aggregate :{s} at the same key. Give the inner aggregate its own key", .{name});
+            }
             const p = try m.add(v, path, c, kind.class);
             p.role = try Role.init(kind, v);
             var next = c;
@@ -347,7 +388,7 @@ pub const Assembly = struct {
             const rect = try arg(v, "0");
             if (!is(rect, "rect")) return m.diag.fail(v, path, "walls: use rect(width, depth) or join individual walls", .{});
             const pts = try g.outline(m.a, rect);
-            for ([_]Text{ "south", "east", "north", "west" }, 0..) |key, i| try m.host(v, try child(m.a, path, key), c, .{ pts[i], pts[(i + 1) % 4] });
+            for ([_]Text{ "south", "east", "north", "west" }, 0..) |key, i| try m.host(v, try m.keyed(v, path, .{ .name = key, .value = v }), c, .{ pts[i], pts[(i + 1) % 4] });
             try m.connect(v, path, start);
         } else if (is(v, "slab") or is(v, "space")) try m.host(v, path, c, null) else if (is(v, "host")) {
             try m.visit(try arg(v, "0"), path, c);
@@ -383,7 +424,7 @@ pub const Assembly = struct {
         for (h.lights.items) |entry| {
             const light = entry.field;
             const offset = m.products.items.len;
-            const path = try child(m.a, p.path, light.name);
+            const path = try m.keyed(light.value, p.path, light);
             m.openLight(p, light.value, path, start) catch |err| return m.diag.explain(light.value, path, err);
             for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
         }
@@ -419,7 +460,6 @@ pub const Assembly = struct {
             const hole = prev.opening orelse continue;
             if (hole.host != p) continue;
             const at = p.pose.inverse().pointAt(prev.pose.origin);
-            if (eq(prev.path[prev.path.len - 1], path[path.len - 1])) return m.diag.fail(v, path, "duplicate opening key", .{});
             if (x < at[0] + hole.width - eps and x + width > at[0] + eps and sill < at[2] + hole.height - eps and sill + height > at[2] + eps) return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(@min(x + width, at[0] + hole.width) - @max(x, at[0])) });
         }
         const pose = p.pose.compose(.{ .origin = .{ x, 0, sill } });
@@ -427,7 +467,7 @@ pub const Assembly = struct {
         opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width };
         if (field(win, "fill")) |fill| {
             const offset = m.products.items.len;
-            try m.visit(fill, try child(m.a, path, "fill"), .{ .pose = pose, .fill = opening });
+            try m.visit(fill, try m.keyed(win, path, .{ .name = "fill", .value = fill }), .{ .pose = pose, .fill = opening });
             if (m.products.items.len == offset or m.products.items[offset].path.len != path.len + 1 or is(fill, "assemble") or fill == .map) return m.diag.fail(win, path, "a fill is one product. Wrap the group in aggregate(…, :door).", .{});
             for (m.products.items[offset..]) |item| if (item.level == null) {
                 item.level = p.level;
@@ -448,8 +488,9 @@ pub const Assembly = struct {
                     try range.body(local, s);
                 }
                 if (!range.hit) continue;
+                if (eq(p.class, "IfcSpace")) return m.diag.fail(request.v, p.path, "a space cannot have a cut. Draw its boundary with a ring", .{});
                 hit = true;
-                const path = try child(m.a, p.path, item.name);
+                const path = try m.keyed(request.v, p.path, item);
                 const hole = try m.add(request.v, path, .{ .pose = request.pose.compose(.{ .origin = .{ 0, 0, range.lo - 0.01 } }) }, "IfcOpeningElement");
                 hole.opening = .{ .host = p, .height = range.hi - range.lo + 0.02, .ring = ring };
             }

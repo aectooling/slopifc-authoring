@@ -357,6 +357,12 @@ const Engine = struct {
         return result;
     }
 
+    fn keySpan(self: *Engine, n: *const Node) !*const values.Span {
+        const at = try self.a.create(values.Span);
+        at.* = .{ .file = self.file, .line = n.line, .column = n.column };
+        return at;
+    }
+
     fn evalNode(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
         const text = n.value;
         const children = n.children;
@@ -399,7 +405,7 @@ const Engine = struct {
                 try self.charge(n, children.len);
                 const fields = try self.a.alloc(Field, children.len);
                 for (children, fields) |child, *item| {
-                    item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope) };
+                    item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope), .key_at = try self.keySpan(child) };
                 }
                 return .{ .map = fields };
             },
@@ -412,7 +418,11 @@ const Engine = struct {
             },
             .binary => {
                 const lhs = try self.expr(children[0], scope);
-                if (eq(text, "|>")) return self.call(children[1], scope, lhs);
+                if (eq(text, "|>")) {
+                    var result = lhs;
+                    for (children[1..]) |stage| result = try self.call(stage, scope, result);
+                    return result;
+                }
                 if (eq(text, "and") or eq(text, "or")) {
                     if (lhs != .boolean) return self.fail(n, "expected boolean operands");
                     if (lhs.boolean == eq(text, "or")) return lhs;
@@ -523,7 +533,7 @@ const Engine = struct {
         for (n.children) |arg| {
             const v = try self.expr(arg.children[0], scope);
             if (arg.named) {
-                kwargs[j] = .{ .name = arg.value, .value = v };
+                kwargs[j] = .{ .name = arg.value, .value = v, .key_at = if (eq(n.value, "assemble")) try self.keySpan(arg) else null };
                 j += 1;
             } else {
                 args[i] = v;
@@ -742,13 +752,14 @@ const Engine = struct {
             if (items != .list) return self.fail(n, "to_map expects a list");
             try self.charge(n, items.list.len);
             const result = try self.a.alloc(Field, items.list.len);
+            const at = try self.keySpan(n);
             const index = try Index.create(self.a, result.len);
             for (items.list, result, 0..) |item, *f, i| {
                 if (item != .tuple or item.tuple.len != 2 or item.tuple[0] != .text) return self.fail(n, "expected a (text, value) pair");
                 const key = item.tuple[0].text;
                 if (Index.find(index, result[0..i], key) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{key}));
                 if (index) |idx| idx.slots.putAssumeCapacity(key, i);
-                f.* = .{ .name = key, .value = item.tuple[1] };
+                f.* = .{ .name = key, .value = item.tuple[1], .key_at = at };
             }
             if (index) |idx| try self.indexes.put(self.a, result.ptr, idx);
             return .{ .map = result };
@@ -800,7 +811,7 @@ const Engine = struct {
         for (result) |f| {
             const value = try self.keyed(n, name, callback, f.value, f.name);
             if (filter and !try self.predicate(n, value)) continue;
-            result[count] = if (filter) f else .{ .name = f.name, .value = value };
+            result[count] = if (filter) f else .{ .name = f.name, .value = value, .key_at = f.key_at };
             count += 1;
         }
         return .{ .map = result[0..count] };
