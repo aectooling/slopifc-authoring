@@ -34,5 +34,11 @@
     ["strips = 9", "strips = 11"],
     ["pitch = 16.26deg", "pitch = 26deg"],
     ["shade = 900mm", "shade = 600mm"]
+  ],
+  "metro": [
+    ["bays = 18", "bays = 22"],
+    ["rings = 60", "rings = 18"],
+    ["bay = 8m", "bay = 7.5m"],
+    ["opened = true", "opened = false"]
   ]
 }
