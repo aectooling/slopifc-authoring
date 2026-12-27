@@ -16,5 +16,11 @@
     ["fins = 36", "fins = 42"],
     ["opening = 64deg", "opening = 28deg"],
     ["longest = 32m", "longest = 36m"]
+  ],
+  "loop": [
+    ["modules = 6", "modules = 9"],
+    ["width = 160m", "width = 172m"],
+    ["lean = 6deg", "lean = 4deg"],
+    ["bridge = 161m", "bridge = 148m"]
   ]
 }

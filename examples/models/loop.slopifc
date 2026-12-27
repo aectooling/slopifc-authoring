@@ -1,0 +1,92 @@
+# CCTV Headquarters, Beijing. Two towers lean together beneath a cantilever, after OMA and Arup.
+width = 160m
+lean = 6deg
+base = 46.45m
+bridge = 161m
+peak = 242.47m
+modules = 6
+pitch = 21m
+
+glass = material("Smoked glass", appearance: rgb(91, 115, 136, opacity: 0.89))
+steel = material("Graphite steel", appearance: rgb(40, 48, 55))
+zinc = material("Zinc", appearance: rgb(125, 135, 144))
+cast = material("Concrete", appearance: rgb(176, 170, 160))
+slope = tan(lean)
+# X runs east. Measure Y south from the tall tower's north face.
+east = width - 52m
+south = width - 40m
+shift = d -> if(d < width / 2, slope, -slope)
+at_height = (x, y, z) -> (x + shift(x) * z, -y - shift(y) * z, z)
+top = (x, y) -> (peak - 0.1935 * x - 0.152 * y) / (1 + 0.1935 * shift(x) + 0.152 * shift(y))
+roof = (x, y) -> at_height(x, y, top(x, y))
+brace = (a, b) -> sweep(rectangle(640mm, 640mm), line(a, b), x: :z)
+
+# Divide the actual leaning face, so the last row meets the inclined roof.
+face = (x, y, u, v, low, high, rows) -> do
+  span = abs(u - x) + abs(v - y)
+  bays = ceil_count((span - if(shift(x) != shift(u) or shift(y) != shift(v), 2 * low * slope, 0m)) / pitch)
+  left = if(high == peak, top(x, y), high)
+  right = if(high == peak, top(u, v), high)
+  node = (i, j) -> do
+    t = i / bays
+    a = low + (left - low) * j / rows
+    b = low + (right - low) * j / rows
+    ((x + shift(x) * a) * (1 - t) + (u + shift(u) * b) * t,
+      -(y + shift(y) * a) * (1 - t) - (v + shift(v) * b) * t, a + (b - a) * t)
+  end
+  cell = (i, j) -> do
+    a = node(i, j)
+    b = node(i + 1, j)
+    c = node(i + 1, j + 1)
+    d = node(i, j + 1)
+    # Tighten the net around the nose and at the shoulders of the bridge.
+    dense = (low == bridge and (i == 0 or i == bays - 1)) or (low == base and j == rows - 1)
+    l = node(i, j + 0.5)
+    r = node(i + 1, j + 0.5)
+    p = node(i + 0.5, j)
+    q = node(i + 0.5, j + 1)
+    extra = if(dense, [brace(l, p), brace(p, r), brace(r, q), brace(q, l)], [])
+    part(kind: :member, role: :brace, material: steel, body: [brace(a, c), brace(b, d)] <> extra)
+  end
+  assemble(
+    skin: part(kind: :plate, role: :curtain_panel, material: glass, body: panel(
+      [node(0, 0), node(bays, 0), node(bays, rows), node(0, rows)], 60mm)),
+    net: repeat(rows, j -> repeat(bays, i -> cell(i, j))),
+    corner: part(kind: :member, role: :mullion, material: steel, body: sweep(circle(550mm), line(node(0, 0), node(0, rows)))),
+    rails: part(kind: :member, role: :transom, material: zinc,
+      body: (0 .. 4 * rows - 1) |> map(k -> sweep(circle(140mm), line(node(0, k / 4), node(bays, k / 4))))))
+    |> aggregate(:curtain_wall)
+end
+
+# At street level the long sides run north and east. Overhead the L turns around.
+lower = (x, y, u, v) -> face(x, y, u, v, 0m, base, 3)
+upper = (x, y, u, v) -> face(x, y, u, v, bridge, peak, 4)
+podium = assemble(
+  north: lower(width, 0m, 0m, 0m), west: lower(0m, 0m, 0m, 60m),
+  court: lower(0m, 60m, east, 60m), return: lower(east, 60m, east, width),
+  south: lower(east, width, width, width), east: lower(width, width, width, 0m))
+tower = (x, y, u, v) -> do
+  side = (a, b, c, d) -> face(a, b, c, d, base, bridge, modules)
+  floor = i -> do
+    z = base + (bridge - base) * i / (4 * modules)
+    part(kind: :slab, role: :floor, material: cast, body: box(u - x - 1m, v - y - 1m, 250mm))
+      |> move(x + shift(x) * z + 500mm, -v - shift(v) * z + 500mm, z)
+  end
+  assemble(west: side(x, y, x, v), south: side(x, v, u, v),
+    east: side(u, v, u, y), north: side(u, y, x, y), floors: repeat(4 * modules, floor))
+end
+overhang = assemble(
+  north: upper(40m, 0m, 0m, 0m), west: upper(0m, 0m, 0m, width),
+  south: upper(0m, width, width, width), east: upper(width, width, width, south),
+  court: upper(width, south, 40m, south), return: upper(40m, south, 40m, 0m),
+  roof: part(kind: :slab, role: :roof, material: zinc, body: panel([roof(0m, 0m), roof(0m, width),
+    roof(width, width), roof(width, south), roof(40m, south), roof(40m, 0m)], 350mm, edges: :plumb)))
+low = (x, y) -> at_height(x, y, base)
+high = (x, y) -> at_height(x, y, bridge)
+assemble(
+  base: podium, tall: tower(0m, 0m, 40m, 60m), short: tower(east, south, width, width),
+  bridge: overhang,
+  deck: part(kind: :slab, role: :roof, material: zinc, body: panel([low(40m, 0m), low(40m, 60m),
+    low(east, 60m), low(east, south), low(width, south), low(width, 0m)], 350mm)) |> move(0m, 0m, -350mm),
+  soffit: part(kind: :slab, role: :floor, material: zinc, body: panel([high(0m, 60m), high(0m, width),
+    high(east, width), high(east, south), high(40m, south), high(40m, 60m)], 350mm)))
