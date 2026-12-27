@@ -1,0 +1,4 @@
+# volume: 0.00753982237 tol 0.002 = 0.06*0.04*2*pi*2/4
+n = 6
+pts = (0 .. n) |> map(i -> (2m * cos(i * 90deg / n), 2m * sin(i * 90deg / n), 1m))
+part(kind: :railing, body: sweep(rectangle(60mm, 40mm), curve(pts), x: :z))

@@ -1,0 +1,2 @@
+# error: revolve: the section reaches 100 mm across the axis. Keep it on the positive side of X.
+part(kind: :member, body: revolve(rectangle(200mm, 300mm)))

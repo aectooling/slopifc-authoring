@@ -1,0 +1,2 @@
+# volume: 1.57079633 tol 0.004 = pi*0.5^2*2
+part(kind: :column, body: revolve(profile(ring([(0m, 0m), (0.5m, 0m), (0.5m, 2m), (0m, 2m)]))))

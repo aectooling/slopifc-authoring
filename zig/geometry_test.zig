@@ -212,7 +212,7 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,1m,0m),(0m,1m,12mm)], 1m))", "panel: point 4 is 12 mm off the plane of points 1 to 3" },
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,0m,1m)], 1m,edges: :plumb))", "panel: a vertical face cannot have plumb edges" },
         .{ part ++ "sweep(rectangle(1m,1m),line((0m,0m,0m),(1m,0m,0m))))", "sweep: a rectangle needs x: to orient it" },
-        .{ part ++ "sweep(rectangle(1m,1m),polyline([(0m,0m,0m),(1m,0m,0m)])))", "sweep: only circle and chs can follow a polyline" },
+        .{ part ++ "sweep(rectangle(1m,1m),polyline([(0m,0m,0m),(1m,0m,0m)])))", "sweep: a rectangle needs x: to orient it" },
         .{ "rail = l -> part(\"Rail\",kind: :member,body: box(1m,1m,l))\nassemble(left: rail(4.2m),right: rail(1960mm))", "part \"Rail\": left (4200 mm) and right (1960 mm) differ. Drop the code or use two." },
         .{ "assemble(front: " ++ wall ++ ") |> move(0m,0m,300mm)", "front: Ground fixes this wall's height, but the move around it lifts it 300 mm" },
         .{ "assemble(west: wall((0m,0m),(0m,4m),300mm,from: ground,to: roofs.gable(plan,top,45deg,overhang: 0m)))", "west: the roof stops 150 mm short of the wall's outer face" },

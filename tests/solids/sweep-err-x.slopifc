@@ -1,0 +1,2 @@
+# error: sweep: the path runs along x: at point 3. Choose another x:
+part(kind: :beam, body: sweep(rectangle(100mm, 200mm), polyline([(0m, 0m, 0m), (3m, 0m, 0m), (3m, 0m, 2m), (3m, 0m, 4m)]), x: :z))

@@ -1,0 +1,4 @@
+# volume: 0.074022033 tol 0.03 = pi*0.05^2*2*pi*1.5
+n = 12
+pts = (0 .. n) |> map(i -> (1.5m * cos(i * 360deg / n), 1.5m * sin(i * 360deg / n), 0m))
+part(kind: :member, body: sweep(circle(100mm), curve(pts)))

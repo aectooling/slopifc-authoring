@@ -1,0 +1,4 @@
+# volume: 1.38666667e-09 tol 1e-6 = 0.001*0.001*0.002/3 + 0.0004*0.0006*0.003
+sq = (s, z) -> [(-s / 2, -s / 2, z), (s / 2, -s / 2, z), (s / 2, s / 2, z), (-s / 2, s / 2, z)]
+assemble(pin: part(kind: :fastener, body: loft([sq(1mm, 0mm), (0mm, 0mm, 2mm)])),
+  wire: part(kind: :member, body: sweep(rectangle(0.4mm, 0.6mm), polyline([(5mm, 0mm, 0mm), (6mm, 0mm, 0mm), (6mm, 2mm, 0mm)]), x: :z)))

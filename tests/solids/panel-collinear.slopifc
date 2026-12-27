@@ -1,0 +1,2 @@
+# volume: 0.2 tol 1e-6 = 2*1*0.1
+part(kind: :slab, body: panel([(0m, 0m, 0m), (1m, 0m, 0m), (2m, 0m, 0m), (2m, 1m, 0m), (0m, 1m, 0m)], 100mm))

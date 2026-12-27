@@ -1,0 +1,2 @@
+# error: surface: row 2 has 2 points, row 1 has 3
+part(kind: :slab, body: surface([[(0m, 0m, 0m), (1m, 0m, 0m), (2m, 0m, 0m)], [(0m, 1m, 0m), (1m, 1m, 0m)]], 80mm))

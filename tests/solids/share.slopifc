@@ -1,0 +1,6 @@
+# volume: 1.2 tol 1e-6 = 12*0.1*0.2*(3+2)
+rib = a -> do
+  p = (x, y) -> (x * cos(a) - y * sin(a), x * sin(a) + y * cos(a), 0m)
+  part(kind: :beam, body: sweep(rectangle(100mm, 200mm), polyline([p(1m, 0m), p(4m, 0m), p(4m, 2m)]), x: :z))
+end
+assemble(repeat(12, i -> rib(i * 30deg)))

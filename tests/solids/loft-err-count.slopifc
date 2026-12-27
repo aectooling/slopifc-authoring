@@ -1,0 +1,2 @@
+# error: loft: section 2 has 3 points, section 1 has 4
+part(kind: :member, body: loft([[(0m, 0m, 0m), (1m, 0m, 0m), (1m, 1m, 0m), (0m, 1m, 0m)], [(0m, 0m, 1m), (1m, 0m, 1m), (1m, 1m, 1m)]]))

@@ -1,0 +1,6 @@
+# volume: 2.84292037 tol 0.002 = 3*0.4*3 - (1*1.5 + pi*0.5^2/2)*0.4
+n = 24
+arch = [(1m, 0m), (2m, 0m), (2m, 1.5m)] <> ((1 .. n - 1) |> map(i -> (1.5m + 0.5m * cos(i * 180deg / n), 1.5m + 0.5m * sin(i * 180deg / n)))) <> [(1m, 1.5m)]
+wall_body = box(3m, 400mm, 3m)
+hole = extrude(profile(ring(arch)), 1m) |> place(frame((0m, 700mm, 0m), z: (0, -1, 0), x: :x))
+part(kind: :member, body: wall_body |> subtract(hole))

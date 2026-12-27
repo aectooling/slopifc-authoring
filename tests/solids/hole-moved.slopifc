@@ -1,0 +1,5 @@
+# volume: 0.0041287611 tol 0.002 = (0.6*0.4 - 3*pi*0.05^2 - 0.1*0.1)*0.02
+plate = profile(ring([(0m, 0m), (600mm, 0m), (600mm, 400mm), (0m, 400mm)]),
+  holes: [circle(100mm) |> move(100mm, 100mm), circle(100mm) |> move(300mm, 100mm), circle(100mm) |> move(500mm, 100mm),
+    ring([(0m, 0m), (100mm, 0m), (100mm, 100mm), (0m, 100mm)]) |> move(250mm, 250mm)])
+part(kind: :plate, body: extrude(plate, 20mm))
