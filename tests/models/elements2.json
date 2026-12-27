@@ -1,0 +1,8 @@
+{
+  "balcony": [
+    ["width = 2.9m", "width = 3.4m"],
+    ["lattice = 60mm", "lattice = 90mm"],
+    ["gallery_depth = 2.29m", "gallery_depth = 1.85m"],
+    ["wave = 420mm", "wave = 300mm"]
+  ]
+}
