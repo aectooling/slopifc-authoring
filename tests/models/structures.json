@@ -28,5 +28,11 @@
     ["sphere = 175.23m", "sphere = 205m"],
     ["rim = 14m", "rim = 17m"],
     ["turn = 12deg", "turn = 27deg"]
+  ],
+  "tension": [
+    ["masts = 8", "masts = 6"],
+    ["arc_span = 180deg", "arc_span = 200deg"],
+    ["height = 82m", "height = 90m"],
+    ["sag = 14m", "sag = 9m"]
   ]
 }
