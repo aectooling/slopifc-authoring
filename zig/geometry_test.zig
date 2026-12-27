@@ -363,3 +363,54 @@ test "slabs use the solid dimension tolerance" {
 test "a reflex first turn does not reverse the panel" {
     try measure("part(kind: :plate,body:panel([(3m,1m,0m),(1m,1m,0m),(1m,3m,0m),(0m,3m,0m),(0m,0m,0m),(3m,0m,0m)],1m))", 5, .{ 0, 0, 0 }, .{ 3, 3, 1 });
 }
+
+const plate = "p = part(kind: :plate,body:box(1m,2m,3m))\n";
+fn uniqueIds(body: Text) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, body), "House", "test");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (try saved.ofType("IfcRoot")) |id| {
+        const gid = try saved.get(.text, id, "GlobalId");
+        try std.testing.expect(!(try seen.getOrPut(a, gid)).found_existing);
+    }
+}
+
+test "relationships and properties distinguish owners sharing a key path" {
+    try uniqueIds(plate ++ "p |> properties(\"S\",{K:1}) |> aggregate(:roof) |> properties(\"S\",{K:2}) |> aggregate(:assembly)");
+}
+
+test "space decomposition cannot collide with aggregate keys" {
+    try uniqueIds(plate ++ "assemble(spaces:assemble(x:p) |> aggregate(:assembly),r:space(plan,\"R\",from:level(\"children\",0m),to:top))");
+}
+
+test "material relationships distinguish types from products" {
+    try uniqueIds("assemble(a:part(\"M\",kind: :member,material:\"A\",body:box(1m,1m,1m)),definitions:{\"code/M\":slab(plan,100mm,top:ground,material:\"B\")})");
+}
+
+test "spaces are spatial structure, never aggregate components" {
+    try refuse("assemble(room:space(plan,\"R\",from:ground,to:top)) |> aggregate(:assembly)", "belongs to a storey");
+}
+
+test "only a cut after host passes through the filling" {
+    const hosted = " |> host({a:opening(1m,2m,fill:part(kind: :plate,body:box(1m,100mm,2m))) |> at(2m)})";
+    const cut = " |> cut({b:ring([(1.75m,-200mm),(2.25m,-200mm),(2.25m,200mm),(1.75m,200mm)])})";
+    try measure(joined_wall ++ "w" ++ hosted ++ cut, 2.6, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+    try measure(joined_wall ++ "w" ++ cut ++ hosted, 2.7, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+}
+
+test "four panes have no matching IFC4 partition enumeration" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "panes.slopifc";
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = "import \"std:windows\" as win\n" ++ header ++ joined_wall ++ "w |> host({a:win.window(2m,1m,panes:4) |> at(2m)})" }});
+    const model = try components.author(a, raw, "House", "test");
+    defer model.close();
+    try std.testing.expect(std.mem.find(u8, try model.bytes(), ".WINDOW.,.NOTDEFINED.") != null);
+}

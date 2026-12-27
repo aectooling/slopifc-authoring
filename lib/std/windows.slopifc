@@ -32,7 +32,7 @@ window = (width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material
     rails: part(kind: :member, material: material, body: [rail, rail |> move(0m, 0m, height - bar)]),
     frame: part(kind: :member, material: material, body: bars),
     glass: part(kind: :plate, material: glass, body: lights))
-    |> aggregate(:window, role: if(panes == 1, :single_panel, if(panes == 2, :double_panel_vertical, :triple_panel_vertical)))
+    |> aggregate(:window, role: if(panes == 1, :single_panel, if(panes == 2, :double_panel_vertical, if(panes == 3, :triple_panel_vertical, :notdefined))))
   opening(width, height, sill: sill, fill: unit)
 end
 

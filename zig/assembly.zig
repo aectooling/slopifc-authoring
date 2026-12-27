@@ -53,7 +53,7 @@ pub const Host = struct {
     from: roof.Limit = .{},
     to: roof.Limit = .{},
     height: f64 = 0,
-    lights: List(Field) = .empty,
+    lights: List(Light) = .empty,
 };
 pub const Opening = struct { host: *Product, width: f64 = 0, height: f64, depth: f64 = 0, ring: Ring = &.{} };
 pub const Product = struct {
@@ -75,7 +75,23 @@ pub const Product = struct {
     }
 };
 pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
-const Cut = struct { v: Value, path: Path, start: usize, end: usize, pose: Frame };
+const Light = struct { field: Field, cuts: List(*Cut) = .empty };
+const Cut = struct {
+    v: Value,
+    path: Path,
+    pose: Frame,
+    targets: List(*Product) = .empty,
+
+    // Fills are resolved after joins. Remember which openings already existed
+    // at this call so a later host does not change an earlier cut.
+    fn include(cut: *Cut, a: Alloc, products: []const *Product) !void {
+        for (products) |p| {
+            if (p.host == null and p.definition == null) continue;
+            try cut.targets.append(a, p);
+            if (p.host) |h| for (h.lights.items) |*light| try light.cuts.append(a, cut);
+        }
+    }
+};
 const Context = struct {
     pose: Frame = .{},
     on: ?val.Level = null,
@@ -125,7 +141,7 @@ pub const Assembly = struct {
     products: List(*Product) = .empty,
     defs: std.StringHashMapUnmanaged(*Definition) = .empty,
     joins: List(Join) = .empty,
-    cuts: List(Cut) = .empty,
+    cuts: List(*Cut) = .empty,
     fn register(m: *Assembly, v: Value) !val.Level {
         if (v != .level or v.level.name.len == 0) return error.ExpectedNamedLevel;
         const l = v.level;
@@ -203,6 +219,7 @@ pub const Assembly = struct {
         const wall = points != null;
         const slab = is(v, "slab");
         const space = is(v, "space");
+        if (space and c.parent != null) return m.diag.fail(v, path, "a space belongs to a storey and cannot be a child of an aggregate", .{});
         const base = try arg(v, if (slab) "top" else "from");
         const level = if (base == .level) try m.register(base) else if (field(v, "to")) |t| if (t == .level) try m.register(t) else null else return error.ExpectedNamedLevel;
         if (level orelse c.on) |l| try m.constrain(v, path, c, l) else if (@abs(c.pose.origin[2]) > eps or f.norm(f.sub(c.pose.z, f.Z)) > eps) return m.diag.fail(v, path, "move a roof-trimmed wall in plan only", .{});
@@ -319,7 +336,10 @@ pub const Assembly = struct {
             };
         } else if (is(v, "cut")) {
             try m.visit(try arg(v, "0"), path, c);
-            try m.cuts.append(m.a, .{ .v = v, .path = path, .start = start, .end = m.products.items.len, .pose = c.world() });
+            const request = try m.a.create(Cut);
+            request.* = .{ .v = v, .path = path, .pose = c.world() };
+            try request.include(m.a, m.products.items[start..]);
+            try m.cuts.append(m.a, request);
         } else if (is(v, "join")) {
             try m.visit(try arg(v, "0"), path, c);
             try m.connect(v, path, start);
@@ -339,7 +359,7 @@ pub const Assembly = struct {
                     if (p.host == null or p.host.?.wall == null) continue;
                     if (single and p.path.len != path.len) continue;
                     if (!single and (p.path.len != path.len + 1 or !eq(p.path[path.len], item.name))) continue;
-                    try p.host.?.lights.appendSlice(m.a, item.value.map);
+                    for (item.value.map) |light| try p.host.?.lights.append(m.a, .{ .field = light });
                     break;
                 } else return m.diag.fail(v, path, "host: no wall with key {s}", .{item.name});
             }
@@ -360,9 +380,12 @@ pub const Assembly = struct {
         p.pose.origin[2] = range.bottom;
         h.height = range.top - range.bottom;
         const start = m.products.items.len;
-        for (h.lights.items) |light| {
+        for (h.lights.items) |entry| {
+            const light = entry.field;
+            const offset = m.products.items.len;
             const path = try child(m.a, p.path, light.name);
             m.openLight(p, light.value, path, start) catch |err| return m.diag.explain(light.value, path, err);
+            for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
         }
     }
     fn openLight(m: *Assembly, p: *Product, v: Value, path: Path, start: usize) !void {
@@ -411,14 +434,13 @@ pub const Assembly = struct {
             };
         }
     }
-    fn cut(m: *Assembly, request: Cut) !void {
+    fn cut(m: *Assembly, request: *Cut) !void {
         const raw = try arg(request.v, "1");
         if (raw != .map) return m.diag.fail(request.v, request.path, "cut: supply a map of keyed rings", .{});
         for (raw.map) |item| {
             const ring = try g.outline(m.a, item.value);
             var hit = false;
-            for (m.products.items[request.start..request.end]) |p| {
-                if (p.host == null and p.definition == null) continue;
+            for (request.targets.items) |p| {
                 var range = Projection{ .a = m.a, .ring = ring };
                 const pose = request.pose.inverse().compose(p.pose);
                 if (p.host) |h| try range.prism(pose, h.ring, .{ 0, 0, h.height }) else for (p.definition.?.body) |s| {

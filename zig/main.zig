@@ -45,9 +45,12 @@ fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, desig
     const Row = struct { GlobalId: Text, class: Text, name: Text, mark: ?Text };
     const rows = try a.alloc(Row, products.len);
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    for (products, rows) |id, *row| {
+    for (try model.ofType("IfcRoot")) |id| {
         const guid = try model.get(.text, id, "GlobalId");
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
+    }
+    for (products, rows) |id, *row| {
+        const guid = try model.get(.text, id, "GlobalId");
         row.* = .{ .mark = keys.get(guid), .GlobalId = guid, .class = try model.typeName(id), .name = model.get(.text, id, "Name") catch "" };
     }
     var marks = keys.keyIterator();

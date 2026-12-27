@@ -12,7 +12,6 @@ const g = @import("geometry.zig");
 const plan = @import("plan.zig");
 const eq = values.eq;
 const Definition = model_api.Definition;
-const child = model_api.child;
 pub const check = model_api.check;
 
 const materials_api = @import("material.zig");
@@ -43,7 +42,7 @@ pub fn guid(ns: Text, slot: Text, path: Path) [22]u8 {
     return ifc.globalId(seed(ns, slot, path));
 }
 const displayName = @import("diagnostic.zig").displayName;
-const Storey = struct { level: values.Level, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
+const Storey = struct { level: values.Level, gid: [22]u8, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
 const Writer = struct {
     tx: Tx,
     a: Alloc,
@@ -61,8 +60,8 @@ const Writer = struct {
     materials: @import("material_ifc.zig").Writer,
     stacks: std.StringHashMapUnmanaged(Id) = .empty,
 
-    const Entity = struct { id: Id, loc: Id };
-    const Type = struct { id: Id, map: Id, members: List(Id) = .empty };
+    const Entity = struct { id: Id, loc: Id, gid: [22]u8 };
+    const Type = struct { gid: [22]u8, id: Id, map: Id, members: List(Id) = .empty };
     fn storey(w: *Writer, key: ?Text) *Storey {
         if (key) |k| for (w.levels) |*s| {
             if (values.eq(s.level.name, k)) return s;
@@ -81,7 +80,9 @@ const Writer = struct {
         return entry.value_ptr.*;
     }
 
-    fn assign(w: *Writer, id: Id, path: Path, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, wall_width: ?f64) !void {
+    // Relationships are keyed by their role and the GlobalId of their owner.
+    // No segment of a user path has a reserved meaning.
+    fn assign(w: *Writer, id: Id, owner: [22]u8, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, wall_width: ?f64) !void {
         const target = if (stack) |s| blk: {
             const set = try w.stackId(s);
             // A wall placement runs along its centreline. Slab placement is
@@ -91,7 +92,7 @@ const Writer = struct {
             else
                 try w.tx.create("IfcMaterialLayerSetUsage", .{ set, .AXIS3, .POSITIVE, 0.0, null });
         } else if (material) |m| try w.materials.materialOf(m) else return;
-        _ = try w.tx.create("IfcRelAssociatesMaterial", .{ guid(w.ns, "material", path), null, null, null, .{id}, target });
+        _ = try w.tx.create("IfcRelAssociatesMaterial", .{ guid(w.ns, "material", &.{&owner}), null, null, null, .{id}, target });
     }
 
     fn styled(w: *Writer, solid: Id, material: ?materials_api.Material) !Id {
@@ -182,18 +183,18 @@ const Writer = struct {
             }
             const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", if (advanced) "AdvancedSweptSolid" else "SweptSolid", items });
             const map = try w.tx.create("IfcRepresentationMap", .{ w.origin, rep });
-            const path: Path = &.{ "definitions", def.key };
             const class = try std.mem.concat(w.a, u8, &.{ def.class, "Type" });
+            const gid = guid(w.ns, class, &.{ "definitions", def.key });
             const id = try w.tx.createNamed(&w.names, class, .{
-                .GlobalId = guid(w.ns, class, path),
+                .GlobalId = gid,
                 .Name = def.code orelse def.class,
                 .RepresentationMaps = .{map},
                 .ElementType = def.role.custom,
                 .PredefinedType = ifc.Value{ .enumeration = def.role.predefined },
                 .AssemblyPlace = if (eq(def.class, "IfcFurniture")) ifc.Value{ .enumeration = "NOTDEFINED" } else ifc.Value.omitted,
             });
-            try w.assign(id, path, def.material, null, null);
-            entry.value_ptr.* = .{ .id = id, .map = map };
+            try w.assign(id, gid, def.material, null, null);
+            entry.value_ptr.* = .{ .gid = gid, .id = id, .map = map };
         }
         const item = try w.tx.create("IfcMappedItem", .{ entry.value_ptr.map, w.transform });
         return w.shape("MappedRepresentation", &.{item}, null);
@@ -259,25 +260,25 @@ const Writer = struct {
             .LongName = if (space) try g.label(p.source, "1") else @as(?Text, null),
             .CompositionType = if (space) ifc.Value{ .enumeration = "ELEMENT" } else ifc.Value.omitted,
         });
-        try w.emitted.put(w.a, p, .{ .id = id, .loc = loc });
+        try w.emitted.put(w.a, p, .{ .id = id, .loc = loc, .gid = gid });
         if (p.definition) |def| try w.types.getPtr(def).?.members.append(w.a, id);
-        if (p.host) |h| try w.assign(id, p.path, h.section.material, h.section.layers, if (h.wall) |wall| wall.width else null);
+        if (p.host) |h| try w.assign(id, gid, h.section.material, h.section.layers, if (h.wall) |wall| wall.width else null);
         if (p.opening) |o| {
-            _ = try w.tx.create("IfcRelVoidsElement", .{ guid(w.ns, "voids", p.path), null, null, null, w.emitted.get(o.host).?.id, id });
+            _ = try w.tx.create("IfcRelVoidsElement", .{ guid(w.ns, "voids", &.{&gid}), null, null, null, w.emitted.get(o.host).?.id, id });
         } else if (p.parent == null) {
             if (space) try store.spaces.append(w.a, id) else try store.contained.append(w.a, id);
         }
-        if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", p.path), null, null, null, w.emitted.get(o).?.id, id });
+        if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", &.{&gid}), null, null, null, w.emitted.get(o).?.id, id });
         for (p.sets) |set| {
-            const path = try child(w.a, p.path, set.name);
+            const path: Path = &.{ &gid, set.name };
             const props = try w.a.alloc(Id, set.value.map.len);
             for (props, set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
             const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set.name, null, props });
             _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
         }
     }
-    fn aggregate(w: *Writer, path: Path, id: Id, children: []const Id) !void {
-        if (children.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "aggregate", path), null, null, null, id, children });
+    fn aggregate(w: *Writer, owner: [22]u8, id: Id, children: []const Id) !void {
+        if (children.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "aggregate", &.{&owner}), null, null, null, id, children });
     }
     fn end(index: ?usize) ifc.Value {
         return .{ .enumeration = if (index) |i| if (i == 0) "ATSTART" else "ATEND" else "ATPATH" };
@@ -288,18 +289,20 @@ const Writer = struct {
             if (p.children.items.len == 0) continue;
             const children = try w.a.alloc(Id, p.children.items.len);
             for (children, p.children.items) |*id, q| id.* = w.emitted.get(q).?.id;
-            try w.aggregate(try child(w.a, p.path, "children"), w.emitted.get(p).?.id, children);
+            const parent = w.emitted.get(p).?;
+            try w.aggregate(parent.gid, parent.id, children);
         }
         for (m.joins.items) |j| {
-            const path = try child(w.a, j.a.path, try displayName(w.a, j.b.path));
-            _ = try w.tx.create("IfcRelConnectsPathElements", .{ guid(w.ns, "join", path), null, null, null, null, w.emitted.get(j.a).?.id, w.emitted.get(j.b).?.id, .{}, .{}, end(j.second), end(j.first) });
+            const a = w.emitted.get(j.a).?;
+            const b = w.emitted.get(j.b).?;
+            _ = try w.tx.create("IfcRelConnectsPathElements", .{ guid(w.ns, "join", &.{ &a.gid, &b.gid }), null, null, null, null, a.id, b.id, .{}, .{}, end(j.second), end(j.first) });
         }
-        for (w.types.keys(), w.types.values()) |def, t| {
-            _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{def.key}), null, null, null, t.members.items, t.id });
+        for (w.types.values()) |t| {
+            _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{&t.gid}), null, null, null, t.members.items, t.id });
         }
         for (w.levels) |s| {
-            if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{s.level.name}), null, null, null, s.contained.items, s.id });
-            try w.aggregate(&.{ "spaces", s.level.name }, s.id, s.spaces.items);
+            if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
+            if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
         }
     }
 };
@@ -321,19 +324,22 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     const zero = try tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
     var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
     const site_loc = try w.place(0, .{});
-    const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = guid(identity, "site", &.{}), .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
+    const site_gid = guid(identity, "site", &.{});
+    const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = site_gid, .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
     const building_loc = try w.place(site_loc, .{});
-    const building = try tx.createNamed(&w.names, "IfcBuilding", .{ .GlobalId = guid(identity, "building", &.{}), .Name = project, .ObjectPlacement = building_loc, .CompositionType = .ELEMENT });
-    try w.aggregate(&.{"project"}, ids.project, &.{site});
-    try w.aggregate(&.{"site"}, site, &.{building});
-    w.levels[0] = .{ .id = building, .base = building_loc, .level = .{ .name = "", .elevation = 0 } };
+    const building_gid = guid(identity, "building", &.{});
+    const building = try tx.createNamed(&w.names, "IfcBuilding", .{ .GlobalId = building_gid, .Name = project, .ObjectPlacement = building_loc, .CompositionType = .ELEMENT });
+    try w.aggregate(ifc.globalId(bytes), ids.project, &.{site});
+    try w.aggregate(site_gid, site, &.{building});
+    w.levels[0] = .{ .gid = building_gid, .id = building, .base = building_loc, .level = .{ .name = "", .elevation = 0 } };
     const levels = try a.alloc(Id, m.levels.items.len);
     for (m.levels.items, levels, w.levels[1..]) |l, *id, *s| {
         const loc = try w.place(building_loc, .{ .origin = .{ 0, 0, l.elevation } });
-        id.* = try tx.create("IfcBuildingStorey", .{ guid(identity, "level", &.{ "levels", l.name }), null, l.name, null, null, loc, null, null, .ELEMENT, l.elevation });
-        s.* = .{ .id = id.*, .base = loc, .level = l };
+        const gid = guid(identity, "level", &.{ "levels", l.name });
+        id.* = try tx.create("IfcBuildingStorey", .{ gid, null, l.name, null, null, loc, null, null, .ELEMENT, l.elevation });
+        s.* = .{ .gid = gid, .id = id.*, .base = loc, .level = l };
     }
-    try w.aggregate(&.{"building"}, building, levels);
+    try w.aggregate(building_gid, building, levels);
     try w.writeModel(m);
     try tx.publish();
     return model;
