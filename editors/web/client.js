@@ -26,6 +26,8 @@ import {
 } from "@codemirror/autocomplete";
 import { change, errorBlock, numberBefore, setError } from "./errors.js";
 import { numbers } from "./numbers.js";
+import { mount } from "../vscode/src/Model";
+import { decode } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, props = {}, ...children) => {
@@ -455,27 +457,22 @@ $("#export").onclick = async () => {
   }
 };
 // ---- View ----
-const frame = $("#view iframe");
-const post = (type, values = {}) =>
-  frame.contentWindow.postMessage({ type, revision, ...values }, location.origin);
-function draw(p, data) {
-  p.products = JSON.parse(
-    new TextDecoder().decode(new Uint8Array(data, 4, new DataView(data).getUint32(0, true))),
-  ).products;
-  post("scene", { data });
+const show = mount($("#model"), {
+  model: "",
+  stale: false,
+  selected: [],
+  pick() {},
+});
+function draw(p, bytes) {
+  const scene = decode(bytes);
+  p.products = scene.products;
+  show({ scene, model: keyOf(p), stale: false });
   showError();
 }
 function drawFailure(p) {
-  post("error", { message: p.failure.message });
+  // Without a model that worked, the last project's must not stay in view.
+  show(p.good ? { stale: true } : { scene: undefined });
 }
-addEventListener("message", ({ origin, source, data: m }) => {
-  if (origin !== location.origin || source !== frame.contentWindow) return;
-  if (m.type === "ready") start().catch((e) => note(e.message));
-  if (m.type === "source") {
-    const at = current.products.find((p) => p.guid === m.guid)?.source;
-    if (at) goTo(at.path, at.line, at.column);
-  }
-});
 
 // ---- Open ----
 // One list for projects and for the files of a project. `look` runs on the row
@@ -613,4 +610,4 @@ async function start() {
   if (file in p.sources) p.active = file;
   edit(p);
 }
-frame.src = "/view.html";
+start().catch((e) => note(e.message));

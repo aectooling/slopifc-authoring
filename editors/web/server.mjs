@@ -150,23 +150,23 @@ for (const route of ["/preview", "/ask", "/export"])
     }
   };
 
-const app = buildSync({
-  entryPoints: [join(here, "client.js")],
+const mime = { html: "text/html", css: "text/css", js: "text/javascript", ico: "image/x-icon" };
+const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
+const page = (name, data) => pages.set("/" + name, [mime[name.split(".").at(-1)], data]);
+for (const { path, contents } of buildSync({
+  entryPoints: { app: join(here, "client.js") },
+  outdir: here,
   bundle: true,
   write: false,
   minify: true,
+  jsx: "automatic",
+  define: { "process.env.NODE_ENV": '"production"' },
   legalComments: "inline",
-}).outputFiles[0].contents;
-const mime = { html: "text/html", css: "text/css", js: "text/javascript" };
-const pages = new Map([
-  ["/app.js", [mime.js, app]],
-  ["/favicon.ico", ["image/x-icon", ""]],
-]);
-for (const name of ["index.html", "style.css", "view.html", "bridge.js", "viewer.css", "viewer.js"])
-  pages.set(name === "index.html" ? "/" : "/" + name, [
-    mime[name.split(".")[1]],
-    readFileSync(join(name.startsWith("viewer.") ? join(here, "../vscode/dist") : here, name)),
-  ]);
+}).outputFiles)
+  page(basename(path), contents);
+page("style.css", readFileSync(join(here, "style.css")));
+page("", readFileSync(join(here, "index.html")));
+pages.get("/")[0] = mime.html;
 
 let running = 0,
   address,
