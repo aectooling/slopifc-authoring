@@ -1,0 +1,8 @@
+{
+  "pavilion": [
+    ["storeys = 2", "storeys = 1"],
+    ["bays = 3", "bays = 5"],
+    ["bay = 7.2m", "bay = 6.6m"],
+    ["pitch = 5.71deg", "pitch = 12deg"]
+  ]
+}
