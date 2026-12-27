@@ -1,0 +1,127 @@
+{
+  "name": "slopifc",
+  "displayName": "slopifc",
+  "description": "Author .slopifc projects with native Zig diagnostics and a live local IFC preview.",
+  "version": "0.6.0",
+  "publisher": "aectooling",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aectooling/slopifc-authoring.git",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Formatters"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "slopifc",
+        "aliases": [
+          "slopifc",
+          "SlopIFC"
+        ],
+        "extensions": [
+          ".slopifc"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "slopifc",
+        "scopeName": "source.slopifc",
+        "path": "./syntaxes/slopifc.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "slopifc",
+      "properties": {
+        "slopifc.serverPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the native slopifc-lsp executable on the extension host. Leave empty to use the bundled server."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "slopifc.restartServer",
+        "title": "slopifc: Restart Language Server"
+      },
+      {
+        "command": "slopifc.preview",
+        "title": "slopifc: Open Live IFC Preview",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "slopifc.selectEntry",
+        "title": "slopifc: Select Project Entry"
+      },
+      {
+        "command": "slopifc.exportIfc",
+        "title": "slopifc: Export IFC to New Folder"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "slopifc.preview",
+          "when": "resourceLangId == slopifc",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc && node scripts/build.mjs",
+    "test": "npm run build && node --test",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.178.1",
+    "@types/vscode": "1.96",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.178.0",
+    "typescript": "^5.9.3",
+    "vscode-languageclient": "12.0.0",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.2.0"
+  },
+  "files": [
+    "dist/extension.js",
+    "dist/ThirdPartyNotices.txt",
+    "dist/slopifc-lsp.exe",
+    "language-configuration.json",
+    "syntaxes/slopifc.tmLanguage.json",
+    "LICENSE",
+    "README.md",
+    "dist/viewer.js",
+    "dist/viewer.css",
+    "dist/slopifc-authoring.exe",
+    "dist/slopifc_native.dll"
+  ]
+}
