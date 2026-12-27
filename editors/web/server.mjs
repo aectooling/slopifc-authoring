@@ -11,10 +11,11 @@ import { list, locate, open, Refused, save, saveCopy } from "./projects.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync.native(resolve(here, "../.."));
 const suffix = process.platform === "win32" ? ".exe" : "";
-const tools = [join(root, "zig-out/bin"), join(here, "../vscode/dist")].find((d) =>
-  existsSync(join(d, "slopifc-lsp" + suffix)),
+const tools = [join(root, "zig-out/bin"), join(here, "../vscode/dist")].find(
+  (d) => existsSync(join(d, "slopifc-lsp" + suffix)),
 );
-const chosen = process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
+const chosen =
+  process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
 function stopWith(message) {
   console.error(message);
   process.exit(1);
@@ -36,7 +37,8 @@ assemble(
   b: post |> place((2m, 0m, 0m)))
 `;
 const place = (name) => {
-  if (!Object.hasOwn(places, name) || !places[name]) throw new Refused("Unknown project");
+  if (!Object.hasOwn(places, name) || !places[name])
+    throw new Refused("Unknown project");
   return places[name];
 };
 // A new model has no file yet. The compiler reads it from memory.
@@ -48,54 +50,108 @@ const entryOf = (project) =>
 
 function native(command, args, stdin, signal) {
   return new Promise((ok, fail) => {
-    const options = { windowsHide: true, signal, cwd: root, timeout: 12000, encoding: "buffer", maxBuffer: 128 << 20 };
-    const proc = execFile(join(tools, command + suffix), args, options, (err, out, stderr) => {
-      if (err) fail(new Refused(stderr?.toString().trim() || "The compiler did not answer.", 422));
-      else ok(out);
-    });
+    const options = {
+      windowsHide: true,
+      signal,
+      cwd: root,
+      timeout: 12000,
+      encoding: "buffer",
+      maxBuffer: 128 << 20,
+    };
+    const proc = execFile(
+      join(tools, command + suffix),
+      args,
+      options,
+      (err, out, stderr) => {
+        if (err)
+          fail(
+            new Refused(
+              stderr?.toString().trim() || "The compiler did not answer.",
+              422,
+            ),
+          );
+        else ok(out);
+      },
+    );
     proc.stdin.on("error", () => {});
     proc.stdin.end(stdin);
   });
 }
 // One short-lived language server per question keeps browser tabs independent.
 async function ask(base, entry, overlays, { method, file, position }, signal) {
-  if (!["completion", "hover", "signatureHelp"].includes(method)) throw new Refused("Unknown request");
+  if (!["completion", "hover", "signatureHelp"].includes(method))
+    throw new Refused("Unknown request");
   const uri = (path) => pathToFileURL(path).href;
   const path = await locate(base, file),
     active = overlays.find((o) => o.path === path);
-  if (!active || ![position?.line, position?.character].every((n) => Number.isInteger(n) && n >= 0 && n <= 1 << 20))
+  if (
+    !active ||
+    ![position?.line, position?.character].every(
+      (n) => Number.isInteger(n) && n >= 0 && n <= 1 << 20,
+    )
+  )
     throw new Refused("Invalid cursor");
   let input = "";
   const send = (method, params, id) => {
     const body = JSON.stringify({ jsonrpc: "2.0", method, params, id });
     input += `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
   };
-  send("initialize", { processId: process.pid, rootUri: uri(base), capabilities: {} }, 1);
+  send(
+    "initialize",
+    { processId: process.pid, rootUri: uri(base), capabilities: {} },
+    1,
+  );
   send("initialized", {});
   for (const { path, source } of overlays)
-    if (path === entry || path === active.path || source !== (await readFile(path, "utf8").catch(() => null)))
-      send("textDocument/didOpen", { textDocument: { uri: uri(path), languageId: "slopifc", version: 1, text: source } });
-  send("textDocument/" + method, { textDocument: { uri: uri(active.path) }, position }, 2);
+    if (
+      path === entry ||
+      path === active.path ||
+      source !== (await readFile(path, "utf8").catch(() => null))
+    )
+      send("textDocument/didOpen", {
+        textDocument: {
+          uri: uri(path),
+          languageId: "slopifc",
+          version: 1,
+          text: source,
+        },
+      });
+  send(
+    "textDocument/" + method,
+    { textDocument: { uri: uri(active.path) }, position },
+    2,
+  );
   send("shutdown", null, 3);
   send("exit", null);
   const bytes = await native("slopifc-lsp", [], input, signal);
   for (let at = 0; at < bytes.length; ) {
     const end = bytes.indexOf("\r\n\r\n", at);
     if (end < 0) break;
-    at = end + 4 + Number(bytes.toString("ascii", at, end).match(/Content-Length:\s*(\d+)/i)?.[1]);
+    at =
+      end +
+      4 +
+      Number(
+        bytes.toString("ascii", at, end).match(/Content-Length:\s*(\d+)/i)?.[1],
+      );
     const reply = JSON.parse(bytes.toString("utf8", end + 4, at));
     if (reply.id === 2) return reply.result ?? null;
   }
   throw new Refused("No language server reply.", 422);
 }
 async function build(base, entry, overlays, signal) {
-  const scene = await native("slopifc-authoring", ["preview", entry], JSON.stringify(overlays), signal);
+  const scene = await native(
+    "slopifc-authoring",
+    ["preview", entry],
+    JSON.stringify(overlays),
+    signal,
+  );
   const end = 4 + scene.readUInt32LE(0);
   const head = JSON.parse(scene.subarray(4, end));
   const known = new Set(overlays.map((o) => o.path));
   for (const p of head.products)
     if (p.source)
-      if (known.has(p.source.path)) p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
+      if (known.has(p.source.path))
+        p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
       else p.source = null;
   const json = Buffer.from(JSON.stringify(head));
   const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
@@ -107,7 +163,12 @@ async function ifc(entry, overlays, signal) {
   const folder = await mkdtemp(join(tmpdir(), "slopifc-export-"));
   try {
     const target = join(folder, "ifc");
-    await native("slopifc-authoring", ["build-buffers", entry, "-o", target], JSON.stringify(overlays), signal);
+    await native(
+      "slopifc-authoring",
+      ["build-buffers", entry, "-o", target],
+      JSON.stringify(overlays),
+      signal,
+    );
     return await readFile(join(target, "model.ifc"));
   } finally {
     await rm(folder, { recursive: true, force: true });
@@ -123,12 +184,27 @@ const actions = {
   }),
   "/open": async ({ project }) =>
     isNew(project)
-      ? { title: "Untitled", entry: "untitled.slopifc", files: { "untitled.slopifc": starter } }
+      ? {
+          title: "Untitled",
+          entry: "untitled.slopifc",
+          files: { "untitled.slopifc": starter },
+        }
       : open(place(project.from), project.entry),
   "/save": async ({ project, files, name }) => {
-    if (!places.folder) throw new Refused("Start the playground with your folder to save in it.", 409);
-    if (project.from === "folder") await save(places.folder, project.entry, files);
-    else return saveCopy(places.folder, name, basename(await entryOf(project)), files);
+    if (!places.folder)
+      throw new Refused(
+        "Start the playground with your folder to save in it.",
+        409,
+      );
+    if (project.from === "folder")
+      await save(places.folder, project.entry, files);
+    else
+      return saveCopy(
+        places.folder,
+        name,
+        basename(await entryOf(project)),
+        files,
+      );
     return {};
   },
 };
@@ -138,21 +214,35 @@ for (const route of ["/preview", "/ask", "/export"])
       base = dirname(entry);
     const overlays = [];
     for (const [file, source] of Object.entries(sources)) {
-      if (typeof source !== "string" || source.length > 1 << 20) throw new Refused("Invalid document");
+      if (typeof source !== "string" || source.length > 1 << 20)
+        throw new Refused("Invalid document");
       overlays.push({ path: await locate(base, file), source });
     }
     try {
-      if (route === "/ask") return await ask(base, entry, overlays, question, signal);
-      return await (route === "/preview" ? build(base, entry, overlays, signal) : ifc(entry, overlays, signal));
+      if (route === "/ask")
+        return await ask(base, entry, overlays, question, signal);
+      return await (route === "/preview"
+        ? build(base, entry, overlays, signal)
+        : ifc(entry, overlays, signal));
     } catch (e) {
-      e.message = e.message.replaceAll(base + "\\", "").replaceAll(base + "/", "").slice(0, 1500);
+      e.message = e.message
+        .replaceAll(base + "\\", "")
+        .replaceAll(base + "/", "")
+        .slice(0, 1500);
       throw e;
     }
   };
 
-const mime = { html: "text/html", css: "text/css", js: "text/javascript", ico: "image/x-icon" };
+const mime = {
+  html: "text/html",
+  css: "text/css",
+  js: "text/javascript",
+  ico: "image/x-icon",
+  woff2: "font/woff2",
+};
 const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
-const page = (name, data) => pages.set("/" + name, [mime[name.split(".").at(-1)], data]);
+const page = (name, data) =>
+  pages.set("/" + name, [mime[name.split(".").at(-1)], data]);
 for (const { path, contents } of buildSync({
   entryPoints: { app: join(here, "client.js") },
   outdir: here,
@@ -164,6 +254,11 @@ for (const { path, contents } of buildSync({
   legalComments: "inline",
 }).outputFiles)
   page(basename(path), contents);
+for (const font of [
+  "host-grotesk-latin-wght-normal.woff2",
+  "fragment-mono-latin-400-normal.woff2",
+])
+  page(font, readFileSync(join(here, "fonts", font)));
 page("style.css", readFileSync(join(here, "style.css")));
 page("", readFileSync(join(here, "index.html")));
 pages.get("/")[0] = mime.html;
@@ -183,12 +278,19 @@ const server = createServer(async (req, res) => {
     });
     res.end(data);
   };
-  const reply = (code, value) => send(code, "application/json", JSON.stringify(value));
-  if (req.headers.host !== address) return reply(403, { message: "Local requests only" });
+  const reply = (code, value) =>
+    send(code, "application/json", JSON.stringify(value));
+  if (req.headers.host !== address)
+    return reply(403, { message: "Local requests only" });
   const path = req.url.split("?")[0];
-  if (req.method === "GET" && pages.has(path)) return send(200, ...pages.get(path));
-  if (req.method !== "POST" || !Object.hasOwn(actions, req.url)) return reply(404, { message: "Not found" });
-  if (req.headers.origin !== origin || req.headers["content-type"] !== "application/json")
+  if (req.method === "GET" && pages.has(path))
+    return send(200, ...pages.get(path));
+  if (req.method !== "POST" || !Object.hasOwn(actions, req.url))
+    return reply(404, { message: "Not found" });
+  if (
+    req.headers.origin !== origin ||
+    req.headers["content-type"] !== "application/json"
+  )
     return reply(403, { message: "Use this local editor" });
   if (running >= 6) return reply(429, { message: "Too many active requests" });
   running++;
@@ -203,13 +305,21 @@ const server = createServer(async (req, res) => {
       chunks.push(b);
     }
     const body = JSON.parse(Buffer.concat(chunks));
-    const result = await actions[req.url]({ project: {}, sources: {}, files: {}, ...body }, abort.signal);
+    const result = await actions[req.url](
+      { project: {}, sources: {}, files: {}, ...body },
+      abort.signal,
+    );
     if (Buffer.isBuffer(result)) send(200, "application/octet-stream", result);
     else reply(200, result);
   } catch (e) {
     const known = e instanceof Refused;
-    if (!known && !["ENOENT", "EACCES", "EPERM", "ENOSPC"].includes(e.code)) console.error(e);
-    const message = known ? e.message : e.code === "ENOENT" ? "That file is no longer there" : "Could not do that: " + (e.code ?? "invalid request");
+    if (!known && !["ENOENT", "EACCES", "EPERM", "ENOSPC"].includes(e.code))
+      console.error(e);
+    const message = known
+      ? e.message
+      : e.code === "ENOENT"
+        ? "That file is no longer there"
+        : "Could not do that: " + (e.code ?? "invalid request");
     reply(known ? e.status : 400, { message, ...e.details });
   } finally {
     running--;
@@ -218,7 +328,11 @@ const server = createServer(async (req, res) => {
 server.listen(Number(process.env.SLOPIFC_PORT || 42741), "127.0.0.1", () => {
   address = "127.0.0.1:" + server.address().port;
   origin = "http://" + address;
-  console.log("slopifc playground " + origin + (places.folder ? "  " + places.folder : ""));
+  console.log(
+    "slopifc playground " +
+      origin +
+      (places.folder ? "  " + places.folder : ""),
+  );
   process.send?.(origin);
 });
 function stop() {

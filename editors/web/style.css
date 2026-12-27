@@ -1,3 +1,13 @@
+/* Both fonts are under the SIL Open Font License, see fonts/. */
+@font-face {
+  font-family: "Host Grotesk";
+  src: url("/host-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 800;
+}
+@font-face {
+  font-family: "Fragment Mono";
+  src: url("/fragment-mono-latin-400-normal.woff2") format("woff2");
+}
 :root {
   --ink: #111;
   --mid: #6b6b6b;
@@ -282,4 +292,15 @@ button:focus-visible {
 .err button:focus-visible,
 #note button:focus-visible {
   outline-color: #fff;
+}
+
+@media (max-width: 800px) {
+  body {
+    grid-template: 50% 50% / 100%;
+  }
+  #left {
+    order: 2;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
 }

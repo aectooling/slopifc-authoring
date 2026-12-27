@@ -63,7 +63,8 @@ let folder, // the user's folder, if one is open
   editor;
 const idOf = ({ from, entry }) => ({ from, entry });
 const keyOf = ({ from, entry }) => from + "/" + entry;
-const isDirty = (p) => Object.keys(p.sources).some((f) => p.sources[f] !== p.was[f]);
+const isDirty = (p) =>
+  Object.keys(p.sources).some((f) => p.sources[f] !== p.was[f]);
 
 // Unsaved text is kept in the browser until it is saved or undone.
 const draftKey = (p) =>
@@ -159,16 +160,21 @@ async function complete(context) {
 const hover = hoverTooltip(
   async (view, pos) => {
     const word = view.state.wordAt(pos);
-    if (!word || /^\d/.test(view.state.sliceDoc(word.from, word.to))) return null;
+    if (!word || /^\d/.test(view.state.sliceDoc(word.from, word.to)))
+      return null;
     const answer = await ask("hover", view.state, pos);
     const value = answer?.contents?.value ?? answer?.contents;
     if (typeof value !== "string") return null;
-    const textContent = value.replaceAll(/^`{3}\w*\n?/gm, "").replaceAll("`", "");
+    const textContent = value
+      .replaceAll(/^`{3}\w*\n?/gm, "")
+      .replaceAll("`", "");
     return {
       pos: word.from,
       end: word.to,
       above: true,
-      create: () => ({ dom: element("div", { className: "doc", textContent }) }),
+      create: () => ({
+        dom: element("div", { className: "doc", textContent }),
+      }),
     };
   },
   { hoverTime: 450 },
@@ -225,7 +231,9 @@ function openFile(file, line, column = 1) {
   if (line) {
     const l = editor.state.doc.line(Math.min(line, editor.state.doc.lines));
     // The compiler counts characters, the editor UTF-16 units.
-    const before = Array.from(l.text).slice(0, column - 1).join("");
+    const before = Array.from(l.text)
+      .slice(0, column - 1)
+      .join("");
     const anchor = l.from + before.length;
     editor.dispatch({
       selection: { anchor },
@@ -241,7 +249,8 @@ function openFile(file, line, column = 1) {
   window.history.replaceState(null, "", "#" + encodeURI(at));
 }
 const leaveFile = () => {
-  if (current?.states[current.active]) current.states[current.active] = editor.state;
+  if (current?.states[current.active])
+    current.states[current.active] = editor.state;
 };
 function goTo(file, line, column) {
   leaveFile();
@@ -275,7 +284,10 @@ async function build() {
       p.failure = null;
       if (p === shown) draw(p, bytes);
     } catch (e) {
-      p.failure = { ...located(e.message), since: p.failure?.since ?? Date.now() };
+      p.failure = {
+        ...located(e.message),
+        since: p.failure?.since ?? Date.now(),
+      };
       if (p === shown) showError();
     }
   }
@@ -285,7 +297,12 @@ function located(text) {
   const m = text.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
   if (!m) return { message: text };
   const [, file, line, column, message] = m;
-  return { message, file: file.replaceAll("\\", "/"), line: +line, column: +column };
+  return {
+    message,
+    file: file.replaceAll("\\", "/"),
+    line: +line,
+    column: +column,
+  };
 }
 let errorTimer;
 // Wait for a pause, so that a half-typed number is not an error.
@@ -306,21 +323,33 @@ function errorHere({ failure, active, sources, good, edited }) {
   const { doc } = editor.state;
   const start = (n) => doc.line(Math.min(n, doc.lines)).from;
   // The compiler reports 1:1 when it does not know the place.
-  const known = file in sources && (line > 1 || column > 1);
-  const from = edited?.file ?? (known ? file : active);
-  const above = from !== active;
-  const at = above ? 0 : Math.min(edited?.at ?? (known ? start(line) : 0), doc.length);
-  let target;
-  if (known && (above || file !== active || start(line) !== doc.lineAt(at).from))
-    target = [file, line, column];
-  else if (above) target = [from, sources[from].slice(0, edited?.at ?? 0).split("\n").length];
+  const found = file in sources &&
+    (line > 1 || column > 1) && [file, line, column];
+  const edit = edited && [
+    edited.file,
+    sources[edited.file].slice(0, edited.at).split("\n").length,
+  ];
+  let at = 0,
+    above = false,
+    target;
+  if (edited?.file === active) {
+    at = Math.min(edited.at, doc.length);
+    if (found && (file !== active || line !== edit[1])) target = found;
+  } else if (found && file === active) {
+    at = start(line);
+    target = edit;
+  } else {
+    above = true;
+    target = found || edit;
+  }
   return {
     at,
     above,
     message,
     place: target && `${short(target[0])}, line ${target[1]}`,
     go: () => goTo(...target),
-    shown: good && numberBefore(good[from], sources[from]),
+    shown:
+      good && edited && numberBefore(good[edited.file], sources[edited.file]),
     back: good && goBack,
   };
 }
@@ -331,7 +360,9 @@ function goBack() {
     const changes = change(sources[file], good[file]);
     if (file === active) editor.dispatch({ changes });
     else {
-      states[file] = (states[file] ?? stateOf(sources[file])).update({ changes }).state;
+      states[file] = (states[file] ?? stateOf(sources[file])).update({
+        changes,
+      }).state;
       sources[file] = good[file];
     }
   }
@@ -346,7 +377,8 @@ function note(...content) {
   at.replaceChildren(...content);
   at.hidden = !content.length;
 }
-const link = (textContent, onclick) => element("button", { textContent, onclick });
+const link = (textContent, onclick) =>
+  element("button", { textContent, onclick });
 function heading() {
   const p = current;
   const several = Object.keys(p.sources).length > 1;
@@ -354,15 +386,26 @@ function heading() {
   $("#file").textContent = short(p.active);
   $("#file").hidden = $("#slash").hidden = !several;
   $("#save").textContent =
-    p.from === "new" ? "Save" : !isDirty(p) ? "" : p.from === "folder" ? "Save" : "Save copy";
+    p.from === "new"
+      ? "Save"
+      : !isDirty(p)
+        ? ""
+        : p.from === "folder"
+          ? "Save"
+          : "Save copy";
 }
 async function save() {
   const p = current;
   note();
-  if (p.from !== "folder") return folder ? askName(p) : note(
-    "Start the playground with your folder to save in it.",
-    element("div", { textContent: "npm start --prefix editors/web -- C:/work/models" }),
-  );
+  if (p.from !== "folder")
+    return folder
+      ? askName(p)
+      : note(
+          "Start the playground with your folder to save in it.",
+          element("div", {
+            textContent: "npm start --prefix editors/web -- C:/work/models",
+          }),
+        );
   const files = {};
   for (const [file, text] of Object.entries(p.sources))
     if (text !== p.was[file]) files[file] = { text, was: p.was[file] };
@@ -386,21 +429,44 @@ async function save() {
       goTo(e.file);
       editor.dispatch({ changes: change(p.sources[e.file], e.disk) });
     });
-    note(e.message, element("div", {}, mine, ...(e.disk === null ? [] : [" ", theirs])));
+    note(
+      e.message,
+      element("div", {}, mine, ...(e.disk === null ? [] : [" ", theirs])),
+    );
   }
 }
 function askName(p) {
   const files = Object.keys(p.sources);
   const parts = p.entry.replace(/\.slopifc$/, "").split("/");
-  const name = p.from === "new" ? "untitled" : files.length > 1 ? (parts.at(-2) ?? parts[0]) : parts.at(-1);
-  const input = element("input", { value: name, spellcheck: false, ariaLabel: "Name" });
+  const name =
+    p.from === "new"
+      ? "untitled"
+      : files.length > 1
+        ? (parts.at(-2) ?? parts[0])
+        : parts.at(-1);
+  const input = element("input", {
+    value: name,
+    spellcheck: false,
+    ariaLabel: "Name",
+  });
   const problem = element("div");
-  const form = element("form", {}, "Save in " + folder + " as ", input, link("Save"), problem);
+  const form = element(
+    "form",
+    {},
+    "Save in " + folder + " as ",
+    input,
+    link("Save"),
+    problem,
+  );
   form.onsubmit = async (e) => {
     e.preventDefault();
     const sources = { ...p.sources };
     try {
-      const copy = await request("save", { project: idOf(p), name: input.value.trim(), files: sources });
+      const copy = await request("save", {
+        project: idOf(p),
+        name: input.value.trim(),
+        files: sources,
+      });
       adopt(p, copy, sources);
       note();
     } catch (e) {
@@ -452,7 +518,10 @@ $("#save").onclick = save;
 $("#export").onclick = async () => {
   const p = shown;
   try {
-    const bytes = await request("export", { project: idOf(p), sources: p.sources });
+    const bytes = await request("export", {
+      project: idOf(p),
+      sources: p.sources,
+    });
     const href = URL.createObjectURL(new Blob([bytes]));
     element("a", { href, download: short(p.entry) + ".ifc" }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
@@ -476,7 +545,8 @@ const show = mount($("#model"), {
   },
 });
 // Places from the compiler hold only for the text it has seen.
-const isBuilt = (p, file) => p === shown && file in p.sources && p.good?.[file] === p.sources[file];
+const isBuilt = (p, file) =>
+  p === shown && file in p.sources && p.good?.[file] === p.sources[file];
 // Show what the line at the cursor makes. While an edit is being built, what is
 // highlighted stays.
 function highlight(first) {
@@ -486,12 +556,15 @@ function highlight(first) {
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
   const here = p.products.filter(
-    ({ exact, source }) => exact && source?.path === p.active && source.line === line.number,
+    ({ exact, source }) =>
+      exact && source?.path === p.active && source.line === line.number,
   );
   // With several on one line, take the last that starts before the cursor.
   const starts = here.map((x) => x.source.column).sort((a, b) => a - b);
   const start = starts.findLast((c) => c <= column) ?? starts[0];
-  const guids = here.filter((x) => x.source.column === start).map((x) => x.guid);
+  const guids = here
+    .filter((x) => x.source.column === start)
+    .map((x) => x.guid);
   show({ selected: guids.sort((a, b) => (b === first) - (a === first)) });
 }
 
@@ -504,9 +577,15 @@ function askSignature() {
   signatureTimer = setTimeout(async () => {
     const { state } = editor;
     const help = await ask("signatureHelp", state, state.selection.main.head);
-    if (!editor.state.doc.eq(state.doc) || !editor.state.selection.eq(state.selection)) return;
+    if (
+      !editor.state.doc.eq(state.doc) ||
+      !editor.state.selection.eq(state.selection)
+    )
+      return;
     const found = help?.signatures?.[help.activeSignature ?? 0];
-    signature = found ? withActive(found, help.activeParameter ?? found.activeParameter) : [];
+    signature = found
+      ? withActive(found, help.activeParameter ?? found.activeParameter)
+      : [];
     foot();
   }, 120);
 }
@@ -516,7 +595,12 @@ function withActive({ label, parameters = [] }, active) {
     const at = label.indexOf(name, from);
     if (at < 0) break;
     from = at + name.length;
-    if (i === active) return [label.slice(0, at), element("b", { textContent: name }), label.slice(from)];
+    if (i === active)
+      return [
+        label.slice(0, at),
+        element("b", { textContent: name }),
+        label.slice(from),
+      ];
   }
   return [label];
 }
@@ -560,7 +644,11 @@ function openMenu({ title, groups, at, look, pick, close }) {
     ...groups.flatMap(({ label, items }) => [
       ...(label ? [element("h2", { textContent: label })] : []),
       ...items.map((item) => {
-        const row = element("button", { role: "option", tabIndex: -1 }, element("span", { textContent: item.title }));
+        const row = element(
+          "button",
+          { role: "option", tabIndex: -1 },
+          element("span", { textContent: item.title }),
+        );
         if (item.path) row.append(element("small", { textContent: item.path }));
         const index = rows.push({ ...item, row }) - 1;
         row.onclick = () => pick(item);
@@ -586,7 +674,12 @@ function openMenu({ title, groups, at, look, pick, close }) {
   foot();
   document.body.classList.add("choosing");
   list.focus();
-  go(Math.max(0, rows.findIndex((r) => r.key === at)));
+  go(
+    Math.max(
+      0,
+      rows.findIndex((r) => r.key === at),
+    ),
+  );
 }
 function closeMenu() {
   menu = null;
@@ -596,8 +689,16 @@ function closeMenu() {
 }
 addEventListener("keydown", (e) => {
   if (!menu) return;
-  const move = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[e.key];
-  if (move) menu.go(Math.min(Math.max(0, menu.index + move), $("#list").querySelectorAll("button").length - 1));
+  const move = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[
+    e.key
+  ];
+  if (move)
+    menu.go(
+      Math.min(
+        Math.max(0, menu.index + move),
+        $("#list").querySelectorAll("button").length - 1,
+      ),
+    );
   else if (e.key === "Enter") menu.open();
   else if (e.key === "Escape") menu.close();
   else return;
@@ -621,11 +722,17 @@ async function openProjects() {
   const examples = found.examples.sort((a, b) => b.files - a.files);
   const blank = { from: "new", entry: "untitled.slopifc" };
   const groups = [
-    { items: [{ ...items("new", [{ ...blank, title: "New", about: "" }])[0] }] },
-    ...(folder ? [{ label: folder, items: items("folder", found.projects) }] : []),
+    {
+      items: [{ ...items("new", [{ ...blank, title: "New", about: "" }])[0] }],
+    },
+    ...(folder
+      ? [{ label: folder, items: items("folder", found.projects) }]
+      : []),
     { label: "Examples", items: items("examples", examples) },
   ];
-  groups[0].items[0].path = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
+  groups[0].items[0].path = localStorage.getItem(draftKey(blank))
+    ? "unsaved"
+    : "";
   let latest;
   openMenu({
     title: "Open",
@@ -664,7 +771,15 @@ function openFiles() {
   };
   openMenu({
     title: current.title,
-    groups: [{ items: Object.keys(current.sources).map((key) => ({ key, title: short(key), path: key.includes("/") ? key.replace(/\/[^/]*$/, "") : "" })) }],
+    groups: [
+      {
+        items: Object.keys(current.sources).map((key) => ({
+          key,
+          title: short(key),
+          path: key.includes("/") ? key.replace(/\/[^/]*$/, "") : "",
+        })),
+      },
+    ],
     at: current.active,
     pick({ key }) {
       closeMenu();
@@ -680,7 +795,7 @@ $("#close").onclick = () => menu.close();
 async function start() {
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
   const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
-  if (from === "folder") ({ folder } = await request("list"));
+  ({ folder } = await request("list"));
   const p = from && (await load({ from, entry }).catch(() => null));
   if (!p) return openProjects();
   if (file in p.sources) p.active = file;

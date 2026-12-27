@@ -45,7 +45,10 @@ const held = StateField.define({
     for (const { value } of tr.effects.filter((e) => e.is(setHeld)))
       range = value
         ? Decoration.set(
-            Decoration.mark({ class: "held", inclusive: true }).range(value.from, value.to),
+            Decoration.mark({ class: "held", inclusive: true }).range(
+              value.from,
+              value.to,
+            ),
           )
         : Decoration.none;
     return range;
@@ -60,7 +63,9 @@ function numberAt(state, pos) {
     const start = line.from + m.index;
     if (!m[1] || pos < start || pos > start + m[0].length) continue;
     const before = line.text.slice(0, m.index);
-    const minus = /(^|[-+*/=<>(,:[{]|\b(?:and|or|not|if|then|else))\s*-$/.test(before);
+    const minus = /(^|[-+*/=<>(,:[{]|\b(?:and|or|not|if|then|else))\s*-$/.test(
+      before,
+    );
     const operand = /[\w)\]}]\s*[-+*/]\s*$/.test(before) && !minus;
     return {
       from: start - (minus ? 1 : 0),
@@ -81,7 +86,11 @@ function stepped(number, count) {
   const decimals = Math.max(number.decimals, step < 1 ? 1 : 0);
   const value = Math.max(number.least, number.value + count * step);
   let text = value.toFixed(decimals);
-  while (text.includes(".") && text.split(".")[1].length > number.decimals && text.endsWith("0"))
+  while (
+    text.includes(".") &&
+    text.split(".")[1].length > number.decimals &&
+    text.endsWith("0")
+  )
     text = text.slice(0, -1);
   text = text.replace(/\.$/, "");
   return Number(text) === 0 ? text.replace("-", "") : text;

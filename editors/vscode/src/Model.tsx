@@ -36,7 +36,11 @@ function Model(props: Props) {
   const product = scene?.products.find((p) => p.guid === selected[0]);
   const cut = scene && cutHeight(levels, level, scene.bounds.max.z);
   const row = (name: string | undefined, text: string, height: string) => (
-    <button key={text} aria-pressed={name === level} onClick={() => setLevel(name)}>
+    <button
+      key={text}
+      aria-pressed={name === level}
+      onClick={() => setLevel(name)}
+    >
       {text}
       <i>{height}</i>
     </button>
@@ -111,7 +115,9 @@ function Model(props: Props) {
             row(
               l.name,
               l.name,
-              metres(mapped ? toSurvey([0, 0, l.elevation], mapped)[2] : l.elevation),
+              metres(
+                mapped ? toSurvey([0, 0, l.elevation], mapped)[2] : l.elevation,
+              ),
             ),
           )}
         </div>

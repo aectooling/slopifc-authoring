@@ -20,7 +20,52 @@ type Props = {
   pick: (guid?: string, point?: XYZ) => void;
   rendered?: (camera: number[]) => void;
 };
+// Behind each pixel, count the back faces less the front faces that the cut
+// left. Anything but zero is inside a solid, and the section is filled there.
+const count = {
+  colorWrite: false,
+  depthWrite: false,
+  depthTest: false,
+  stencilWrite: true,
+};
 const pale = new THREE.Color("#f2f2f2");
+
+function* corners(scene: Scene) {
+  const point = new THREE.Vector3();
+  for (const { geometry, matrix } of scene.parts) {
+    const { min, max } = geometry.boundingBox!;
+    for (let i = 0; i < 8; i++)
+      yield point
+        .set(
+          i & 1 ? min.x : max.x,
+          i & 2 ? min.y : max.y,
+          i & 4 ? min.z : max.z,
+        )
+        .applyMatrix4(matrix);
+  }
+}
+function inView(scene: Scene, camera: THREE.Camera) {
+  for (const p of corners(scene)) {
+    p.project(camera);
+    if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) return false;
+  }
+  return true;
+}
+// Someone looking at a detail keeps that view. Follow the model only when all
+// of it was in view and no longer is, or when nothing of it is left to see.
+function hasLeft(before: Scene, now: Scene, camera: THREE.Camera) {
+  camera.updateMatrixWorld();
+  const view = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    ),
+  );
+  return (
+    !view.intersectsBox(now.bounds) ||
+    (inView(before, camera) && !inView(now, camera))
+  );
+}
 
 function View({
   scene,
@@ -35,8 +80,14 @@ function View({
 }: Props & { overlay: React.RefObject<HTMLCanvasElement | null> }) {
   const { camera, gl, invalidate } = useThree();
   const orbit = useRef<OrbitControls | null>(null);
-  const fitted = useRef({ model: "", fit: -1 });
+  const fitted = useRef<{ model: string; fit: number; scene: Scene }>(
+    undefined,
+  );
   const report = useRef(false);
+  const { center, radius } = useMemo(
+    () => scene.bounds.getBoundingSphere(new THREE.Sphere()),
+    [scene],
+  );
   useLayoutEffect(() => {
     camera.up.set(0, 0, 1);
     const control = new OrbitControls(camera, gl.domElement);
@@ -51,9 +102,9 @@ function View({
   useLayoutEffect(() => {
     const lens = camera as THREE.PerspectiveCamera;
     const control = orbit.current!;
-    const center = scene.bounds.getCenter(new THREE.Vector3());
-    const known = fitted.current.model === model && fitted.current.fit >= 0;
-    if (!known || fitted.current.fit !== fit) {
+    const last = fitted.current;
+    const known = last?.model === model;
+    if (!known || last.fit !== fit || hasLeft(last.scene, scene, lens)) {
       // Fit the transformed mesh bounds in both screen directions. Retain
       // the current viewing angle when the user asks to reframe.
       const back = known
@@ -62,46 +113,29 @@ function View({
       const right = new THREE.Vector3().crossVectors(lens.up, back).normalize();
       const up = new THREE.Vector3().crossVectors(back, right);
       const tan = Math.tan(THREE.MathUtils.degToRad(lens.fov / 2));
-      const point = new THREE.Vector3();
       let distance = 0;
-      for (const { geometry, matrix } of scene.parts) {
-        const { min, max } = geometry.boundingBox!;
-        for (let i = 0; i < 8; i++) {
-          point
-            .set(
-              i & 1 ? min.x : max.x,
-              i & 2 ? min.y : max.y,
-              i & 4 ? min.z : max.z,
-            )
-            .applyMatrix4(matrix)
-            .sub(center);
-          const extent = Math.max(
-            Math.abs(right.dot(point)) / lens.aspect,
-            Math.abs(up.dot(point)),
-          );
-          distance = Math.max(
-            distance,
-            back.dot(point) + (extent * 1.12) / tan,
-          );
-        }
+      for (const point of corners(scene)) {
+        point.sub(center);
+        const extent = Math.max(
+          Math.abs(right.dot(point)) / lens.aspect,
+          Math.abs(up.dot(point)),
+        );
+        distance = Math.max(distance, back.dot(point) + (extent * 1.12) / tan);
       }
       control.target.copy(center);
       lens.position.copy(center).addScaledVector(back, distance);
-      fitted.current = { model, fit };
       control.update();
     }
+    fitted.current = { model, fit, scene };
     report.current = true;
     invalidate();
-  }, [scene, model, fit, camera, invalidate]);
+  }, [scene, center, model, fit, camera, invalidate]);
   useLayoutEffect(() => {
     invalidate();
   }, [guides, invalidate]);
   useFrame(() => {
     // Keep the depth range tight, or thin boards show their dark insides.
     const lens = camera as THREE.PerspectiveCamera;
-    const { center, radius } = scene.bounds.getBoundingSphere(
-      new THREE.Sphere(),
-    );
     const distance = lens.position.distanceTo(center);
     lens.near = Math.max(radius / 5000, 0.9 * (distance - radius));
     lens.far = distance + 2 * radius;
@@ -145,30 +179,49 @@ function View({
           <Fragment key={i}>
             <mesh {...mesh}>
               <meshStandardMaterial
-                key={cut == null ? "whole" : "cut"}
                 color={faded ? color.clone().lerp(pale, 0.72) : color}
                 roughness={0.8}
                 transparent={clear}
                 opacity={opacity}
                 depthWrite={!clear}
-                side={cut == null ? THREE.DoubleSide : THREE.FrontSide}
+                side={THREE.DoubleSide}
                 clippingPlanes={planes}
               />
             </mesh>
-            {/* Through the cut one sees the far inside of a solid. Flat and
-                dark, that reads as the filled section. */}
             {cut != null && !clear && (
-              <mesh {...mesh}>
-                <meshBasicMaterial
-                  color={hit ? "#000" : faded ? "#8a8a8a" : "#1a1a1a"}
-                  side={THREE.BackSide}
-                  clippingPlanes={planes}
-                />
-              </mesh>
+              <>
+                <mesh {...mesh} onClick={undefined} renderOrder={-2}>
+                  <meshBasicMaterial
+                    {...count}
+                    side={THREE.BackSide}
+                    stencilZPass={THREE.IncrementWrapStencilOp}
+                    clippingPlanes={planes}
+                  />
+                </mesh>
+                <mesh {...mesh} onClick={undefined} renderOrder={-2}>
+                  <meshBasicMaterial
+                    {...count}
+                    side={THREE.FrontSide}
+                    stencilZPass={THREE.DecrementWrapStencilOp}
+                    clippingPlanes={planes}
+                  />
+                </mesh>
+              </>
             )}
           </Fragment>
         );
       })}
+      {cut != null && (
+        <mesh position={[center.x, center.y, cut]} renderOrder={-1}>
+          <planeGeometry args={[4 * radius, 4 * radius]} />
+          <meshBasicMaterial
+            color={selected.length > 0 ? "#8a8a8a" : "#1a1a1a"}
+            side={THREE.DoubleSide}
+            stencilWrite
+            stencilFunc={THREE.NotEqualStencilFunc}
+          />
+        </mesh>
+      )}
     </>
   );
 }
@@ -188,6 +241,7 @@ export function Viewport(props: Props) {
           alpha: true,
           toneMapping: THREE.NoToneMapping,
           localClippingEnabled: true,
+          stencil: true,
         }}
         // What the cut took away cannot be picked.
         events={(store) => ({

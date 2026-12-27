@@ -35,7 +35,9 @@ export function cutHeight(
 ) {
   const level = levels.find((l) => l.name === name);
   if (!level) return;
-  const above = levels.map((l) => l.elevation).filter((z) => z > level.elevation);
+  const above = levels
+    .map((l) => l.elevation)
+    .filter((z) => z > level.elevation);
   const room = Math.min(top, ...above) - level.elevation;
   return level.elevation + Math.min(1.2, Math.max(0, room) / 2);
 }
@@ -132,23 +134,23 @@ export function drawGuides(
     }
   };
   for (const g of data.grids) {
-      const { x, y, extension: e, elevation: z } = g;
-      const [u, v] = g.x_axis;
-      const planar = (x: number, y: number) =>
-        project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
-      const tag = (a: Axis) =>
-        data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
-      for (const a of x)
-        line(
-          planar(a.offset, y[0].offset - e),
-          planar(a.offset, y[y.length - 1].offset + e),
-          tag(a),
-        );
-      for (const a of y)
-        line(
-          planar(x[0].offset - e, a.offset),
-          planar(x[x.length - 1].offset + e, a.offset),
-          tag(a),
-        );
-    }
+    const { x, y, extension: e, elevation: z } = g;
+    const [u, v] = g.x_axis;
+    const planar = (x: number, y: number) =>
+      project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
+    const tag = (a: Axis) =>
+      data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
+    for (const a of x)
+      line(
+        planar(a.offset, y[0].offset - e),
+        planar(a.offset, y[y.length - 1].offset + e),
+        tag(a),
+      );
+    for (const a of y)
+      line(
+        planar(x[0].offset - e, a.offset),
+        planar(x[x.length - 1].offset + e, a.offset),
+        tag(a),
+      );
+  }
 }
