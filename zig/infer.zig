@@ -229,7 +229,8 @@ pub const Check = struct {
         if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc path")) return named("path");
         if (eq(name, "move") and args.len > 0) return args[0].ty;
-        if (one(name, "material physical thermal mechanical properties appearance")) return named("material");
+        if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
+        if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");
         if (one(name, "count floor_count ceil_count")) return named("scalar");
         if (eq(name, "round_to") and args.len > 0) return args[0].ty;
@@ -254,6 +255,14 @@ pub const Check = struct {
             .boolean => return named("bool"),
             .symbol => return named("symbol"),
             .name => return resolve(s, op),
+            .member => return (try c.expr(kids[0], s)).get(op),
+            .index => {
+                const list = try c.expr(kids[0], s);
+                const index = try c.expr(kids[1], s);
+                if (list.name.len > 0 and !one(list.name, "list points2")) return c.fail(n, "indexing expects a list, got {s}", .{list.name});
+                if (index.name.len > 0 and !eq(index.name, "scalar")) return c.fail(n, "list index must be an integer, got {s}", .{index.name});
+                return if (eq(list.name, "points2")) named("point2") else .{};
+            },
             .block => return c.forms(n, s),
             .lambda => {
                 const fnc = try c.a.create(Closure);

@@ -275,32 +275,35 @@ const Engine = struct {
             return self.fail(n, try std.fmt.allocPrint(self.a, "unknown name '{s}'", .{n.value}));
         };
         var segment: usize = 0;
-        while (names.next()) |member| : (segment += 1) {
-            if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
-            if (n.kind == .call and names.peek() == null and eq(member, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
-            if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(member, "thickness")) {
-                if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
-                obj = values.field(obj, member) orelse return self.fail(n, "layers.thickness requires a nonempty list of layers with positive finite thicknesses");
-                continue;
-            }
-            obj = (if (obj == .module) try self.lookup(obj.module, member) else values.field(obj, member)) orelse {
-                const fields = if (obj == .module) obj.module else obj.record.fields;
-                var suggestion: ?Text = null;
-                for (fields) |f| {
-                    if (!near(f.name, member)) continue;
-                    if (suggestion != null) {
-                        suggestion = null;
-                        break;
-                    }
-                    suggestion = f.name;
-                }
-                var spot = n.*;
-                spot.column = n.member_columns[segment];
-
-                return self.fail(&spot, if (suggestion) |hint| try std.fmt.allocPrint(self.a, "unknown member '{s}'. Did you mean '{s}'?", .{ member, hint }) else try std.fmt.allocPrint(self.a, "unknown member '{s}'", .{n.value}));
-            };
+        while (names.next()) |member_name| : (segment += 1) {
+            obj = try self.member(n, obj, member_name, n.member_columns[segment], n.kind == .call and names.peek() == null);
         }
         return obj;
+    }
+
+    fn member(self: *Engine, n: *const Node, obj: Value, key: Text, column: usize, callable: bool) !Value {
+        if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
+        if (callable and eq(key, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
+        if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(key, "thickness")) {
+            if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
+            return values.field(obj, key) orelse return self.fail(n, "layers.thickness requires a nonempty list of layers with positive finite thicknesses");
+        }
+        return (if (obj == .module) try self.lookup(obj.module, key) else values.field(obj, key)) orelse {
+            const fields = if (obj == .module) obj.module else obj.record.fields;
+            var suggestion: ?Text = null;
+            for (fields) |f| {
+                if (!near(f.name, key)) continue;
+                if (suggestion != null) {
+                    suggestion = null;
+                    break;
+                }
+                suggestion = f.name;
+            }
+            var spot = n.*;
+            spot.column = column;
+
+            return self.fail(&spot, if (suggestion) |hint| try std.fmt.allocPrint(self.a, "unknown member '{s}'. Did you mean '{s}'?", .{ key, hint }) else try std.fmt.allocPrint(self.a, "unknown member '{s}'", .{n.value}));
+        };
     }
 
     fn expr(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
@@ -366,6 +369,16 @@ const Engine = struct {
                 };
             },
             .name => return self.resolve(n, scope),
+            .member => return self.member(n, try self.expr(children[0], scope), text, n.column, false),
+            .index => {
+                const list = try self.expr(children[0], scope);
+                if (list != .list) return self.fail(n, "indexing expects a list. Use lookup(map, key) for a map.");
+                const index = try self.expr(children[1], scope);
+                if (index != .scalar) return self.fail(n, try std.fmt.allocPrint(self.a, "expected integer index, got {s} for list of length {d}", .{ @tagName(index), list.list.len }));
+                if (!integer(index) or index.scalar < 0 or index.scalar >= @as(f64, @floatFromInt(list.list.len)))
+                    return self.fail(n, try std.fmt.allocPrint(self.a, "invalid index {d} for list of length {d}. Use whole numbers starting at 0.", .{ index.scalar, list.list.len }));
+                return list.list[@intFromFloat(index.scalar)];
+            },
             .block => return self.forms(n, scope, false),
             .lambda => {
                 const closure = try self.a.create(Closure);
@@ -402,7 +415,10 @@ const Engine = struct {
                 const lhs = try self.expr(children[0], scope);
                 if (eq(text, "|>")) {
                     var result = lhs;
-                    for (children[1..]) |stage| result = try self.call(stage, scope, result);
+                    for (children[1..], 0..) |stage, i| result = self.call(stage, scope, result) catch |err| {
+                        if (i != 0 or err != error.EvaluationFailed or children[0].kind != .binary or !eq(children[0].value, "<>")) return err;
+                        return self.fail(n, try std.fmt.allocPrint(self.a, "{s}. The pipe applies to the whole concatenation. To pipe only the right side, write a <> (b |> {s}(...)).", .{ self.diag.message, stage.value }));
+                    };
                     return result;
                 }
                 if (eq(text, "and") or eq(text, "or")) {
@@ -432,9 +448,9 @@ const Engine = struct {
             return self.fail(n, "concatenation requires two lists or two strings");
         }
         if (eq(op, "..")) {
-            if (x != .scalar or y != .scalar or @floor(x.scalar) != x.scalar or @floor(y.scalar) != y.scalar or x.scalar < 0) return self.fail(n, "expected nonnegative integer range");
+            if (!integer(x) or !integer(y)) return self.fail(n, "range endpoints must be integers between -9007199254740991 and 9007199254740991");
             if (x.scalar == 1 and y.scalar == 0) return .{ .list = &.{} };
-            if (y.scalar < x.scalar or y.scalar > 9007199254740991.0) return self.fail(n, "use ascending integers up to 9007199254740991, or 1..0 for an empty range");
+            if (y.scalar < x.scalar) return self.fail(n, "use ascending integers up to 9007199254740991, or 1..0 for an empty range");
             const count: usize = @intFromFloat(y.scalar - x.scalar + 1);
             try self.charge(n, count);
             const result = try self.a.alloc(Value, count);
@@ -1525,4 +1541,48 @@ test "default parameters reject positional overrides, forward references and bad
         "f = (x, y: x + 1m) -> y\nif(true, 1m, f(1deg))",
         "f = (x, y: 1m) -> x + y\nif(true, 1m, f(1m, y: 2deg))",
     }) |src| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
+}
+
+test "postfix reads chain across calls, records and signed ranges" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\Size = record(x: :length)
+        \\size = n -> Size(x: n * 1m)
+        \\rows = [[size(1)], [size(2)]]
+        \\(size(2).x, rows[1][0].x, (-1..1 |> map(i -> i + 1))[0], runs(-1..1, i -> true))
+    , &d);
+    try std.testing.expectEqual(2, v.tuple[0].length);
+    try std.testing.expectEqual(2, v.tuple[1].length);
+    try std.testing.expectEqual(0, v.tuple[2].scalar);
+    try std.testing.expectEqualStrings("-1", v.tuple[3].map[0].name);
+    for ([_]Text{ "-1", "1", "0.5" }) |i| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), try std.fmt.allocPrint(arena.allocator(), "[2][{s}]", .{i}), &d));
+        try std.testing.expect(std.mem.find(u8, d.message, i) != null and std.mem.find(u8, d.message, "length 1") != null);
+    }
+}
+
+test "properties preserves a product's type in an optional branch" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\p = part(kind: :plate, body: box(1m,1m,1m))
+        \\if(true, p |> properties("Status", {Name: "New"}), {})
+    , &d);
+    try std.testing.expectEqualStrings("properties", v.record.name);
+}
+
+test "reserved end and concatenation before a pipe explain the source of the mistake" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    try std.testing.expectError(error.Syntax, runTest(arena.allocator(), "x -> do\nassemble(end: x)\nend", &d));
+    try std.testing.expect(std.mem.find(u8, d.message, "'end' is reserved") != null);
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "f = x -> x + 1\n[1m] <> (1..2) |> map(f)", &d));
+    try std.testing.expectEqual(2, d.line);
+    try std.testing.expect(std.mem.find(u8, d.message, "whole concatenation") != null);
+    const v = try runTest(arena.allocator(), "[1] <> (1..2) |> map(x -> x + 1)", &d);
+    try std.testing.expectEqual(2, v.list[0].scalar);
 }

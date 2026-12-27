@@ -110,7 +110,7 @@ fn gap(left: Piece, right: Piece) usize {
     if (right.kind == .comment) return 2;
     switch (right.kind) {
         .dot, .comma, .close, .key_colon => return 0,
-        .open => if (eq(right.bytes, "(") and left.kind == .name) return 0,
+        .open => if ((eq(right.bytes, "(") and left.kind == .name) or (eq(right.bytes, "[") and left.endsExpression())) return 0,
         else => {},
     }
     return switch (left.kind) {
