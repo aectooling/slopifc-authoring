@@ -23,6 +23,7 @@ Existing literals, pipes, functions, `do` blocks, records, maps, lists, levels, 
 | `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
 | `repeat(n, i -> x)` | Map with keys `"0"` … `"n-1"`. `i` counts from 0. `repeat(0, f)` is empty. |
 | `filter(collection, f)` | Keeps order and keys. |
+| `(a, b, c: 2m) -> …` | A parameter with a default. See Libraries. |
 | `runs(range, f, every: n?)` | Unbroken stretches where `f` is true, as a map `text(first)` → `(first, last)`. |
 | `layers.thickness` | Readable, like any field. |
 
@@ -140,7 +141,7 @@ IFC4. Nothing is written as a mesh.
 
 `std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth) · `std:stairs` (flight, straight, dog-leg, spiral, railing) · `std:windows` (window, door: an `opening` with a fill).
 
-User functions have no optional arguments, so every library argument is required. Two bodies, as proof that the builtins are enough:
+A parameter may have a default, written like a named argument: `window = (width, height, sill: 900mm) -> …`. Parameters with a default come last, are passed by name, and may use earlier parameters. Two bodies, as proof that the builtins are enough:
 
 ```slopifc
 # std:roofs. The underside meets `from` along the plan's south and north edges. Ridge along X.
