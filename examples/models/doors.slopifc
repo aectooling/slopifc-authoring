@@ -1,4 +1,6 @@
 # Doors. Six ways through a wall, including the three-wing storm door patented by T. Van Kannel.
+import "std:windows" as win
+import "std:layout" as layout
 lift = 850mm  # Below 915mm under the winch.
 bars = 9
 slide = 600mm
@@ -31,9 +33,8 @@ surround = (door, w, h, width, height, d, mat) ->
 tooth = part(kind: :plate, role: :spike, material: iron,
   body: panel([(-45mm, 0m, 180mm), (0m, 0m, 0m), (45mm, 0m, 180mm)], 55mm))
 grille = assemble(
-  posts: repeat(bars, i -> assemble(
-    shaft: bar(oak, 90mm, 55mm, 2310mm, -45mm, -55mm, 180mm), point: tooth)
-      |> move(45mm + i * 1710mm / (bars - 1), 0m)),
+  posts: layout.row(assemble(shaft: bar(oak, 90mm, 55mm, 2310mm, -45mm, -55mm, 180mm), point: tooth),
+    (45mm, 0m), (1755mm, 0m), n: bars),
   rails: repeat(8, i -> bar(oak, 1.8m, 55mm, 90mm, 0m, 0m, 270mm + i * 280mm)))
   |> move(-900mm, 0m, lift) |> aggregate(:door, role: :lifting_upwards)
 gate = assemble(
@@ -41,8 +42,7 @@ gate = assemble(
       |> host({passage: opening(1.8m, 2310mm) |> at(1.5m)}) |> move(0m, i * 470mm - 235mm)),
   guides: pair(bar(iron, 40mm, 140mm, 3m, -940mm, -70mm, 0m), 1840mm, 0m),
   grille: grille,
-  winch: part(kind: :member, role: :roller, material: oak,
-    body: sweep(circle(190mm), line((-1.2m, 0m, 3.5m), (1.2m, 0m, 3.5m)))),
+  winch: layout.member((-1.2m, 0m, 3.5m), (1.2m, 0m, 3.5m), circle(190mm), oak, role: :roller),
   chains: pair(bar(iron, 25mm, 25mm, if(lift < 915mm, 915mm - lift, fail("Keep lift below 915mm to clear the winch")), -870mm, -25mm, lift + 2490mm), 1710mm, 0m),
   supports: pair(bar(oak, 120mm, 140mm, 3.405m, -1.2m, -70mm, 0m), 2280mm, 0m))
 
@@ -86,10 +86,7 @@ roller = assemble(
   bottom: bar(iron, 2.3m, 50mm, 45mm, 50mm, -25mm, shutter - 45mm)) |> aggregate(:door, role: :rolling_up)
 
 # A framed light serves both the revolving and the folding doors.
-light = (mat, w, h) -> assemble(
-  stiles: pair(bar(mat, 55mm, 54mm, h, 0m, -27mm, 0m), w - 55mm, 0m),
-  rails: pair(bar(mat, w - 110mm, 54mm, 90mm, 55mm, -27mm, 0m), 0m, h - 90mm),
-  pane: sheet(glass, w - 110mm, 10mm, h - 180mm) |> move(55mm, -5mm, 90mm))
+light = (mat, w, h) -> win.screen(w, h, bar: 55mm, rail: 90mm, depth: 54mm, material: mat, glass: glass, pane: 10mm)
 arc_panel = (mat, t, z, h) -> part(kind: :plate, role: :sheet, material: mat,
   body: sweep(rectangle(h, t), arc((512.5mm, -887.676mm, z), (1025mm, 0m, z), (512.5mm, 887.676mm, z)), x: :z))
 drum = assemble(
@@ -98,10 +95,10 @@ drum = assemble(
   base: arc_panel(wood, 50mm, 130mm, 260mm), pane: arc_panel(glass, 10mm, 1125mm, 1730mm),
   rim: arc_panel(wood, 50mm, 2145mm, 310mm))
 revolving = assemble(
-  sides: repeat(2, i -> drum |> place(turn: 180deg * i)),
+  sides: layout.around(drum, 2),
   canopy: part(kind: :plate, role: :canopy, material: wood, body: extrude(circle(2.1m), 300mm)) |> move(0m, 0m, 2.3m),
   shaft: part(kind: :member, role: :post, material: iron, body: extrude(circle(80mm), 2.3m)),
-  wings: repeat(3, i -> light(wood, 952mm, 2.3m) |> move(40mm, 0m) |> place(turn: turn + i * 120deg)))
+  wings: layout.around(light(wood, 952mm, 2.3m), 3, radius: 40mm, start: turn))
   |> move(1060mm, 0m) |> aggregate(:door, role: :revolving)
 
 # Alternating hinge lines run along opposite faces of the leaves.

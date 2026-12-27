@@ -1,4 +1,5 @@
 # Walls. Six sections from the Han wall at Yumen Pass to the glass blocks of the Maison de Verre and insulated brickwork.
+import "std:layout" as layout
 lifts = 12
 stakes = 8
 courses = 26
@@ -101,11 +102,9 @@ notch = (mat, w, d, y) -> assemble(
 cavity = assemble(back: notch(block, 2.1m, 100mm, 140mm), insulation: notch(wool, 1.83m, 60mm, 60mm),
   facing: notch(brick, 1.5m, 100mm, -50mm))
 
-display = (piece, w, i, j) -> assemble(
-  base: slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime) |> move(-1.2m, -800mm),
-  sample: piece |> move(-w / 2, 0m)) |> move(i * 3m, j * 9m)
-assemble(
-  gallery: slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime) |> move(-1.8m, -1.4m),
-  han: display(han, 2.1m, 0, 0), oak: display(frame_wall, 2.2m, 1, 0),
-  wave: display(repeat(courses, course), 2.1m, 2, 0), paris: display(paris, 1.82m, 0, 1),
-  partition: display(studs, 2.2m, 1, 1), cavity: display(cavity, 2.1m, 2, 1))
+base = slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime) |> move(-1.2m, -800mm)
+gallery = slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime) |> move(-1.8m, -1.4m)
+sample = (key, piece, w) -> (key, piece |> move(-w / 2, 0m))
+merge({gallery: gallery}, layout.catalogue([
+  sample("han", han, 2.1m), sample("oak", frame_wall, 2.2m), sample("wave", repeat(courses, course), 2.1m),
+  sample("paris", paris, 1.82m), sample("partition", studs, 2.2m), sample("cavity", cavity, 2.1m)], base))
