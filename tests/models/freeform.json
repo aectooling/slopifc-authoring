@@ -4,5 +4,11 @@
     ["rows = 24", "rows = 28"],
     ["rise = 9.6m", "rise = 7m"],
     ["lift = 2.7m", "lift = 3.3m"]
+  ],
+  "sphere": [
+    ["courses = 9", "courses = 7"],
+    ["rib_angle = 7.2deg", "rib_angle = 6deg"],
+    ["steps = 24", "steps = 28"],
+    ["terrace = 12.4m", "terrace = 10m"]
   ]
 }
