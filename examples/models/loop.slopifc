@@ -27,13 +27,8 @@ face = (x, y, u, v, low, high, rows) -> do
   bays = ceil_count((span - if(shift(x) != shift(u) or shift(y) != shift(v), 2 * low * slope, 0m)) / pitch)
   left = if(high == peak, top(x, y), high)
   right = if(high == peak, top(u, v), high)
-  node = (i, j) -> do
-    t = i / bays
-    a = low + (left - low) * j / rows
-    b = low + (right - low) * j / rows
-    ((x + shift(x) * a) * (1 - t) + (u + shift(u) * b) * t,
-      -(y + shift(y) * a) * (1 - t) - (v + shift(v) * b) * t, a + (b - a) * t)
-  end
+  node = (i, j) -> lerp(at_height(x, y, lerp(low, left, j / rows)),
+    at_height(u, v, lerp(low, right, j / rows)), i / bays)
   cell = (i, j) -> do
     a = node(i, j)
     b = node(i + 1, j)
@@ -68,7 +63,7 @@ podium = assemble(
 tower = (x, y, u, v) -> do
   side = (a, b, c, d) -> face(a, b, c, d, base, bridge, modules)
   floor = i -> do
-    z = base + (bridge - base) * i / (4 * modules)
+    z = lerp(base, bridge, i / (4 * modules))
     part(kind: :slab, role: :floor, material: cast, body: box(u - x - 1m, v - y - 1m, 250mm))
       |> move(x + shift(x) * z + 500mm, -v - shift(v) * z + 500mm, z)
   end
