@@ -27,5 +27,13 @@
     ["turn = 20deg", "turn = 48deg"],
     ["fold = 75deg", "fold = 32deg"],
     ["bars = 9", "bars = 11"]
+  ],
+  "windows": [
+    ["logs = 10", "logs = 12"],
+    ["spokes = 8", "spokes = 6"],
+    ["pivot = 26deg", "pivot = 45deg"],
+    ["slope = 45deg", "slope = 55deg"],
+    ["blades = 11", "blades = 8"],
+    ["shutters = 68deg", "shutters = 42deg"]
   ]
 }
