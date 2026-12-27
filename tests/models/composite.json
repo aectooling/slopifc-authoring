@@ -22,5 +22,11 @@
     ["storeys = 2", "storeys = 3"],
     ["bay = 3.6m", "bay = 3.2m"],
     ["gap = 6m", "gap = 9m"]
+  ],
+  "campus": [
+    ["storeys = 8", "storeys = 5"],
+    ["turn = 30deg", "turn = 42deg"],
+    ["bridge = 12m", "bridge = 9m"],
+    ["rise = 3.6m", "rise = 4.1m"]
   ]
 }
