@@ -35,5 +35,13 @@
     ["slope = 45deg", "slope = 55deg"],
     ["blades = 11", "blades = 8"],
     ["shutters = 68deg", "shutters = 42deg"]
+  ],
+  "facades": [
+    ["height = 4.066m", "height = 3.7m"],
+    ["slats = 3", "slats = 4"],
+    ["tilt = 45deg", "tilt = 18deg"],
+    ["bays = 3", "bays = 4"],
+    ["boards = 16", "boards = 12"],
+    ["stroke = 700mm", "stroke = 360mm"]
   ]
 }
