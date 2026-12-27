@@ -1,0 +1,4 @@
+# volume: 600630000 tol 1e-6 = 900*(40*40+10*10+40*10)/3*1 + 12000*25000*2
+sq = (s, z) -> [(-s / 2 + 80000m, -s / 2 + 50000m, z), (s / 2 + 80000m, -s / 2 + 50000m, z), (s / 2 + 80000m, s / 2 + 50000m, z), (-s / 2 + 80000m, s / 2 + 50000m, z)]
+rows = (0 .. 5) |> map(j -> (0 .. 6) |> map(i -> (i * 2000m, j * 5000m, 300m)))
+assemble(tower: part(kind: :column, body: loft([sq(40m, 0m), sq(10m, 900m)])), land: part(kind: :slab, body: surface(rows, 2m)))

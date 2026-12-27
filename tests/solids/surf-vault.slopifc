@@ -1,0 +1,4 @@
+# volume: 9.51902574 tol 0.002 = pi/2*(5.1^2-5^2)*6
+n = 48
+rows = (0 .. 6) |> map(j -> (0 .. n) |> map(i -> (-5m * cos(i * 180deg / n), j * 1m, 5m * sin(i * 180deg / n))))
+part(kind: :slab, body: surface(rows, 100mm))

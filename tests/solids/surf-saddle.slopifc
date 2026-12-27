@@ -1,0 +1,8 @@
+# volume: 0.862805 tol 0.002 = 0.05*17.2561
+n = 16
+rows = (0 .. n) |> map(j -> (0 .. n) |> map(i -> do
+  x = i * 4m / n - 2m
+  y = j * 4m / n - 2m
+  (x, y, x / 1m * y / 4)
+end))
+part(kind: :slab, body: surface(rows, 50mm))

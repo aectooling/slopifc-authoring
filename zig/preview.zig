@@ -4,6 +4,7 @@ const std = @import("std");
 const ifc = @import("slopifc");
 const c = ifc.c;
 const eval = @import("eval.zig");
+const mesh = @import("mesh.zig");
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 const Span = c.SlopIfcSpan;
@@ -46,6 +47,14 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @
     options.flags = c.SLOPIFC_SCOPE_BUILDING | c.SLOPIFC_SUBTRACT_OPENINGS | c.SLOPIFC_INCLUDE_NORMALS | c.SLOPIFC_CREASE_NORMALS;
     options.workers = 4;
     options.instancing = 1;
+    // Arcs, round sections and revolved solids take the segments the language states for curves.
+    var curves = std.mem.zeroes(c.SlopIfcCurveQuality);
+    curves.abi_version = 1;
+    curves.descriptor_size = @sizeOf(c.SlopIfcCurveQuality);
+    curves.chord_error_metres = mesh.chord;
+    curves.max_angle_radians = mesh.turn;
+    curves.max_segments = 4096;
+    options.curve_quality = &curves;
     var geometry: ?*c.SlopIfcGeometry = null;
     if (c.slopifc_native_geometry_prepare(file, &options, null, &geometry, null) != 0) return error.GeometryFailed;
     defer c.slopifc_geometry_close(geometry);

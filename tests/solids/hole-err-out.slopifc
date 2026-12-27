@@ -1,0 +1,3 @@
+# error: profile: hole 2 is not inside the outer ring
+plate = profile(ring([(0m, 0m), (600mm, 0m), (600mm, 400mm), (0m, 400mm)]), holes: [circle(100mm) |> move(100mm, 100mm), circle(100mm) |> move(700mm, 100mm)])
+part(kind: :plate, body: extrude(plate, 20mm))

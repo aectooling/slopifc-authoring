@@ -1,0 +1,2 @@
+# error: loft: section 2 runs the other way round than section 1
+part(kind: :member, body: loft([[(0m, 0m, 0m), (1m, 0m, 0m), (1m, 1m, 0m), (0m, 1m, 0m)], [(0m, 0m, 1m), (0m, 1m, 1m), (1m, 1m, 1m), (1m, 0m, 1m)]]))

@@ -1,0 +1,3 @@
+# volume: 9.5 tol 1e-6 = 3*2 + 2/3*(3+0.75+1.5)
+l = (k, z) -> [(0m, 0m, z), (2m * k, 0m, z), (2m * k, 1m * k, z), (1m * k, 1m * k, z), (1m * k, 2m * k, z), (0m, 2m * k, z)]
+part(kind: :member, body: loft([l(1, 0m), l(1, 2m), l(0.5, 4m)]))

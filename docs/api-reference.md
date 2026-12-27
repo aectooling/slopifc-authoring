@@ -55,20 +55,25 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `space(plan, name, from:, to:)` — Bound a room by a plan and two levels or roofs.
 - `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, or supply schedules by wall key.
 - `at(opening, station)` — Locate the opening centre along the wall from its start.
-- `opening(width, height, sill:?, fill:?)` — Define an opening and an optional single product to fill it.
+- `opening(width, height?, sill:?, fill:?)` — Define an opening by width and height, or by one section drawn with X along the wall and Y up, and an optional single product to fill it.
 - `circle(diameter)` — Draw a circular section by diameter.
 - `chs(diameter, wall:)` — Define a circular hollow section by diameter and wall thickness.
-- `profile(outline, holes:?)` — Draw a section with a counterclockwise ring and optional ring or circle holes.
+- `profile(outline, holes:?)` — Draw a section with a ring and optional ring or circle holes, each moved to its place.
 - `frame(origin, z:, x:)` — Project X perpendicular to Z to form a right-handed frame.
   - `z` — Direction as :x, :y, :z or a triple of scalars.
   - `x` — Direction as :x, :y, :z or a triple of scalars.
 - `rectangle(width, depth)` — Draw a centred rectangular section.
-- `ring(points)` — Close a simple counterclockwise polygon of 2D points.
+- `ring(points)` — Close a simple polygon of 2D points.
 - `line(start, end)` — Directed segment between two 3D points.
 - `arc(start, through, end)` — Circular bend through three points in order.
-- `polyline(points)` — Connect 3D points with straight segments and mitred corners.
-- `sweep(section, path, x:?)` — Sweep along a path. Round sections need no X direction. Use the plane normal on an arc.
+- `polyline(points)` — Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop.
+- `curve(points)` — Pass smoothly through 3D points. Repeat the first point to close the loop.
+- `sweep(section, path, x:?)` — Sweep any section along a line, arc, polyline or curve. Round sections need no X direction. Use the plane normal on an arc.
   - `x` — Direction as :x, :y, :z or a triple of scalars.
+- `revolve(section, angle:?)` — Turn a section about its own Y axis, which becomes the solid's Z. A full turn unless an angle is given.
+- `loft(sections)` — Join rings of 3D points with equal counts, point to point. The first and last are flat ends, or one point.
+- `surface(rows, thickness)` — Grow a grid of 3D points into a skin. Rows from south to north, each from west to east, grow upward.
+- `subtract(solid, cuts)` — Take one solid or a list of solids out of a solid.
 - `extrude(section, length)` — Extrude a section along positive Z.
 - `panel(points, thickness, edges:?)` — Grow a flat face by its normal thickness, with :square or :plumb edges.
 - `box(width, depth, height, centred:?)` — Fill positive X, Y and Z. Use centred: true to centre the base on the origin.
@@ -314,6 +319,24 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `role` — Optional, pass by name. Default is :notdefined.
   - `kind` — Optional, pass by name. Default is :member.
   - `x` — Optional, pass by name. Default is if(abs(direction(b - a).x) < 0.9, :x, :y).
+
+## std:solids
+
+- `rectangle_at(w, d, z)` — Four XYZ points of a rectangle around the Z axis at height z, for loft.
+- `circle_at(d, z, sides: _sides(d))` — XYZ points of a circle around the Z axis at height z, for loft.
+  - `sides` — Optional, pass by name. Default is _sides(d).
+- `taper(w, d, top_w, top_d, h)` — Loft from one rectangle on the ground to another at height h.
+- `cone(d, top_d, h, sides: _sides(d))` — Loft from one circle on the ground to another at height h. A top of 0m ends in a tip.
+  - `sides` — Optional, pass by name. Default is _sides(d).
+- `arch(width, height, rise: width / 2, sides: 16)` — Outline of an opening with a round or flattened head, standing on Y = 0 from X = 0 to width.
+  - `rise` — Optional, pass by name. Default is width / 2.
+  - `sides` — Optional, pass by name. Default is 16.
+- `band(points, thickness)` — Outline of a line of XY points made thick toward its left, for profile and revolve.
+- `dome(d, thickness, sides: ceil_count(_sides(d) / 4))` — Hemispherical shell on Z = 0 with outside diameter d.
+  - `sides` — Optional, pass by name. Default is ceil_count(_sides(d) / 4).
+- `sphere(d, sides: ceil_count(_sides(d) / 2))` — Ball around the origin.
+  - `sides` — Optional, pass by name. Default is ceil_count(_sides(d) / 2).
+- `mirror(points)` — Mirror XYZ points in the YZ plane.
 
 ## IFC4 product classes
 

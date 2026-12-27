@@ -26,9 +26,9 @@ bar = (mat, w, d, h, x, y, z) -> part(kind: :member, role: :member, material: ma
 pane = (w, h) -> part(kind: :plate, role: :sheet, material: glass,
   body: box(w, 8mm, h)) |> move(0m, -4mm)
 light = (mat, w, h, b) -> win.screen(w, h, bar: b, depth: 40mm, material: mat, glass: glass, pane: 8mm)
-surround = (unit, w, h, sill, mat, width, height, depth) ->
+surround = (light, mat, width, height, depth) ->
   wall((-width / 2, 0m), (width / 2, 0m), depth, from: ground, to: ground + height, material: mat)
-  |> host({light: opening(w, h, sill: sill, fill: unit) |> at(width / 2)})
+  |> host({light: light |> at(width / 2)})
 
 # A sliding board closes the gap in two courses of the log wall.
 log = w -> part(kind: :member, role: :log, material: pine,
@@ -40,8 +40,7 @@ eye = assemble(
   shutter: assemble(rails: pair(bar(oak, 1.1m, 45mm, 50mm, -340mm, 100mm, 900mm), 0m, 500mm),
     board: bar(pine, 500mm, 26mm, 450mm, 60mm, 100mm, 950mm)) |> aggregate(:window, role: :single_panel))
 
-# Draw the square spandrels and round stone tracery in elevation.
-border = ring([(-1.01m, -1.01m), (1.01m, -1.01m), (1.01m, 1.01m), (-1.01m, 1.01m)])
+# Draw the round stone tracery in elevation. It fills a round hole in the ashlar.
 hoop = (diameter, width, depth) -> part(kind: :member, role: :tracery, material: lime,
   body: extrude(chs(diameter, wall: width), depth))
 polar = (r, a) -> (r * cos(a), r * sin(a))
@@ -63,15 +62,13 @@ leads = part(kind: :member, role: :glazing_bar, material: steel, body: (-6 .. 6)
   box(9mm, 2 * span, 6mm) |> move(835mm * r - 4.5mm, -span, 198mm)
 end))
 wheel = assemble(
-  corners: part(kind: :plate, role: :spandrel, material: stone,
-    body: extrude(profile(border, holes: [circle(2m)]), 600mm)),
   rim: hoop(2m, 160mm, 620mm),
   glass: part(kind: :plate, role: :sheet, material: glass, body: extrude(circle(1680mm), 8mm)) |> move(0m, 0m, 190mm),
   hub: hoop(300mm, 95mm, 45mm) |> move(0m, 0m, 330mm),
   vertical: leads, horizontal: leads |> place((0m, 0m, 6mm), turn: 90deg),
   rays: part(kind: :member, role: :tracery, material: lime, body: extrude(tracery, 120mm)) |> move(0m, 0m, 210mm))
   |> aggregate(:window, role: :wheel)
-  |> place((1.01m, 300mm, 1.01m), turn: 90deg, about: :x)
+  |> place((1m, 300mm, 1m), turn: 90deg, about: :x)
 
 # The upper lights stay shut when the lower shutters swing out.
 shutter = assemble(
@@ -127,7 +124,7 @@ louvre = assemble(
 base = slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime) |> move(-1.2m, -800mm)
 floor = slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime) |> move(-1.8m, -1.4m)
 merge({floor: floor}, layout.catalogue([
-  ("eye", eye), ("wheel", surround(wheel, 2.02m, 2.02m, 390mm, stone, 2.2m, 2.8m, 600mm)),
-  ("cross", surround(cross, 1675mm, 2455mm, 330mm, brick, 2.3m, 3m, 330mm) |> move(0m, 200mm)),
-  ("bauhaus", surround(steel_window, 1.8m, 1.8m, 525mm, lime, 2.1m, 2.7m, 280mm)), ("roof", attic),
-  ("louvre", surround(louvre, 1m, 1.4m, 750mm, lime, 2m, 2.55m, 200mm))], base))
+  ("eye", eye), ("wheel", surround(opening(circle(2m), sill: 400mm, fill: wheel), stone, 2.2m, 2.8m, 600mm)),
+  ("cross", surround(opening(1675mm, 2455mm, sill: 330mm, fill: cross), brick, 2.3m, 3m, 330mm) |> move(0m, 200mm)),
+  ("bauhaus", surround(opening(1.8m, 1.8m, sill: 525mm, fill: steel_window), lime, 2.1m, 2.7m, 280mm)),
+  ("roof", attic), ("louvre", surround(opening(1m, 1.4m, sill: 750mm, fill: louvre), lime, 2m, 2.55m, 200mm))], base))

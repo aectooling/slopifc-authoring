@@ -1,0 +1,2 @@
+# error: loft: section 1 crosses itself or has no area
+part(kind: :member, body: loft([[(0m, 0m, 0m), (1m, 0m, 0m), (0m, 1m, 0m), (1m, 1m, 0m)], [(0m, 0m, 1m), (1m, 0m, 1m), (0.2m, 1m, 1m), (0m, 1m, 1m)]]))

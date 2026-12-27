@@ -1,0 +1,8 @@
+# volume: 8.91348376 tol 0.01 = 2/3*pi*(3.15^3-3^3)
+n = 32
+m = 16
+rows = (0 .. m) |> map(j -> (0 .. n) |> map(i -> do
+  r = 3m * cos(j * 90deg / m)
+  (r * cos(i * 360deg / n), r * sin(i * 360deg / n), 3m * sin(j * 90deg / m))
+end))
+part(kind: :slab, body: surface(rows, 150mm))

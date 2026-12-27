@@ -1,0 +1,2 @@
+# error: surface: point 1 of row 1 has no face with area around it
+part(kind: :slab, body: surface([[(0m, 0m, 0m), (0m, 0m, 0m)], [(0m, 0m, 0m), (0m, 0m, 0m)]], 80mm))

@@ -1,0 +1,4 @@
+# volume: 20.8584073 tol 0.002 = 4*3*2 - pi*0.5^2*4
+rock = box(4m, 3m, 2m)
+bore = sweep(circle(1m), line((-1m, 1.5m, 1m), (5m, 1.5m, 1m)))
+part(kind: :member, body: rock |> subtract(bore))

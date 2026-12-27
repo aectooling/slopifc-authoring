@@ -1,5 +1,6 @@
 # Fireplaces. Six hearths trace the path of heat from Skara Brae to a floor loop.
 import "std:profiles" as sections
+import "std:solids" as solids
 
 courses = 17
 stack = 1.8m
@@ -35,13 +36,12 @@ orkney = assemble(floor: slab_at(2.75m, 2.6m, 150mm, 0m, straw) |> move(175mm, -
     shelf: slab_at(1.1m, 400mm, 60mm, 550mm, stone),
     side: block(70mm, 400mm, 550mm, stone) |> move(450mm, 0m)) |> move(100mm, 790mm, 150mm + i * 610mm)))
 
-# Narrow a hollow brick hood one course at a time.
-hood = (w, d, throat, n) -> part(kind: :chimney, role: :smoke_chamber, material: clay,
-  body: (0 .. n - 1) |> map(i -> do
-    scale = i / n
-    section = sections.rhs(w + (throat - w) * scale, d + (throat - d) * scale, wall: 180mm)
-    extrude(section, 75mm) |> move(0m, 0m, i * 75mm)
-  end))
+# A hollow brick hood narrows to the flue: up the outside, down the inside and round to the start.
+hood = (w, d, throat, n) -> do
+  at = (inset, t) -> solids.rectangle_at(w + (throat - w) * t - inset, d + (throat - d) * t - inset, t * n * 75mm)
+  part(kind: :chimney, role: :smoke_chamber, material: clay,
+    body: loft([at(0mm, 0), at(0mm, 1), at(360mm, 1), at(360mm, 0), at(0mm, 0)]))
+end
 flue = w -> part(kind: :chimney, role: :flue, material: clay,
   body: extrude(sections.rhs(w, w, wall: 150mm), stack))
 kent = assemble(hearth: slab_at(2.6m, 1.9m, 100mm, 0m, clay),
@@ -75,14 +75,15 @@ rumford = assemble(base: slab_at(1.55m, 1.23m, 490mm, 0m, stone), fuel: logs |> 
   gather: hood(1.46m, 530mm, 640mm, 6) |> move(0m, 230mm, 1.465m),
   chimney: flue(640mm) |> move(0m, 165mm, 1.915m))
 
-# Dominique Imbert's Gyrofocus. Sweep the radial section in two halves.
-turn = points -> sweep(profile(ring(points)), arc((300mm, 0m, 0m), (0m, 300mm, 0m), (-300mm, 0m, 0m)), x: :z)
-bowl = turn([(362mm, -295mm), (420mm, 85mm), (620mm, 310mm), (620mm, 325mm), (410mm, 90mm), (350mm, -295mm)])
-lid = turn([(760mm, 210mm), (948mm, -175mm), (960mm, -175mm), (770mm, 220mm), (620mm, 325mm), (620mm, 310mm)])
-lip = turn([(948mm, -175mm), (960mm, -175mm), (770mm, 220mm), (770mm, 200mm)])
+# Dominique Imbert's Gyrofocus. Turn each radial section, the lid and its lip by half a turn.
+turn = (points, angle: 360deg) -> revolve(profile(ring(points)), angle: angle)
+bowl = turn([(5mm, 362mm), (385mm, 420mm), (610mm, 620mm), (625mm, 620mm), (390mm, 410mm), (5mm, 350mm)])
+lid = turn([(510mm, 760mm), (125mm, 948mm), (125mm, 960mm), (520mm, 770mm), (625mm, 620mm), (610mm, 620mm)],
+  angle: 180deg)
+lip = turn([(125mm, 948mm), (125mm, 960mm), (520mm, 770mm), (500mm, 770mm)], angle: 180deg)
 focus = assemble(floor: slab_at(3.4m, 2.85m, 60mm, 0m, stone),
   hood: part(kind: :chimney, role: :firebox, material: iron,
-    body: [bowl, bowl |> place(turn: 180deg), lid, lip |> place(turn: 180deg)]),
+    body: [bowl, lid, lip |> place(turn: 180deg)]),
   flue: tube(250mm, ceiling - 285mm, 960mm),
   roof: part(kind: :slab, role: :roof, material: straw, body: extrude(profile(ring([
     (-1.5m, -675mm), (1.5m, -675mm), (1.5m, 675mm), (-1.5m, 675mm)]), holes: [circle(250mm)]), 225mm))

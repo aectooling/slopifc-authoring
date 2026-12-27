@@ -1,0 +1,3 @@
+# error: profile: hole 1 touches the outer ring
+plate = profile(ring([(0m, 0m), (600mm, 0m), (600mm, 400mm), (0m, 400mm)]), holes: [circle(100mm) |> move(50mm, 100mm)])
+part(kind: :plate, body: extrude(plate, 20mm))

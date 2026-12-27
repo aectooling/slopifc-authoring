@@ -1,0 +1,7 @@
+# volume: 1.16666667 tol 1e-6 = 1*1*1/2 + 1*1*2/3
+# A ring that repeats points, a wedge to an edge, and a tip written as a ring of one point four times.
+sq = z -> [(0m, 0m, z), (1m, 0m, z), (1m, 0m, z), (1m, 1m, z), (0m, 1m, z)]
+edge = [(0m, 0m, 1m), (0m, 0m, 1m), (0m, 0m, 1m), (0m, 1m, 1m), (0m, 1m, 1m)]
+tip = repeat(4, i -> (2.5m, 0.5m, 2m))
+assemble(wedge: part(kind: :member, body: loft([sq(0m), edge])),
+  spire: part(kind: :member, body: loft([[(2m, 0m, 0m), (3m, 0m, 0m), (3m, 1m, 0m), (2m, 1m, 0m)], tip])))

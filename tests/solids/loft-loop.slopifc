@@ -1,0 +1,8 @@
+# volume: 0.753982237 tol 0.01 = 2*pi*2*0.2*0.3
+n = 72
+ring = i -> do
+  a = i * 360deg / n
+  p = (r, z) -> (r * cos(a), r * sin(a), z)
+  [p(1.9m, 0m), p(2.1m, 0m), p(2.1m, 0.3m), p(1.9m, 0.3m)]
+end
+part(kind: :member, body: loft((0 .. n) |> map(ring)))

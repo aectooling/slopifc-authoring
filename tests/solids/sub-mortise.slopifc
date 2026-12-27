@@ -1,0 +1,4 @@
+# volume: 0.1191 tol 1e-6 = 0.2*0.3*2 - 0.1*0.06*0.15
+beam = box(2m, 200mm, 300mm)
+mortise = box(100mm, 60mm, 150mm) |> move(950mm, 70mm, 150mm)
+part(kind: :beam, body: beam |> subtract(mortise))

@@ -161,6 +161,22 @@ fn summary(name: Text) Text {
 fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
     const expr = node.children[0];
     var result = Entry{ .module = module, .name = node.value, .kind = "value", .line = node.line, .column = node.column, .signature = node.value, .documentation = summary(node.value) };
+    if (values.eq(module, "std:solids")) {
+        const descriptions = .{
+            .{ "rectangle_at", "Four XYZ points of a rectangle around the Z axis at height z, for loft." },
+            .{ "circle_at", "XYZ points of a circle around the Z axis at height z, for loft." },
+            .{ "taper", "Loft from one rectangle on the ground to another at height h." },
+            .{ "cone", "Loft from one circle on the ground to another at height h. A top of 0m ends in a tip." },
+            .{ "arch", "Outline of an opening with a round or flattened head, standing on Y = 0 from X = 0 to width." },
+            .{ "band", "Outline of a line of XY points made thick toward its left, for profile and revolve." },
+            .{ "dome", "Hemispherical shell on Z = 0 with outside diameter d." },
+            .{ "sphere", "Ball around the origin." },
+            .{ "mirror", "Mirror XYZ points in the YZ plane." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
     if (values.eq(module, "std:layout")) {
         const descriptions = .{
             .{ "row", "Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point." },
@@ -243,7 +259,7 @@ pub fn entries(a: Allocator) ![]const Entry {
     for (values.signatures) |sig| {
         try result.append(a, try native(a, sig.name, sig.required, sig.optional, summary(sig.name)));
     }
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout", "std:solids" }) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {
