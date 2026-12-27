@@ -22,5 +22,11 @@
     ["span = 32m", "span = 36m"],
     ["radius = 650m", "radius = 510m"],
     ["girders = 5", "girders = 6"]
+  ],
+  "tunnel": [
+    ["rings = 14", "rings = 20"],
+    ["spacing = 14m", "spacing = 11m"],
+    ["pitch = 1.5m", "pitch = 1.25m"],
+    ["lining = 300mm", "lining = 400mm"]
   ]
 }
