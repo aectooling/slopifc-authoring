@@ -1,4 +1,9 @@
-# Section dimensions describe the full outside envelope.
+# Look from +Z down the extrusion. Width runs along X, height along Y.
+# RHS, tee, wide flange and channel are centred on their outer rectangle.
+# Web along Y, tee flange at +Y, channel opens to +X.
+# The angle starts at its outside heel and extends along +X and +Y.
+# The zed is centred on its web. Width measures one flange including the web,
+# with the upper flange extending toward +X.
 RectTube = record(width: :length, height: :length, wall: :length)
 RoundTube = record(diameter: :length, wall: :length)
 Tee = record(width: :length, height: :length, web: :length, flange: :length)
