@@ -9,6 +9,7 @@ const f = @import("frames.zig");
 const io = std.testing.io;
 const Text = []const u8;
 const header =
+    \\import "std:profiles" as sections
     \\import "std:roofs" as roofs
     \\import "std:stairs" as stairs
     \\ground = level("Ground", 0m)
@@ -54,6 +55,52 @@ fn measure(body: Text, volume: f64, lo: f.V, hi: f.V) !void {
         const tol: f64 = if (curved) 0.0006 else 0.00001;
         try std.testing.expectApproxEqAbs(l, m, tol);
         try std.testing.expectApproxEqAbs(h, n, tol);
+    }
+}
+
+test "standard steel sections span their stated envelope and keep their axes" {
+    const lo = f.V{ -0.05, -0.06, 0 };
+    const hi = f.V{ 0.05, 0.06, 1 };
+    for ([_]struct { Text, f64 }{
+        .{ "rhs(100mm, 120mm, 8mm)", 3264 },
+        .{ "wide_flange(100mm, 120mm, 8mm, 10mm)", 2800 },
+        .{ "channel(100mm, 120mm, 8mm, 10mm)", 2800 },
+        .{ "tee(100mm, 120mm, 8mm, 10mm)", 1880 },
+        .{ "zed(100mm, 120mm, 8mm, 10mm)", 1880 },
+        .{ "angle(100mm, 120mm, 8mm)", 1696 },
+    }) |case| {
+        const section, const area_mm2 = case;
+        const angle = std.mem.startsWith(u8, section, "angle");
+        const source = try std.fmt.allocPrint(std.testing.allocator, "part(kind: :beam, body: extrude(sections.{s}, 1m))", .{section});
+        defer std.testing.allocator.free(source);
+        try measure(source, area_mm2 / 1e6, if (angle) .{ 0, 0, 0 } else lo, if (angle) .{ 0.1, 0.12, 1 } else hi);
+    }
+}
+
+test "standard sections explain impossible walls, webs and flanges before drawing a ring" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "invalid.slopifc";
+    for ([_]struct { Text, Text, Text }{
+        .{ "rhs(100mm, 100mm, 99mm)", "rhs wall is 99mm", "50mm" },
+        .{ "rhs(120mm, 100mm, 50mm)", "rhs wall is 50mm", "50mm" },
+        .{ "rhs(100mm, 120mm, -1mm)", "rhs wall is -1mm", "50mm" },
+        .{ "angle(90mm, 100mm, 90mm)", "angle thickness is 90mm", "90mm" },
+        .{ "tee(100mm, 120mm, 100mm, 5mm)", "tee web is 100mm", "100mm" },
+        .{ "tee(100mm, 120mm, 5mm, 121mm)", "tee flange is 121mm", "120mm" },
+        .{ "wide_flange(100mm, 120mm, 101mm, 5mm)", "wide_flange web is 101mm", "100mm" },
+        .{ "wide_flange(100mm, 120mm, 5mm, 60mm)", "wide_flange flange is 60mm", "60mm" },
+        .{ "channel(100mm, 120mm, 0mm, 5mm)", "channel web is 0mm", "100mm" },
+        .{ "channel(100mm, 120mm, 5mm, 61mm)", "channel flange is 61mm", "60mm" },
+        .{ "zed(100mm, 120mm, 100mm, 5mm)", "zed web is 100mm", "100mm" },
+        .{ "zed(100mm, 120mm, 5mm, 60mm)", "zed flange is 60mm", "60mm" },
+    }) |case| {
+        const source = try std.mem.concat(a, u8, &.{ "import \"std:profiles\" as s\ns.", case[0] });
+        var diag: eval.Diagnostic = .{};
+        try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }}));
+        try std.testing.expect(std.mem.indexOf(u8, diag.message, case[1]) != null);
+        try std.testing.expect(std.mem.endsWith(u8, diag.message, case[2]));
     }
 }
 

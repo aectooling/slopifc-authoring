@@ -54,7 +54,10 @@ portal = assemble(posts: repeat(spans + 1, i -> post(i)), rafters: repeat(spans,
     |> move(0m, k * span))) |> aggregate(:assembly, role: :rigid_frame)
 
 # Rotate the Z sections onto the flange. The roof rests on their top faces.
-purlin = part(kind: :member, role: :purlin, material: zinc, body: extrude(steel.zed(66mm, 200mm, 2mm, 2mm), bay))
+purlin = part(kind: :member, role: :purlin, material: zinc, body: extrude(steel.zed(130mm, 200mm, 2mm, 2mm), bay))
+skin = (edge, w, t) -> slope(edge, run, under + edge * grade, under + rise, w, t)
+sheeting = edge -> part(kind: :slab, role: :roof, material: zinc,
+  body: skin(edge, length + 2 * (verge + 35mm), 35mm)) |> move(length / 2, 0m)
 half = outer -> do
   edge = if(outer, -offset, 0m)
   first = if(outer, -120mm, 420mm)
@@ -64,10 +67,8 @@ half = outer -> do
     y = first + j * (interval / n)
     purlin |> place(frame((0m, y, eaves + y * grade + 325mm / cos(pitch)), z: :x, x: (0, 1, grade)))
   end)
-  skin = (w, t) -> slope(edge, run, under + edge * grade, under + rise, w, t)
-  seam = part(kind: :covering, role: :roofing, material: sheet, body: skin(36mm, 45mm))
-  assemble(sheet: part(kind: :slab, role: :roof, material: zinc,
-      body: skin(length + 2 * (verge + 35mm), 35mm)) |> move(length / 2, 0m),
+  seam = part(kind: :covering, role: :roofing, material: sheet, body: skin(edge, 36mm, 45mm))
+  assemble(sheet: sheeting(edge),
     seams: repeat(bays * 6 + 1, i -> seam |> move(i * (bay / 6), 0m, 35mm / cos(pitch))),
     purlins: repeat(bays, i -> rows |> move(i * bay, 0m)))
 end
@@ -103,7 +104,8 @@ side = north -> repeat(bays, i -> do
   dock = docks and i > 0 and i < bays - 1 and (north or (i >= bays / 2 and mod(i, 2) == 0))
   x = if(i == 0, -verge, 0m)
   y = -offset + 17.5mm
-  wall = wall((x, y), (if(i == bays - 1, bay + verge, bay), y), 35mm, from: ground, to: roof, material: sheet)
+  wall = wall((x, y), (if(i == bays - 1, bay + verge, bay), y), 35mm,
+    from: ground, to: sheeting(-offset), material: sheet)
   assemble(rails: rails(dock), jambs: repeat(if(dock, 2, 0), j ->
       upright |> move(jamb + 32.5mm + j * (dock_width + 65mm), -282.5mm)),
     wall: if(dock, wall |> host({dock: opening(dock_width, dock_height, fill: door) |> at(bay / 2)}), wall))
