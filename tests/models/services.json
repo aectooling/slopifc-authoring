@@ -28,5 +28,11 @@
     ["streams = 2", "streams = 3"],
     ["cells = 6", "cells = 4"],
     ["bridge_angle = 0deg", "bridge_angle = 45deg"]
+  ],
+  "servers": [
+    ["pods = 8", "pods = 7"],
+    ["racks = 20", "racks = 24"],
+    ["rows = 2", "rows = 1"],
+    ["crossing = 3m", "crossing = 4.5m"]
   ]
 }
