@@ -1,0 +1,50 @@
+{
+  "capsules": [
+    ["high = 13", "high = 10"],
+    ["low = 11", "low = 14"],
+    ["window = 1.3m", "window = 1.7m"],
+    ["length = 4m", "length = 3.5m"]
+  ],
+  "market": [
+    ["storeys = 7", "storeys = 5"],
+    ["bays = 12", "bays = 14"],
+    ["span = 48m", "span = 41m"],
+    ["rise = 7.2m", "rise = 8m"]
+  ],
+  "bank": [
+    ["summit = 41", "summit = 44"],
+    ["span = 33.6m", "span = 30m"],
+    ["rise = 3.9m", "rise = 4.4m"],
+    ["lights = 24", "lights = 16"]
+  ],
+  "nest": [
+    ["ribs = 30", "ribs = 23"],
+    ["height = 35m", "height = 39m"],
+    ["saddle = 0.3", "saddle = 0.18"],
+    ["eye = 71.62m", "eye = 78m"]
+  ],
+  "stars": [
+    ["courses = 17", "courses = 14"],
+    ["sphere = 175.23m", "sphere = 205m"],
+    ["rim = 14m", "rim = 17m"],
+    ["turn = 12deg", "turn = 27deg"]
+  ],
+  "tension": [
+    ["masts = 8", "masts = 6"],
+    ["arc_span = 180deg", "arc_span = 200deg"],
+    ["height = 82m", "height = 90m"],
+    ["sag = 14m", "sag = 9m"]
+  ],
+  "basilica": [
+    ["bays = 5", "bays = 4"],
+    ["vault = 45m", "vault = 48m"],
+    ["fork = 16m", "fork = 14m"],
+    ["spire = 172.5m", "spire = 185m"]
+  ],
+  "river": [
+    ["lean = 18deg", "lean = 10deg"],
+    ["lantern = 48m", "lantern = 55m"],
+    ["ribs = 18", "ribs = 24"],
+    ["curve = 7m", "curve = 4m"]
+  ]
+}
