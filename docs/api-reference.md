@@ -113,7 +113,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `colour` — Surface colour and optional opacity from rgb(...).
 - `properties(material, name, fields)` — Add a named property set or extend it with new keys. Duplicate keys are errors.
   - `material` — Input material, supplied automatically when piped.
-  - `name` — Project property set name. Pset_ names and Slopifc_Mechanical are reserved.
+  - `name` — Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.
   - `fields` — Nonempty map of new text, Boolean or numeric properties with optional units.
 - `material_name(material)` — Read the text name from a material reference or definition.
 - `rgb(red, green, blue, opacity:?)` — Use integer red, green and blue channels from 0 to 255. Opacity runs from 0 (transparent) to 1 (opaque, the default).

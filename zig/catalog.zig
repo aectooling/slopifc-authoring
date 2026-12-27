@@ -24,7 +24,7 @@ pub const Entry = struct {
 
 // Geometry constructors are lowered by the exporter. List their supported
 // call shapes here, including which arguments must be named.
-const primitives = [_]struct { Text, Text, Text }{
+const primitives = [_]values.Primitive{
     .{ "if", "condition yes no", "Evaluate only the branch selected by a Boolean condition." },
     .{ "record", "fields:...", "Define a record type with named fields and type symbols." },
     .{ "count", "scalar", "Require a nonnegative whole number." },
@@ -49,45 +49,18 @@ const primitives = [_]struct { Text, Text, Text }{
     .{ "lookup", "map key", "Read a map by text key. A missing key is an error." },
     .{ "to_map", "list", "Build a map from a list of (text, value) pairs with unique keys." },
     .{ "assemble", "members", "Group a keyed map or named members. Empty groups vanish. The model must contain a product." },
-    .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
-    .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
-    .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
-    .{ "place", "component where? turn:? on:?", "Place at a point or frame, optionally on a level. Turn about +Z before translating." },
-    .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
-    .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
-    .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
-    .{ "wall", "start end thickness from: to: material:?", "Draw a wall centred on two points between levels or roofs. Layers run right to left." },
-    .{ "join", "group", "Join wall ends at corners and T junctions." },
-    .{ "slab", "plan thickness top: material:?", "Build a slab below the top level, with layers bottom to top." },
-    .{ "space", "plan name from: to:", "Bound a room by a plan and two levels or roofs." },
-    .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, or supply schedules by wall key." },
-    .{ "at", "opening station", "Locate the opening centre along the wall from its start." },
-    .{ "opening", "width height sill:? fill:?", "Define an opening and an optional single product to fill it." },
-    .{ "circle", "diameter", "Draw a circular section by diameter." },
-    .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
-    .{ "profile", "outline holes:?", "Draw a section with a counterclockwise ring and optional ring or circle holes." },
-    .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame." },
-    .{ "rectangle", "width depth", "Draw a centred rectangular section." },
-    .{ "ring", "points", "Close a simple counterclockwise polygon of 2D points." },
-    .{ "line", "start end", "Directed segment between two 3D points." },
-    .{ "arc", "start through end", "Circular bend through three points in order." },
-    .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners." },
-    .{ "sweep", "section path x:?", "Sweep along a path. Round sections need no X direction. Use the plane normal on an arc." },
-    .{ "extrude", "section length", "Extrude a section along positive Z." },
-    .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
-    .{ "box", "width depth height", "Fill positive X, Y and Z from the origin." },
-};
+} ++ values.geometry_calls;
 
 fn parameterHelp(func: Text, arg: Text) Text {
     if (values.eq(func, "runs") and values.eq(arg, "every")) return "Split before every multiple of this positive integer.";
     if (values.eq(func, "repeat") and values.eq(arg, "n")) return "Nonnegative whole number of calls.";
-    if ((values.eq(func, "frame") and values.known(arg, "x z")) or (values.eq(func, "rotate") and values.eq(arg, "axis")) or (values.eq(func, "sweep") and values.eq(arg, "x"))) return "Direction as :x, :y, :z or a triple of scalars.";
+    if ((values.eq(func, "frame") and values.known(arg, "x z")) or (values.eq(func, "sweep") and values.eq(arg, "x"))) return "Direction as :x, :y, :z or a triple of scalars.";
     const group = values.eq(func, "physical") or values.eq(func, "thermal") or values.eq(func, "mechanical");
     if (values.eq(arg, "material") and (group or values.eq(func, "appearance") or values.eq(func, "properties")))
         return "Input material, supplied automatically when piped.";
     if (values.eq(func, "appearance") and values.eq(arg, "colour")) return "Surface colour and optional opacity from rgb(...).";
     if (values.eq(func, "properties")) {
-        if (values.eq(arg, "name")) return "Project property set name. Pset_ names and Slopifc_Mechanical are reserved.";
+        if (values.eq(arg, "name")) return "Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.";
         if (values.eq(arg, "fields")) return "Nonempty map of new text, Boolean or numeric properties with optional units.";
     }
     if (values.eq(func, "detached")) {

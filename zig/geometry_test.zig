@@ -213,7 +213,7 @@ test "poses factor out of types, and only an uncoded type changes on resize" {
     for ([_]Text{ "3m", "4m" }, 0..) |length, i| {
         const src = try std.mem.concat(a, u8, &.{
             "l = ", length,
-            \\ 
+            \\
             \\s = rectangle(100mm,200mm)
             \\p = part(kind: :beam,body: extrude(s,l))
             \\q = part(kind: :beam,body: sweep(s,line((0m,1m,0m),(l,1m,0m)),x: :z))

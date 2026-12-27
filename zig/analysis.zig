@@ -57,7 +57,7 @@ pub fn isKeyword(name: Text) bool {
 pub fn isBuiltin(name: Text) bool {
     for (@import("value.zig").signatures) |sig| if (eq(name, sig.name)) return true;
     const values = @import("value.zig");
-    return oneOf(name, values.numeric_helpers) or oneOf(name, values.collection_helpers) or oneOf(name, "record assemble part host place at move wall rect walls circle chs extrude frame line arc polyline sweep rectangle ring profile panel box aggregate join cut slab space opening");
+    return oneOf(name, values.numeric_helpers) or oneOf(name, values.collection_helpers) or eq(name, "record") or eq(name, "assemble") or values.geometryCall(name) != null;
 }
 
 fn ident(c: u8) bool {

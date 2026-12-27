@@ -14,7 +14,7 @@ For smaller examples, try the [sloped L section](examples/components/slanted.slo
 
 ## Native Zig compiler
 
-Start with [Alder Lane](examples/scratch/alder/README.md), the [small hip-roof house](examples/dsl/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
+Start with [Alder Lane](examples/scratch/alder/README.md), the [small gable-roof house](examples/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
 
 Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
 
@@ -33,7 +33,7 @@ Use a new directory for each build. `compile FILE` writes the resolved native pl
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
 - [Local libraries](examples/components/README.md) and the [layered studio](examples/components/envelope/building.slopifc) with a [material catalogue](examples/components/envelope/catalog.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
 
-The native build covers keyed detached dwellings, rectangular shells with named levels and hip roofs, hosted casements, fasteners and members in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
+The native build covers keyed detached dwellings, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
 
 ## Editing without the IFC SDK
 

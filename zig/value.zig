@@ -145,6 +145,73 @@ pub fn known(t: Text, options: Text) bool {
     while (it.next()) |k| if (eq(t, k)) return true;
     return false;
 }
+// The editor and evaluator use the same call shapes. A trailing "?" marks
+// an optional argument, a colon a named one, and "..." an open set of keys.
+pub const Primitive = struct { Text, Text, Text };
+pub const geometry_calls = [_]Primitive{
+    .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
+    .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
+    .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
+    .{ "place", "component where? turn:? on:?", "Place at a point or frame, optionally on a level. Turn about +Z before translating." },
+    .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
+    .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
+    .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
+    .{ "wall", "start end thickness from: to: material:?", "Draw a wall centred on two points between levels or roofs. Layers run right to left." },
+    .{ "join", "group", "Join wall ends at corners and T junctions." },
+    .{ "slab", "plan thickness top: material:?", "Build a slab below the top level, with layers bottom to top." },
+    .{ "space", "plan name from: to:", "Bound a room by a plan and two levels or roofs." },
+    .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, or supply schedules by wall key." },
+    .{ "at", "opening station", "Locate the opening centre along the wall from its start." },
+    .{ "opening", "width height sill:? fill:?", "Define an opening and an optional single product to fill it." },
+    .{ "circle", "diameter", "Draw a circular section by diameter." },
+    .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
+    .{ "profile", "outline holes:?", "Draw a section with a counterclockwise ring and optional ring or circle holes." },
+    .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame." },
+    .{ "rectangle", "width depth", "Draw a centred rectangular section." },
+    .{ "ring", "points", "Close a simple counterclockwise polygon of 2D points." },
+    .{ "line", "start end", "Directed segment between two 3D points." },
+    .{ "arc", "start through end", "Circular bend through three points in order." },
+    .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners." },
+    .{ "sweep", "section path x:?", "Sweep along a path. Round sections need no X direction. Use the plane normal on an arc." },
+    .{ "extrude", "section length", "Extrude a section along positive Z." },
+    .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
+    .{ "box", "width depth height", "Fill positive X, Y and Z from the origin." },
+};
+pub fn geometryCall(name: Text) ?Text {
+    for (geometry_calls) |entry| if (eq(name, entry[0])) return entry[1];
+    return null;
+}
+fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const Field) !void {
+    const shape = geometryCall(name) orelse return fail(a, msg, "unknown function {s}", .{name});
+    var it = std.mem.tokenizeScalar(u8, shape, ' ');
+    var pos: usize = 0;
+    var named: usize = 0;
+    while (it.next()) |token| {
+        if (std.mem.endsWith(u8, token, "...")) break;
+        const optional = token[token.len - 1] == '?';
+        const slot = token[0 .. token.len - @intFromBool(optional)];
+        if (slot[slot.len - 1] == ':') {
+            const key = slot[0 .. slot.len - 1];
+            if (get(kwargs, key) != null) named += 1 else if (!optional) return fail(a, msg, "{s}: missing {s}:", .{ name, key });
+        } else {
+            if (n <= pos and !optional) return fail(a, msg, "{s}: missing {s}", .{ name, slot });
+            if (optional and get(kwargs, slot) != null and (eq(slot, "code") or eq(slot, "where"))) {
+                if (n > pos) return fail(a, msg, "{s}: duplicate {s}", .{ name, slot });
+                named += 1;
+            }
+            pos += 1;
+        }
+    }
+    if (n > pos) return fail(a, msg, "{s}: got {d} positional arguments, expected at most {d}", .{ name, n, pos });
+    if (named != kwargs.len and !eq(name, "host")) {
+        for (kwargs) |kw| {
+            var tokens = std.mem.tokenizeScalar(u8, shape, ' ');
+            while (tokens.next()) |token| {
+                if (eq(kw.name, std.mem.trimEnd(u8, token, ":?")) and std.mem.findScalar(u8, token, ':') != null) break;
+            } else return fail(a, msg, "{s}: unknown argument {s}. Use {s}({s})", .{ name, kw.name, name, shape });
+        }
+    }
+}
 const Signature = struct { name: Text, required: Text, optional: Text = "" };
 pub const signatures = [_]Signature{
     .{ .name = "grid", .required = "name x y", .optional = "extension elevation frame" },
@@ -290,7 +357,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         return result;
     }
-    if (!known(name, "assemble part host place at move wall rect walls circle chs extrude frame line arc polyline sweep rectangle ring profile panel box aggregate join cut slab space opening")) return fail(a, msg, "unknown function {s}", .{name});
+    try checkGeometry(a, msg, name, args.len, kwargs);
     if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
         const move = eq(name, "move");
         if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});

@@ -10,7 +10,7 @@ try {
     $zip = Join-Path $Destination "slopifc-authoring-$version-win64.zip"
     if (Test-Path -LiteralPath $zip) { throw "Choose a fresh destination. $zip already exists." }
     $stage = Join-Path $Destination ("authoring-" + $version + "-" + [guid]::NewGuid().ToString('N'))
-    $directories = @('bin','docs','tests','examples/scratch','examples/dsl','editors/vscode/dist')
+    $directories = @('bin','docs','tests','examples/scratch','editors/vscode/dist')
     foreach ($folder in $directories) {
         New-Item -ItemType Directory -Path (Join-Path $stage $folder) | Out-Null
     }
@@ -18,7 +18,7 @@ try {
     Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md' -Destination "$stage/docs"
     Copy-Item -LiteralPath 'tests/lsp.mjs' -Destination "$stage/tests"
     Copy-Item -LiteralPath 'examples/components' -Destination "$stage/examples" -Recurse
-    Copy-Item -LiteralPath 'examples/dsl/house.slopifc' -Destination "$stage/examples/dsl"
+    Copy-Item -LiteralPath 'examples/house.slopifc' -Destination "$stage/examples"
     Copy-Item -LiteralPath 'examples/scratch/alder' -Destination "$stage/examples/scratch" -Recurse
     $extension = 'editors/vscode'
     foreach ($name in @('src','scripts','syntaxes','test','integration','README.md','LICENSE','package.json','package-lock.json','tsconfig.json','language-configuration.json')) {
