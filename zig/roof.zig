@@ -56,6 +56,22 @@ pub const Limit = struct {
             }
         }
     }
+    // Ignore complete lower storeys in a roof value. A plane which crosses
+    // the base still participates, so the crossing is diagnosed below.
+    pub fn select(l: *Limit, a: std.mem.Allocator, ring: Ring, base: ?f64) !void {
+        if (l.panels.items.len == 0) return;
+        var relevant: std.ArrayList(Plane) = .empty;
+        for (l.panels.items) |p| {
+            if (plan.disjoint(ring, p.ring)) continue;
+            if (base) |floor| {
+                for (p.ring) |q| {
+                    if (p.z(q) >= floor - eps) break;
+                } else continue;
+            }
+            try relevant.append(a, p);
+        }
+        if (relevant.items.len > 0) l.panels = relevant;
+    }
     fn height(l: Limit, centre: Point, p: Point) ?f64 {
         if (l.level) |z| return z;
         var best: ?f64 = null;
@@ -81,7 +97,19 @@ pub fn bounds(d: *g.Diagnostic, v: Value, path: g.Path, ring: Ring, from: Limit,
     var cells = try plan.Cells.init(d.a, ring);
     for ([_]Limit{ from, to }) |limit| {
         if (limit.level == null and limit.panels.items.len == 0) return d.fail(v, path, "the roof needs at least one slab with a panel body", .{});
-        for (limit.panels.items) |p| try cells.partition(p.ring);
+        for (limit.panels.items, 0..) |p, i| {
+            try cells.partition(p.ring);
+            // With overlapping faces the controlling plane can switch
+            // inside a cell. Split along the line where the heights agree.
+            for (limit.panels.items[0..i]) |q| {
+                if (plan.disjoint(p.ring, q.ring)) continue;
+                const gradient = Point{ q.normal[0] / q.normal[2] - p.normal[0] / p.normal[2], q.normal[1] / q.normal[2] - p.normal[1] / p.normal[2] };
+                if (plan.len(gradient) < 1e-10) continue;
+                const offset = q.z(.{ 0, 0 }) - p.z(.{ 0, 0 });
+                const anchor = plan.along(.{ 0, 0 }, gradient, offset / plan.dot(gradient, gradient));
+                try cells.split(anchor, .{ -gradient[1], gradient[0] });
+            }
+        }
     }
     var gap: f64 = 0;
     var below: f64 = 0;

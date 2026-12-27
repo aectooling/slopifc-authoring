@@ -35,6 +35,8 @@ pub const Diagnostic = struct {
             error.ExpectedPositiveMaterialProperty => "material density, conductivity, specific heat, modulus and strength must be positive",
             error.ExpectedMaterial, error.ExpectedMaterialText => "use a material definition or a nonempty material name",
             error.InvalidProfileWinding, error.DegenerateProfile, error.SelfIntersectingProfile => "use a simple counterclockwise ring of at least three distinct points, without repeating the first",
+            error.CurveLimit => "the curve exceeds the precision available for a vertical cut",
+            error.InvalidPath => "use a path with distinct endpoints and no reversals",
             error.InvalidWallLength => "use two distinct wall endpoints",
             error.CollapsedTube => "the tube wall leaves no hollow section. Reduce its thickness",
             error.FoldedSweep => "the section reaches the bend axis. Increase the radius",
@@ -217,6 +219,11 @@ pub const Solid = struct {
                 if (i > 0) {
                     const l = f.norm(f.sub(q.*, pts[i - 1]));
                     if (l <= eps) return error.InvalidPath;
+                    if (i > 1) {
+                        const u = try f.unit(f.sub(pts[i - 1], pts[i - 2]));
+                        const tangent = try f.unit(f.sub(q.*, pts[i - 1]));
+                        if (f.dot(u, tangent) < -1 + 1e-10) return error.InvalidPath;
+                    }
                     length += l;
                 }
             }

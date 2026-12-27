@@ -205,7 +205,28 @@ pub fn centre(r: Ring) Point {
     for (r) |p| sum = along(sum, p, 1 / @as(f64, @floatFromInt(r.len)));
     return sum;
 }
+pub fn disjoint(r: Ring, other: Ring) bool {
+    inline for (0..2) |k| {
+        var low = r[0][k];
+        var high = r[0][k];
+        for (r) |p| {
+            low = @min(low, p[k]);
+            high = @max(high, p[k]);
+        }
+        var lo = other[0][k];
+        var hi = other[0][k];
+        for (other) |p| {
+            lo = @min(lo, p[k]);
+            hi = @max(hi, p[k]);
+        }
+        if (hi <= low + eps or high <= lo + eps) return true;
+    }
+    return false;
+}
 pub fn overlaps(a: Alloc, r: Ring, other: Ring) !bool {
+    if (disjoint(r, other) or @abs(area(other)) <= eps * eps) return false;
+    for (other) |p| if (inside(r, p) and edgeDistance(r, p) > eps) return true;
+    for (r) |p| if (inside(other, p) and edgeDistance(other, p) > eps) return true;
     var cells = try Cells.init(a, r);
     try cells.partition(other);
     for (cells.pieces.items) |cell| if (inside(other, centre(cell)) and area(cell) > eps * eps) return true;

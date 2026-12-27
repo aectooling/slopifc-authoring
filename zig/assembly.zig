@@ -71,7 +71,7 @@ pub const Product = struct {
     sets: []const Field = &.{},
     children: List(*Product) = .empty,
     pub fn name(p: *const Product, a: Alloc) !Text {
-        return std.mem.join(a, "/", p.path);
+        return diagnostic.displayName(a, p.path);
     }
 };
 pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
@@ -330,6 +330,8 @@ pub const Assembly = struct {
             if (pts[1][0] - pts[0][0] <= eps or pts[2][0] - pts[3][0] <= eps) return m.diag.fail(p.source, p.path, "the joins consume this wall. Increase its length or reduce the thickness", .{});
             h.ring = try m.a.dupe(Point, &pts);
         }
+        try h.from.select(m.a, h.ring, null);
+        try h.to.select(m.a, h.ring, h.from.level);
         const range = try roof.bounds(m.diag, p.source, p.path, h.ring, h.from, h.to);
         p.pose.origin[2] = range.bottom;
         h.height = range.top - range.bottom;
@@ -397,7 +399,7 @@ pub const Assembly = struct {
                 const pose = request.pose.inverse().compose(p.pose);
                 if (p.host) |h| try range.prism(pose, h.ring, .{ 0, 0, h.height }) else for (p.definition.?.body) |s| {
                     const local = pose.compose(s.pose);
-                    if (s.section.kind == .profile) try range.prism(local, s.section.outer, f.mul(s.direction, s.depth)) else try range.prism(local, &plan.rect(-s.section.width / 2, -s.section.depth / 2, s.section.width, s.section.depth), .{ 0, 0, s.depth });
+                    try range.body(local, s);
                 }
                 if (!range.hit) continue;
                 hit = true;
@@ -409,38 +411,7 @@ pub const Assembly = struct {
         }
     }
 };
-const Projection = struct {
-    a: Alloc,
-    ring: Ring,
-    hit: bool = false,
-    lo: f64 = std.math.inf(f64),
-    hi: f64 = -std.math.inf(f64),
-    fn prism(r: *Projection, pose: Frame, outline: Ring, offset: f.V) !void {
-        const lower = try r.a.alloc(Point, outline.len);
-        const upper = try r.a.alloc(Point, outline.len);
-        for (outline, lower, upper) |q, *a, *b| {
-            const base = pose.pointAt(.{ q[0], q[1], 0 });
-            const top = f.add(base, pose.apply(offset));
-            r.lo = @min(r.lo, base[2], top[2]);
-            r.hi = @max(r.hi, base[2], top[2]);
-            a.* = base[0..2].*;
-            b.* = top[0..2].*;
-        }
-        if (r.hit) return;
-        if (try plan.overlaps(r.a, r.ring, lower) or try plan.overlaps(r.a, r.ring, upper)) {
-            r.hit = true;
-            return;
-        }
-        for (lower, upper, 0..) |a, b, i| {
-            const j = (i + 1) % lower.len;
-            const side = [_]Point{ a, lower[j], upper[j], b };
-            if (@abs(plan.area(&side)) > eps * eps and try plan.overlaps(r.a, r.ring, &side)) {
-                r.hit = true;
-                return;
-            }
-        }
-    }
-};
+const Projection = @import("cut.zig").Projection;
 const diagnostic = @import("diagnostic.zig");
 pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources: ?*diagnostic.Products) !Assembly {
     const d = try a.create(g.Diagnostic);

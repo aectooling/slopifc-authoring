@@ -20,10 +20,6 @@ pub fn displayName(a: Alloc, path: Path) !Text {
     return output.written();
 }
 
-pub fn keys(path: Path) Path {
-    return if (path.len > 0 and values.eq(path[0], "objects")) path[1..] else path;
-}
-
 pub const Diagnostic = struct {
     file: Text = "",
     line: usize = 1,
@@ -37,7 +33,6 @@ pub const Diagnostic = struct {
             d.column = at.column;
         };
         const message = try std.fmt.allocPrint(a, format, args);
-        const parts = path;
-        d.message = if (parts.len == 0) message else try std.fmt.allocPrint(a, "{s}: {s}", .{ try displayName(a, parts), message });
+        d.message = if (path.len == 0) message else try std.fmt.allocPrint(a, "{s}: {s}", .{ try displayName(a, path), message });
     }
 };

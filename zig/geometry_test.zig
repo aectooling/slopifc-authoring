@@ -235,3 +235,25 @@ test "poses factor out of types, and only an uncoded type changes on resize" {
         }
     }
 }
+
+test "overlapping roof faces switch within a wall, ignoring a storey below" {
+    try measure(
+        \\a = face([(0m,-1m,2m),(4m,-1m,6m),(4m,1m,6m),(0m,1m,2m)])
+        \\b = face([(0m,-1m,6m),(4m,-1m,2m),(4m,1m,2m),(0m,1m,6m)])
+        \\wall((0m,0m),(4m,0m),200mm,from: ground,to: assemble(up: a,down: b,below: a |> move(0m,0m,-7m)))
+    , 4 * 0.2 * 3, .{ 0, -0.1, 0 }, .{ 4, 0.1, 4 });
+}
+test "a cut in its call frame misses a hollow core and reaches a second product" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = try evaluate(a,
+        \\tube = part(kind: :member, body: extrude(chs(1m,wall: 10mm),2m))
+        \\block = part(kind: :beam, body: box(1m,1m,1m)) |> move(-500mm,-500mm,3m)
+        \\hole = ring([(-50mm,-50mm),(50mm,-50mm),(50mm,50mm),(-50mm,50mm)])
+        \\assemble(shaft: tube,beam: block) |> cut({bore: hole}) |> place((4m,2m,0m),turn: 90deg)
+    );
+    const m = try assembly.resolve(a, raw);
+    try std.testing.expectEqual(3, m.products.items.len);
+    try std.testing.expectEqualStrings("beam/bore", try m.products.items[2].name(a));
+}
