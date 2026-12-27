@@ -22,7 +22,6 @@ const Path = []const Text;
 const XYZ = [3]f64;
 const Id = u64;
 const List = std.ArrayList;
-const Tx = ifc.Transaction;
 const Sha = std.crypto.hash.sha2.Sha256;
 
 fn addHash(h: *Sha, s: Text) void {
@@ -44,8 +43,37 @@ pub fn guid(ns: Text, slot: Text, path: Path) [22]u8 {
 }
 const displayName = @import("diagnostic.zig").displayName;
 const Storey = struct { level: values.Level, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
+
+// All component and material entities share one sequence. Check the predicted
+// references at every block boundary before publishing the transaction.
+const Batch = struct {
+    tx: ifc.Transaction,
+    rows: ifc.Rows,
+    next: Id,
+
+    fn flush(b: *Batch) !void {
+        if (b.rows.list.items.len == 0) return;
+        const ids = try b.rows.send(b.tx);
+        for (ids, 0..) |id, i| if (id != b.next + i) return error.UnexpectedEntityId;
+        b.next += ids.len;
+    }
+    fn last(b: *Batch) !Id {
+        const id = b.next + b.rows.list.items.len - 1;
+        if (b.rows.list.items.len == 4096) try b.flush();
+        return id;
+    }
+    pub fn create(b: *Batch, class: Text, attributes: anytype) !Id {
+        try b.rows.add(class, attributes);
+        return b.last();
+    }
+    fn createNamed(b: *Batch, names: *ifc.Names, class: Text, attributes: anytype) !Id {
+        try b.rows.addNamed(names, class, attributes);
+        return b.last();
+    }
+};
+
 const Writer = struct {
-    tx: Tx,
+    tx: *Batch,
     a: Alloc,
     ns: Text,
     levels: []Storey,
@@ -58,7 +86,7 @@ const Writer = struct {
     origin: Id,
     transform: Id,
     axis_context: Id,
-    materials: @import("material_ifc.zig").Writer,
+    materials: @import("material_ifc.zig").WriterFor(*Batch),
     stacks: std.StringHashMapUnmanaged(Id) = .empty,
 
     const Entity = struct { id: Id, loc: Id };
@@ -317,8 +345,10 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     errdefer model.close();
     const bytes = seed(identity, "project", &.{});
     const ids = try model.bootstrap(.{ .project_name = project, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = &bytes });
-    const tx = try model.begin();
-    const zero = try tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
+    const transaction = try model.begin();
+    const zero = try transaction.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
+    var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
+    const tx = &batch;
     var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
     const site_loc = try w.place(0, .{});
     const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = guid(identity, "site", &.{}), .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
@@ -335,6 +365,35 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     }
     try w.aggregate(&.{"building"}, building, levels);
     try w.writeModel(m);
-    try tx.publish();
+    try tx.flush();
+    try transaction.publish();
     return model;
+}
+
+test "named products still reference their own placements across IFC batch boundaries" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const eval = @import("eval.zig");
+    var diag: eval.Diagnostic = .{};
+    const entry = "array.slopifc";
+    const raw = try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source =
+        \\p = part(kind: :member, material: "Wood", body: box(1m, 60mm, 60mm))
+        \\assemble(repeat(1000, i -> p |> move(i * 1m, 0m)))
+    }});
+    const model = try author(a, raw, "Array", "Array");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    const members = try saved.ofType("IfcMember");
+    try std.testing.expectEqual(1000, members.len);
+    try std.testing.expectEqual(1, (try saved.ofType("IfcRepresentationMap")).len);
+    const items = try saved.read(struct { Name: Text, ObjectPlacement: Id }, members);
+    for (items, 0..) |item, i| {
+        try std.testing.expectEqual(i, try std.fmt.parseInt(usize, item.Name, 10));
+        const axes = try saved.get(.ref, item.ObjectPlacement, "RelativePlacement");
+        const point = try saved.get(.ref, axes, "Location");
+        const data = try saved.read(struct { Coordinates: []const f64 }, &.{point});
+        try std.testing.expectEqual(@as(f64, @floatFromInt(i)) + 0.5, data[0].Coordinates[0]);
+    }
 }

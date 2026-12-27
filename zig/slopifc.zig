@@ -420,6 +420,13 @@ pub const Rows = struct {
         try rows.list.append(rows.scratch.child_allocator, request(c.SlopIfcEditTypedCreate, .{ .id = id, .type_name = try arena.dupe(u8, name), .value_wire_version = 1, .attributes = out.written()[1..] }));
     }
 
+    pub fn addNamed(rows: *Rows, names: *Names, name: []const u8, attributes: anytype) !void {
+        const a = rows.scratch.allocator();
+        const schema = try names.of(rows.scratch.child_allocator, name);
+        const bytes = try encodeFields(a, schema, names.schema, name, try named(a, attributes));
+        try rows.list.append(rows.scratch.child_allocator, request(c.SlopIfcEditTypedCreate, .{ .type_name = try a.dupe(u8, name), .value_wire_version = 1, .attributes = bytes }));
+    }
+
     pub fn send(rows: *Rows, t: Transaction) ![]const u64 {
         const ids = try t.model.arena.alloc(u64, rows.list.items.len);
         try t.model.done("create_typed", .{ t.token, rows.list.items.ptr, ids.len, ids.ptr });
@@ -437,6 +444,23 @@ pub const Rows = struct {
         _ = rows.scratch.reset(.retain_capacity);
     }
 };
+
+fn encodeFields(a: std.mem.Allocator, attributes: []const Attribute, schema: Schema, name: []const u8, given: []const Field) ![]const u8 {
+    const values = try a.alloc([]const u8, attributes.len);
+    for (values, attributes) |*value, attribute| value.* = if (attribute.derived) &.{@backingInt(Value.Tag.derived)} else &.{@backingInt(Value.Tag.omitted)};
+    given: for (given) |field| {
+        for (values, attributes) |*value, attribute| if (std.mem.eql(u8, attribute.name, field.name)) {
+            value.* = field.value;
+            continue :given;
+        };
+        std.debug.print("slopifc: {s} has no attribute {s} in {t}\n", .{ name, field.name, schema });
+        return error.Slopifc;
+    }
+    var out: std.Io.Writer.Allocating = .init(a);
+    try out.writer.writeInt(u32, @intCast(values.len), .little);
+    for (values) |value| try out.writer.writeAll(value);
+    return out.written();
+}
 
 pub const Transaction = struct {
     model: Model,
@@ -460,20 +484,8 @@ pub const Transaction = struct {
     /// `createNamed` with names that are only known when it runs. Of two fields with one name the last counts. `id` is a reserved one, or 0.
     pub fn createFields(t: Transaction, names: *Names, id: u64, name: []const u8, given: []const Field) !u64 {
         const attributes = try names.of(t.model.arena, name);
-        const values = try t.model.arena.alloc([]const u8, attributes.len);
-        for (values, attributes) |*value, attribute| value.* = if (attribute.derived) &.{@backingInt(Value.Tag.derived)} else &.{@backingInt(Value.Tag.omitted)};
-        given: for (given) |field| {
-            for (values, attributes) |*value, attribute| if (std.mem.eql(u8, attribute.name, field.name)) {
-                value.* = field.value;
-                continue :given;
-            };
-            std.debug.print("slopifc: {s} has no attribute {s} in {t}\n", .{ name, field.name, names.schema });
-            return error.Slopifc;
-        }
-        var out: std.Io.Writer.Allocating = .init(t.model.arena);
-        try out.writer.writeInt(u32, @intCast(values.len), .little);
-        for (values) |value| try out.writer.writeAll(value);
-        const row = request(c.SlopIfcEditTypedCreate, .{ .id = id, .type_name = name, .value_wire_version = 1, .attributes = out.written() });
+        const bytes = try encodeFields(t.model.arena, attributes, names.schema, name, given);
+        const row = request(c.SlopIfcEditTypedCreate, .{ .id = id, .type_name = name, .value_wire_version = 1, .attributes = bytes });
         if (id != 0) {
             try t.model.done("create_typed_at", .{ t.token, &row, 1 });
             return id;
