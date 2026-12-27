@@ -23,7 +23,7 @@ Existing literals, pipes, functions, `do` blocks, records, maps, lists, levels, 
 | `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
 | `lerp(a, b, t)` | Interpolate matching numbers or points at scalar fraction t. |
 | `abs(v)`, `direction(v)` | Euclidean length and unit direction of a pair or triple of lengths or scalars. Zero has no direction. |
-| `rows[i][j]`, `size(2).x` | Read a zero-based list item or a field, including on a call result. |
+| `rows[i][j]`, `size(2).x` | Read a zero-based list item or a field, including on a call result. Vectors expose `x`, `y` and in 3D `z`. |
 | `count(list)`, `scan(list, initial, f)` | List size and running totals, including the initial value. Ranges allow negative integers. |
 | `repeat(n, i -> x)` | Map with keys `"0"` … `"n-1"`. `i` counts from 0. `repeat(0, f)` is empty. |
 | `filter(collection, f)` | Keeps order and keys. |
@@ -56,7 +56,7 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 
 ## Products
 
-`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks the class from one table: `member beam column plate slab covering railing furniture stair_flight chimney fastener` (IfcMember … IfcMechanicalFastener). The [class table](../zig/kinds.zig) also covers foundations, reinforcement, building services, transport, site and civil works. Use IFC4 PredefinedType where present. Civil elements use ObjectType alone. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
+`part(code?, kind:, role:?, material:?, body:)` takes a solid or a list of solids. The [class table](../zig/kinds.zig) supplies the IFC4 kind, role names and allowed forms for parts and aggregates. Civil elements use ObjectType alone. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
 
 Parts are **equal** when kind, role, material and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
 
