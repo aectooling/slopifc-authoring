@@ -266,6 +266,21 @@ test("storey offsets, grid-based walls and rotated plan frames resolve once", as
   scene.dispose();
 });
 
+test("a level is cut at plan height, or halfway where there is less room", () => {
+  const { cutHeight } = load("datums");
+  const levels = [
+    { name: "Loft", elevation: 5.4 },
+    { name: "Ground", elevation: 0 },
+    { name: "Footing", elevation: -0.9 },
+  ];
+  close(cutHeight(levels, "Ground", 9), 1.2);
+  close(cutHeight(levels, "Footing", 9), -0.45);
+  close(cutHeight(levels, "Loft", 6), 5.7);
+  close(cutHeight(levels, "Loft", 5), 5.4);
+  assert.equal(cutHeight(levels, undefined, 9), undefined);
+  assert.equal(cutHeight(levels, "Gone", 9), undefined);
+});
+
 test("Alder survey is checked against the existing site elevation", async () => {
   const path = file("scratch/alder/house");
   const source =

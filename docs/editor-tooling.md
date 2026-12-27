@@ -37,7 +37,7 @@ Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/co
 
 ## Coordinates in the viewer
 
-Open [the survey frame](../examples/components/survey-frame.slopifc) and start the preview. **Grids** draws axes on the model. **Levels** labels storey heights. **Survey** switches labels and picked surface coordinates from XYZ to easting, northing and height without moving the camera. Letters and numbers are axis tags. Labels may hide on collision at low zoom. The point readout clears after a geometry refresh.
+Open [the survey frame](../examples/components/survey-frame.slopifc) and start the preview. **Grid** draws axes on the model. The list of levels gives storey heights. **Survey** shows them as survey heights and gives the easting, northing and height of the point you click, without moving the camera. Letters and numbers are axis tags. Labels may hide on collision at low zoom. The point readout clears after a geometry refresh.
 
 Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change the bearing from 25deg to 35deg to trigger an A2 control error. The preview keeps its last valid scene until the edit is corrected. See [project coordinates](language-reference.md#project-coordinates) for limits and conventions.
 
@@ -46,10 +46,11 @@ Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change
 Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IFC Preview** from the Command Palette or use the preview icon in the editor title. Opening a library also works. If two entries import it, choose **slopifc: Select Project Entry**. A selection lasts until the server restarts.
 
 1. Open `examples/scratch/alder/house.slopifc` and start preview. In `lib/datums.slopifc`, change `storey_height` from `2.7m` to `2.9m` without saving.
-2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit model** to reframe. Click a product to see its IFC class, name, GlobalId and colour. Windows and doors show overall dimensions when supplied.
-3. **Go to source** opens a matching occurrence key, schedule row or partition title. **Go to assembly** opens the entry call for generated products without a unique source match.
-4. Try `2.9deg` for the storey height. The panel warns you and retains the last valid model. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
-5. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit** to reframe. Click an object to see its name and IFC class. The rest fades. Windows and doors show overall dimensions when supplied.
+3. The click also moves the cursor to the matching occurrence key, schedule row or partition title. Generated objects without a unique source are only highlighted.
+4. Click a level to cut the model there. **Whole model** restores it.
+5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
+6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
 Try `examples/components/slanted.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 

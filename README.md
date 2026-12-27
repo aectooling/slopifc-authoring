@@ -4,9 +4,9 @@ Write a building in `.slopifc`, compile it to a deterministic JSON plan and insp
 
 ## Live IFC preview
 
-Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Edit an example, inspect a product, jump to its source and export IFC. The playground uses the same Zig language server and native geometry worker as the VS Code extension.
+Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The playground uses the same Zig language server and native geometry worker as the VS Code extension.
 
-Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/scratch/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/scratch/alder/lib/datums.slopifc) without saving. The panel keeps its camera across revisions and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
+Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/scratch/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/scratch/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
 
 For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey-frame.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
