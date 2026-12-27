@@ -1,0 +1,142 @@
+# Mill flat. A library ladder, a fluted kitchen island and a stair of drawers furnish an old warehouse.
+import "std:windows" as win
+import "std:stairs" as stairs
+
+bays = 6
+shelves = 8
+drawer = 330mm
+risers = 15
+rise = 2.72m
+going = 260mm
+island = 2.325m
+
+oak = material("Oak", appearance: rgb(190, 150, 103))
+brick = material("Old brick", appearance: rgb(177, 143, 121))
+white = material("Chalk", appearance: rgb(237, 234, 224))
+dark = material("Iron", appearance: rgb(45, 48, 46))
+green = material("Green cloth", appearance: rgb(76, 99, 89))
+rust = material("Rust cloth", appearance: rgb(164, 95, 69))
+linen = material("Linen", appearance: rgb(217, 206, 182))
+glass = material("Glass", appearance: rgb(183, 205, 213, opacity: 0.35))
+flat = level("Living", 0m)
+gallery = level("Study", rise)
+high = flat + 5.46m
+item = (role, mat, solid) -> part(kind: :furniture, role: role, material: mat, body: solid)
+board = (x, y, z, mat: oak) -> item(:shelf, mat, box(x, y, z))
+cabinet = (x, y, z) -> item(:cabinet, white, box(x, y, z))
+disk = (d, h, mat) -> item(:table, mat, extrude(circle(d), h))
+
+# The arch and its two brick shoulders share a semicircle inside a rectangular opening.
+arch = h -> do
+  r = 750mm
+  curve = (0 .. 24) |> map(i -> (r + r * cos(i * 7.5deg), 6mm, h + r * sin(i * 7.5deg)))
+  pane = panel([(0m, 6mm, 0m), (2 * r, 6mm, 0m)] <> curve, 12mm)
+  shoulder = panel([(0m, 140mm, h + r + 50mm), (0m, 140mm, h)] <>
+      ((1 .. 24) |> map(i -> (r - r * cos(i * 7.5deg), 140mm, h + r * sin(i * 7.5deg)))) <>
+      [(2 * r, 140mm, h + r + 50mm)], 280mm)
+  bars = (0 .. 3) |> map(i -> box(28mm, 50mm, h + if(i == 0 or i == 3, 0m, 700mm)) |> move(i * 490mm, -25mm))
+  unit = assemble(pane: part(kind: :plate, role: :sheet, material: glass, body: pane),
+    head: part(kind: :plate, role: :spandrel, material: brick, body: shoulder),
+    frame: part(kind: :member, role: :mullion, material: dark,
+      body: bars <> ((0 .. 4) |> map(i -> box(1.5m, 50mm, 28mm) |> move(0m, -25mm, i * h / 4))) <>
+        [sweep(circle(50mm), arc((0m, 0m, h), (r, 0m, h + r), (2 * r, 0m, h)))]))
+  unit |> aggregate(:window)
+end
+south = wall((0m, -140mm), (14m, -140mm), 280mm, from: flat, to: high, material: brick)
+  |> host(repeat(3, i -> opening(1.5m, 3.17m, sill: 530mm, fill: arch(2.37m)) |> at(1.7m + i * 3.15m)))
+
+# Each shelf has a different run of cloth spines, with some room for objects.
+bay = 4.8m / bays
+pitch = 2.64m / shelves
+books = (i, j) -> repeat(7 + mod(i * 7 + j * 3, 9), k -> do
+  colour = mod(7 * k + j + i, 4)
+  cloth = if(colour == 0, rust, if(colour == 1, linen, if(colour == 2, dark, green)))
+  item(:book, cloth, box(bay / 21, 190mm, pitch * (0.6 + mod(k * 3, 5) * 0.052)))
+    |> move(bay * (k + 1) / 20, 40mm, 25mm)
+end)
+library = assemble(
+  cupboards: repeat(2 * bays, i -> cabinet(bay / 2 - 4mm, 400mm, 760mm) |> move(i * bay / 2, -100mm)),
+  counter: board(4.8m, 425mm, 28mm) |> move(0m, -125mm, 760mm),
+  uprights: repeat(bays + 1, i -> board(25mm, 300mm, 2.64m) |> move(i * bay - 12.5mm, 0m, 788mm)),
+  bays: repeat(bays, i -> repeat(shelves, j -> assemble(
+    shelf: board(bay - 25mm, 280mm, 25mm) |> move(12.5mm, 20mm), books: books(i, j))
+      |> move(i * bay, 0m, 788mm + j * pitch))),
+  lid: board(4.825m, 300mm, 25mm) |> move(-12.5mm, 0m, 3.428m),
+  rail: board(4.8m, 45mm, 45mm, mat: dark) |> move(0m, -45mm, 3.04m),
+  stiles: repeat(2, i -> item(:ladder, oak, sweep(rectangle(45mm, 45mm),
+    line((0m, -710mm, 0m), (0m, -45mm, 3.04m)), x: :x)) |> move(2m + i * 440mm, 0m)),
+  steps: repeat(10, i -> board(440mm, 55mm, 30mm) |> move(2m, -675mm + i * 60mm, 270mm + i * 275mm)))
+  |> place((300mm, 600mm, 0m), turn: 90deg)
+
+# Slats turn around the end of the island. Three stools look into the kitchen.
+round_end = (0 .. 24) |> map(i -> (island + 290mm * sin(i * 7.5deg), -290mm * cos(i * 7.5deg)))
+outline = ring([(0m, -290mm)] <> round_end <> [(0m, 290mm)])
+table = assemble(
+  core: item(:cabinet, oak, extrude(profile(outline), 870mm)),
+  top: item(:table, white, extrude(profile(outline), 30mm)) |> move(0m, 0m, 870mm),
+  ribs: repeat(ceil_count(island / 24mm), i -> disk(20mm, 870mm, oak) |> move(i * 24mm, -290mm)),
+  turn: repeat(38, i -> disk(20mm, 870mm, oak) |> move(island + 290mm * sin(i * 4.75deg), -290mm * cos(i * 4.75deg))),
+  hob: board(600mm, 470mm, 12mm, mat: dark) |> move(730mm, -235mm, 900mm),
+  seats: repeat(3, i -> assemble(seat: disk(360mm, 40mm, oak) |> move(0m, 0m, 650mm),
+    legs: repeat(3, j -> disk(38mm, 650mm, oak) |> move(120mm * cos(j * 120deg), 120mm * sin(j * 120deg))))
+      |> move(450mm + i * 700mm, -720mm))) |> move(1.5m, 5.95m)
+kitchen = assemble(
+  lights: repeat(3, i -> part(kind: :furniture, role: :pendant, material: dark, body: [
+    extrude(circle(280mm), 80mm), extrude(circle(155mm), 80mm) |> move(0m, 0m, 80mm),
+    extrude(circle(12mm), 3.5m) |> move(0m, 0m, 160mm)]) |> move(1.9m + i * 720mm, -1.45m, 1.8m)),
+  tap: item(:tap, dark, sweep(circle(24mm), polyline([(2.56m, 530mm, 900mm), (2.56m, 530mm, 1.22m),
+    (2.56m, 320mm, 1.22m), (2.56m, 320mm, 1.1m)]))),
+  oven: board(1.2m, 600mm, 2.2m), glass: board(570mm, 25mm, 550mm, mat: dark) |> move(610mm, -25mm, 950mm),
+  drawers: repeat(4, i -> repeat(3, j -> do
+    travel = if(i == 3 and j == 2, drawer, 0m)
+    assemble(box: cabinet(795mm, 600mm, 285mm), handle: board(250mm, 40mm, 20mm, mat: dark) |> move(270mm, -40mm, 200mm))
+      |> move(1.2m + i * 800mm, -travel, j * 290mm)
+  end)),
+  worktop: board(3.2m, 620mm, 30mm, mat: white) |> move(1.2m, -20mm, 870mm),
+  sink: board(520mm, 420mm, 10mm, mat: dark) |> move(2.3m, 90mm, 900mm),
+  shelf: board(3.2m, 250mm, 30mm) |> move(1.2m, 350mm, 1.62m)) |> move(40mm, 7.4m)
+
+step = rise / risers
+run = going * (risers - 1)
+stair = assemble(
+  flight: stairs.straight(flat, gallery, width: 950mm, going: going, tread: 40mm, material: oak, max_riser: step + 0.01mm)
+    |> place((0m, 950mm, 0m), turn: -90deg),
+  drawers: repeat(risers - 1, i -> do
+    travel = if(i == 4, 420mm, 0m)
+    h = step * (i + 1) - 40mm
+    assemble(base: cabinet(going - 4mm, 950mm, h - 100mm),
+      sides: repeat(2, j -> board(15mm, 890mm, 70mm) |> move(4mm + j * (going - 27mm), -travel, h - 82mm)),
+      tray: board(going - 12mm, 890mm, 18mm) |> move(4mm, -travel, h - 100mm),
+      face: cabinet(going - 4mm, 20mm, 98mm) |> move(0m, -travel - 20mm, h - 100mm),
+      pull: board(going / 2, 30mm, 12mm, mat: dark) |> move(going / 4, -travel - 50mm, h - 60mm))
+      |> move(i * going, 0m)
+  end)) |> move(9.7m - run, 7.05m)
+sofa = assemble(base: board(900mm, 2.5m, 250mm, mat: linen),
+  backs: repeat(3, i -> board(250mm, 820mm, 600mm, mat: linen) |> move(650mm, i * 830mm, 250mm)),
+  seats: repeat(3, i -> board(650mm, 820mm, 210mm, mat: if(i == 2, green, linen)) |> move(0m, i * 830mm, 250mm)))
+assemble(
+  deck: slab(rect(14m, 8m), 60mm, top: high + 60mm, material: oak),
+  chair: assemble(seat: board(700mm, 650mm, 120mm, mat: green) |> move(0m, 0m, 350mm),
+    back: board(700mm, 110mm, 520mm, mat: green) |> move(0m, 540mm, 470mm),
+    legs: repeat(2, i -> board(40mm, 550mm, 350mm, mat: dark) |> move(i * 660mm, 50mm)))
+    |> place((1.8m, 4.05m, 0m), turn: 20deg),
+  dining: assemble(top: board(2.1m, 900mm, 40mm) |> move(0m, 0m, 700mm),
+    legs: repeat(2, i -> board(70mm, 780mm, 700mm) |> move(150mm + i * 1.73m, 60mm)),
+    chairs: repeat(2, j -> repeat(3, i -> assemble(base: cabinet(420mm, 420mm, 450mm),
+      back: board(420mm, 45mm, 400mm, mat: green) |> move(0m, j * 375mm, 450mm))
+        |> move(140mm + i * 700mm, j * 1.35m - 440mm)))) |> move(5.95m, 2.15m),
+  east: wall((14.1m, 0m), (14.1m, 8m), 200mm, from: flat, to: high, material: white),
+  floor: slab(rect(14m, 8m), 200mm, top: flat, material: oak), south: south,
+  west: wall((-100mm, 0m), (-100mm, 8m), 200mm, from: flat, to: high, material: white),
+  north: wall((0m, 8.1m), (14m, 8.1m), 200mm, from: flat, to: high, material: white),
+  room: wall((9.75m, 0m), (9.75m, 8m), 100mm, from: flat, to: gallery - 215mm, material: white)
+    |> host({door: win.door(900mm, 2.1m) |> at(5.75m)}),
+  gallery: slab(rect(4.3m, 8m) |> move(9.7m, 0m), 215mm, top: gallery, material: oak),
+  guard: stairs.railing((0 .. 64) |> map(i -> (9.75m, i * 110mm, 0m))) |> place(on: gallery),
+  stair: stair, library: library, kitchen: kitchen, island: table, sofa: sofa |> move(3.25m, 1.1m),
+  rug: board(2.35m, 3.3m, 8mm, mat: linen) |> move(900mm, 700mm),
+  seat: cabinet(2.3m, 510mm, 450mm) |> move(550mm, 0m),
+  coffee: assemble(top: disk(850mm, 35mm, oak) |> move(0m, 0m, 350mm),
+    legs: repeat(3, i -> disk(34mm, 350mm, dark) |> move(300mm * sin(i * 120deg), 300mm * cos(i * 120deg)))) |> move(2.25m, 2.35m, 8mm),
+  bed: item(:bed, linen, box(2m, 1.7m, 480mm)) |> move(9.85m, 1m),
+  desk: item(:desk, oak, box(1.6m, 650mm, 740mm)) |> place((11m, 150mm, 0m), on: gallery))
