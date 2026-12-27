@@ -214,6 +214,7 @@ fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const
 }
 const Signature = struct { name: Text, required: Text, optional: Text = "" };
 pub const signatures = [_]Signature{
+    .{ .name = "fail", .required = "message" },
     .{ .name = "grid", .required = "name x y", .optional = "extension elevation frame" },
     .{ .name = "to_survey", .required = "survey point" },
     .{ .name = "to_model", .required = "survey point" },
@@ -302,6 +303,12 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         if (i < args.len) return fail(a, msg, "too many arguments for {s}", .{name});
         for (kwargs) |kw| if (!known(kw.name, sig.required) and !known(kw.name, sig.optional)) return fail(a, msg, "unknown {s}.{s}", .{ name, kw.name });
+        if (eq(name, "fail")) {
+            const message = get(fields, "message").?;
+            if (message != .text or std.mem.trim(u8, message.text, " \t\r\n").len == 0)
+                return fail(a, msg, "fail expects a nonempty text message", .{});
+            return fail(a, msg, "{s}", .{message.text});
+        }
         if (eq(name, "level")) {
             const key = get(fields, "name").?;
             const z = get(fields, "elevation").?;

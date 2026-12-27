@@ -68,6 +68,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `extrude(section, length)` — Extrude a section along positive Z.
 - `panel(points, thickness, edges:?)` — Grow a flat face by its normal thickness, with :square or :plumb edges.
 - `box(width, depth, height)` — Fill positive X, Y and Z from the origin.
+- `fail(message)` — Stop evaluation with a nonempty text message. Use in an if branch to explain an invalid combination of parameters.
 - `grid(name, x, y, extension:?, elevation:?, frame:?)` — Name orthogonal axes with maps of lengths. Use axes.at(column, row, level) to locate a point.
 - `to_survey(survey, point)` — Convert model XYZ to survey easting, northing and height.
 - `to_model(survey, point)` — Convert surveyed easting, northing and height to local XYZ.
