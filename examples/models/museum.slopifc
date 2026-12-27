@@ -35,18 +35,17 @@ rib = i -> do
   inside = (0 .. panels) |> map(j -> arch(i, panels - j, inset: 600mm))
   part(kind: :beam, role: :beam, material: wood, body: panel(outside <> inside, 250mm)) |> move(125mm, 0m)
 end
-tile = (i, j) -> do
-  light = abs(i + 0.5 - centre * 3 / pitch) < 3 and abs(j + 0.5 - panels / 2) < 3
-  a = arch(i, j)
-  b = arch(i + 1, j)
-  c = arch(i + 1, j + 1)
-  d = arch(i, j + 1)
-  part(kind: :slab, role: :roof, material: if(light, glass, stone),
-    body: [panel([a, b, c], 65mm), panel([a, c, d], 65mm)])
-end
+# Four stone skins leave a roof light of six strips by six panels above the atrium.
+skin = (i, to_i, j, to_j, finish) -> part(kind: :slab, role: :roof, material: finish,
+  body: surface((j .. to_j) |> map(v -> (i .. to_i) |> map(u -> arch(u, v))), 65mm))
+west = floor_count(centre * 3 / pitch - 3.5) + 1
+south = floor_count(panels / 2 - 3.5) + 1
+cover = assemble(west: skin(0, west, 0, panels, stone), east: skin(west + 6, strips, 0, panels, stone),
+  south: skin(west, west + 6, 0, south, stone), north: skin(west, west + 6, south + 6, panels, stone),
+  light: skin(west, west + 6, south, south + 6, glass))
 joint = i -> part(kind: :member, role: :rafter, material: steel,
   body: sweep(circle(32mm), polyline((0 .. panels) |> map(j -> arch(i, j, inset: -63mm)))))
-roof = assemble(cover: repeat(strips, i -> repeat(panels, j -> tile(i, j))),
+roof = assemble(cover: cover,
   arches: repeat(bays - 1, i -> rib(3 * (i + 1))), joints: repeat(strips + 1, joint))
   |> aggregate(:roof, role: :barrel_roof)
 
@@ -70,15 +69,10 @@ front = assemble(rails: repeat(4, i -> rail_at(i + 1)), screen: end_wall(0, glas
 outer = well + 2.4m
 sectors = 48
 point = (r, i, z) -> (centre - r * cos(i * 360deg / sectors), -r * sin(i * 360deg / sectors), z)
-walk = (r, i) -> point(r, i, rise * i / (2 * sectors) - 250mm)
-ramp = i -> do
-  a = walk(well, i)
-  b = walk(outer, i)
-  c = walk(outer, i + 1)
-  d = walk(well, i + 1)
-  part(kind: :slab, role: :ramp, material: cast, body:
-      [panel([a, b, c], 250mm, edges: :plumb), panel([a, c, d], 250mm, edges: :plumb)])
-end
+# One slab through an upright section at each of the ramp's stations.
+ramp = part(kind: :slab, role: :ramp, material: cast, body: loft((0 .. 2 * sectors) |> map(i ->
+    [(well, -250mm), (outer, -250mm), (outer, 0mm), (well, 0mm)]
+    |> map((r, dz) -> point(r, i, rise * i / (2 * sectors) + dz)))))
 rail = r -> stairs.railing((0 .. 2 * sectors) |> map(i -> point(r, i, rise * i / (2 * sectors))), material: steel)
 post = i -> part(kind: :column, role: :column, material: steel,
   body: extrude(circle(300mm), rise * (1 + i / 12) / 2 - 250mm)) |> place(point(well - 150mm, i * 4, 0m))
@@ -94,7 +88,7 @@ assemble(
   plaza: slab(rect(length + 14m, width + 16m) |> move(-7m, -width / 2 - 8m), 300mm, top: ground, material: cast),
   supports: repeat(3, i -> repeat(2, j -> part(kind: :column, role: :column, material: cast,
     body: extrude(circle(400mm), rise - 350mm)) |> move(start + 1m + i * (rear - start - 2m) / 2, 12m * (2 * j - 1)))),
-  ramp: repeat(2 * sectors, ramp), inner: rail(well), outer: rail(outer), columns: repeat(12, post),
+  ramp: ramp, inner: rail(well), outer: rail(outer), columns: repeat(12, post),
   floor: slab(gallery, 350mm, top: upper, material: cast) |> cut({atrium: hole}),
   rooms: room(ground, upper - 350mm), gallery: room(upper, upper + 4.6m),
   lid: slab(block, 250mm, top: upper + 4.85m, material: cast),

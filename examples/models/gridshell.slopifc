@@ -30,21 +30,13 @@ node = (i, j, dz: 0mm) -> (east(i / bays, j / rows), north(i / bays, j / rows), 
 
 # One product per bent lath. Alternate directions at each crossing.
 lath = (n, point) -> part(kind: :member, role: :rafter, material: larch,
-  body: (0 .. n - 1) |> map(k -> sweep(rectangle(50mm, 80mm), line(point(k), point(k + 1)), x: :z)))
+  body: sweep(rectangle(50mm, 80mm), polyline((0 .. n) |> map(point)), x: :z))
 layer = k -> assemble(
   across: repeat(rows + 1, j -> lath(bays, i -> node(i, j, dz: k * 102mm))),
   along: repeat(bays + 1, i -> lath(rows, j -> node(i, j, dz: k * 102mm + 51mm))))
-tile = (i, j) -> do
-  p = (x, y) -> node(x, y, dz: 184mm)
-  a = p(i, j)
-  b = p(i + 1, j)
-  c = p(i + 1, j + 1)
-  d = p(i, j + 1)
-  glazed = i >= bays - glass_bays
-  t = if(glazed, 16mm, 2mm)
-  part(kind: :slab, role: :roof, material: if(glazed, glass, cloth),
-    body: [panel([a, b, c], t, edges: :plumb), panel([a, c, d], t, edges: :plumb)])
-end
+# One skin of canvas and one of glass, each through the nodes above the laths.
+skin = (from, to, thickness, finish) -> part(kind: :slab, role: :roof, material: finish,
+  body: surface((0 .. rows) |> map(j -> (from .. to) |> map(i -> node(i, j, dz: 184mm))), thickness))
 
 # Walk once around the rim to set out the floor, screens and deep edge beam.
 rim = k -> if(k <= bays, (k, 0),
@@ -69,5 +61,6 @@ outline = (0 .. count - 1) |> map(rim) |> map((i, j) -> (east(i / bays, j / rows
 assemble(
   floor: slab(ring(outline), 180mm, top: level("Garden", 0m), material: stone),
   sides: repeat(count, edge) |> aggregate(:curtain_wall),
-  roof: assemble(laths: repeat(2, layer), cover: repeat(bays, i -> repeat(rows, j -> tile(i, j))))
+  roof: assemble(laths: repeat(2, layer), canvas: skin(0, bays - glass_bays, 2mm, cloth),
+    glazing: skin(bays - glass_bays, bays, 16mm, glass))
     |> aggregate(:roof, role: :freeform))

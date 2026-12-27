@@ -331,6 +331,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `arch(width, height, rise: width / 2, sides: 16)` — Outline of an opening with a round or flattened head, standing on Y = 0 from X = 0 to width.
   - `rise` — Optional, pass by name. Default is width / 2.
   - `sides` — Optional, pass by name. Default is 16.
+- `band(points, thickness)` — Outline of a line of XY points made thick toward its left, for profile and revolve.
 - `dome(d, thickness, sides: ceil_count(_sides(d) / 4))` — Hemispherical shell on Z = 0 with outside diameter d.
   - `sides` — Optional, pass by name. Default is ceil_count(_sides(d) / 4).
 - `sphere(d, sides: ceil_count(_sides(d) / 2))` — Ball around the origin.

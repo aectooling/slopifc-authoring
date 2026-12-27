@@ -25,6 +25,15 @@ arch = (width, height, rise: width / 2, sides: 16) -> do
   [(0m, 0m), (width, 0m)] <> head
 end
 
+# The outline of a line of 2D points made `thickness` thick toward its left, for profile and revolve.
+# The thickness is measured at each point square to the line between its neighbours.
+band = (points, thickness) -> do
+  n = count(points) - 1
+  left = (0 .. n) |> map(i -> direction(points[min(n, i + 1)] - points[max(0, i - 1)]))
+    |> map((x, y) -> (-y * thickness, x * thickness))
+  points <> ((0 .. n) |> map(i -> points[n - i] + left[n - i]))
+end
+
 # A hemispherical shell on Z = 0 with outside diameter d, and a ball around the origin.
 dome = (d, thickness, sides: ceil_count(_sides(d) / 4)) -> do
   quarter = (r, i) -> (r * cos(i * 90deg / sides), r * sin(i * 90deg / sides))

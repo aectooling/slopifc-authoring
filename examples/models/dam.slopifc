@@ -91,7 +91,7 @@ pool = repeat(2, i -> part(kind: :beam, role: :side_wall, material: pale,
 outlets = repeat(2, i -> part(kind: :member, role: :outlet, material: steel,
   body: sweep(chs(2.7m, wall: 90mm), line(((2 * i - 1) * 15m, -9m, 36m), ((2 * i - 1) * 15m, -19m, 36m)))))
 
-# Follow the upstream face and the two banks with horizontal slices of water.
+# Follow the upstream face and the two banks with one body of water through a ring at every lift.
 bank = radius * sin(half)
 width = z -> if(z < 6m, 20m, if(z < 30m, 64m + (z - 6m) * (17 / 24),
   if(z < 0.59 * height, 81m + 31m * ((z - 30m) / (height * 0.59 - 30m)),
@@ -102,17 +102,15 @@ bank_line = [(20m, 0m), (20m, 6m), (64m, 6m),
 end_face = ring(bank_line <> [(-width(level_z), level_z), (-112m, height * 0.59),
   (-81m, 30m), (-64m, 6m), (-20m, 6m), (-20m, 0m)])
 body = extrude(profile(end_face), 245m) |> place(frame((0m, 255m, 0m), z: (0, -1, 0), x: :x))
-slices = (0 .. lifts - 1) |> map(i -> do
-  h = (height - 3m) / lifts
-  z = i * h
-  w = width(z + h)
-  y = front(1 - (z + h) / height)
+shore = (0 .. lifts) |> map(i -> do
+  z = i * level_z / lifts
+  w = width(z)
+  y = front(1 - z / height)
   r = radius + y
   a = atan2(w, sqrt(1 - (w / r) * (w / r)) * r)
-  shore = (0 .. 64) |> map(j -> point(a * (j / 32 - 1), y, z))
-  panel(shore <> [(w, 10m, z), (-w, 10m, z)], h)
+  ((0 .. 64) |> map(j -> point(a * (j / 32 - 1), y, z))) <> [(w, 10m, z), (-w, 10m, z)]
 end)
-lake = part(kind: :slab, role: :reservoir, material: water, body: [body] <> slices)
+lake = part(kind: :slab, role: :reservoir, material: water, body: [body, loft(shore)])
 ridge = sign -> do
   side = 64m
   outline = [(20m, 0m), (bank + 75m, 0m), (bank + 75m, height + 32m), (bank + 42m, height + 38m),

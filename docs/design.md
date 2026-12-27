@@ -187,7 +187,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 
 ## Libraries, in slopifc
 
-`std:solids` (`rectangle_at`, `circle_at`, `taper`, `cone`, `dome`, `sphere`, `arch`, `mirror`: each a few lines over `loft` and `revolve`) · `std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
+`std:solids` (`rectangle_at`, `circle_at`, `taper`, `cone`, `dome`, `sphere`, `arch`, `band`, `mirror`: each a few lines over `loft` and `revolve`) · `std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
 
 `std:layout` supplies `row` between endpoints by count or maximum spacing, `grid` by step, `around` a circle, `along` a polyline by distance with a tangent at each station, `posts` on a rectangle sharing corners, and `catalogue` on plinths with explicit sample keys. `polar` gives a 3D point and `member` sweeps a section between points. `std:windows.screen` makes a framed grid in XZ with optional panes independently of an opening.
 

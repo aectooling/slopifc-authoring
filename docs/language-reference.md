@@ -30,7 +30,7 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 | Import | Exports and working example |
 |---|---|
 | `std:layout` | [Rows, grids, circles, path stations, posts, catalogues and members](../lib/std/layout.slopifc) |
-| `std:solids` | [Rings for lofts, tapers, cones, arches, domes and a mirror](../lib/std/solids.slopifc), each a few lines over `loft` and `revolve` |
+| `std:solids` | [Rings for lofts, tapers, cones, arches, domes, a thickened outline and a mirror](../lib/std/solids.slopifc), each a few lines over `loft` and `revolve` |
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |

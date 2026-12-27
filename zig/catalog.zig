@@ -168,6 +168,7 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
             .{ "taper", "Loft from one rectangle on the ground to another at height h." },
             .{ "cone", "Loft from one circle on the ground to another at height h. A top of 0m ends in a tip." },
             .{ "arch", "Outline of an opening with a round or flattened head, standing on Y = 0 from X = 0 to width." },
+            .{ "band", "Outline of a line of XY points made thick toward its left, for profile and revolve." },
             .{ "dome", "Hemispherical shell on Z = 0 with outside diameter d." },
             .{ "sphere", "Ball around the origin." },
             .{ "mirror", "Mirror XYZ points in the YZ plane." },
