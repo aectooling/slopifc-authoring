@@ -1,4 +1,5 @@
 # One surface. A square folds over a cultural centre in two white lips, after Zaha Hadid's Heydar Aliyev Center.
+import "std:layout" as layout
 width = 262m
 bays = 64
 summit = 16m
@@ -18,87 +19,78 @@ fold = i -> bump(max(0, abs(i / bays - 0.49) - 0.11) / 0.27)
 
 # Read a section from south to north. The first three values describe the open bank.
 # At the centre of the building the last two take over, turning the bank back on itself.
-Knot = record(y: :length, z: :length)
 section = i -> do
   bank = bump(max(0, abs(i / bays - 0.49) - 0.24) / 0.26)
   full = fold(i)
   lift = summit * bump((i / bays - 0.58) / 0.27)
   mouth = west(i)
   lip = -overhang - 10m * mouth + 14m * (i / bays - 0.55)
-  knot = (flat, by, bz, y, z) -> Knot(
-    y: flat + bank * (by - flat) + full * (y - by),
-    z: flat / 30 + bank * (bz - flat / 30) + full * (z - bz))
-  {
-    "0": knot(-106m, -106m, -fall, -106m, -fall),
-    "1": knot(-86m, -86m, -fall, -86m, -fall),
-    "2": knot(-57m, -57m, -fall / 2, -57m, -fall / 2),
-    "3": knot(-32m, -32m, -500mm, -28m, 0m),
-    "4": knot(-20m, -21m, 0m, -7m, 1m),
-    "5": knot(-12m, -12m, 0m, 8m, 1m),
-    "6": knot(-4m, -2m, 0m, 25m, 1m),
-    "7": knot(2m, 8m, 0m, 53m, -4m),
-    "8": knot(7m, 15m, 0m, 74m, -5m),
-    "9": knot(11m, 18m, 1m, 83m, 0m),
-    "10": knot(14m, 20m, 2m, 83m, 15m + lift),
-    "11": knot(17m, 21m, 3m, 68m, 18m + lift * 0.78),
-    "12": knot(20m, 22m, 4m, 49m, 12m),
-    "13": knot(23m, 23m, 5m, 24m, 12m),
-    "14": knot(26m, 25m, 6m, 5m, 11m),
-    "15": knot(29m, 27m, 7m, lip + 6m, 8m),
-    "16": knot(32m, 29m, 8m, lip, 8.5m),
-    "17": knot(35m, 31m, 9m, lip, 11m),
-    "18": knot(38m, 34m, 10m, lip + 5m, 12m),
-    "19": knot(41m, 38m, 11m, -4m, 14m),
-    "20": knot(44m, 42m, 12m, 12m, 15m),
-    "21": knot(47m, 46m, 12m, 16m + 12m * mouth, 16m),
-    "22": knot(50m, 49m, 13m, 19m + 13m * mouth, 17m + 2m * mouth),
-    "23": knot(53m, 52m, 13m, 21m - 11m * mouth, 17.5m + 0.55 * terrace * mouth),
-    "24": knot(56m, 55m, 13m, 23m - 19m * mouth, 18m + 0.6 * terrace * mouth),
-    "25": knot(59m, 58m, 14m, 25m - 21m * mouth, 18.5m + terrace * mouth),
-    "26": knot(62m, 61m, 14m, 30m - 14m * mouth, 19m + terrace * mouth),
-    "27": knot(68m, 68m, 14m, 47m, 20m + lift * 0.24 + 4m * mouth),
-    "28": knot(77m, 77m, 14m, 69m, 23m + lift),
-    "29": knot(86m, 86m, 13m, 81m, 22m + lift),
-    "30": knot(96m, 96m, 10m, 92m, 14m + lift * 0.3),
-    "31": knot(110m, 110m, 7m, 106m, 6m),
-    "32": knot(127m, 127m, 5m, 127m, 5m),
-    "33": knot(145m, 145m, 5m, 145m, 5m),
-    "34": knot(160m, 160m, 5m, 160m, 5m)
-  }
+  knot = (flat, by, bz, y, z) -> (x(i), lerp(flat, by, bank) + full * (y - by),
+    lerp(flat / 30, bz, bank) + full * (z - bz))
+  [
+    knot(-106m, -106m, -fall, -106m, -fall),
+    knot(-86m, -86m, -fall, -86m, -fall),
+    knot(-57m, -57m, -fall / 2, -57m, -fall / 2),
+    knot(-32m, -32m, -500mm, -28m, 0m),
+    knot(-20m, -21m, 0m, -7m, 1m),
+    knot(-12m, -12m, 0m, 8m, 1m),
+    knot(-4m, -2m, 0m, 25m, 1m),
+    knot(2m, 8m, 0m, 53m, -4m),
+    knot(7m, 15m, 0m, 74m, -5m),
+    knot(11m, 18m, 1m, 83m, 0m),
+    knot(14m, 20m, 2m, 83m, 15m + lift),
+    knot(17m, 21m, 3m, 68m, 18m + lift * 0.78),
+    knot(20m, 22m, 4m, 49m, 12m),
+    knot(23m, 23m, 5m, 24m, 12m),
+    knot(26m, 25m, 6m, 5m, 11m),
+    knot(29m, 27m, 7m, lip + 6m, 8m),
+    knot(32m, 29m, 8m, lip, 8.5m),
+    knot(35m, 31m, 9m, lip, 11m),
+    knot(38m, 34m, 10m, lip + 5m, 12m),
+    knot(41m, 38m, 11m, -4m, 14m),
+    knot(44m, 42m, 12m, 12m, 15m),
+    knot(47m, 46m, 12m, 16m + 12m * mouth, 16m),
+    knot(50m, 49m, 13m, 19m + 13m * mouth, 17m + 2m * mouth),
+    knot(53m, 52m, 13m, 21m - 11m * mouth, 17.5m + 0.55 * terrace * mouth),
+    knot(56m, 55m, 13m, 23m - 19m * mouth, 18m + 0.6 * terrace * mouth),
+    knot(59m, 58m, 14m, 25m - 21m * mouth, 18.5m + terrace * mouth),
+    knot(62m, 61m, 14m, 30m - 14m * mouth, 19m + terrace * mouth),
+    knot(68m, 68m, 14m, 47m, 20m + lift * 0.24 + 4m * mouth),
+    knot(77m, 77m, 14m, 69m, 23m + lift),
+    knot(86m, 86m, 13m, 81m, 22m + lift),
+    knot(96m, 96m, 10m, 92m, 14m + lift * 0.3),
+    knot(110m, 110m, 7m, 106m, 6m),
+    knot(127m, 127m, 5m, 127m, 5m),
+    knot(145m, 145m, 5m, 145m, 5m),
+    knot(160m, 160m, 5m, 160m, 5m)
+  ]
 end
 
 # Sample a uniform cubic spline twice between successive control points.
-stations = repeat(bays + 1, section)
-sample = (i, j) -> do
-  knots = lookup(stations, text(i))
-  index = 1 + (j - mod(j, 2)) / 2
-  control = k -> lookup(knots, text(min(34, index + k)))
-  midpoint = mod(j, 2) == 1
-  blend = (a, b, c, d) -> if(midpoint, (a + 23 * b + 23 * c + d) / 48, (a + 4 * b + c) / 6)
-  a = control(-1)
-  b = control(0)
-  c = control(1)
-  d = control(2)
-  (x(i), blend(a.y, b.y, c.y, d.y), blend(a.z, b.z, c.z, d.z))
+stations = (0 .. bays) |> map(section)
+sample = (knots, j) -> do
+  i = floor_count(j / 2)
+  a = knots[i]
+  b = knots[i + 1]
+  c = knots[i + 2]
+  if(mod(j, 2) == 0, (a + 4 * b + c) / 6, (a + 23 * b + 23 * c + knots[i + 3]) / 48)
 end
-samples = repeat(bays + 1, i -> repeat(65, j -> sample(i, j)))
-point = (i, j) -> lookup(lookup(samples, text(i)), text(j))
+samples = stations |> map(knots -> (0 .. 64) |> map(j -> sample(knots, j)))
 facets = (i, j, k, thick) -> do
-  a = point(i, j)
-  b = point(i + 1, j)
-  c = point(i + 1, k)
-  d = point(i, k)
+  a = samples[i][j]
+  b = samples[i + 1][j]
+  c = samples[i + 1][k]
+  d = samples[i][k]
   [panel([a, c, b], thick), panel([a, d, c], thick)]
 end
 
 # The two glass walls run between seams on opposite sides of a fold.
 screen = (i, j, k) -> assemble(
   pane: part(kind: :plate, role: :curtain_panel, material: glass, body: facets(i, j, k, 30mm)),
-  post: part(kind: :member, role: :mullion, material: steel,
-    body: sweep(circle(180mm), line(point(i, j), point(i, k)))))
+  post: layout.member(samples[i][j], samples[i][k], circle(180mm), steel, role: :mullion))
 wall = (strength, j, k) -> do
   cheek = i -> part(kind: :plate, role: :curtain_panel, material: glass,
-    body: panel((j .. k) |> map(n -> point(i, n)), 30mm))
+    body: panel((j .. k) |> map(n -> samples[i][n]), 30mm))
   runs(0 .. bays - 1, i -> strength(i + 0.5) > 0.63) |> map((start, finish) -> assemble(
     west: cheek(start), east: cheek(finish + 1),
     panes: repeat(finish - start + 1, i -> screen(i + start, j, k))))
@@ -118,14 +110,14 @@ skirt = (a, b) -> do
   panel([a, b] <> feet, 150mm)
 end
 side = i -> part(kind: :plate, role: :sheet, material: paving,
-  body: (0 .. 63) |> map(j -> skirt(point(i, j), point(i, j + 1))))
+  body: (0 .. 63) |> map(j -> skirt(samples[i][j], samples[i][j + 1])))
 edge = j -> part(kind: :plate, role: :sheet, material: paving,
-  body: (0 .. bays - 1) |> map(i -> skirt(point(i, j), point(i + 1, j))))
+  body: (0 .. bays - 1) |> map(i -> skirt(samples[i][j], samples[i + 1][j])))
 
 # White diagonal struts under the cantilever.
-strut = (a, b) -> part(kind: :column, role: :column, material: steel, body: sweep(circle(440mm), line(a, b)))
+strut = (a, b) -> layout.member(a, b, circle(440mm), steel, kind: :column, role: :column)
 supports = repeat(bays, i -> if(fold(i + 0.5) > 0.85 and mod(i, 3) == 0,
-  assemble(left: strut(point(i, 8), point(i + 1, 26)), right: strut(point(i, 8), point(i - 1, 26))), {}))
+  assemble(left: strut(samples[i][8], samples[i + 1][26]), right: strut(samples[i][8], samples[i - 1][26])), {}))
 assemble(surface: repeat(bays, bay), supports: supports,
   foyer: wall(fold, 7, 27), cafe: wall(west, 40, 44),
   west: side(0), east: side(bays), north: edge(64), south: edge(0))

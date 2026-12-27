@@ -176,7 +176,7 @@ pub const Solid = struct {
         if (is(v, "box")) {
             const w = try size(v, "0");
             const b = try size(v, "1");
-            return .{ .section = .{ .kind = .rectangle, .width = w, .depth = b }, .depth = try size(v, "2"), .pose = .{ .origin = .{ w / 2, b / 2, 0 } } };
+            return .{ .section = .{ .kind = .rectangle, .width = w, .depth = b }, .depth = try size(v, "2"), .pose = if ((field(v, "centred") orelse Value{ .boolean = false }).boolean) .{} else .{ .origin = .{ w / 2, b / 2, 0 } } };
         }
         if (is(v, "panel")) {
             const pts = try arg(v, "0");

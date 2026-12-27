@@ -16,6 +16,8 @@ pub const Type = struct {
     constructor: bool = false,
     pub fn get(t: Type, key: Text) Type {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
+        if (vector(t.name) and (one(key, "x y") or (eq(key, "z") and one(t.name, "point3 vector3"))))
+            return named(if (one(t.name, "point2 point3")) "length" else "scalar");
         if (eq(t.name, "layers")) {
             if (eq(key, "thickness")) return named("length");
             if (eq(key, "name")) return named("text");
@@ -43,6 +45,12 @@ pub const Issue = struct { file: Text, node: *const Node, message: Text };
 fn numeric(s: Text) bool {
     return eq(s, "scalar") or std.meta.stringToEnum(units.Dimension, s) != null;
 }
+fn vector(s: Text) bool {
+    return one(s, "point2 point3 vector2 vector3");
+}
+fn vectorType(size: usize, length: bool) Type {
+    return named(if (length) (if (size == 2) "point2" else "point3") else if (size == 2) "vector2" else "vector3");
+}
 fn one(s: Text, opts: Text) bool {
     var it = std.mem.tokenizeScalar(u8, opts, ' ');
     while (it.next()) |x| if (eq(x, s)) return true;
@@ -61,6 +69,7 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
     if (eq(name, "opening") and (key.len == 0 or eq(key, "sill"))) return .length;
+    if (eq(name, "box") and eq(key, "centred")) return null;
     if (one(name, "circle chs rectangle rect box")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
     if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;
@@ -183,6 +192,22 @@ pub const Check = struct {
         if (callee.constructor) return .{ .name = callee.name, .fields = callee.fields, .schema = callee.schema };
         if (callee.function) |fnc| return c.apply(n, fnc, args);
         if (eq(name, "layers")) return named("layers");
+        if (eq(name, "scan")) return named("list");
+        if (eq(name, "lerp") and args.len == 3) {
+            const params = Type{ .fields = args };
+            const a = if (args[0].name.len == 0) args[0].ty else params.get("a");
+            const b = if (args[1].name.len == 0) args[1].ty else params.get("b");
+            const t = if (args[2].name.len == 0) args[2].ty else params.get("t");
+            if (t.name.len > 0 and !eq(t.name, "scalar")) return c.fail(n, "lerp expects a scalar fraction, got {s}", .{t.name});
+            if (a.name.len == 0 or b.name.len == 0) return .{};
+            if ((!numeric(a.name) and !vector(a.name)) or !eq(a.name, b.name)) return c.fail(n, "lerp expects matching numbers or points, got {s} and {s}", .{ a.name, b.name });
+            return a;
+        }
+        if (one(name, "abs direction") and args.len == 1 and vector(args[0].ty.name)) {
+            const v = args[0].ty.name;
+            if (eq(name, "abs")) return named(if (one(v, "point2 point3")) "length" else "scalar");
+            return vectorType(if (one(v, "point2 vector2")) 2 else 3, false);
+        }
         if (one(name, "sin cos tan sqrt abs atan2 min max mod") and args.len > 0) {
             const first = args[0].ty;
             const expected: Text = if (one(name, "sin cos tan")) "angle" else if (eq(name, "sqrt")) "scalar" else "";
@@ -229,7 +254,8 @@ pub const Check = struct {
         if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc path")) return named("path");
         if (eq(name, "move") and args.len > 0) return args[0].ty;
-        if (one(name, "material physical thermal mechanical properties appearance")) return named("material");
+        if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
+        if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");
         if (one(name, "count floor_count ceil_count")) return named("scalar");
         if (eq(name, "round_to") and args.len > 0) return args[0].ty;
@@ -254,6 +280,14 @@ pub const Check = struct {
             .boolean => return named("bool"),
             .symbol => return named("symbol"),
             .name => return resolve(s, op),
+            .member => return (try c.expr(kids[0], s)).get(op),
+            .index => {
+                const list = try c.expr(kids[0], s);
+                const index = try c.expr(kids[1], s);
+                if (list.name.len > 0 and !one(list.name, "list points2")) return c.fail(n, "indexing expects a list, got {s}", .{list.name});
+                if (index.name.len > 0 and !eq(index.name, "scalar")) return c.fail(n, "list index must be an integer, got {s}", .{index.name});
+                return if (eq(list.name, "points2")) named("point2") else .{};
+            },
             .block => return c.forms(n, s),
             .lambda => {
                 const fnc = try c.a.create(Closure);
@@ -263,7 +297,7 @@ pub const Check = struct {
             .call => return c.call(n, s, null),
             .unary => {
                 const t = try c.expr(kids[0], s);
-                if (t.name.len > 0 and (if (eq(op, "not")) !eq(t.name, "bool") else !numeric(t.name))) return c.fail(n, "Unexpected operand for {s}: {s}", .{ op, t.name });
+                if (t.name.len > 0 and (if (eq(op, "not")) !eq(t.name, "bool") else !numeric(t.name) and !vector(t.name))) return c.fail(n, "Unexpected operand for {s}: {s}", .{ op, t.name });
                 return t;
             },
             .conditional => {
@@ -293,6 +327,14 @@ pub const Check = struct {
                 if (eq(x, "level") and eq(y, "level") and eq(op, "-")) return named("length");
                 if (eq(x, "level") and eq(y, "length") and one(op, "+ -")) return l;
                 if (eq(op, "<>") and eq(x, y)) return l;
+                if (vector(x) or vector(y)) {
+                    if (eq(x, y) and one(op, "+ -")) return l;
+                    if (vector(x) and eq(y, "scalar") and one(op, "* /")) return l;
+                    if (vector(y) and eq(x, "scalar") and eq(op, "*")) return r;
+                    if (one(x, "point2 point3") and eq(y, "length") and eq(op, "/")) return vectorType(if (eq(x, "point2")) 2 else 3, false);
+                    if (eq(op, "*") and ((one(x, "vector2 vector3") and eq(y, "length")) or (one(y, "vector2 vector3") and eq(x, "length"))))
+                        return vectorType(if (eq(x, "vector2") or eq(y, "vector2")) 2 else 3, true);
+                }
                 if (!numeric(x) or !numeric(y)) {
                     if (eq(x, y) and one(x, "bool text symbol") and one(op, "== !=")) return named("bool");
                     return c.fail(n, "Incompatible operands: {s} {s} {s}", .{ x, op, y });
@@ -305,7 +347,23 @@ pub const Check = struct {
                 if (eq(op, "..")) return named("list");
                 return c.fail(n, "Incompatible dimensions: {s} {s} {s}. Use matching units or a scalar scale factor.", .{ x, op, y });
             },
-            .tuple, .map, .list => {
+            .tuple => {
+                var first: Text = "";
+                var matching = true;
+                var unknown = false;
+                for (kids, 0..) |k, i| {
+                    const t = try c.expr(k, s);
+                    if (i == 0) first = t.name;
+                    if (t.name.len == 0) unknown = true;
+                    if (!eq(first, t.name)) matching = false;
+                }
+                if (kids.len == 2 or kids.len == 3) {
+                    if (unknown) return .{};
+                    if (matching and one(first, "length scalar")) return vectorType(kids.len, eq(first, "length"));
+                }
+                return named("tuple");
+            },
+            .map, .list => {
                 for (kids) |k| _ = try c.expr(if (k.kind == .arg) k.children[0] else k, s);
                 return named(@tagName(n.kind));
             },

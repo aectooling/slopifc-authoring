@@ -1,4 +1,6 @@
 # Façades. Six fronts from Athena Nike to Costa and Niemeyer’s ministry in Rio and Aedas and Arup’s Al Bahr Towers.
+import "std:windows" as win
+import "std:layout" as layout
 height = 4.066m
 flutes = 24
 slats = 3
@@ -64,17 +66,9 @@ insula = assemble(
   bands: pair(bar(clay, 2.8m, 30mm, 60mm, -1.4m, -325mm, 2.92m), 0m, 1.43m))
 
 # Mullions run through. Each bay owns its rails and panels.
-screen = (n, h, y, rows) -> do
-  pitch = 3.24m / n
-  rise = (h - 60mm) / rows
-  assemble(
-    posts: repeat(n + 1, i -> piece(:member, :mullion, steel, 60mm, 130mm, h, -1.65m + i * pitch, y, 0m)),
-    bays: repeat(n, i -> assemble(
-      rails: repeat(rows + 1, j -> bar(steel, pitch - 60mm, 130mm, 60mm, 0m, y, j * rise)),
-      panels: repeat(rows, j -> piece(:plate, :curtain_panel, glass, pitch - 60mm, 16mm, rise - 60mm,
-        0m, y + 10mm, 60mm + j * rise))) |> move(-1.59m + i * pitch, 0m)))
-    |> aggregate(:curtain_wall)
-end
+screen = (n, h, y, rows) -> win.screen(3.3m, h, columns: n, rows: rows, bar: 60mm,
+  depth: 130mm, material: steel, glass: glass, pane: 16mm, pane_y: -47mm)
+  |> move(-1.65m, y + 65mm) |> aggregate(:curtain_wall)
 floors = pair(slab_at(-150mm, 1.55m, 600mm), 0m, 3.5m)
 post = part(kind: :column, role: :column, material: cast, body: [
   extrude(circle(500mm), 380mm), extrude(circle(500mm), 3280mm) |> move(0m, 0m, 600mm)]) |> move(0m, 900mm)
@@ -83,7 +77,7 @@ stick = assemble(frame: screen(bays, 4.6m, -280mm, 4), floors: floors, column: p
 
 # Half a metre separates the concrete fins from the windows.
 blade = (angle, z) -> piece(:plate, :louvre, cement, 1590mm, 520mm, 25mm, 0m, -260mm, -12.5mm)
-  |> place(frame((0m, -1120mm, z), z: (0, -sin(angle), cos(angle)), x: :x))
+  |> place((0m, -1120mm, z), turn: angle, about: :x)
 rio = assemble(
   floors: floors, column: post, glass: screen(4, 3280mm, -150mm, 2) |> move(0m, 0m, 600mm),
   fins: repeat(3, i -> assemble(
@@ -131,14 +125,10 @@ fold = i -> assemble(left: wing(i * 120deg + 60deg, i * 120deg),
   right: wing(i * 120deg + 60deg, i * 120deg + 120deg))
 tower = assemble(
   glass: screen(3, 4.5m, 1.3m, 1),
-  shade: repeat(3, fold) |> aggregate(:assembly, role: :sunshade),
-  drive: part(kind: :member, role: :strut, material: bronze,
-    body: sweep(circle(60mm), line(hub, (-540mm, 1.3m, 2.25m)))))
+  shade: repeat(3, fold) |> aggregate(:shading_device, role: :sunshade),
+  drive: layout.member(hub, (-540mm, 1.3m, 2.25m), circle(60mm), bronze, role: :strut))
 
-show = (sample, i, j) -> assemble(
-  plinth: slab(rect(4m, 3.6m), 150mm, top: ground, material: marble) |> move(-2m, -1.8m),
-  sample: sample) |> move(i * 4.7m, j * 12.5m)
-assemble(
-  floor: slab(rect(14.6m, 17.3m), 100mm, top: ground - 150mm, material: marble) |> move(-2.6m, -2.4m),
-  temple: show(temple, 0, 0), shop: show(insula, 1, 0), rio: show(rio, 2, 0),
-  stick: show(stick, 0, 1), rain: show(rain, 1, 1), tower: show(tower, 2, 1))
+base = slab(rect(4m, 3.6m), 150mm, top: ground, material: marble) |> move(-2m, -1.8m)
+floor = slab(rect(14.6m, 17.3m), 100mm, top: ground - 150mm, material: marble) |> move(-2.6m, -2.4m)
+merge({floor: floor}, layout.catalogue([("temple", temple), ("shop", insula), ("rio", rio),
+  ("stick", stick), ("rain", rain), ("tower", tower)], base, dx: 4.7m, dy: 12.5m))

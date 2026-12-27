@@ -114,14 +114,20 @@ pub fn parse(v: Value) !Frame {
     }
     return error.ExpectedFrame;
 }
+// Rodrigues' rotation about a unit axis.
+fn rotate(v: V, axis: V, c: f64, s: f64) V {
+    return add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1 - c)));
+}
 pub fn placement(v: Value) !Frame {
     if (is(v, "move")) return translation(v);
     const where = val.field(v, "1") orelse val.field(v, "where");
     var f = if (where) |p| if (p == .tuple and p.tuple.len == 2) Frame{ .origin = .{ try length(p.tuple[0]), try length(p.tuple[1]), 0 } } else try parse(p) else Frame{};
     if (val.field(v, "turn")) |angle| {
         if (angle != .angle or (where != null and where.? != .tuple)) return error.ExpectedAngle;
-        const a = std.math.degreesToRadians(angle.angle);
-        f.x = .{ @cos(a), @sin(a), 0 };
+        const axis = if (val.field(v, "about")) |raw| try vector(raw) else Z;
+        const a = std.math.degreesToRadians(@rem(angle.angle, 360));
+        f.x = rotate(X, axis, @cos(a), @sin(a));
+        f.z = if (std.meta.eql(axis, Z)) Z else rotate(Z, axis, @cos(a), @sin(a));
     }
     return f;
 }
