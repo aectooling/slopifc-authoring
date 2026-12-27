@@ -79,7 +79,7 @@ fn inside(root: Text, child: Text) bool {
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials" }) |module| {
+    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
@@ -536,11 +536,8 @@ const Engine = struct {
         if (target == .builtin) {
             const name = target.builtin;
             const frames = @import("frames.zig");
-            if (eq(name, "frame") or eq(name, "plane") or eq(name, "rotate")) {
+            if (eq(name, "frame")) {
                 _ = frames.parse(result, 0) catch |err| return self.fail(n, frames.reason(err));
-            }
-            if (eq(name, "sweep") or eq(name, "orient") or eq(name, "extrude")) {
-                _ = frames.body(result, 0) catch |err| return self.fail(n, frames.reason(err));
             }
         }
         // Report a bad thickness at the layer declaration, before the
@@ -942,40 +939,6 @@ test "oriented paths validate endpoints, tangent and interior arc singularities"
         try std.testing.expect(std.mem.startsWith(u8, diag.message, case[1]));
     }
 }
-test "ordered solid rotations, nested placements, path length and definition conflicts" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var diag: Diagnostic = .{};
-    const program =
-        \\axis = path([line((0m,0m,0m),(1m,0m,0m)),line((1m,0m,0m),(3m,0m,0m))])
-        \\f = plane(:xy) |> rotate(axis: :z, angle: 90deg) |> move(1m,2m)
-        \\body = tee(80mm,120mm,web: 6mm,flange: 8mm) |> sweep(axis,x: :y) |> move(1m,0m) |> orient(f)
-        \\p = part("test", kind: :member, material: "Steel", body: body)
-        \\pair = assemble(left: p |> place((1m,0m,0m)), right: p |> place((2m,0m,0m)))
-        \\assemble(above: pair |> place(f))
-    ;
-    const resolve = @import("assembly.zig").resolve;
-    const ass = try resolve(a, try runTest(a, program, &diag));
-    const def = ass.defs.items[0];
-    try std.testing.expectEqual(3, def.part.height);
-    try std.testing.expectApproxEqAbs(1, def.part.pose.z[1], 1e-10);
-    try std.testing.expectApproxEqAbs(3, def.part.pose.origin[1], 1e-10);
-    try std.testing.expectApproxEqAbs(4, def.instances.items[1].pose.origin[1], 1e-10);
-    const clash = try runTest(a,
-        \\a = rectangle(1m,2m) |> extrude(3m)
-        \\make = b -> part("same",kind: :member,material: "Steel",body: b)
-        \\assemble(one: make(a), two: make(a |> orient(plane(:yz))))
-    , &diag);
-    try std.testing.expectError(error.ConflictingPartDefinition, resolve(a, clash));
-    const bad = try runTest(a,
-        \\bend = arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m))
-        \\solid = rectangle(40mm,3m) |> sweep(bend,x: :z)
-        \\assemble(one: part("fold",kind: :member,material: "Steel",body: solid))
-    , &diag);
-    try std.testing.expectError(error.FoldedSweep, resolve(a, bad));
-}
-
 test "rotated grid intersections remain local and support level offsets" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

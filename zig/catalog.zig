@@ -243,7 +243,7 @@ pub fn entries(a: Allocator) ![]const Entry {
         const name = if (dot) |i| sig.name[i + 1 ..] else sig.name;
         try result.append(a, try native(a, module, name, sig.required, sig.optional, summary(name)));
     }
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials" }) |module| {
+    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {

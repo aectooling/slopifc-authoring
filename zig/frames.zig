@@ -5,36 +5,33 @@ const Value = val.Value;
 const eq = val.eq;
 const Text = []const u8;
 pub const V = [3]f64;
-const X: V = .{ 1, 0, 0 };
-const Y: V = .{ 0, 1, 0 };
-const Z: V = .{ 0, 0, 1 };
+pub const X: V = .{ 1, 0, 0 };
+pub const Y: V = .{ 0, 1, 0 };
+pub const Z: V = .{ 0, 0, 1 };
 const eps = 1e-10;
-fn add(a: V, b: V) V {
+pub fn add(a: V, b: V) V {
     return .{ a[0] + b[0], a[1] + b[1], a[2] + b[2] };
 }
-fn sub(a: V, b: V) V {
+pub fn sub(a: V, b: V) V {
     return .{ a[0] - b[0], a[1] - b[1], a[2] - b[2] };
 }
-fn mul(a: V, k: f64) V {
+pub fn mul(a: V, k: f64) V {
     return .{ a[0] * k, a[1] * k, a[2] * k };
 }
-fn dot(a: V, b: V) f64 {
+pub fn dot(a: V, b: V) f64 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
-fn cross(a: V, b: V) V {
+pub fn cross(a: V, b: V) V {
     return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
 }
-fn norm(v: V) f64 {
+pub fn norm(v: V) f64 {
     return @sqrt(dot(v, v));
 }
-fn unit(v: V) !V {
+pub fn unit(v: V) !V {
     const m = @max(@abs(v[0]), @abs(v[1]), @abs(v[2]));
     if (m == 0 or !std.math.isFinite(m)) return error.ZeroDirection;
     const scaled: V = .{ v[0] / m, v[1] / m, v[2] / m };
     return mul(scaled, 1 / norm(scaled));
-}
-fn turn(v: V, k: V, a: f64) V {
-    return add(add(mul(v, @cos(a)), mul(cross(k, v), @sin(a))), mul(k, dot(k, v) * (1 - @cos(a))));
 }
 fn is(v: Value, name: Text) bool {
     return v == .record and v.record.schema == null and eq(v.record.name, name);
@@ -42,17 +39,17 @@ fn is(v: Value, name: Text) bool {
 fn arity(v: Value, count: usize) !void {
     if (v != .record or v.record.fields.len != count) return error.InvalidGeometryArguments;
 }
-fn arg(v: Value, key: Text) !Value {
+pub fn arg(v: Value, key: Text) !Value {
     return val.field(v, key) orelse error.InvalidGeometryArguments;
 }
-fn length(v: Value) !f64 {
+pub fn length(v: Value) !f64 {
     return if (v == .length and std.math.isFinite(v.length)) v.length else error.ExpectedLength;
 }
-fn point(v: Value) !V {
+pub fn point(v: Value) !V {
     if (v != .tuple or v.tuple.len != 3) return error.ExpectedPoint;
     return .{ try length(v.tuple[0]), try length(v.tuple[1]), try length(v.tuple[2]) };
 }
-fn vector(v: Value) !V {
+pub fn vector(v: Value) !V {
     if (v == .symbol) {
         if (eq(v.symbol, "x")) return X;
         if (eq(v.symbol, "y")) return Y;
@@ -95,6 +92,15 @@ pub const Frame = struct {
     pub fn apply(f: Frame, v: V) V {
         return add(mul(f.x, v[0]), add(mul(cross(f.z, f.x), v[1]), mul(f.z, v[2])));
     }
+    pub fn pointAt(f: Frame, v: V) V {
+        return add(f.origin, f.apply(v));
+    }
+    pub fn inverse(f: Frame) Frame {
+        const y = cross(f.z, f.x);
+        var rev = Frame{ .x = .{ f.x[0], y[0], f.z[0] }, .z = .{ f.x[2], y[2], f.z[2] } };
+        rev.origin = rev.apply(mul(f.origin, -1));
+        return rev;
+    }
     pub fn compose(f: Frame, child: Frame) Frame {
         return .{ .origin = add(f.origin, f.apply(child.origin)), .x = f.apply(child.x), .z = f.apply(child.z) };
     }
@@ -110,33 +116,18 @@ pub fn parse(v: Value, depth: usize) anyerror!Frame {
         try arity(v, 3);
         return Frame.basis(try point(try arg(v, "0")), try vector(try arg(v, "z")), try vector(try arg(v, "x")));
     }
-    if (is(v, "plane")) {
-        const a = try arg(v, "0");
-        if (a == .symbol) {
-            try arity(v, 1);
-            if (eq(a.symbol, "xy")) return .{};
-            if (eq(a.symbol, "yz")) return .{ .x = Y, .z = X };
-            if (eq(a.symbol, "zx")) return .{ .x = Z, .z = Y };
-            return error.ExpectedPlane;
-        }
-        try arity(v, 3);
-        const o = try point(a);
-        const x = try unit(sub(try point(try arg(v, "1")), o));
-        const z = cross(x, try unit(sub(try point(try arg(v, "2")), o)));
-        if (norm(z) <= eps) return error.CollinearPlane;
-        return Frame.basis(o, z, x);
-    }
-    if (is(v, "move")) return (try translation(v)).compose(try parse(try arg(v, "0"), depth + 1));
-    if (is(v, "rotate")) {
-        try arity(v, 3);
-        const f = try parse(try arg(v, "0"), depth + 1);
-        const k = try vector(try arg(v, "axis"));
-        const angle = try arg(v, "angle");
-        if (angle != .angle) return error.ExpectedAngle;
-        const rad = std.math.degreesToRadians(angle.angle);
-        return Frame.basis(f.origin, turn(f.z, k, rad), turn(f.x, k, rad));
-    }
     return error.ExpectedFrame;
+}
+pub fn placement(v: Value) !Frame {
+    if (is(v, "move")) return translation(v);
+    const where = val.field(v, "1") orelse val.field(v, "where");
+    var f = if (where) |p| if (p == .tuple and p.tuple.len == 2) Frame{ .origin = .{ try length(p.tuple[0]), try length(p.tuple[1]), 0 } } else try parse(p, 0) else Frame{};
+    if (val.field(v, "turn")) |angle| {
+        if (angle != .angle or (where != null and where.? != .tuple)) return error.ExpectedAngle;
+        const a = std.math.degreesToRadians(angle.angle);
+        f.x = .{ @cos(a), @sin(a), 0 };
+    }
+    return f;
 }
 pub const Body = struct {
     profile: Value,
@@ -146,7 +137,7 @@ pub const Body = struct {
     radius: f64 = 0,
     radians: f64 = 0,
 };
-fn bend(profile: Value, curve: Value, ref: V) !Body {
+pub fn bend(profile: Value, curve: Value, reference: ?V) !Body {
     try arity(curve, 3);
     const a = try point(try arg(curve, "0"));
     const u = sub(try point(try arg(curve, "1")), a);
@@ -154,6 +145,7 @@ fn bend(profile: Value, curve: Value, ref: V) !Body {
     const n = cross(u, v);
     if (norm(cross(try unit(u), try unit(v))) <= eps) return error.DegenerateArc;
     const normal = try unit(n);
+    const ref = reference orelse normal;
     const offset = mul(add(mul(cross(v, n), dot(u, u)), mul(cross(n, u), dot(v, v))), 0.5 / dot(n, n));
     const r = norm(offset);
     if (!(r > eps) or !std.math.isFinite(r)) return error.DegenerateArc;
@@ -173,61 +165,6 @@ fn bend(profile: Value, curve: Value, ref: V) !Body {
         return error.UnsupportedArcReference;
     }
     return .{ .profile = profile, .depth = r * theta, .pose = try Frame.basis(a, tangent, ref), .radius = if (dot(normal, ref) > 0) r else -r, .radians = theta };
-}
-pub fn body(v: Value, depth: usize) anyerror!Body {
-    if (depth > 64) return error.FrameLimit;
-    if (is(v, "move") or is(v, "orient")) {
-        var inner = try body(try arg(v, "0"), depth + 1);
-        if (is(v, "orient")) try arity(v, 2);
-        const outer = if (is(v, "move")) try translation(v) else try parse(try arg(v, "1"), 0);
-        inner.pose = outer.compose(inner.pose);
-        for (inner.pose.origin) |x| if (!std.math.isFinite(x)) return error.InvalidPlacement;
-        return inner;
-    }
-    const profile = try arg(v, "0");
-    if (is(v, "extrude")) {
-        if (val.field(v, "along")) |axis| {
-            try arity(v, 3);
-            if (axis != .symbol or !eq(axis.symbol, "local_z")) return error.UnsupportedExtrusionDirection;
-        } else try arity(v, 2);
-        const d = try length(try arg(v, "1"));
-        if (d <= 0) return error.NonpositiveDimension;
-        return .{ .profile = profile, .depth = d };
-    }
-    if (!is(v, "sweep")) return error.ExpectedSweep;
-    try arity(v, 3);
-    const ref = try vector(try arg(v, "x"));
-    const route = try arg(v, "1");
-    const segments: []const Value = if (is(route, "path")) blk: {
-        try arity(route, 1);
-        const list = try arg(route, "0");
-        if (list != .list or list.list.len == 0 or list.list.len > 1024) return error.InvalidPath;
-        break :blk list.list;
-    } else &.{route};
-    if (segments.len == 1 and is(segments[0], "arc")) return bend(profile, segments[0], ref);
-    var start: V = undefined;
-    var end: V = undefined;
-    var z: V = undefined;
-    for (segments, 0..) |seg, i| {
-        if (!is(seg, "line")) return error.UnsupportedMixedPath;
-        try arity(seg, 2);
-        const a = try point(try arg(seg, "0"));
-        const b = try point(try arg(seg, "1"));
-        const d = sub(b, a);
-        if (norm(d) <= eps) return error.ZeroLengthPath;
-        const t = try unit(d);
-        if (i == 0) {
-            start = a;
-            z = t;
-        } else {
-            if (norm(sub(a, end)) > eps) return error.DisconnectedPath;
-            if (norm(sub(t, z)) > eps or norm(cross(sub(b, start), z)) > eps) return error.NonTangentPath;
-        }
-        end = b;
-    }
-    const span = norm(sub(end, start));
-    if (!std.math.isFinite(span)) return error.InvalidPath;
-    return .{ .profile = profile, .pose = try Frame.basis(start, z, ref), .depth = span };
 }
 test "projection is right handed, inner offsets follow rotated axes" {
     const f = try Frame.basis(.{ 1, 2, 3 }, .{ 3, 0, 4 }, .{ 3, 7, 4 });

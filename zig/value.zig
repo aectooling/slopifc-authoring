@@ -13,7 +13,8 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Record = struct { name: Text, fields: []const Field, schema: ?[]const Field = null };
+pub const Span = struct { file: Text, line: usize, column: usize };
+pub const Record = struct { at: ?Span = null, name: Text, fields: []const Field, schema: ?[]const Field = null };
 pub const Schema = struct { name: Text, fields: []const Field };
 pub const Value = union(enum) {
     text: Text,
@@ -181,7 +182,9 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
                 f.* = .{ .name = m.legacy, .value = .{ .scalar = si } };
             }
         }
-        const result = if (known(name, "physical thermal mechanical appearance properties"))
+        const target = get(fields, "material");
+        const product = eq(name, "properties") and (target.? == .map or (target.? == .record and target.?.record.schema == null and !eq(target.?.record.name, "material")));
+        const result = if (!product and known(name, "physical thermal mechanical appearance properties"))
             try materialStage(a, name, fields, msg)
         else
             Value{ .record = .{ .name = name, .fields = fields } };
@@ -211,7 +214,25 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         return result;
     }
-    if (!known(name, "assemble part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile")) return fail(a, msg, "unknown function {s}", .{name});
+    if (!known(name, "assemble part host place at move wall rect walls circle chs extrude frame line arc polyline sweep rectangle ring profile panel box aggregate join cut slab space opening")) return fail(a, msg, "unknown function {s}", .{name});
+    if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
+        const move = eq(name, "move");
+        if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});
+        for (args[@intFromBool(move)..]) |n| if (n != .length) return fail(a, msg, "rect: expected lengths", .{});
+        const rect = try a.alloc(Field, 4);
+        if (move) {
+            @memcpy(rect, args[0].record.fields);
+            rect[0].value.length += args[1].length;
+            rect[1].value.length += args[2].length;
+        } else {
+            if (args[0].length <= 0 or args[1].length <= 0) return fail(a, msg, "rect: use positive dimensions", .{});
+            rect[0] = .{ .name = "x", .value = .{ .length = 0 } };
+            rect[1] = .{ .name = "y", .value = .{ .length = 0 } };
+            rect[2] = .{ .name = "width", .value = args[0] };
+            rect[3] = .{ .name = "depth", .value = args[1] };
+        }
+        return .{ .record = .{ .name = "rect", .fields = rect } };
+    }
     for (args, 0..) |v, i| fields[i] = .{ .name = try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
     return .{ .record = .{ .name = name, .fields = fields } };
 }

@@ -1,0 +1,13 @@
+# std:stairs. The foot of the first riser is on the origin. The flight fills +X and climbs toward +Y.
+# The last riser lands on `to`, so there are risers - 1 treads.
+straight = (risers, going, width, tread, from, to, material) -> do
+  rise = (to - from) / risers
+  step = box(width, going, tread)
+  treads = (1 .. risers - 1) |> map(i -> step |> move(0m, (i - 1) * going, i * rise - tread))
+  flight = part(kind: :stair_flight, role: :straight, material: material, body: treads)
+    |> properties("Pset_StairFlightCommon", {NumberOfRiser: risers,
+      NumberOfTreads: risers - 1, RiserHeight: rise, TreadLength: going})
+  assemble(flight: flight)
+    |> aggregate(:stair, role: :straight_run_stair)
+    |> place(on: from)
+end

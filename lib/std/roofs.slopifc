@@ -1,0 +1,17 @@
+# std:roofs. The underside meets `from` along the plan's south and north edges. Ridge along X.
+gable = (plan, thickness, from, pitch, overhang, material) -> do
+  rise = plan.depth / 2 * tan(pitch)
+  drop = -overhang * tan(pitch)
+  mid = plan.y + plan.depth / 2
+  west = plan.x - overhang
+  east = plan.x + plan.width + overhang
+  # Counterclockwise seen from above, so each panel grows upward.
+  slope = (eave, a, b) -> part(kind: :slab, role: :roof, material: material,
+    body: panel([(a, eave, drop), (b, eave, drop), (b, mid, rise), (a, mid, rise)],
+      thickness, edges: :plumb))
+  assemble(
+    south: slope(plan.y - overhang, west, east),
+    north: slope(plan.y + plan.depth + overhang, east, west))
+    |> aggregate(:roof, role: :gable_roof)
+    |> place(on: from)
+end

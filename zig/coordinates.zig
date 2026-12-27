@@ -169,7 +169,7 @@ pub fn convert(a: Alloc, v: V, msg: *Text) !V {
 pub fn parse(a: Alloc, v: V, msg: *Text) !Data {
     if (!is(v, "project")) return .{};
     const root = unwrap(v);
-    if (!is(root, "assemble") and !is(root, "residential.detached")) return bad(msg, "project requires one assembly or detached house, without nested projects");
+    if (is(root, "project") or (root != .map and root != .record)) return bad(msg, "project requires one assembly or detached house, without nested projects");
     const levels = field(v, "levels") orelse V{ .list = &.{} };
     if (levels != .list or levels.list.len > 512) return bad(msg, "Expected a list of named levels (up to 512)");
     const ls = try a.alloc(val.Level, levels.list.len);
