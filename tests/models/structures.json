@@ -10,5 +10,11 @@
     ["bays = 12", "bays = 14"],
     ["span = 48m", "span = 41m"],
     ["rise = 7.2m", "rise = 8m"]
+  ],
+  "bank": [
+    ["summit = 41", "summit = 44"],
+    ["span = 33.6m", "span = 30m"],
+    ["rise = 3.9m", "rise = 4.4m"],
+    ["lights = 24", "lights = 16"]
   ]
 }
