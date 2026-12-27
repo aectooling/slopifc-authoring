@@ -72,7 +72,14 @@ pub fn reason(err: anyerror) Text {
         error.UnsupportedMixedPath, error.UnsupportedArcReference => "E_CAPABILITY: use forward collinear lines or one arc with X normal to its plane.",
         error.UnsupportedExtrusionDirection => "E_CAPABILITY: extrusion supports only :local_z. Use sweep for a directed path.",
         error.InvalidGeometryArguments => "Check the geometry arguments. A sweep requires a path and x: reference.",
-        else => @errorName(err),
+        error.FrameLimit => "Frame nesting exceeds 64 levels.",
+        error.ExpectedLength => "Use a length such as 1m or 30mm.",
+        error.NonpositiveDimension => "Use a length greater than zero.",
+        error.ExpectedPlane => "Use :xy, :yz, :zx or three ordered 3D points.",
+        error.ExpectedFrame => "Use a 3D point, frame or plane for placement.",
+        error.ExpectedSweep => "Supply an extrusion or a sweep as the body.",
+        error.InvalidPlacement => "Placement coordinates must be finite.",
+        else => "Check the dimensions and directions of this geometry.",
     };
 }
 

@@ -34,12 +34,19 @@ pub const Node = struct {
     value: Text = "",
     children: []const *const Node = &.{},
     params: []const Text = &.{},
+    param_labels: []const Text = &.{},
     alias: Text = "",
     member_columns: [2]usize = .{ 0, 0 },
     named: bool = false,
     line: usize,
     column: usize,
     depth: usize = 0,
+
+    // Lambda child zero is the body. Remaining children are the trailing
+    // parameters' defaults, in declaration order.
+    pub fn requiredParams(n: *const Node) usize {
+        return n.params.len - (n.children.len - 1);
+    }
 };
 
 pub const Diagnostic = struct {
@@ -54,6 +61,7 @@ pub const Diagnostic = struct {
 };
 
 const Token = struct {
+    start: usize = 0,
     tag: enum { id, number, string, word, eol, eof } = .word,
     value: Text = "",
     line: usize = 1,
@@ -114,7 +122,7 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
     while (i < src.len) {
         const start = i;
         const c = src[i];
-        var t: Token = .{ .line = line, .column = col };
+        var t: Token = .{ .start = start, .line = line, .column = col };
         i += 1;
         switch (c) {
             ' ', '\t' => {
@@ -148,7 +156,7 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             '0'...'9' => {
                 const unit = @import("units.zig").suffixStart(src, start);
                 i = @import("units.zig").suffixEnd(src, unit);
-                if (unit != i and @import("units.zig").lookup(src[unit..i]) == null) return diagnostic.fail(t, "Unknown unit");
+                if (unit != i and @import("units.zig").lookup(src[unit..i]) == null) return diagnostic.fail(t, try std.fmt.allocPrint(a, "Unknown unit '{s}'. Use a supported suffix such as mm, m or deg.", .{src[unit..i]}));
                 t.tag = .number;
                 t.value = src[start..i];
             },
@@ -199,6 +207,7 @@ const ParseError = error{ Syntax, OutOfMemory };
 const Parser = struct {
     a: Allocator,
     tokens: []const Token,
+    source: Text,
     diagnostic: *Diagnostic,
     pos: usize = 0,
     depth: usize = 0,
@@ -271,34 +280,42 @@ const Parser = struct {
         }
     }
 
-    // Look ahead without consuming the opening paren. A parenthesized
-    // expression is a parameter list only if followed by an arrow.
-    fn parameterCount(p: *Parser) usize {
+    // A colon after a parameter cannot occur in an ordinary tuple.
+    fn startsFunction(p: *Parser) bool {
         var i = p.pos;
-        if (p.current().tag == .id and p.tokens[i + 1].is("->")) return 1;
-        if (!p.current().is("(")) return 0;
+        if (p.current().tag == .id) return p.tokens[i + 1].is("->");
+        if (!p.current().is("(")) return false;
         i += 1;
-        var count: usize = 0;
         while (p.tokens[i].tag == .id) {
-            count += 1;
             i += 1;
-            if (p.tokens[i].is(")") and p.tokens[i + 1].is("->")) return count;
-            if (!p.tokens[i].is(",")) return 0;
+            if (p.tokens[i].is(":")) return true;
+            if (p.tokens[i].is(")")) return p.tokens[i + 1].is("->");
+            if (!p.tokens[i].is(",")) break;
             i += 1;
         }
-        return 0;
+        return false;
     }
 
-    fn function(p: *Parser, count: usize) ParseError!*const Node {
+    fn function(p: *Parser) ParseError!*const Node {
         const t = p.current();
-        const params = try p.a.alloc(Text, count);
+        var params: std.ArrayList(Text) = .empty;
+        var labels: std.ArrayList(Text) = .empty;
+        var children: Nodes = .empty;
+        _ = try children.addOne(p.a); // body
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         const parens = p.accept("(");
-        for (params, 0..) |*param, i| {
-            if (i > 0) try p.expect(",");
+        while (true) {
             const here = p.current();
-            param.* = try p.id();
-            if ((try seen.getOrPut(p.a, param.*)).found_existing) return p.diagnostic.fail(here, "Duplicate parameter");
+            const param = try p.id();
+            if ((try seen.getOrPut(p.a, param)).found_existing) return p.diagnostic.fail(here, "Duplicate parameter");
+            if (parens and p.accept(":")) {
+                try children.append(p.a, try p.expression(1));
+                if (p.current().tag == .eof or p.current().tag == .eol) return p.diagnostic.fail(p.current(), "Expected ')' after parameters");
+                if (labels.items.len == 0) try labels.appendSlice(p.a, params.items);
+                try labels.append(p.a, std.mem.trimEnd(u8, p.source[here.start..p.current().start], " \t\r\n"));
+            } else if (children.items.len > 1) return p.diagnostic.fail(here, "Required parameters must precede parameters with defaults");
+            try params.append(p.a, param);
+            if (!parens or !p.accept(",")) break;
         }
         if (parens) try p.expect(")");
         try p.expect("->");
@@ -310,8 +327,10 @@ const Parser = struct {
             try p.expect("end");
             break :blk try p.node(start, .block, "", forms.items);
         } else try p.expression(1);
-        const n = try p.node(t, .lambda, "", &.{body});
-        n.params = params;
+        children.items[0] = body;
+        const n = try p.node(t, .lambda, "", children.items);
+        n.params = params.items;
+        n.param_labels = if (labels.items.len == 0) params.items else labels.items;
         return n;
     }
 
@@ -319,10 +338,7 @@ const Parser = struct {
         if (p.depth >= max_depth) return p.diagnostic.fail(p.current(), "Expression is nested too deeply");
         p.depth += 1;
         defer p.depth -= 1;
-        if (minimum == 1) {
-            const count = p.parameterCount();
-            if (count != 0) return p.function(count);
-        }
+        if (minimum == 1 and p.startsFunction()) return p.function();
         var left = try p.prefix(minimum);
         var previous: u8 = 10;
         while (p.current().precedence() >= minimum) {
@@ -431,8 +447,9 @@ const Parser = struct {
 pub fn parse(a: Allocator, source: Text, library: bool, diagnostic: *Diagnostic) !*const Node {
     diagnostic.* = .{};
     if (source.len > max_source) return diagnostic.fail(.{}, "Source file is too large");
-    const tokens = try lex(a, try a.dupe(u8, source), diagnostic);
-    var p: Parser = .{ .a = a, .tokens = tokens, .diagnostic = diagnostic };
+    const bytes = try a.dupe(u8, source);
+    const tokens = try lex(a, bytes, diagnostic);
+    var p: Parser = .{ .a = a, .source = bytes, .tokens = tokens, .diagnostic = diagnostic };
     return p.program(library);
 }
 
@@ -498,4 +515,17 @@ test "diagnostics and parser limits" {
     }
     try std.testing.expectError(error.Syntax, parse(arena.allocator(), "\"🚪\" @", false, &diag));
     try std.testing.expectEqual(@as(usize, 5), diag.column);
+}
+
+test "lambda defaults are trailing expressions with complete signature labels" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const node = (try parse(a, "(x, y: max(x, 2), pair: (x, y)) -> pair", false, &diag)).children[0];
+    try std.testing.expectEqual(1, node.requiredParams());
+    try std.testing.expectEqualStrings("y: max(x, 2)", node.param_labels[1]);
+    try std.testing.expectEqual(Kind.tuple, node.children[2].kind);
+    for ([_]Text{ "(x: 1, y) -> y", "(x, x: 1) -> x", "(x:) -> x", "(x: 1, y: ) -> x", "(x: 1", "(x: 1)" }) |src|
+        try std.testing.expectError(error.Syntax, parse(a, src, false, &diag));
 }

@@ -2,6 +2,7 @@
 const std = @import("std");
 const Node = @import("parser.zig").Node;
 const units = @import("units.zig");
+const Index = @import("value.zig").Index;
 const eq = @import("value.zig").eq;
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
@@ -9,11 +10,17 @@ pub const Field = struct { name: Text, ty: Type };
 pub const Type = struct {
     name: Text = "",
     fields: []const Field = &.{},
+    index: ?*Index = null,
     function: ?*const Closure = null,
     schema: ?*const Node = null,
     constructor: bool = false,
     pub fn get(t: Type, key: Text) Type {
-        for (t.fields) |f| if (eq(key, f.name)) return f.ty;
+        if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
+        if (eq(t.name, "layers")) {
+            if (eq(key, "thickness")) return named("length");
+            if (eq(key, "name")) return named("text");
+            if (eq(key, "items")) return named("list");
+        }
         if (eq(t.name, "material")) if (units.measurement(key)) |m| return named(if (eq(key, m.name)) @tagName(m.dimension) else "scalar");
         return .{};
     }
@@ -23,10 +30,11 @@ fn named(s: Text) Type {
 }
 const Scope = struct {
     fields: []const Field,
+    index: ?*Index = null,
     parent: ?*const Scope = null,
     fn lookup(s: *const Scope, key: Text) Type {
         var cur: ?*const Scope = s;
-        while (cur) |p| : (cur = p.parent) for (p.fields) |f| if (eq(f.name, key)) return f.ty;
+        while (cur) |p| : (cur = p.parent) if (Index.find(p.index, p.fields, key)) |i| return p.fields[i].ty;
         return .{};
     }
 };
@@ -48,10 +56,12 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "grid_bearing true_north")) return .angle;
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
+    if (one(name, "sin cos tan")) return .angle;
     if (eq(name, "rotate") and eq(key, "angle")) return .angle;
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
-    if (one(name, "circle chs rhs tee rectangle rect window door") and !eq(key, "panes")) return .length;
+    if (one(name, "window door") and (key.len == 0 or one(key, "height sill frame_width frame_depth"))) return .length;
+    if (one(name, "circle chs rhs tee rectangle rect")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
     if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;
     return null;
@@ -76,6 +86,7 @@ pub const Check = struct {
     }
     fn forms(c: *Check, n: *const Node, parent: *const Scope) anyerror!Type {
         const fields = try c.a.alloc(Field, n.children.len);
+        const index = try Index.create(c.a, fields.len);
         var count: usize = 0;
         var s = parent;
         for (n.children) |child| {
@@ -88,10 +99,13 @@ pub const Check = struct {
             var t = try c.expr(child.children[0], s);
             if (t.constructor and t.name.len == 0) t.name = child.value;
             fields[count] = .{ .name = child.value, .ty = t };
+            if (index) |idx| idx.slots.putAssumeCapacity(child.value, count);
             count += 1;
-            s = try c.frame(fields[0..count], parent);
+            const frame_ptr = try c.frame(fields[0..count], parent);
+            frame_ptr.index = index;
+            s = frame_ptr;
         }
-        return .{ .name = "module", .fields = fields[0..count] };
+        return .{ .name = "module", .fields = fields[0..count], .index = index };
     }
     fn resolve(s: *const Scope, text: Text) Type {
         var parts = std.mem.splitScalar(u8, text, '.');
@@ -102,6 +116,46 @@ pub const Check = struct {
         }
         return value;
     }
+    fn apply(c: *Check, n: *const Node, fnc: *const Closure, args: []const Field) anyerror!Type {
+        const node = fnc.node;
+        const required = node.requiredParams();
+        const bound = try c.a.alloc(Field, node.params.len);
+        for (node.params, bound) |param, *f| f.name = param;
+        const index = try Index.build(c.a, bound);
+        var positional: usize = 0;
+        for (args) |arg| {
+            if (arg.name.len == 0) {
+                if (positional >= required) return c.fail(n, "expected at most {d} positional arguments. Pass parameters with defaults by name.", .{required});
+                positional += 1;
+            } else {
+                const slot = Index.find(index, bound, arg.name) orelse return c.fail(n, "unknown parameter '{s}'", .{arg.name});
+                if (slot < positional) return c.fail(n, "parameter '{s}' was already supplied", .{arg.name});
+            }
+        }
+        const kwargs = args[positional..];
+        const kw_index = try Index.build(c.a, kwargs);
+        const prev = c.file;
+        defer c.file = prev;
+        for (bound, 0..) |*f, i| {
+            if (i < positional) {
+                f.ty = args[i].ty;
+            } else if (Index.find(kw_index, kwargs, f.name)) |slot| {
+                f.ty = kwargs[slot].ty;
+            } else if (i < required) {
+                return c.fail(n, "missing parameter '{s}'", .{f.name});
+            } else {
+                c.file = fnc.file;
+                const prefix = try c.frame(bound[0..i], fnc.scope);
+                prefix.index = index;
+                f.ty = try c.expr(node.children[1 + i - required], prefix);
+            }
+        }
+        c.file = fnc.file;
+        const scope = try c.frame(bound, fnc.scope);
+        scope.index = index;
+        return c.expr(node.children[0], scope);
+    }
+
     fn call(c: *Check, n: *const Node, s: *const Scope, pipe: ?Type) anyerror!Type {
         if (n.kind != .call) return .{};
         const name = n.value;
@@ -127,18 +181,49 @@ pub const Check = struct {
         }
         if (eq(name, "record") and callee.name.len == 0) return .{ .fields = args, .schema = n, .constructor = true };
         if (callee.constructor) return .{ .name = callee.name, .fields = callee.fields, .schema = callee.schema };
-        if (callee.function) |fnc| {
-            if (fnc.node.params.len != args.len) return .{};
-            const bound = try c.a.alloc(Field, args.len);
-            for (fnc.node.params, bound, 0..) |param, *b, i| {
-                const ty = if (args[i].name.len == 0) args[i].ty else (Type{ .fields = args }).get(param);
-                b.* = .{ .name = param, .ty = ty };
+        if (callee.function) |fnc| return c.apply(n, fnc, args);
+        if (eq(name, "layers")) return named("layers");
+        if (one(name, "sin cos tan sqrt abs atan2 min max mod") and args.len > 0) {
+            const first = args[0].ty;
+            const expected: Text = if (one(name, "sin cos tan")) "angle" else if (eq(name, "sqrt")) "scalar" else "";
+            for (args, 0..) |arg, i| {
+                const actual = arg.ty.name;
+                if (actual.len == 0) continue;
+                const at = if (pipe != null and i == 0) n else n.children[i - @as(usize, @intFromBool(pipe != null))].children[0];
+                if (expected.len > 0 and !eq(expected, actual)) return c.fail(at, "{s} expects {s}, got {s}", .{ name, expected, actual });
+                if (!numeric(actual)) return c.fail(at, "{s} expects numbers, got {s}", .{ name, actual });
+                if (first.name.len != 0 and !eq(first.name, actual)) return c.fail(at, "{s} requires matching dimensions, got {s} and {s}", .{ name, first.name, actual });
             }
-            const prev = c.file;
-            c.file = fnc.file;
-            defer c.file = prev;
-            return c.expr(fnc.node.children[0], try c.frame(bound, fnc.scope));
+            if (eq(name, "atan2")) return named("angle");
+            return if (expected.len > 0) named("scalar") else first;
         }
+        if (one(name, "map filter runs repeat") and args.len > 0) {
+            const key: Text = if (eq(name, "runs")) "range" else if (eq(name, "repeat")) "n" else "collection";
+            const input = if (args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get(key);
+            if (input.name.len != 0) {
+                const valid = if (eq(name, "repeat")) eq(input.name, "scalar") else if (eq(name, "runs")) eq(input.name, "list") else one(input.name, "list map");
+                if (!valid) return c.fail(n, "invalid {s} for {s}: got {s}", .{ key, name, input.name });
+            }
+            if (eq(name, "runs")) {
+                const step = (Type{ .fields = args }).get("every");
+                if (step.name.len != 0 and !eq(step.name, "scalar")) return c.fail(n, "runs every: expects a positive integer, got {s}", .{step.name});
+            }
+            if (!eq(name, "map")) {
+                const callback = if (args.len >= 2 and args[1].name.len == 0) args[1].ty else (Type{ .fields = args }).get("fn");
+                if (callback.name.len > 0 and !eq(callback.name, "function")) return c.fail(n, "{s} expects a function, got {s}", .{ name, callback.name });
+                if (callback.function) |fnc| {
+                    const filter = eq(name, "filter");
+                    if (!filter and fnc.node.requiredParams() != 1) return c.fail(n, "{s} passes one integer to its callback", .{name});
+                    const inputs = try c.a.alloc(Field, fnc.node.requiredParams());
+                    for (inputs) |*f| f.* = .{ .name = "", .ty = if (filter) .{} else named("scalar") };
+                    const result = try c.apply(n, fnc, inputs);
+                    if (!eq(name, "repeat") and result.name.len > 0 and !eq(result.name, "bool"))
+                        return c.fail(n, "{s} predicate must return a boolean, got {s}", .{ name, result.name });
+                }
+            }
+            return if (one(name, "map filter")) input else named("map");
+        }
+        if (one(name, "merge to_map")) return named("map");
         if (one(name, "plane rotate frame")) return named("frame");
         if (one(name, "sweep orient extrude")) return named("solid");
         if (one(name, "rectangle rhs chs tee circle profile")) return named("profile");

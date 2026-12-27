@@ -139,38 +139,10 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
     };
     const root = @import("coordinates.zig").unwrap(evaluated);
     if (root == .record and std.mem.eql(u8, root.record.name, "assemble")) {
-        @import("assembly.zig").check(scratch, evaluated) catch |err| {
-            const reason: Text = switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
-                error.ConflictingLevel => "Each level name must have one consistent elevation.",
-                error.ExpectedNamedLevel => "Use a named level, e.g. level(\"Ground\", 0m).",
-                error.ExpectedWallHeight, error.InvalidWallHeight => "Provide a positive height or a top level above the wall base.",
-                error.ExpectedPositiveMaterialProperty => "Material density, conductivity, specific heat, Young's modulus and yield strength must be positive finite numbers in SI units.",
-                error.ExpectedMaterialText => "Use nonblank text for material names and categories.",
-                error.InvalidPoissonRatio => "Use a Poisson ratio greater than 0 and less than 0.5.",
-                error.InvalidMaterialAppearance => "Use rgb(red, green, blue, opacity: ...) with integer channels from 0 to 255 and optional opacity from 0 to 1.",
-                error.InvalidMaterialProperties => "Use nonempty named property sets containing text, Boolean or numeric values with supported units.",
-                error.DuplicateMaterialProperty => "Use unique names for property sets and their properties.",
-                error.ReservedMaterialPropertySet => "Choose a custom property set name without the reserved Pset_ prefix.",
-                error.ConflictingMaterialDefinition => "A material name must have one consistent definition throughout the assembly.",
-                error.InvalidMaterialSchema, error.ExpectedMaterial => "Supply a material name, a material(...) definition or a record with name, category, density_kg_m3 and conductivity_w_mk.",
-                error.ExpectedLayerSet => "Supply a length or layers(name, [layer(material, thickness), ...]).",
-                error.InvalidLayerSetName => "Use nonblank text for the layer set name.",
-                error.EmptyLayerSet => "Supply at least one layer in layers(...).",
-                error.ExpectedLayer => "Use layer(material, thickness) for each item in a layer set.",
-                error.InvalidLayerThickness => "Each layer thickness and the total must be positive finite lengths.",
-                error.ConflictingLayerSetDefinition => "Reuse the same ordered materials and thicknesses for a layer set name.",
-                error.MaterialWithLayerSet => "Remove the material argument when using layers(...). Each layer already specifies its material.",
-                error.FoldedSweep => "The section reaches the bend axis. Reduce its radial extent or increase the radius.",
-                error.InvalidProfileWinding, error.SelfIntersectingProfile, error.DegenerateProfile => "Use a simple counterclockwise ring with distinct, non-collinear consecutive points.",
-                error.UnsupportedHostOrientation => "Only parts and assemblies of parts support oriented placement.",
-                error.LevelConstrainedMove => "Change the shell levels instead of translating a level-constrained shell vertically.",
-                error.CollapsedTube => "The tube wall leaves no hollow section. Reduce the wall thickness.",
-                error.OpeningOutsideWall => "An opening extends beyond its host wall.",
-                else => @errorName(err),
-            };
-            const where = finalCall(scratch, docs, entry);
-            try add(a, &lists[entry], .{ .range = where.range, .severity = 1, .code = "E_ASSEMBLY", .message = reason });
+        _ = @import("assembly.zig").resolveWith(scratch, evaluated, &diagnostic, null) catch |err| {
+            if (err == error.OutOfMemory) return err;
+            const where = try locate(scratch, docs, entry, diagnostic);
+            return add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = "E_ASSEMBLY", .message = try a.dupe(u8, diagnostic.message) });
         };
         return;
     }
@@ -377,4 +349,23 @@ test "a failing residential opening is marked in the edited schedule" {
         return;
     }
     return error.ExpectedDesignFailure;
+}
+
+test "assembly errors highlight the imported constructor in the editor" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const io = std.testing.io;
+    const library = "make = code ->\n  part(code, kind: :plate, material: \"S\", body: extrude(circle(1m), 1m))";
+    const docs = [_]Document{
+        try sample(a, try editor.canonical(a, io, "scene.slopifc"), "import \"kit.slopifc\" as kit\nassemble(beam: kit.make(\"A\"))", true),
+        try sample(a, try editor.canonical(a, io, "kit.slopifc"), library, false),
+    };
+    const issues = try check(a, io, &docs);
+    try std.testing.expectEqual(0, issues[0].len);
+    try std.testing.expectEqual(1, issues[1].len);
+    const offset = std.mem.find(u8, library, "part(").?;
+    try std.testing.expectEqualDeep(editor.range(library, offset, offset + 4), issues[1][0].range);
+    try std.testing.expectEqualStrings("E_ASSEMBLY", issues[1][0].code);
+    try std.testing.expect(std.mem.startsWith(u8, issues[1][0].message, "beam: part kind :plate"));
 }

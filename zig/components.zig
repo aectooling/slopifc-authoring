@@ -38,18 +38,7 @@ pub fn seed(ns: Text, slot: Text, path: Path) [16]u8 {
 pub fn guid(ns: Text, slot: Text, path: Path) [22]u8 {
     return ifc.globalId(seed(ns, slot, path));
 }
-fn displayName(a: Alloc, path: Path) !Text {
-    var output = std.Io.Writer.Allocating.init(a);
-    for (path, 0..) |key, i| {
-        if (i > 0) try output.writer.writeByte('/');
-        for (key) |ch| switch (ch) {
-            '~' => try output.writer.writeAll("~0"),
-            '/' => try output.writer.writeAll("~1"),
-            else => try output.writer.writeByte(ch),
-        };
-    }
-    return output.written();
-}
+const displayName = @import("diagnostic.zig").displayName;
 const Storey = struct { level: values.Level, id: Id, base: Id, contained: List(Id) = .empty };
 const Writer = struct {
     tx: Tx,
