@@ -6,6 +6,10 @@ const { languages, workspace, Uri } = vscode;
 const scheme = "slopifc-std";
 export const libraryUri = (name: string) =>
   Uri.from({ scheme, path: "/" + name.replace("std:", "") + ".slopifc" });
+export const libraryName = (uri: vscode.Uri) =>
+  uri.scheme === scheme
+    ? "std:" + uri.path.slice(1).replace(".slopifc", "")
+    : undefined;
 
 export function registerLibrary(context: vscode.ExtensionContext) {
   const dir = Uri.joinPath(context.extensionUri, "dist", "std");

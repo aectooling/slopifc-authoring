@@ -26,7 +26,7 @@ function load(name) {
   new Function("module", "require", code)(mod, require);
   return mod.exports;
 }
-const { decode } = load("scene"),
+const { decode, madeAt, placeOf } = load("scene"),
   { Refresh, run } = load("worker");
 const worker = (entry, files = [], dest) =>
   run(exe, entry, files, new AbortController().signal, dest);
@@ -89,7 +89,10 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
     new Set(base.products.map((p) => p.guid)),
     new Set(next.products.map((p) => p.guid)),
   );
-  assert.ok(next.products.find((p) => p.name === "ground/outside/south/W01/fill").width > 1);
+  assert.ok(
+    next.products.find((p) => p.name === "ground/outside/south/W01/fill")
+      .width > 1,
+  );
   for (const [name, mark] of [
     ["ground/study", "wall(a, b, d.stud"],
     ["furniture/down/armchair", "part(kind: :furniture"],
@@ -167,12 +170,35 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
   );
   const input = fs.readFileSync(main, "utf8");
   const edited = decode(
-    await worker(main, [{ path: main, source: input.replace("height = 4m", "height = 5m") }]),
+    await worker(main, [
+      { path: main, source: input.replace("height = 4m", "height = 5m") },
+    ]),
   );
   assert.equal(edited.parts[0].product.guid, front.product.guid);
   assert.ok(edited.bounds.max.z > 5);
   scene.dispose();
   edited.dispose();
+});
+
+test("a call to a library and the products it made lead to each other", async () => {
+  const main = file("house");
+  const { products, dispose } = decode(await worker(main));
+  const roof = products.find((p) => p.name === "roof/south");
+  const place = placeOf(roof);
+  assert.equal(place.path, main);
+  const line = fs.readFileSync(main, "utf8").split("\n")[place.line - 1];
+  assert.match(line, /roofs\.gable\(/);
+  const made = madeAt(products, place, roof.guid);
+  assert.equal(made[0], roof.guid);
+  assert.ok(made.length >= 3);
+  assert.ok(roof.source.path.startsWith("std:"));
+  assert.ok(madeAt(products, roof.source).includes(roof.guid));
+  // A wall is made by the user's own line, which has no library behind it.
+  const wall = products.find((p) => p.kind === "IfcWall");
+  assert.equal(wall.caller, null);
+  assert.deepEqual(placeOf(wall), wall.source);
+  assert.deepEqual(madeAt(products, { path: main, line: 1, column: 1 }), []);
+  dispose();
 });
 
 test("quarter arc reaches both caps and stays within its fixed-reference section", async () => {

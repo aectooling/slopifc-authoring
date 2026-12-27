@@ -7,10 +7,36 @@ export type Product = {
   name: string;
   kind: string;
   source: Source | null;
+  caller: Source | null; // the user's call, when a library made the product
   exact: boolean;
   width?: number | null;
   height?: number | null;
 };
+// Where the user made a product. The library line behind it is in `source`.
+export const placeOf = (p: Product) =>
+  p.exact ? (p.caller ?? p.source) : null;
+// The products made at a place in the text. With several calls on one line,
+// take the last that starts before the cursor.
+export function madeAt(
+  products: Product[],
+  { path, line, column }: Source,
+  first?: string,
+) {
+  const here = products
+    .filter((p) => p.exact)
+    .flatMap((p) => {
+      const at = [p.caller, p.source].find(
+        (s) => s?.path === path && s.line === line,
+      );
+      return at ? [{ guid: p.guid, column: at.column }] : [];
+    });
+  const starts = here.map((x) => x.column).sort((a, b) => a - b);
+  const start = starts.filter((c) => c <= column).pop() ?? starts[0];
+  return here
+    .filter((x) => x.column === start)
+    .map((x) => x.guid)
+    .sort((a, b) => Number(b === first) - Number(a === first));
+}
 interface Header {
   coordinates?: import("./datums").Coordinates;
   version: number;

@@ -189,12 +189,18 @@ async function build(base, entry, overlays, signal) {
   );
   const end = 4 + scene.readUInt32LE(0);
   const head = JSON.parse(scene.subarray(4, end));
-  const known = new Set(overlays.map((o) => o.path));
+  const known = new Map(
+    overlays.map(({ path }) => [
+      path,
+      relative(base, path).replaceAll("\\", "/"),
+    ]),
+  );
   for (const p of head.products)
-    if (p.source)
-      if (known.has(p.source.path))
-        p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
-      else if (!(p.source.path in library)) p.source = null;
+    for (const at of ["source", "caller"]) {
+      const path = p[at]?.path;
+      if (known.has(path)) p[at].path = known.get(path);
+      else if (!(path in library)) p[at] = null;
+    }
   const json = Buffer.from(JSON.stringify(head));
   const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
   prefix.writeUInt32LE(prefix.length - 4);

@@ -15,7 +15,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, isEntry } from "./projects.js";
+import { describe, isEntry, startOf } from "./projects.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { change, located, numberBefore } from "./errors.js";
 import { importAt, useCopy } from "./library.js";
@@ -146,9 +146,9 @@ test("unsaved text reaches the model, its errors and the exported IFC", async ()
     project: alder,
     sources: to("3.1deg")(files),
   });
-  const { file: at, line, message: text } = located(message);
-  assert.equal(at, file);
-  assert.match(files[file].split("\n")[line - 1], /storey_height/);
+  const { place, message: text } = located(message);
+  assert.equal(place.file, file);
+  assert.match(files[file].split("\n")[place.line - 1], /storey_height/);
   assert.match(text, /^level expects a name and length/);
   const ifc = await (
     await ok("export", { project: alder, sources: to("3.1m")(files) })
@@ -166,7 +166,9 @@ test("the language server answers for unsaved text", async () => {
         question: { method, file, position: { line, character } },
       })
     ).json();
-  const line = files[file].split("\n").findIndex((l) => l.startsWith("ground ="));
+  const line = files[file]
+    .split("\n")
+    .findIndex((l) => l.startsWith("ground ="));
   assert.match(
     (await ask("hover", line, 11)).contents.value,
     /level\(name, elevation\)/,
@@ -202,26 +204,60 @@ test("the new model stays valid while its numbers are dragged", async () => {
         };
       });
 });
-test("an error and a product inside a library name it and its line", async () => {
+test("an error or a product from a library names the user's call and the library", async () => {
   const { library } = await (await ok("list", {})).json();
   const { files } = await open(fresh);
+  const lineAt = ({ file, path = file, line }) =>
+    (files[path] ?? library[path]).split("\n")[line - 1];
   const { message } = await refused(422, "preview", {
     project: fresh,
     sources: { [fresh.entry]: files[fresh.entry].replace("40deg", "90deg") },
   });
-  const { file, line } = located(message);
-  // Once the compiler points to the call, this is the user's own line.
-  const text = files[file] ?? library[file];
-  assert.match(text.split("\n")[line - 1], /tan\(pitch\)|roofs\.gable/);
-  assert.deepEqual(located("std:roofs:3:27: tan is undefined"), {
-    message: "tan is undefined",
-    file: "std:roofs",
-    line: 3,
-    column: 27,
-  });
+  const failure = located(message);
+  assert.match(lineAt(failure.place), /roofs\.gable\(/);
+  assert.match(lineAt(failure.library), /tan\(pitch\)/);
+  assert(!failure.message.includes("std:"));
   const { products } = await scene(fresh);
-  for (const { source, exact } of products)
-    if (exact) assert(source.path in files || source.path in library);
+  const called = products.filter((p) => p.caller);
+  assert(called.length > 0);
+  for (const { source, caller, kind } of called) {
+    assert(source.path in library);
+    if (kind === "IfcRoof") assert.match(lineAt(caller), /roofs\.gable\(/);
+    assert(caller.path in files);
+  }
+});
+test("the place of an error is read from the message", () => {
+  assert.deepEqual(
+    located("lib\\a.slopifc:14:9: no (such) angle (in std:roofs:29:27)"),
+    {
+      message: "no (such) angle",
+      place: { file: "lib/a.slopifc", line: 14, column: 9 },
+      library: { file: "std:roofs", line: 29, column: 27 },
+    },
+  );
+  assert.deepEqual(located("a.slopifc:1:1: unknown place"), {
+    message: "unknown place",
+    place: undefined,
+    library: undefined,
+  });
+  assert.equal(located("The compiler did not answer.").place, undefined);
+});
+test("a project opens where there is a number to drag", async () => {
+  const { examples } = await (await ok("list", {})).json();
+  for (const { entry } of examples) {
+    const { start, files } = await open({ from: "examples", entry });
+    if (entry === alder.entry) assert.equal(start, "lib/datums.slopifc");
+    if (Object.keys(files).length === 1)
+      assert.equal(start, entry.split("/").pop());
+  }
+  const files = {
+    a: "x = f(1m)\n",
+    b: "y = 1m\nz = -2.5deg # tilt\n",
+    c: "n = 3\n",
+  };
+  assert.equal(startOf(files, "a"), "b");
+  assert.equal(startOf(files, "c"), "c");
+  assert.equal(startOf({ a: "f()" }, "a"), "a");
 });
 test("a project can use its own copy of every library", async () => {
   const { library } = await (await ok("list", {})).json();
