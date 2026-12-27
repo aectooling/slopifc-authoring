@@ -10,5 +10,11 @@
     ["racks = 9", "racks = 7"],
     ["vault_rise = 1.25m", "vault_rise = 900mm"],
     ["gallery = 850mm", "gallery = 1.2m"]
+  ],
+  "fireplace": [
+    ["courses = 17", "courses = 12"],
+    ["stack = 1.8m", "stack = 2.4m"],
+    ["ceiling = 2.6m", "ceiling = 3m"],
+    ["loops = 8", "loops = 6"]
   ]
 }
