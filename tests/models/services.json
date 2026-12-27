@@ -1,0 +1,8 @@
+{
+  "air": [
+    ["rows = 4", "rows = 3"],
+    ["stations = 3", "stations = 4"],
+    ["ceiling = 2.8m", "ceiling = 2.55m"],
+    ["rise = 4.2m", "rise = 4.7m"]
+  ]
+}
