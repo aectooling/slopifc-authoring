@@ -198,6 +198,8 @@ const extensions = [
   }),
   EditorView.updateListener.of((update) => {
     if (update.docChanged) edited(update);
+    else if (update.selectionSet) highlight();
+    if (update.docChanged || update.selectionSet) askSignature();
   }),
 ];
 const stateOf = (doc) => EditorState.create({ doc, extensions });
@@ -232,6 +234,8 @@ function openFile(file, line, column = 1) {
   } else editor.scrollDOM.scrollTop = 0;
   heading();
   showError();
+  highlight();
+  askSignature();
   editor.focus();
   const at = keyOf(p) + (file === p.file ? "" : "," + file);
   window.history.replaceState(null, "", "#" + encodeURI(at));
@@ -461,12 +465,83 @@ const show = mount($("#model"), {
   model: "",
   stale: false,
   selected: [],
-  pick() {},
+  pick(product) {
+    show({ selected: product ? [product.guid] : [] });
+    const p = current;
+    if (menu || !product?.exact) return;
+    const { path, line, column } = product.source ?? {};
+    if (!isBuilt(p, path)) return;
+    goTo(path, line, column);
+    highlight(product.guid);
+  },
+});
+// Places from the compiler hold only for the text it has seen.
+const isBuilt = (p, file) => p === shown && file in p.sources && p.good?.[file] === p.sources[file];
+// Show what the line at the cursor makes. While an edit is being built, what is
+// highlighted stays.
+function highlight(first) {
+  const p = current;
+  if (!p || menu || !isBuilt(p, p.active)) return;
+  const { head } = editor.state.selection.main;
+  const line = editor.state.doc.lineAt(head);
+  const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
+  const here = p.products.filter(
+    ({ exact, source }) => exact && source?.path === p.active && source.line === line.number,
+  );
+  // With several on one line, take the last that starts before the cursor.
+  const starts = here.map((x) => x.source.column).sort((a, b) => a - b);
+  const start = starts.findLast((c) => c <= column) ?? starts[0];
+  const guids = here.filter((x) => x.source.column === start).map((x) => x.guid);
+  show({ selected: guids.sort((a, b) => (b === first) - (a === first)) });
+}
+
+// The footer names the parameters of the call at the cursor.
+let signature = [],
+  signatureTimer,
+  overNumber = false;
+function askSignature() {
+  clearTimeout(signatureTimer);
+  signatureTimer = setTimeout(async () => {
+    const { state } = editor;
+    const help = await ask("signatureHelp", state, state.selection.main.head);
+    if (!editor.state.doc.eq(state.doc) || !editor.state.selection.eq(state.selection)) return;
+    const found = help?.signatures?.[help.activeSignature ?? 0];
+    signature = found ? withActive(found, help.activeParameter ?? found.activeParameter) : [];
+    foot();
+  }, 120);
+}
+function withActive({ label, parameters = [] }, active) {
+  let from = label.indexOf("(") + 1;
+  for (const [i, { label: name }] of parameters.entries()) {
+    const at = label.indexOf(name, from);
+    if (at < 0) break;
+    from = at + name.length;
+    if (i === active) return [label.slice(0, at), element("b", { textContent: name }), label.slice(from)];
+  }
+  return [label];
+}
+function foot() {
+  const content = menu
+    ? [menu.hint]
+    : overNumber || document.body.classList.contains("dragging")
+      ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
+      : signature;
+  $("#foot").replaceChildren(...content);
+}
+$("#editor").addEventListener("pointerover", (e) => {
+  overNumber = !!e.target.closest(".num");
+  foot();
+});
+$("#editor").addEventListener("pointerleave", () => {
+  overNumber = false;
+  foot();
 });
 function draw(p, bytes) {
   const scene = decode(bytes);
   p.products = scene.products;
   show({ scene, model: keyOf(p), stale: false });
+  if (p !== current || menu) show({ selected: [] });
+  highlight();
   showError();
 }
 function drawFailure(p) {
@@ -504,17 +579,18 @@ function openMenu({ title, groups, at, look, pick, close }) {
     row.scrollIntoView({ block: "nearest" });
     look?.(item);
   }
-  menu = { close, go, open: () => pick(rows[menu.index]) };
+  const hint = (look ? "↑ ↓ look" : "↑ ↓ move") + "  ·  Enter open";
+  menu = { hint, close, go, open: () => pick(rows[menu.index]) };
   note();
   $("#title").textContent = title;
-  $("#foot").textContent = (look ? "↑ ↓ look" : "↑ ↓ move") + "  ·  Enter open";
+  foot();
   document.body.classList.add("choosing");
   list.focus();
   go(Math.max(0, rows.findIndex((r) => r.key === at)));
 }
 function closeMenu() {
   menu = null;
-  $("#foot").textContent = "";
+  foot();
   document.body.classList.remove("choosing");
   about("");
 }
