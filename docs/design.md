@@ -21,11 +21,17 @@ Existing literals, pipes, functions, `do` blocks, records, maps, lists, levels, 
 |---|---|
 | `sin cos tan(angle)`, `atan2(y, x)` | Scalars from angles and back. `atan2` takes two values of one dimension. |
 | `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
+| `lerp(a, b, t)` | Interpolate matching numbers or points at scalar fraction t. |
+| `abs(v)`, `direction(v)` | Euclidean length and unit direction of a pair or triple of lengths or scalars. Zero has no direction. |
+| `rows[i][j]`, `size(2).x` | Read a zero-based list item or a field, including on a call result. |
+| `count(list)`, `scan(list, initial, f)` | List size and running totals, including the initial value. Ranges allow negative integers. |
 | `repeat(n, i -> x)` | Map with keys `"0"` … `"n-1"`. `i` counts from 0. `repeat(0, f)` is empty. |
 | `filter(collection, f)` | Keeps order and keys. |
 | `(a, b, c: 2m) -> …` | A parameter with a default. See Libraries. |
 | `runs(range, f, every: n?)` | Unbroken stretches where `f` is true, as a map `text(first)` → `(first, last)`. |
 | `layers.thickness` | Readable, like any field. |
+
+Add and subtract points of equal dimension and arity. Scale by a scalar on either side. Dividing a length vector by a length gives scalars, and multiplying a scalar vector by a length gives lengths. Concatenation still binds before a pipe. To map only the right list, write `[a] <> (1..2 |> map(f))`.
 
 A direction is `:x :y :z` (or `:-x` written as `(-1, 0, 0)`) or a triple of scalars. `assemble` accepts a map or named members; empty groups vanish; an empty model is an error.
 
@@ -38,25 +44,25 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 | `rectangle(w, d)`, `circle(d)`, `chs(d, wall:)` | Sections in XY, centred on the origin. |
 | `profile(ring, holes: [ring or circle]?)` | A section from a counterclockwise 2D `ring([points])`, where it is drawn. Holes lie strictly inside. |
 | `extrude(section, length)` | Along +Z from the section. |
-| `box(w, d, h)` | One corner on the origin, filling +X +Y +Z. |
+| `box(w, d, h, centred: false)` | Fill +X +Y +Z, or centre in XY with the base at Z = 0. |
 | `line(a, b)`, `arc(a, through, b)`, `polyline([points])` | Paths through 3D points. |
 | `sweep(section, path, x:?)` | The section's origin follows the path, its Z along the path, its X toward `x:`. Round sections need no `x:`. On an arc `x:` is the normal of the arc's plane. A polyline takes round sections only; corners mitre. |
 | `panel(points, thickness, edges: :square)` | A flat plate through 3D points. See below. |
 | `frame(origin, z:, x:)` | Axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. |
 | `move(x, dx, dy, dz?)` | Shifts a plan, a solid or a component. |
-| `place(x, where?, turn:?, on:?)` | `where` is a point or a frame. `turn:` is about +Z, counterclockwise seen from above, applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+| `place(x, where?, turn:?, about:?, on:?)` | `where` is a point or a frame. `turn:` follows the right-hand rule about a direction (default +Z), applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
 
 **Panel.** `points` are at least three 3D points in one plane, the first not repeated. They are one face. The panel grows by `thickness`, measured square to that face, toward the side from which the points run counterclockwise. A roof lists its underside counterclockwise seen from above and grows upward; a pane lists its inner face counterclockwise seen from outside. `:square` edges are square to the face. `:plumb` edges are vertical in the frame of the points, so sloping panels meet cleanly at ridges, hips and valleys.
 
 ## Products
 
-`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks the class from one table: `member beam column plate slab covering railing furniture stair_flight chimney fastener` (IfcMember … IfcMechanicalFastener). A new class is a new row. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
+`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks the class from one table: `member beam column plate slab covering railing furniture stair_flight chimney fastener` (IfcMember … IfcMechanicalFastener). The [class table](../zig/kinds.zig) also covers foundations, reinforcement, building services, transport, site and civil works. Use IFC4 PredefinedType where present. Civil elements use ObjectType alone. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
 
 Parts are **equal** when kind, role, material and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
 
 `assemble` makes a **group**. A group only adds keys; wherever a component is expected a map of components is a group. Keys from `repeat` are positions: adding at the end keeps every id, adding at the start shifts them. Use named keys where position is not identity.
 
-`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
+`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. Ramps, transport elements and distribution equipment can also own pieces. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
 
 `properties(component, "Pset_X", {Field: value})` attaches a set. Text, true or false, a number, a length and an angle are accepted. On a group it reaches every product in it; an aggregate counts as its parent alone, and doors and windows in a wall are not reached, so give them their own. A second call with the same set merges; a repeated field is an error.
 
@@ -140,6 +146,8 @@ IFC4. Nothing is written as a mesh.
 ## Libraries, in slopifc
 
 `std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
+
+`std:layout` supplies `row` between endpoints by count or maximum spacing, `grid` by step, `around` a circle, `along` a polyline by distance with a tangent at each station, `posts` on a rectangle sharing corners, and `catalogue` on plinths with explicit sample keys. `polar` gives a 3D point and `member` sweeps a section between points. `std:windows.screen` makes a framed grid in XZ with optional panes independently of an opening.
 
 A parameter may have a default, written like a named argument: `window = (width, height, sill: 900mm) -> …`. Parameters with a default come last, are passed by name, and may use earlier parameters. Two bodies, as proof that the builtins are enough:
 
