@@ -1,0 +1,110 @@
+# Cold store North. A low dispatch hall feeds twin banks of pallet racks on either side of each crane.
+import "std:layout" as layout
+import "std:windows" as win
+import "std:roofs" as roofs
+
+aisles = 9
+bays = 35
+tiers = 16  # Up to sixteen, with shorter loads at the top.
+docks = 12
+closed = true  # Remove the envelope to see the racks.
+bay = 2.92m
+
+white = material("Insulated panels", appearance: rgb(225, 225, 220))
+zinc = material("Zinc", appearance: rgb(130, 137, 143))
+steel = material("Galvanised steel", appearance: rgb(90, 101, 107))
+dark = material("Rubber", appearance: rgb(41, 47, 52))
+yellow = material("Safety yellow", appearance: rgb(211, 157, 41))
+concrete = material("Concrete", appearance: rgb(171, 169, 157))
+stock = [material("Kraft paper", appearance: rgb(183, 139, 83)), material("Green carton", appearance: rgb(119, 146, 96)),
+  material("Red carton", appearance: rgb(150, 82, 66)), material("Blue carton", appearance: rgb(89, 126, 153))]
+ground = level("Dispatch", 0m)
+yard = ground - 1.2m
+pitch = 4.3m
+fire = ceil_count(aisles / 2)
+ridge = fire * pitch + 450mm
+width = aisles * pitch + 1.2m
+length = 4.26m + bays * bay + 3.54m
+axis = i -> 250mm + (i + 0.5) * pitch + if(i < fire, 0m, 700mm)
+gaps = (0 .. tiers - 1) |> map(i -> if(i < 4, 2.6m, if(i < 13, 2.25m, 1.8m)))
+shelf = scan(gaps, 800mm, (h, gap) -> h + gap)
+height = shelf[tiers]
+top = height + 1.5m
+
+# Uprights stand clear of the pallet ends. Each shelf holds three loads per bay.
+post = part(kind: :column, role: :column, material: steel, body: box(120mm, 100mm, height, centred: true))
+frame = layout.grid(bays + 1, 2, bay, 1m, post) |> move(0m, -500mm)
+rack = hand -> do
+  row = k -> do
+    beam = box(bay - 120mm, 50mm, 140mm) |> move(60mm, -475mm, -140mm)
+    pair = part(kind: :beam, role: :beam, material: yellow, body: [beam, beam |> move(0m, 900mm)])
+    goods = j -> do
+      colour = stock[mod(j + 3 * k + hand, count(stock))]
+      pallet = box(800mm, 1.2m, gaps[k] - 300mm, centred: true)
+      loads = (0 .. 2) |> filter(n -> mod(j + 2 * k + 3 * n + hand, 10) < 7)
+        |> map(n -> pallet |> move(bay / 2 + (n - 1) * 900mm, 0m))
+      part(kind: :building_element_proxy, role: :pallets, material: colour, body: loads) |> move(j * bay, 0m)
+    end
+    assemble(beams: layout.grid(bays, 1, bay, 0m, pair), goods: repeat(bays, goods)) |> move(0m, 0m, shelf[k])
+  end
+  assemble(posts: frame, shelves: repeat(tiers, row)) |> aggregate(:assembly, role: :pallet_rack)
+    |> move(4.26m, (hand - 0.5) * 2.7m)
+end
+crane = part(kind: :transport_element, role: :lifting_gear, material: yellow,
+  body: [box(500mm, 650mm, height - 300mm, centred: true),
+    box(1.8m, 1.25m, 250mm, centred: true) |> move(1.15m, 0m, 3m)])
+rail = part(kind: :member, role: :rail, material: steel, body: box(length, 150mm, 200mm)) |> move(0m, -75mm)
+aisle = assemble(left: rack(0), right: rack(1), rail: rail)
+store = repeat(aisles, i -> assemble(racks: aisle,
+  crane: crane |> move(1m + mod(i, 3) * length / 4, 0m, 200mm)) |> move(0m, axis(i)))
+
+# Two shallow roof slopes drain away from the fire wall.
+sheet = (a, b) -> do
+  z = y -> top - abs(y - ridge) * 0.02
+  part(kind: :slab, role: :roof, material: zinc, body: panel([
+    (-200mm, a, z(a)), (length + 200mm, a, z(a)), (length + 200mm, b, z(b)), (-200mm, b, z(b))],
+    250mm, edges: :plumb))
+end
+# Each aisle has an infeed and an outfeed through both skins.
+port = i -> axis(floor_count(i / 2)) + if(mod(i, 2) == 0, -1.35m, 1.35m)
+holes = (y, sign) -> repeat(2 * aisles, i -> opening(1.55m, 2.66m, sill: 440mm) |> at((port(i) - y) * sign))
+conveyor = part(kind: :transport_element, role: :conveyor, material: steel,
+  body: [box(3.3m, 1.2m, 250mm) |> move(-1.4m, -600mm, 470mm),
+    box(150mm, 1m, 470mm) |> move(-1.3m, -500mm), box(150mm, 1m, 470mm) |> move(1.6m, -500mm)])
+drains = y -> layout.row(part(kind: :pipe_segment, role: :rigid_segment, material: steel,
+  body: extrude(circle(200mm), top - abs(y - ridge) * 0.02)), (1m, y), (length - 1m, y), spacing: 20m)
+soffit = assemble(south: sheet(-200mm, ridge), north: sheet(ridge, width + 200mm))
+cover = assemble(south: sheet(-200mm, ridge - 200mm), north: sheet(ridge + 200mm, width + 200mm))
+envelope = assemble(
+  roof: cover, north: drains(width + 300mm), south: drains(-300mm),
+  walls: walls(rect(length + 200mm, width + 200mm) |> move(-100mm, -100mm), 200mm,
+    from: ground, to: soffit, material: white) |> host(west: holes(width + 100mm, -1)),
+  divider: wall((0m, ridge), (length, ridge), 400mm, from: ground, to: ground + top + 650mm, material: white))
+
+# The yard is a truck bed below the loading floor.
+hall_width = max(docks * 3.5m, width + 200mm)
+south = (width - hall_width) / 2
+hall = rect(29.68m, hall_width) |> move(-29.94m, south)
+doors = repeat(docks, i -> win.door(2.75m, 3m, role: :rolling_up, material: zinc) |> at((i + 0.5) * 3.5m))
+jamb = box(600mm, 300mm, 3.4m)
+seal = part(kind: :discrete_accessory, role: :dock_shelter, material: dark,
+  body: [jamb, jamb |> move(0m, 3.1m), box(600mm, 2.8m, 350mm) |> move(0m, 300mm, 3.05m)])
+dispatch = assemble(
+  base: slab(rect(29.8m, hall_width + 120mm) |> move(-30m, south - 60mm), 1.2m, top: ground, material: concrete),
+  walls: walls(hall, 120mm, from: ground, to: ground + 8.6m, material: white) |> host(west: doors, east: holes(south, 1)),
+  docks: layout.grid(1, docks, 0m, 3.5m, seal) |> move(-30.6m, south + 50mm),
+  roof: roofs.flat(hall, ground + 8.6m, overhang: 60mm, material: zinc),
+  drive: slab(rect(28m, hall_width) |> move(-58m, south), 250mm, top: yard, material: concrete))
+plant = assemble(
+  room: part(kind: :building_element_part, role: :precast_panel, material: white, body: box(16m, 10m, 7.6m)),
+  cap: part(kind: :slab, role: :roof, material: zinc, body: box(16m, 10m, 200mm)) |> move(0m, 0m, 7.6m),
+  cooler: part(kind: :unitary_equipment, role: :rooftop_unit, material: steel, body: box(5m, 3m, 2m))
+    |> move(2m, 3m, 7.8m)) |> place((-28m, south + hall_width + 60mm, 0m), on: yard)
+assemble(
+  foundation: slab(rect(length + 400mm, width + 400mm) |> move(-200mm, -200mm), 1.2m, top: ground, material: concrete),
+  racks: store |> place(on: ground), shell: if(closed, envelope, {}),
+  conveyors: repeat(2 * aisles, i -> conveyor |> move(0m, port(i))) |> place(on: ground),
+  gallery: part(kind: :building_element_part, role: :precast_panel, material: white,
+    body: box(3m, width + 6m, 4.6m)) |> place((length + 200mm, 0m, 0m), on: yard),
+  hall: dispatch, plant: plant, tank: part(kind: :tank, role: :storage, material: zinc,
+    body: extrude(circle(7.6m), 7.5m)) |> place((length + 11m, width, 0m), on: yard))
