@@ -1,0 +1,6 @@
+# The native writer takes the material name from each member definition.
+import "std:profiles" as sections
+
+post = sections.mullion("post-3m", sections.R80, 3m, "steel")
+bays = {west: 0m, middle: 1.5m, east: 3m}
+assemble(bays |> map(x -> post |> place((x, 0m, 0m))))

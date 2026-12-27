@@ -1,0 +1,40 @@
+# Common reference planes and setting-out axes, measured from the south-west corner.
+foundation = level("Foundations", -900mm)
+ground = level("Ground floor", 0m)
+storey_height = 2.7m
+first = level("First floor", storey_height)
+loft = level("Loft", 2 * storey_height)
+
+# The kit uses a 315 mm cavity wall and 100 mm stud partitions.
+width = 11m
+depth = 9m
+outer = 315mm
+axis = outer / 2
+half = 100mm / 2
+east = width - outer
+north = depth - outer
+x1 = 4.5m
+x2 = x1 + 2.5m
+study = 3.1m
+utility = x2 + 1.4m
+kitchen = 5.2m
+bedrooms = depth / 2
+bathroom = 6m
+
+garage_width = 3.3m
+garage_start = 600mm
+garage_end = garage_start + 6m
+garage_wall = 215mm
+garage_floor = -100mm
+chimney_y = 2.2m
+chimney_width = 450mm
+chimney_depth = 900mm
+
+# The same void cuts the deck and the landing, and sets out the guard.
+stair_start = 1.3m
+risers = 15
+going = 250mm
+well_start = stair_start - 20mm
+well_end = stair_start + (risers - 1) * going + 15mm
+well_left = x1 + half
+well_right = x1 + 1m

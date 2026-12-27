@@ -1,0 +1,14 @@
+# Locally defined rows combine with stock profiles and a shared constructor.
+import "std:profiles" as sections
+
+Post = record(code: :text, span: :length, foot: :point3)
+post = (row, section) -> part(row.code, kind: :member, role: :mullion,
+    material: "Steel", body: section |> extrude(row.span))
+  |> place(row.foot)
+
+round_post = Post(code: "C60-3", span: 3m, foot: (0m, 0m, 0m))
+tee_post = Post(code: "T100-3", span: 3m, foot: (1m, 0m, 0m))
+assemble(
+  round: post(round_post, sections.circular(sections.C60)),
+  tee_post: post(tee_post, sections.flanged(sections.T100))
+)

@@ -1,0 +1,25 @@
+import "./catalog.slopifc" as spec
+import "std:profiles" as sections
+import "std:windows" as glazing
+
+ground = level("Ground", 0m)
+eaves = level("Eaves", 3m)
+
+studio =
+  rect(8m, 6m)
+  |> walls(spec.exterior, from: ground, to: eaves)
+  |> host(south: {
+    W01: glazing.at_centre(glazing.W18, 1.9m, 750mm),
+    D01: door(1m) |> at(3.5m),
+    W02: glazing.at_centre(glazing.W18, 6.1m, 750mm)
+  })
+  |> floor(spec.deck)
+  |> roof(:hip, pitch: 30deg)
+
+# The two posts flank the entrance on the inside of the south wall.
+post = sections.mullion("Studio post", sections.R80, eaves - ground, spec.steel)
+assemble(
+  studio: studio,
+  west: post |> place((3m, 300mm, 0m)),
+  east: post |> place((5m, 300mm, 0m))
+)

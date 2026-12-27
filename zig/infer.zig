@@ -1,0 +1,226 @@
+//! Structural inference over immutable syntax. Never execute a skipped branch.
+const std = @import("std");
+const Node = @import("parser.zig").Node;
+const units = @import("units.zig");
+const eq = @import("value.zig").eq;
+const Text = []const u8;
+const Alloc = std.mem.Allocator;
+pub const Field = struct { name: Text, ty: Type };
+pub const Type = struct {
+    name: Text = "",
+    fields: []const Field = &.{},
+    function: ?*const Closure = null,
+    schema: ?*const Node = null,
+    constructor: bool = false,
+    pub fn get(t: Type, key: Text) Type {
+        for (t.fields) |f| if (eq(key, f.name)) return f.ty;
+        if (eq(t.name, "material")) if (units.measurement(key)) |m| return named(if (eq(key, m.name)) @tagName(m.dimension) else "scalar");
+        return .{};
+    }
+};
+fn named(s: Text) Type {
+    return .{ .name = s };
+}
+const Scope = struct {
+    fields: []const Field,
+    parent: ?*const Scope = null,
+    fn lookup(s: *const Scope, key: Text) Type {
+        var cur: ?*const Scope = s;
+        while (cur) |p| : (cur = p.parent) for (p.fields) |f| if (eq(f.name, key)) return f.ty;
+        return .{};
+    }
+};
+const Closure = struct { node: *const Node, file: Text, scope: *const Scope };
+pub const Issue = struct { file: Text, node: *const Node, message: Text };
+fn numeric(s: Text) bool {
+    return eq(s, "scalar") or std.meta.stringToEnum(units.Dimension, s) != null;
+}
+fn one(s: Text, opts: Text) bool {
+    var it = std.mem.tokenizeScalar(u8, opts, ' ');
+    while (it.next()) |x| if (eq(x, s)) return true;
+    return false;
+}
+// Shared with cursor completion. Keep unknown slots open for overloads.
+pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
+    if (one(name, "material physical thermal mechanical")) {
+        if (units.measurement(key)) |m| return m.dimension;
+    }
+    if (eq(name, "survey_map") and one(key, "grid_bearing true_north")) return .angle;
+    if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
+    if (eq(name, "grid") and eq(key, "extension")) return .length;
+    if (eq(name, "rotate") and eq(key, "angle")) return .angle;
+    if (eq(name, "extrude") and index == 1) return .length;
+    if (eq(name, "move") and index > 0) return .length;
+    if (one(name, "circle chs rhs tee rectangle rect window door") and !eq(key, "panes")) return .length;
+    if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
+    if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;
+    return null;
+}
+pub const Check = struct {
+    a: Alloc,
+    file: Text,
+    issue: ?Issue = null,
+    steps: usize = 100000,
+    depth: usize = 0,
+    fn fail(c: *Check, n: *const Node, comptime pattern: Text, args: anytype) !Type {
+        if (c.issue == null) c.issue = .{ .node = n, .file = c.file, .message = try std.fmt.allocPrint(c.a, pattern, args) };
+        return .{};
+    }
+    fn frame(c: *Check, fields: []const Field, parent: ?*const Scope) !*Scope {
+        const f = try c.a.create(Scope);
+        f.* = .{ .fields = fields, .parent = parent };
+        return f;
+    }
+    pub fn module(c: *Check, tree: *const Node, imports: []const Field) !Type {
+        return c.forms(tree, try c.frame(imports, null));
+    }
+    fn forms(c: *Check, n: *const Node, parent: *const Scope) anyerror!Type {
+        const fields = try c.a.alloc(Field, n.children.len);
+        var count: usize = 0;
+        var s = parent;
+        for (n.children) |child| {
+            if (child.kind == .import) continue;
+            if (child.kind != .bind) {
+                const result = try c.expr(child, s);
+                if (n.kind == .block) return result;
+                break;
+            }
+            var t = try c.expr(child.children[0], s);
+            if (t.constructor and t.name.len == 0) t.name = child.value;
+            fields[count] = .{ .name = child.value, .ty = t };
+            count += 1;
+            s = try c.frame(fields[0..count], parent);
+        }
+        return .{ .name = "module", .fields = fields[0..count] };
+    }
+    fn resolve(s: *const Scope, text: Text) Type {
+        var parts = std.mem.splitScalar(u8, text, '.');
+        var value = s.lookup(parts.next().?);
+        while (parts.next()) |p| {
+            if (eq(value.name, "module") and p.len > 0 and p[0] == '_') return .{};
+            value = value.get(p);
+        }
+        return value;
+    }
+    fn call(c: *Check, n: *const Node, s: *const Scope, pipe: ?Type) anyerror!Type {
+        if (n.kind != .call) return .{};
+        const name = n.value;
+        const callee = resolve(s, name);
+        const args = try c.a.alloc(Field, n.children.len + @as(usize, @intFromBool(pipe != null)));
+        if (pipe) |p| args[0] = .{ .name = "", .ty = p };
+        for (n.children, args[args.len - n.children.len ..], args.len - n.children.len..) |arg, *f, index| {
+            const x = arg.children[0];
+            const t = if (eq(name, "record") and x.kind == .symbol) named(if (eq(x.value, "integer")) "scalar" else x.value) else try c.expr(x, s);
+            f.* = .{ .name = arg.value, .ty = t };
+            if (callee.name.len == 0 and t.name.len != 0) {
+                if (dimension(name, arg.value, index)) |dim| {
+                    const expected = @tagName(dim);
+                    const legacy = if (units.measurement(arg.value)) |m| eq(arg.value, m.legacy) and eq(t.name, "scalar") else false;
+                    if (!legacy and !eq(expected, t.name)) return c.fail(x, "{s} expects {s}, got {s}", .{ if (arg.named) arg.value else name, expected, t.name });
+                }
+            }
+            if (callee.constructor) {
+                const expected = callee.get(arg.value).name;
+                if ((numeric(expected) or one(expected, "text bool symbol level")) and t.name.len > 0 and !eq(t.name, expected))
+                    return c.fail(x, "{s}.{s} expects {s}, got {s}", .{ callee.name, arg.value, expected, t.name });
+            }
+        }
+        if (eq(name, "record") and callee.name.len == 0) return .{ .fields = args, .schema = n, .constructor = true };
+        if (callee.constructor) return .{ .name = callee.name, .fields = callee.fields, .schema = callee.schema };
+        if (callee.function) |fnc| {
+            if (fnc.node.params.len != args.len) return .{};
+            const bound = try c.a.alloc(Field, args.len);
+            for (fnc.node.params, bound, 0..) |param, *b, i| {
+                const ty = if (args[i].name.len == 0) args[i].ty else (Type{ .fields = args }).get(param);
+                b.* = .{ .name = param, .ty = ty };
+            }
+            const prev = c.file;
+            c.file = fnc.file;
+            defer c.file = prev;
+            return c.expr(fnc.node.children[0], try c.frame(bound, fnc.scope));
+        }
+        if (one(name, "plane rotate frame")) return named("frame");
+        if (one(name, "sweep orient extrude")) return named("solid");
+        if (one(name, "rectangle rhs chs tee circle profile")) return named("profile");
+        if (one(name, "line arc path")) return named("path");
+        if (eq(name, "move") and args.len > 0) return args[0].ty;
+        if (one(name, "material physical thermal mechanical properties appearance")) return named("material");
+        if (one(name, "text material_name")) return named("text");
+        if (one(name, "count floor_count ceil_count")) return named("scalar");
+        if (eq(name, "round_to") and args.len > 0) return args[0].ty;
+        if (one(name, "to_survey to_model")) return named("point3");
+        if (std.mem.endsWith(u8, name, ".at") and eq(resolve(s, name[0 .. name.len - 3]).name, "grid")) return named(if (args.len == 3) "point3" else "point2");
+        if (one(name, "grid level survey_map control_mark project")) return named(name);
+        return .{};
+    }
+    fn expr(c: *Check, n: *const Node, s: *const Scope) anyerror!Type {
+        if (c.steps == 0 or c.depth >= 128) return .{};
+        c.steps -= 1;
+        c.depth += 1;
+        defer c.depth -= 1;
+        const op = n.value;
+        const kids = n.children;
+        switch (n.kind) {
+            .number => {
+                const cut = std.mem.findNone(u8, op, "0123456789.") orelse return named("scalar");
+                return named(@tagName((units.lookup(op[cut..]) orelse return .{}).dimension));
+            },
+            .string => return named("text"),
+            .boolean => return named("bool"),
+            .symbol => return named("symbol"),
+            .name => return resolve(s, op),
+            .block => return c.forms(n, s),
+            .lambda => {
+                const fnc = try c.a.create(Closure);
+                fnc.* = .{ .file = c.file, .scope = s, .node = n };
+                return .{ .name = "function", .function = fnc };
+            },
+            .call => return c.call(n, s, null),
+            .unary => {
+                const t = try c.expr(kids[0], s);
+                if (t.name.len > 0 and (if (eq(op, "not")) !eq(t.name, "bool") else !numeric(t.name))) return c.fail(n, "Unexpected operand for {s}: {s}", .{ op, t.name });
+                return t;
+            },
+            .conditional => {
+                const condition = try c.expr(kids[0], s);
+                if (condition.name.len != 0 and !eq(condition.name, "bool")) return c.fail(kids[0], "if expects bool, got {s}", .{condition.name});
+                const yes = try c.expr(kids[1], s);
+                const no = try c.expr(kids[2], s);
+                if (yes.name.len == 0 or no.name.len == 0) return .{};
+                if (!eq(yes.name, no.name) or yes.schema != no.schema) return c.fail(kids[2], "if branches must agree: expected {s}, got {s}", .{ yes.name, no.name });
+                return if (yes.function == null) yes else .{};
+            },
+            .binary => {
+                const l = try c.expr(kids[0], s);
+                if (eq(op, "|>")) return c.call(kids[1], s, l);
+                const r = try c.expr(kids[1], s);
+                const x = l.name;
+                const y = r.name;
+                if (x.len == 0 or y.len == 0) return .{};
+                if (one(op, "and or")) {
+                    if (!eq(x, "bool") or !eq(y, "bool")) return c.fail(n, "{s} expects bool operands, got {s} and {s}", .{ op, x, y });
+                    return named("bool");
+                }
+                if (eq(x, "level") and eq(y, "level") and eq(op, "-")) return named("length");
+                if (eq(x, "level") and eq(y, "length") and one(op, "+ -")) return l;
+                if (eq(op, "<>") and eq(x, y)) return l;
+                if (!numeric(x) or !numeric(y)) {
+                    if (eq(x, y) and one(x, "bool text symbol") and one(op, "== !=")) return named("bool");
+                    return c.fail(n, "Incompatible operands: {s} {s} {s}", .{ x, op, y });
+                }
+                if (eq(op, "*") and eq(x, "scalar")) return r;
+                if (one(op, "* /") and eq(y, "scalar")) return l;
+                if (eq(op, "/") and eq(x, y)) return named("scalar");
+                if (eq(x, y) and one(op, "+ -")) return l;
+                if (eq(x, y) and one(op, "== != < <= > >=")) return named("bool");
+                if (eq(op, "..")) return named("list");
+                return c.fail(n, "Incompatible dimensions: {s} {s} {s}. Use matching units or a scalar scale factor.", .{ x, op, y });
+            },
+            .tuple, .map, .list => {
+                for (kids) |k| _ = try c.expr(if (k.kind == .arg) k.children[0] else k, s);
+                return named(@tagName(n.kind));
+            },
+            else => return .{},
+        }
+    }
+};

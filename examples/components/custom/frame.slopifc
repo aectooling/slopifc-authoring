@@ -1,0 +1,9 @@
+import "./sections.slopifc" as local
+
+# Leave two clear bays between the three posts, even if the section changes.
+clear = 1.2m
+pitch = clear + local.R90.width
+stations = {west: 0m, middle: pitch, east: 2 * pitch}
+member = local.post("frame-post-3000", 3m)
+
+assemble(stations |> map(x -> member |> place((x, 0m, 0m))))

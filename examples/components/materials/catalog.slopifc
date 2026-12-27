@@ -1,0 +1,10 @@
+# Example values for checking units and associations. Use project data for design.
+Material = record(
+  name: :text, category: :text,
+  density_kg_m3: :scalar, conductivity_w_mk: :scalar
+)
+
+steel = Material(
+  name: "Demo steel", category: "Metal",
+  density_kg_m3: 7850, conductivity_w_mk: 50
+)

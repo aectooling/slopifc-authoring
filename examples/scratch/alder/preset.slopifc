@@ -1,0 +1,18 @@
+# Original kit presets for comparison and the Python reference backend.
+import "std:residential" as kit
+import "./lib/datums.slopifc" as d
+import "./lib/site.slopifc" as site
+import "./lib/ground.slopifc" as lower
+import "./lib/upper.slopifc" as upper
+import "./lib/envelope.slopifc" as envelope
+import "./lib/spaces.slopifc" as spaces
+import "./lib/fitout.slopifc" as fitout
+
+ground_plan = kit.storey_plan(d.ground, lower.partitions, lower.joins, lower.openings)
+first_plan = kit.storey_plan(d.first, upper.partitions, upper.joins, upper.openings)
+
+site.plot
+  |> kit.detached("Alder", size: (d.width, d.depth), hall: d.x1,
+      foundation: d.foundation, ground: ground_plan, first: first_plan, loft: d.loft,
+      brick: :red, roof: envelope.cover, garage: envelope.garage, stair: envelope.flight,
+      rooms: spaces.rooms, furniture: fitout.placements)

@@ -1,0 +1,7 @@
+# Centres use the house X or Y axis, even for walls drawn backwards.
+import "std:schedules" as sch
+
+light = (host_id, spec, centre, sill) ->
+  sch.Opening(host: host_id, kind: spec, centre: centre, sill: sill, hand: :fixed)
+entry = (host_id, spec, centre, hand) ->
+  sch.Opening(host: host_id, kind: spec, centre: centre, sill: 0mm, hand: hand)

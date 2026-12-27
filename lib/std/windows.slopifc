@@ -1,0 +1,29 @@
+# The opening size includes the frame. Sill elevation belongs to each occurrence.
+Casement = record(
+  width: :length, height: :length, panes: :integer,
+  frame_width: :length, frame_depth: :length
+)
+
+_stock = (w, h, n) -> Casement(
+  width: w, height: h, panes: n, frame_width: 60mm, frame_depth: 70mm
+)
+W18 = _stock(1800mm, 1350mm, 3)
+W15 = _stock(1500mm, 1200mm, 2)
+W12 = _stock(1200mm, 1200mm, 2)
+WK  = _stock(1200mm, 1050mm, 2)
+W09 = _stock(900mm, 1200mm, 1)
+W06 = _stock(600mm, 900mm, 1)
+WG  = _stock(900mm, 900mm, 1)
+WD  = _stock(1000mm, 1000mm, 2)
+catalog = {W18: W18, W15: W15, W12: W12, WK: WK, W09: W09, W06: W06, WG: WG, WD: WD}
+
+unit = (spec, sill) -> window(spec.width,
+  height: spec.height, panes: spec.panes, sill: sill,
+  frame_width: spec.frame_width, frame_depth: spec.frame_depth)
+
+# Station increases in the direction of the wall, starting at its first endpoint.
+at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre - spec.width / 2)
+
+Station = record(code: :text, centre: :length, sill: :length)
+schedule = (rows, types) -> rows |> map(row ->
+  at_centre(lookup(types, row.code), row.centre, row.sill))

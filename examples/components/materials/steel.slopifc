@@ -1,0 +1,20 @@
+import "std:profiles" as profiles
+
+# Illustrative values. Keep the physical specification independent of the finish.
+base = material("Studio steel", category: "Steel")
+  |> physical(density: 7850kg/m3)
+  |> thermal(conductivity: 50W/mK, specific_heat: 470J/kgK)
+  |> mechanical(young_modulus: 210GPa,
+    poisson_ratio: 0.3, yield_strength: 355MPa)
+  |> properties("StudioFinish", {PowderCoated: true})
+
+# Add two more fields to the same set without changing base.
+steel = base
+  |> appearance(rgb(34, 66, 76))
+  |> properties("StudioFinish", {
+    FilmThickness: 0.08mm,
+    ColourCode: "Teal 04"
+  })
+
+post = profiles.mullion("P", profiles.R80, 3m, steel)
+assemble(west: post |> place((0m, 0m, 0m)))

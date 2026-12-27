@@ -1,0 +1,100 @@
+# Alder Lane, family layout. Locate the middle of each back edge and
+# name the direction the front faces. The L-shaped worktop uses its corner.
+import "./datums.slopifc" as d
+import "std:schedules" as sch
+
+_down = (item, x, y, facing) ->
+  sch.Placement(storey: d.ground, kind: item, position: (x, y), facing: facing)
+_up = (item, x, y, facing) ->
+  sch.Placement(storey: d.first, kind: item, position: (x, y), facing: facing)
+_left = d.x1 - d.half
+
+# Two cabinet runs share the north-east corner. Bay zero on the east
+# wall starts immediately after the corner cupboard.
+_bay = 600mm
+_back = (item, i) -> _down(item, d.east - _bay / 2 - _bay * i, d.north, :south)
+_side = (item, i) -> _down(item, d.east, d.north - _bay / 2 - _bay * (i + 1), :west)
+_cabinets = {
+  corner1: _back(:corner, 0),
+  dishwasher1: _back(:dishwasher, 1),
+  sinkbase1: _back(:sinkbase, 2),
+  base1: _back(:base, 3),
+  base2: _back(:base, 4),
+  base3: _side(:base, 0),
+  oven1: _side(:oven, 1),
+  base4: _side(:base, 2),
+  fridge1: _side(:fridge, 3),
+  wallunit1: _side(:wallunit, 0),
+  wallunit2: _side(:wallunit, 1),
+  wallunit3: _side(:wallunit, 2),
+  sink1: _back(:sink, 2),
+  worktop: _down(:worktop, d.east, d.north, :north)
+}
+
+_tx = d.x1 + 1.6m
+_ty = (d.kitchen + d.depth) / 2 - 450mm
+_near = dx -> _down(:chair, _tx + dx, _ty - 350mm, :north)
+_far = dx -> _down(:chair, _tx + dx, _ty + 1.25m, :south)
+_dining = {
+  table1: _down(:table, _tx, _ty, :north),
+  chair1: _near(-480mm), chair2: _far(-480mm),
+  chair3: _near(0m), chair4: _far(0m),
+  chair5: _near(480mm), chair6: _far(480mm)
+}
+
+_living = {
+  sofa1: _down(:sofa, _left, 2.65m, :west),
+  coffee1: _down(:coffee, _left - 1.3m, 2.65m, :west),
+  sideboard1: _down(:sideboard, d.outer, 4.2m, :east),
+  armchair1: _down(:armchair, 2.3m, 5m, :south),
+  bookcase1: _down(:bookcase, d.outer, 6.6m, :east)
+}
+_study = {
+  desk1: _down(:desk, d.east, 1.6m, :west),
+  chair7: _down(:chair, d.east - 1.2m, 1.6m, :east),
+  bookcase2: _down(:bookcase, d.x2 + 2m, d.study - d.half, :south)
+}
+_utility = {
+  wc1: _down(:wc, (d.x2 + d.utility) / 2, d.kitchen - d.half, :south),
+  basin1: _down(:basin, d.utility - d.half, 4.1m, :west),
+  washer1: _down(:washer, d.utility + 380mm, d.study + d.half, :north),
+  base5: _down(:base, d.utility + 1m, d.study + d.half, :north)
+}
+
+# Both pairs of bedrooms share a partition across the middle of the plan.
+_front = d.bedrooms - d.half
+_rear = d.bedrooms + d.half
+_bedrooms = {
+  double1: _up(:double, 2.1m, _front, :south),
+  bedside1: _up(:bedside, 1.1m, _front, :south),
+  bedside2: _up(:bedside, 3.1m, _front, :south),
+  wardrobe1: _up(:wardrobe, _left, 1.75m, :west),
+  wardrobe2: _up(:wardrobe, _left, 2.75m, :west),
+
+  double2: _up(:double, 1.9m, _rear, :north),
+  bedside3: _up(:bedside, 900mm, _rear, :north),
+  bedside4: _up(:bedside, 2.9m, _rear, :north),
+  wardrobe3: _up(:wardrobe, _left, 7.4m, :west),
+
+  single1: _up(:single, d.east, 1m, :west),
+  bedside5: _up(:bedside, d.east, 1.7m, :west),
+  wardrobe4: _up(:wardrobe, d.x2 + 2.9m, _front, :south),
+
+  double3: _up(:double, d.east, 6.7m, :west),
+  bedside6: _up(:bedside, d.east, 5.7m, :west),
+  bedside7: _up(:bedside, d.east, 7.7m, :west),
+  wardrobe5: _up(:wardrobe, d.x2 + 2.4m, _rear, :north)
+}
+_bathroom = {
+  bath1: _up(:bath, d.x1 + d.half, d.north - 850mm, :east),
+  wc2: _up(:wc, d.x1 + 1.4m, d.north, :south),
+  basin2: _up(:basin, d.x2 - d.half, 7.3m, :west)
+}
+
+placements = _cabinets
+  |> merge(_dining)
+  |> merge(_living)
+  |> merge(_study)
+  |> merge(_utility)
+  |> merge(_bedrooms)
+  |> merge(_bathroom)
