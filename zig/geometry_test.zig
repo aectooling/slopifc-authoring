@@ -350,3 +350,16 @@ test "walls on successive storeys keep square ends even where their axes meet or
     inline for (.{ "0m", "2m" }) |x|
         try measure(joined_wall ++ "assemble(a:w,b:wall((" ++ x ++ ",-1m),(" ++ x ++ ",1m),200mm,from:top,to:top+3m)) |> join()", 4.2, .{ if (x[0] == '0') -0.1 else 0, -1, 0 }, .{ 5, 1, 6 });
 }
+
+test "sweep mitres must leave material along the full section" {
+    try refuse("part(kind: :beam,body:sweep(circle(1m),polyline([(0m,0m,0m),(0m,0m,100mm),(0m,3m,100mm)])))", "points 1 and 2 needs more than 500 mm");
+    try refuse("part(kind: :beam,body:sweep(circle(1m),polyline([(0m,0m,0m),(2m,0m,0m),(2m,1m,0m),(0m,1m,0m)])))", "points 2 and 3 needs more than 1000 mm");
+}
+
+test "slabs use the solid dimension tolerance" {
+    try refuse("slab(plan,0.00000001mm,top:ground)", "greater than 0.01 mm");
+}
+
+test "a reflex first turn does not reverse the panel" {
+    try measure("part(kind: :plate,body:panel([(3m,1m,0m),(1m,1m,0m),(1m,3m,0m),(0m,3m,0m),(0m,0m,0m),(3m,0m,0m)],1m))", 5, .{ 0, 0, 0 }, .{ 3, 3, 1 });
+}

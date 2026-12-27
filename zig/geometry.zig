@@ -40,7 +40,8 @@ pub const Diagnostic = struct {
             error.InvalidWallLength => "use two distinct wall endpoints",
             error.CollapsedTube => "the tube wall leaves no hollow section. Reduce its thickness",
             error.FoldedSweep => "the section reaches the bend axis. Increase the radius",
-            error.ExpectedLength, error.ExpectedPositiveLength => "supply a positive dimension in length units",
+            error.ExpectedLength => "supply a dimension in length units",
+            error.ExpectedPositiveLength, error.InvalidLayerThickness => "supply a length greater than 0.01 mm",
             error.ExpectedPoint => "supply a point with the required number of length coordinates",
             error.ExpectedSymbol => "use a symbol such as :member",
             error.ExpectedText => "use nonempty text",
@@ -143,6 +144,12 @@ pub const Section = struct {
         return .{ .kind = .profile, .outer = outer, .holes = holes };
     }
 };
+fn mitre(axis: V, adjacent: V) !V {
+    const tangent = try f.unit(adjacent);
+    const scale = 1 + f.dot(axis, tangent);
+    if (scale <= 1e-10) return error.InvalidPath;
+    return f.mul(f.add(axis, tangent), 1 / scale);
+}
 pub const Solid = struct {
     section: Section,
     pose: Frame = .{},
@@ -177,12 +184,17 @@ pub const Solid = struct {
             const o = try f.point(pts.list[0]);
             const x = f.sub(try f.point(pts.list[1]), o);
             const normal = f.cross(x, f.sub(try f.point(pts.list[2]), o));
-            const pose = Frame.basis(o, normal, x) catch return d.fail(v, path, "panel: points 1 to 3 must define a plane", .{});
+            var pose = Frame.basis(o, normal, x) catch return d.fail(v, path, "panel: points 1 to 3 must define a plane", .{});
             const ring = try a.alloc(Point, pts.list.len);
             for (pts.list, ring, 1..) |pt, *p, i| {
                 const q = pose.inverse().pointAt(try f.point(pt));
                 if (@abs(q[2]) > eps) return d.fail(v, path, "panel: point {d} is {d} mm off the plane of points 1 to 3", .{ i, mm(@abs(q[2])) });
                 p.* = .{ q[0], q[1] };
+            }
+            // The first corner can be reflex. Orient the face by its signed area.
+            if (plan.area(ring) < 0) {
+                pose.z = f.mul(pose.z, -1);
+                for (ring) |*p| p[1] = -p[1];
             }
             try plan.validate(ring);
             const edges = if (field(v, "edges") != null) try symbol(v, "edges") else "square";
@@ -214,18 +226,19 @@ pub const Solid = struct {
             if (raw != .list or raw.list.len < 2) return error.InvalidPath;
             const pts = try a.alloc(V, raw.list.len);
             var length: f64 = 0;
-            for (raw.list, pts, 0..) |p, *q, i| {
-                q.* = try f.point(p);
-                if (i > 0) {
-                    const l = f.norm(f.sub(q.*, pts[i - 1]));
-                    if (l <= eps) return error.InvalidPath;
-                    if (i > 1) {
-                        const u = try f.unit(f.sub(pts[i - 1], pts[i - 2]));
-                        const tangent = try f.unit(f.sub(q.*, pts[i - 1]));
-                        if (f.dot(u, tangent) < -1 + 1e-10) return error.InvalidPath;
-                    }
-                    length += l;
-                }
+            for (raw.list, pts) |p, *q| q.* = try f.point(p);
+            for (pts[1..], 1..) |p, i| {
+                const delta = f.sub(p, pts[i - 1]);
+                const l = f.norm(delta);
+                if (l <= eps) return error.InvalidPath;
+                const axis = try f.unit(delta);
+                // Both end planes have unit projection along the segment. Their
+                // difference gives the maximum loss of length per unit radius.
+                const start = if (i == 1) axis else try mitre(axis, f.sub(pts[i - 1], pts[i - 2]));
+                const end = if (i + 1 == pts.len) axis else try mitre(axis, f.sub(pts[i + 1], p));
+                const needed = section.width / 2 * f.norm(f.sub(end, start));
+                if (l <= needed + eps) return d.fail(route, path, "sweep: the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ i, i + 1, mm(needed), mm(l) });
+                length += l;
             }
             const axis = try f.unit(f.sub(pts[1], pts[0]));
             var x: V = if (@abs(axis[0]) < 0.9) f.X else f.Y;

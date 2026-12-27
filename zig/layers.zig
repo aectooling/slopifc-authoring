@@ -5,6 +5,7 @@ const materials = @import("material.zig");
 const Value = values.Value;
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
+const eps = @import("plan.zig").eps;
 
 pub const Layer = struct {
     material: materials.Material,
@@ -13,7 +14,7 @@ pub const Layer = struct {
     pub fn parse(v: Value) !Layer {
         if (!builtin(v, "layer")) return error.ExpectedLayer;
         const t = values.field(v, "thickness") orelse return error.ExpectedLayer;
-        if (t != .length or !std.math.isFinite(t.length) or t.length <= 0) return error.InvalidLayerThickness;
+        if (t != .length or !std.math.isFinite(t.length) or t.length <= eps) return error.InvalidLayerThickness;
         const m = values.field(v, "material") orelse return error.ExpectedLayer;
         return .{ .material = try materials.Material.parse(m), .thickness = t.length };
     }
@@ -42,7 +43,7 @@ pub const Catalog = struct {
 
     pub fn resolve(self: *Catalog, a: Alloc, dimension: Value, material: ?Value) !Section {
         if (dimension == .length) {
-            if (!std.math.isFinite(dimension.length) or dimension.length <= 0) return error.ExpectedPositiveLength;
+            if (!std.math.isFinite(dimension.length) or dimension.length <= eps) return error.ExpectedPositiveLength;
             const m = if (material) |v| try materials.Material.parse(v) else null;
             if (m) |spec| try self.materials.register(a, spec);
             return .{ .thickness = dimension.length, .material = m };

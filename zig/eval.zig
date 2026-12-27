@@ -631,7 +631,7 @@ const Engine = struct {
         // assembly loses the source position of an imported construction.
         if (target == .builtin and eq(target.builtin, "layer")) {
             _ = @import("layers.zig").Layer.parse(result) catch |err| {
-                if (err == error.InvalidLayerThickness) return self.fail(n, "layer thickness must be a positive finite length");
+                if (err == error.InvalidLayerThickness) return self.fail(n, "layer thickness must be a positive finite length greater than 0.01 mm");
                 return self.fail(n, "layer expects a valid material name or definition");
             };
         }
