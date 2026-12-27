@@ -10,5 +10,11 @@
     ["module = 910mm", "module = 1m"],
     ["pitch = 26.565deg", "pitch = 21deg"],
     ["eaves = 900mm", "eaves = 1.1m"]
+  ],
+  "machiya": [
+    ["bays = 6", "bays = 5"],
+    ["width = 5.1m", "width = 5.65m"],
+    ["pitch = 24.23deg", "pitch = 19deg"],
+    ["slats = 44", "slats = 55"]
   ]
 }
