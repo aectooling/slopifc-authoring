@@ -68,7 +68,8 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "place") and eq(key, "turn")) return .angle;
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
-    if (eq(name, "opening") and (key.len == 0 or eq(key, "sill"))) return .length;
+    // The first argument of an opening is a width or a section.
+    if (eq(name, "opening") and ((key.len == 0 and index == 1) or eq(key, "sill"))) return .length;
     if (eq(name, "box") and eq(key, "centred")) return null;
     if (one(name, "circle chs rectangle rect box")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
