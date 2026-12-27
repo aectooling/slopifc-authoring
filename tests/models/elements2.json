@@ -34,5 +34,11 @@
     ["travel = 2.7m", "travel = 3.3m"],
     ["ropes = 5", "ropes = 3"],
     ["ram_height = 3.75m", "ram_height = 4.15m"]
+  ],
+  "ramp": [
+    ["slats = 21", "slats = 15"],
+    ["rise = 600mm", "rise = 760mm"],
+    ["tide = 1.55m", "tide = 1.2m"],
+    ["turn = 190deg", "turn = 180deg"]
   ]
 }
