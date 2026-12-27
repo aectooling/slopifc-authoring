@@ -16,5 +16,11 @@
     ["bays = 10", "bays = 6"],
     ["hall_bays = 5", "hall_bays = 3"],
     ["tilt = 16.26deg", "tilt = 30deg"]
+  ],
+  "clinic": [
+    ["concept = false", "concept = true"],
+    ["storeys = 2", "storeys = 3"],
+    ["bay = 3.6m", "bay = 3.2m"],
+    ["gap = 6m", "gap = 9m"]
   ]
 }
