@@ -127,7 +127,7 @@ IFC4. Nothing is written as a mesh.
 | Roof does not cover the wall | `walls/west: the roof stops 150 mm short of the wall's outer face` |
 | Top crosses the base | `dormer/left: the wall top is 40 mm below its base, 1.3 m along the wall` |
 | Roof part is not a panel | `walls/east: roof/vault is a sweep. Only panels can trim a wall.` |
-| Opening through the cut | `walls/east/W08: window head 5.9 m is 140 mm above the roof underside at its north jamb` |
+| Opening through the cut | `walls/east/W08: opening head 5.9 m is 140 mm above the roof underside at its north jamb` |
 | Opening in a join | `walls/south/door: the opening starts 60 mm inside the corner with walls/west` |
 | Opening in a wall that starts on a roof | `dormer/left/light: an opening needs a wall that starts on a level` |
 | Walls cross | `join: kitchen and hall cross at (4 m, 2 m). End one of them there.` |
@@ -183,11 +183,7 @@ end
 - Limits count finished products (default 1,000,000) and total work, never how the program is written.
 - Every record made by a call keeps `at: ?Span` (file, line, column of that call). Every product keeps the span of the call that made it.
 - An error has a location, the key path if there is one, the values involved, and what would be accepted:
-  `ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m`.
-
-## What goes
-
-`std:residential`, `std:schedules`, `house.zig`, `lower.zig`, `design.zig`, `residential_materials.zig`, `shell.zig`, mandatory part codes, the builtins `floor roof flat_roof gable_roof clip_to door window with plane rotate orient path polygon` and every section builtin not listed above, and every chapter of the reference that describes something the compiler cannot do. Alder Lane is written again in the plain language first. If that is awkward, the language is wrong.
+  `ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m`.
 
 ## Target
 

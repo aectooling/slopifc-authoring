@@ -35,8 +35,6 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 | `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
 | `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
-| `std:schedules` | [Partition, Opening, Room, Placement and Tree](../lib/std/schedules.slopifc) are the residential row schemas. |
-| `std:residential` | The built-in [detached-house solver](../zig/house.zig) resolves these rows into a complete building. |
 
 ### Editing stairs and roofs
 
@@ -54,9 +52,9 @@ cover = roofs.hip(plan, from: eaves, pitch: 30deg)
 assemble(roof: cover, walls: walls(plan, 250mm, from: ground, to: cover))
 ~~~
 
-### Residential kit
+### A house in several files
 
-[Alder Lane](../examples/scratch/alder/README.md) uses the separate `std:residential` recipe and `std:schedules` records. Its entry ends with `kit.detached` and its plot supplies the identity namespace.
+[Alder Lane](../examples/alder/house.slopifc) combines ordinary components. Change the dimensions, colours, roof pitch or stair count at the top of [datums.slopifc](../examples/alder/lib/datums.slopifc). For example, set `pitch = 25deg` to lower the ridge. The [roof](../examples/alder/lib/roof.slopifc) adjusts the dormer cheeks and chimney, and the [walls](../examples/alder/lib/walls.slopifc) lower the loft windows to fit. Set `garage = false` to remove the garage, its connecting door and driveway.
 
 ## Values and units
 
@@ -272,8 +270,6 @@ For a uniform wall or floor, supply a length and an optional `material:`. For a 
 - `slab` builds upward from the underside to the finished floor level. The last layer is on top.
 - IFC export uses one styled solid per layer within a single wall or slab. Each occurrence has an IfcMaterialLayerSetUsage referencing a shared IfcMaterialLayerSet. The wall offset is minus half the total thickness on AXIS2. Floors start at zero on AXIS3.
 
-Generic component assemblies generate separate layer solids. The [residential kit](#residential-kit) preserves its joined and clipped solids, assigns IFC layer sets and styles the visible face. Generic hip roofs, opening frames and glazing do not accept custom layer stacks.
-
 **Compatibility with measured records.** This earlier form accepts exactly four fields by name and declared type, independent of declaration order and the name of the record constructor.
 
 | Field | Type | Meaning |
@@ -324,4 +320,4 @@ Attach one `survey_map` to an entry with `project(..., survey: site)`. The ancho
 - `scale:` defaults to 1 and must be positive. IFC4 applies it equally on all three axes. For bearing θ, model X maps along (cos θ, −sin θ) and model Y along (sin θ, cos θ). Subtract the anchor, scale and rotate the difference, then add the surveyed position. The exported origin is the mapped position of model zero.
 - `checks:` is a list of independent control marks. A mark takes a name, local XYZ and surveyed ENH. The second mark and all checks must agree within a 3D distance of `tolerance:` (default 1 mm). A failure stops export. The native plan and manifest record the signed residuals in metres. The solver never fits a scale or tilts Z.
 - Optional `true_north:` measures the true north direction clockwise from model +Y. It is independent of the projected grid bearing. Optional `vertical_datum:` and `crs:` identify the survey reference. Without a CRS name the export uses the descriptive name “Local survey grid”. No authority code is inferred. Use surveyor-supplied projected coordinates. This release performs no latitude/longitude projection, datum conversion or CRS database lookup.
-- IFC4 stores the mapping once with `IfcProjectedCRS` and `IfcMapConversion`. The site and geometry stay local. A residential plot's geographic elevation, if present, must agree with the survey height at local zero. Receiving software must support map conversion to display surveyed coordinates.
+- IFC4 stores the mapping once with `IfcProjectedCRS` and `IfcMapConversion`. The site and geometry stay local. Receiving software must support map conversion to display surveyed coordinates.

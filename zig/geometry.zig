@@ -249,8 +249,9 @@ pub const Solid = struct {
     }
 };
 pub fn mm(x: f64) f64 {
-    return @round(x * 100000) / 100;
+    const whole = @round(x * 1000);
+    return if (whole == 0) @round(x * 100000) / 100 else whole;
 }
 pub fn metres(x: f64) f64 {
-    return @round(x * 100000) / 100000;
+    return @round(x * 1000) / 1000;
 }

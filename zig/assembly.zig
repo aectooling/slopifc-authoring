@@ -367,10 +367,10 @@ pub const Assembly = struct {
         }
         const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, -w.width / 2, width, w.width), h.from, h.to);
         if (head > limits.low + eps) {
-            if (h.to.level) |top| return m.diag.fail(win, path, "window head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
+            if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
             const sign: f64 = if (limits.at[0] < x + width / 2) -1 else 1;
             const jamb: Text = if (@abs(w.axis[0]) > @abs(w.axis[1])) (if (w.axis[0] * sign > 0) "east" else "west") else if (w.axis[1] * sign > 0) "north" else "south";
-            return m.diag.fail(win, path, "window head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
+            return m.diag.fail(win, path, "opening head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
         }
         for (m.products.items[start..]) |prev| {
             const hole = prev.opening orelse continue;

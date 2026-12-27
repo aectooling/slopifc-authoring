@@ -4,8 +4,6 @@ const std = @import("std");
 const editor = @import("editor.zig");
 const parser = @import("parser.zig");
 const eval = @import("eval.zig");
-const lower = @import("lower.zig");
-const validate = @import("validate.zig").validate;
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
 const Document = editor.Document;
@@ -55,68 +53,8 @@ fn finalCall(a: Allocator, docs: []const Document, i: usize) Location {
     return .{ .doc = i, .range = at(source, node.line, node.column) };
 }
 
-fn locate(a: Allocator, docs: []const Document, entry: usize, diag: eval.Diagnostic) !Location {
+fn locate(a: Allocator, docs: []const Document, entry: usize, diag: eval.Diagnostic) Location {
     if (editor.find(docs, diag.file)) |i| return .{ .doc = i, .range = at(docs[i].source, diag.line, diag.column) };
-    // The failing module can be a bundled library, or a disk-only import.
-    // Map callback errors carry the schedule mark from the calling document.
-    if (std.mem.startsWith(u8, diag.message, "map key '")) return designLocation(a, docs, entry, diag.message);
-    return finalCall(a, docs, entry);
-}
-
-// Validation diagnostics name an opening, room or placed item when available.
-// Only highlight a mark that occurs exactly once in a reachable schedule.
-fn markIn(message: Text) ?Text {
-    const prefix = "map key '";
-    if (std.mem.startsWith(u8, message, prefix)) {
-        const tail = message[prefix.len..];
-        return tail[0 .. std.mem.find(u8, tail, "':") orelse return null];
-    }
-    var parts = std.mem.tokenizeScalar(u8, message, ' ');
-    while (parts.next()) |part| {
-        if (part.len >= 3 and (part[0] == 'W' or part[0] == 'D') and std.ascii.isDigit(part[1])) return part;
-        if (part.len > 2 and part[0] == '\'' and part[part.len - 1] == '\'') return part[1 .. part.len - 1];
-    }
-    return null;
-}
-
-fn markNode(n: *const parser.Node, key: Text, count: *usize) ?*const parser.Node {
-    var hit: ?*const parser.Node = null;
-    if (n.kind == .map or n.kind == .call) {
-        for (n.children) |arg| {
-            if (!arg.named) continue;
-            const candidate = if (n.kind == .map) arg else if ((std.mem.eql(u8, arg.value, "mark") or std.mem.eql(u8, arg.value, "number")) and arg.children[0].kind == .string) arg.children[0] else continue;
-            if (std.mem.eql(u8, candidate.value, key)) {
-                count.* += 1;
-                hit = candidate;
-            }
-        }
-    }
-    for (n.children) |child| {
-        if (markNode(child, key, count)) |found| hit = found;
-    }
-    return hit;
-}
-
-fn designLocation(a: Allocator, docs: []const Document, entry: usize, message: Text) !Location {
-    const key = markIn(message) orelse return finalCall(a, docs, entry);
-    var pending: std.ArrayList(usize) = .empty;
-    try pending.append(a, entry);
-    var count: usize = 0;
-    var hit: ?Location = null;
-    var k: usize = 0;
-    while (k < pending.items.len) : (k += 1) {
-        const i = pending.items[k];
-        const doc = docs[i];
-        var diag: parser.Diagnostic = .{};
-        const tree = parser.parse(a, doc.source, i != entry, &diag) catch continue;
-        if (markNode(tree, key, &count)) |node| hit = .{ .doc = i, .range = at(doc.source, node.line, node.column) };
-        if (count > 1) break;
-        for (doc.index.imports) |imp| {
-            const target = editor.resolve(docs, doc, imp.alias) orelse continue;
-            if (std.mem.findScalar(usize, pending.items, target) == null) try pending.append(a, target);
-        }
-    }
-    if (count == 1) return hit.?;
     return finalCall(a, docs, entry);
 }
 
@@ -125,7 +63,7 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
     var diagnostic: eval.Diagnostic = .{};
     const evaluated = eval.evaluateWithOverlays(scratch, io, file, &diagnostic, overlays) catch |err| {
         if (err == error.OutOfMemory) return error.OutOfMemory;
-        const where = try locate(scratch, docs, entry, diagnostic);
+        const where = locate(scratch, docs, entry, diagnostic);
         const message = if (diagnostic.message.len == 0) @errorName(err) else diagnostic.message;
         var code: Text = if (err == error.Syntax) "E_SYNTAX" else "E_EVAL";
         for ([_]Text{ "E_FRAME", "E_PATH", "E_CAPABILITY" }) |tag| if (std.mem.startsWith(u8, message, tag)) {
@@ -138,37 +76,13 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
         return add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = code, .message = try a.dupe(u8, message) });
     };
     const root = @import("coordinates.zig").unwrap(evaluated);
-    if (root == .map or (root == .record and !std.mem.eql(u8, root.record.name, "residential.detached"))) {
+    if (root == .map or root == .record) {
         _ = @import("assembly.zig").resolveWith(scratch, evaluated, &diagnostic, null) catch |err| {
             if (err == error.OutOfMemory) return err;
-            const where = try locate(scratch, docs, entry, diagnostic);
+            const where = locate(scratch, docs, entry, diagnostic);
             return add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = "E_ASSEMBLY", .message = try a.dupe(u8, diagnostic.message) });
         };
-        return;
     }
-    if (root != .record or !std.mem.eql(u8, root.record.name, "residential.detached")) return;
-    var message: Text = "";
-    const project = std.Io.Dir.path.stem(file);
-    if (lower.lower(scratch, root, project, &message)) |design| {
-        if (@import("coordinates.zig").is(evaluated, "project")) {
-            const coords = @import("coordinates.zig");
-            var data = try coords.parse(scratch, evaluated, &message);
-            coords.houseLevels(scratch, design, &data, &message) catch |err| {
-                if (err == error.OutOfMemory) return err;
-                const where = finalCall(scratch, docs, entry);
-                return add(a, &lists[entry], .{ .range = where.range, .severity = 1, .code = "E_DESIGN", .message = try a.dupe(u8, message) });
-            };
-        }
-        if (validate(scratch, design, &message)) |_| return else |err| {
-            if (err == error.OutOfMemory) return error.OutOfMemory;
-            if (message.len == 0) message = @errorName(err);
-        }
-    } else |err| {
-        if (err == error.OutOfMemory) return error.OutOfMemory;
-        if (message.len == 0) message = @errorName(err);
-    }
-    const where = try designLocation(scratch, docs, entry, message);
-    try add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = "E_DESIGN", .message = try a.dupe(u8, message) });
 }
 
 pub fn check(a: Allocator, io: std.Io, docs: []const Document) ![]const []const Finding {
@@ -311,7 +225,7 @@ test "material and wall composition errors describe the fix before export" {
     }
 }
 
-test "an embedded catalogue error points at the bad key in the calling file" {
+test "an embedded catalogue error points at the schedule call and names the bad key" {
     var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer storage.deinit();
     const a = storage.allocator();
@@ -325,30 +239,9 @@ test "an embedded catalogue error points at the bad key in the calling file" {
     const docs = [_]Document{try sample(a, path, src, true)};
     const findings = (try check(a, io, &docs))[0];
     try std.testing.expectEqual(@as(usize, 1), findings.len);
-    const start = std.mem.find(u8, src, "W24").?;
+    const start = std.mem.find(u8, src, "kit.schedule").?;
     try std.testing.expectEqualDeep(editor.range(src, start, start + 3), findings[0].range);
-}
-
-test "a failing residential opening is marked in the edited schedule" {
-    var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer storage.deinit();
-    const a = storage.allocator();
-    const io = std.testing.io;
-    const cwd = std.Io.Dir.cwd();
-    const house = try cwd.realPathFileAlloc(io, "examples/scratch/alder/house.slopifc", a);
-    const schedule = try cwd.realPathFileAlloc(io, "examples/scratch/alder/lib/ground.slopifc", a);
-    const src = try cwd.readFileAlloc(io, house, a, .limited(1 << 20));
-    const rows = try cwd.readFileAlloc(io, schedule, a, .limited(1 << 20));
-    const mark = std.mem.find(u8, rows, "W01:").?;
-    @memcpy(rows[mark..][0..3], "W13");
-    const docs = [_]Document{ try sample(a, house, src, true), try sample(a, schedule, rows, false) };
-    const result = try check(a, io, &docs);
-    for (result[1]) |issue| {
-        if (!std.mem.eql(u8, issue.code, "E_DESIGN")) continue;
-        try std.testing.expectEqualDeep(editor.range(rows, mark, mark + 3), issue.range);
-        return;
-    }
-    return error.ExpectedDesignFailure;
+    try std.testing.expect(std.mem.find(u8, findings[0].message, "W24") != null);
 }
 
 test "assembly errors highlight the imported constructor in the editor" {

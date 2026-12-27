@@ -458,16 +458,16 @@ test "imports, typed records, field access, nested map and pipeline continuation
     defer arena.deinit();
     var diag: Diagnostic = .{};
     const tree = try parse(arena.allocator(),
-        \\import "std:schedules" as rows
+        \\import "std:windows" as rows
         \\Width = record(width: :length)
-        \\spec = Width(width: rows.item.width)
+        \\spec = Width(width: rows.W18.width)
         \\members = {"a-1": spec, b: Width(width: 2m)}
         \\members
         \\  |> map(item -> item.width)
     , false, &diag);
     try std.testing.expectEqual(Kind.program, tree.kind);
     try std.testing.expectEqualStrings("rows", tree.children[0].alias);
-    try std.testing.expectEqualStrings("rows.item.width", tree.children[2].children[0].children[0].children[0].value);
+    try std.testing.expectEqualStrings("rows.W18.width", tree.children[2].children[0].children[0].children[0].value);
     try std.testing.expectEqualStrings("a-1", tree.children[3].children[0].children[0].value);
     const pipe = tree.children[4];
     try std.testing.expectEqualStrings("|>", pipe.value);

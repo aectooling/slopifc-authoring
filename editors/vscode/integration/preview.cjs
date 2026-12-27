@@ -30,7 +30,7 @@ exports.run = async () => {
   };
   let editor, original;
   try {
-    await open("scratch/alder/house");
+    await open("alder/house");
     const ext = vscode.extensions.getExtension("aectooling.slopifc");
     const api = await ext.activate();
     log("activated");
@@ -53,7 +53,7 @@ exports.run = async () => {
     const first = await next(preview);
     assert.equal(first.type, "rendered");
     assert.ok(first.products > 100);
-    editor = await open("scratch/alder/lib/datums");
+    editor = await open("alder/lib/datums");
     original = editor.document.getText();
     const revised = original.replace(
       "storey_height = 2.7m",

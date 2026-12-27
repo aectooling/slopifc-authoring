@@ -126,25 +126,6 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `layers(name, items)` — Build a named stack of ordered layers. Read the total length with .thickness.
   - `items` — Nonempty ordered list of layer(...) values.
 
-## std:residential
-
-- `plot(street, frontage, depth, setback, trees, identity:?, location:?)` — Describe site dimensions, street, planting and optional project metadata.
-- `storey_plan(level, partitions, joins, openings)` — Collect partitions, joins and openings at one level.
-- `gable(pitch, tile, dormer, chimney)` — Specify a pitched roof with tile, dormer and chimney details.
-- `garage(width, start, finish, floor, pitch)` — Describe the garage extents, floor and roof pitch.
-- `straight_stair(risers, going, start, well)` — Specify risers, going, start position and stairwell.
-- `detached(plot, name, size, hall, foundation, ground, first, loft, brick, roof, garage, stair, rooms, furniture, materials:?, constructions:?)` — Combine site, storeys, roof, rooms and fittings into a detached house.
-  - `materials` — Map residential material roles to project material definitions.
-  - `constructions` — Map wall, floor and roof roles to ordered layer sets. Keep each role's total thickness.
-
-## std:schedules
-
-- `Placement(storey: :level, kind: :symbol, position: :point2, facing: :symbol)` — Construct a Placement record using all named fields.
-- `Tree(species: :symbol, position: :point2, scale: :scalar)` — Construct a Tree record using all named fields.
-- `Room(storey: :level, number: :text, title: :text, outline: :points2, heated: :bool, base: :length)` — Construct a Room record using all named fields.
-- `Opening(host: :text, kind: :symbol, centre: :length, sill: :length, hand: :symbol)` — Construct a Opening record using all named fields.
-- `Partition(mark: :text, title: :text, start: :point2, finish: :point2)` — Construct a Partition record using all named fields.
-
 ## std:profiles
 
 - `RectTube(width: :length, height: :length, wall: :length)` — Construct a RectTube record using all named fields.

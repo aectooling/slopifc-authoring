@@ -41,7 +41,16 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Span = struct { file: Text, line: usize, column: usize };
+pub const Span = struct {
+    file: Text,
+    line: usize,
+    column: usize,
+    caller: ?*const Span = null,
+
+    pub fn primary(self: Span) Span {
+        return if (self.caller) |c| c.* else self;
+    }
+};
 pub const Record = struct {
     name: Text,
     fields: []const Field,
@@ -231,12 +240,6 @@ pub const signatures = [_]Signature{
     .{ .name = "rgb", .required = "red green blue", .optional = "opacity" },
     .{ .name = "layer", .required = "material thickness" },
     .{ .name = "layers", .required = "name items" },
-    .{ .name = "residential.plot", .required = "street frontage depth setback trees", .optional = "identity location" },
-    .{ .name = "residential.storey_plan", .required = "level partitions joins openings" },
-    .{ .name = "residential.gable", .required = "pitch tile dormer chimney" },
-    .{ .name = "residential.garage", .required = "width start finish floor pitch" },
-    .{ .name = "residential.straight_stair", .required = "risers going start well" },
-    .{ .name = "residential.detached", .required = "plot name size hall foundation ground first loft brick roof garage stair rooms furniture", .optional = "materials constructions" },
 };
 
 fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{InvalidArguments} {
