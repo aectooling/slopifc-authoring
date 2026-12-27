@@ -34,5 +34,11 @@
     ["height = 32m", "height = 36m"],
     ["lights = 12", "lights = 9"],
     ["flare = 4m", "flare = 5m"]
+  ],
+  "fold": [
+    ["bays = 64", "bays = 48"],
+    ["summit = 16m", "summit = 21m"],
+    ["overhang = 24m", "overhang = 19m"],
+    ["terrace = 7m", "terrace = 9m"]
   ]
 }
