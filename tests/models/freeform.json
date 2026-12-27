@@ -10,5 +10,11 @@
     ["rib_angle = 7.2deg", "rib_angle = 6deg"],
     ["steps = 24", "steps = 28"],
     ["terrace = 12.4m", "terrace = 10m"]
+  ],
+  "wing": [
+    ["ribs = 60", "ribs = 48"],
+    ["fins = 36", "fins = 42"],
+    ["opening = 64deg", "opening = 28deg"],
+    ["longest = 32m", "longest = 36m"]
   ]
 }
