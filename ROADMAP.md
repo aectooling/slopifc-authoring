@@ -4,8 +4,7 @@ The links below give the original design discussions in the engine repository. T
 
 ## 1. Identity and change reporting
 
-- **Available** — keyed [window recipes](https://github.com/aectooling/slopifc/issues/364), override conflict detection, explicit dependency traversal and a narrow [property audit](https://github.com/aectooling/slopifc/issues/166).
-- **Next** — project-scoped keys, explicit field ownership, migrations and a safe way to publish an IFC and its sidecar as one generation. Compare incremental edits with replay from a known baseline.
+- Project-scoped keys, explicit field ownership, migrations and a safe way to publish an IFC and its sidecar as one generation. Compare incremental edits with replay from a known baseline.
 - Add a schema-aware [spatial tree](https://github.com/aectooling/slopifc/issues/263), then show gaps after [storey changes](https://github.com/aectooling/slopifc/issues/183) and lost [wall and room contacts](https://github.com/aectooling/slopifc/issues/220). Keep inferred contacts advisory. Only explicit ties should trigger regeneration.
 
 ## 2. Envelope and interiors
@@ -17,8 +16,7 @@ The links below give the original design discussions in the engine repository. T
 
 ## 3. Layout and access
 
-- **Available** — [panel grids](https://github.com/aectooling/slopifc/issues/223), [joist centrelines](https://github.com/aectooling/slopifc/issues/228), straight [stairs](https://github.com/aectooling/slopifc/issues/181) and [ramps](https://github.com/aectooling/slopifc/issues/215) as pure layout queries.
-- **Next** — preserve exceptions on surviving cells, add physical clearances and trimmers, then add turns, well outlines and [hosted rails](https://github.com/aectooling/slopifc/issues/182). Verify support and end elevations before generating IFC.
+- Preserve exceptions on surviving cells, add physical clearances and trimmers, then add turns, well outlines and [hosted rails](https://github.com/aectooling/slopifc/issues/182). Verify support and end elevations before generating IFC.
 - Start [pipe runs](https://github.com/aectooling/slopifc/issues/233) with joint diagnostics before grade, bend and tee rules.
 
 ## 4. Specialist tools
