@@ -30,5 +30,12 @@
     ["recess = 1.68m", "recess = 2.2m"],
     ["pilotis = 8.3m", "pilotis = 7m"],
     ["fins = 4", "fins = 6"]
+  ],
+  "freezer": [
+    ["aisles = 9", "aisles = 5"],
+    ["bays = 35", "bays = 18"],
+    ["docks = 12", "docks = 14"],
+    ["closed = true", "closed = false"],
+    ["tiers = 16", "tiers = 12"]
   ]
 }
