@@ -85,7 +85,7 @@ fn inside(root: Text, child: Text) bool {
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout" }) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
@@ -219,7 +219,7 @@ const Engine = struct {
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs or std:stairs.", .{name}));
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs, std:stairs or std:layout.", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)

@@ -139,6 +139,7 @@ fn summary(name: Text) Text {
         .{ "survey_map", "Map a local anchor into survey metres. Specify grid_bearing clockwise from grid north to project +Y, or a second control mark." },
         .{ "project", "Attach grids, named storeys and one optional survey mapping to a complete model." },
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
+        .{ "screen", "Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone." },
         .{ "gable", "Build a gable roof with a ridge along X and plumb panel edges." },
         .{ "rectangular", "Build an RHS section from a RectTube specification." },
         .{ "circular", "Build a CHS section from a RoundTube specification." },
@@ -160,6 +161,21 @@ fn summary(name: Text) Text {
 fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
     const expr = node.children[0];
     var result = Entry{ .module = module, .name = node.value, .kind = "value", .line = node.line, .column = node.column, .signature = node.value, .documentation = summary(node.value) };
+    if (values.eq(module, "std:layout")) {
+        const descriptions = .{
+            .{ "row", "Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point." },
+            .{ "grid", "Place a rectangular array from the origin with column and row steps dx and dy." },
+            .{ "polar", "XYZ point at radius and angle from +X, with height z." },
+            .{ "around", "Turn copies about +Z, with local +X pointing out from the circle." },
+            .{ "along", "Call fn(point, direction) at exact spacing along a list of points. Use the outgoing tangent at bends." },
+            .{ "posts", "Place posts around a rectangle from the origin at most spacing apart, sharing corners." },
+            .{ "catalogue", "Display a list of (text key, sample) pairs on copies of a plinth in row order." },
+            .{ "member", "Make a straight member between two XYZ points with a circle or chs section." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
     if (expr.kind == .lambda) {
         result.kind = "function";
         result.parameters = expr.params;
@@ -227,7 +243,7 @@ pub fn entries(a: Allocator) ![]const Entry {
     for (values.signatures) |sig| {
         try result.append(a, try native(a, sig.name, sig.required, sig.optional, summary(sig.name)));
     }
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout" }) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {

@@ -826,3 +826,38 @@ test "every IFC4 kind exports its occurrence and mapped type or decomposed paren
         if (k.accepts(false)) try std.testing.expect((try model.ofType(try std.mem.concat(a, u8, &.{ k.class, "Type" }))).len > 0);
     }
 }
+
+test "layout uses global stations, outgoing tangents and unique corners" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var d: eval.Diagnostic = .{};
+    const entry = "layout.slopifc";
+    const source =
+        \\import "std:layout" as l
+        \\import "std:windows" as win
+        \\p = part(kind: :column, body: box(1m,1m,1m,centred:true))
+        \\assemble(
+        \\  path: l.along([(0m,0m,0m),(3m,0m,0m),(3m,1m,0m),(3m,1m,2m)],2m,
+        \\    (q,d) -> p |> place(frame(q,z:d,x:(1,1,1)))),
+        \\  posts: l.posts(p,4m,2m),
+        \\  row: l.row(p,(0m,0m),(3m,0m),spacing:2m),
+        \\  grid: l.grid(2,3,1m,2m,p),
+        \\  arc: l.around(p,4,radius:2m),
+        \\  samples: l.catalogue([("a",p),("b",p),("c",p)],p,columns:2),
+        \\  bars: win.screen(1m,1m,columns:2,rows:3,pane:0mm),
+        \\  pane: win.screen(1m,1m))
+    ;
+    const raw = eval.evaluateWithOverlays(a, io, entry, &d, &.{.{ .path = entry, .source = source }}) catch |err| {
+        std.debug.print("{s}:{d}: {s}\n", .{ d.file, d.line, d.message });
+        return err;
+    };
+    const m = try assembly.resolve(a, raw);
+    try std.testing.expectEqual(4 + 6 + 3 + 6 + 4 + 6 + 11 + 5, m.products.items.len);
+    try std.testing.expectEqualDeep(f.V{ 3, 1, 0 }, (try product(m, "path/2/0")).pose.origin);
+    try std.testing.expectEqualDeep(f.Z, (try product(m, "path/2/0")).pose.z);
+    try std.testing.expectEqualDeep(f.V{ 3, 1, 2 }, (try product(m, "path/2/1")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 0, 9, 0 }, (try product(m, "samples/c/sample")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 1.5, 0, 0 }, (try product(m, "row/1")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 0, 2, 0 }, (try product(m, "arc/1")).pose.origin);
+}
