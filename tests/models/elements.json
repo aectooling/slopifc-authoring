@@ -19,5 +19,13 @@
     ["turn = 22deg", "turn = -12deg"],
     ["blades = 14", "blades = 10"],
     ["plenum = 750mm", "plenum = 960mm"]
+  ],
+  "doors": [
+    ["lift = 850mm", "lift = 570mm"],
+    ["slide = 600mm", "slide = 300mm"],
+    ["swing = 70deg", "swing = 45deg"],
+    ["turn = 20deg", "turn = 48deg"],
+    ["fold = 75deg", "fold = 32deg"],
+    ["bars = 9", "bars = 11"]
   ]
 }
