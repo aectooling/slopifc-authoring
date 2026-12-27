@@ -41,6 +41,9 @@ section {
   min-height: 0;
   background: radial-gradient(ellipse at center, #8495ab26, transparent 80%);
 }
+.stale canvas {
+  filter: grayscale(1) opacity(0.55);
+}
 button {
   background: var(--vscode-button-secondaryBackground);
   color: var(--vscode-button-secondaryForeground);

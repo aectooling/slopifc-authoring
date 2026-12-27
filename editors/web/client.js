@@ -25,6 +25,7 @@ import {
   closeBrackets,
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
+import { change, errorBlock, numberBefore, setError } from "./errors.js";
 
 const $ = (selector) => document.querySelector(selector);
 const picker = $("#sample"),
@@ -80,7 +81,12 @@ let catalog,
   timer,
   revision = 0,
   ready = false,
-  products = [];
+  products = [],
+  good, // the sources of the last model that built
+  edited, // { file, at } of the last edit
+  typedAt = 0,
+  failure, // { message, file, line, column, since }
+  errorTimer;
 const drafts = new Map();
 async function request(method, details = {}, signal) {
   const response = await fetch("/" + method, {
@@ -161,6 +167,7 @@ function state(text) {
       closeBrackets(),
       EditorView.lineWrapping,
       hover,
+      errorBlock,
       autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
       keymap.of([
         ...completionKeymap,
@@ -175,6 +182,10 @@ function state(text) {
       }),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
+        update.changes.iterChanges((a, b, c, to) => {
+          edited = { file: active, at: to };
+        });
+        typedAt = Date.now();
         sources[active] = update.state.doc.toString();
         dirty();
         schedule();
@@ -199,6 +210,7 @@ function openFile(name, line, column) {
   else editor.setState(state(sources[name]));
   editor.scrollDOM.scrollTop = 0;
   dirty();
+  showError();
   if (line) {
     const l = editor.state.doc.line(Math.min(line, editor.state.doc.lines));
     const anchor =
@@ -219,6 +231,53 @@ function post(type, values = {}) {
     location.origin,
   );
 }
+// Wait for a pause, so that a half-typed number is not an error.
+function showError() {
+  clearTimeout(errorTimer);
+  if (failure) {
+    const wait = Math.max(typedAt, failure.since) + 500 - Date.now();
+    if (wait > 0) {
+      errorTimer = setTimeout(showError, wait);
+      return;
+    }
+  }
+  if (failure) post("error", { message: failure.message });
+  editor.dispatch({ effects: setError.of(failure ? errorHere() : null) });
+}
+function errorHere() {
+  const { message, file, line, column } = failure;
+  // The compiler reports 1:1 when it does not know the place.
+  const known = file in sources && (line > 1 || column > 1);
+  const here = edited ?? (known ? { file } : { file: active, at: 0 });
+  const above = here.file !== active;
+  const start = (n) => editor.state.doc.line(Math.min(n, editor.state.doc.lines)).from;
+  const at = above ? 0 : (here.at ?? start(line));
+  const same =
+    known && file === active && !above && start(line) === editor.state.doc.lineAt(Math.min(at, editor.state.doc.length)).from;
+  const target =
+    known && !same
+      ? [file, line, column]
+      : above
+        ? [here.file, sources[here.file].slice(0, here.at).split("\n").length, 1]
+        : null;
+  return {
+    at,
+    above,
+    message,
+    place: target && target[0].replace(/^.*\/|\.slopifc$/g, "") + " line " + target[1],
+    go: target && (() => openFile(...target)),
+    shown: good && here.file && numberBefore(good[here.file], sources[here.file]),
+    back: good && goBack,
+  };
+}
+function goBack() {
+  for (const file of Object.keys(good)) {
+    if (good[file] === sources[file]) continue;
+    if (file === active) editor.dispatch({ changes: change(sources[file], good[file]) });
+    else sources[file] = good[file];
+  }
+  schedule(0);
+}
 function schedule(delay = 220) {
   controller?.abort();
   clearTimeout(timer);
@@ -226,8 +285,8 @@ function schedule(delay = 220) {
   if (!ready) return;
   post("pending");
   timer = setTimeout(async () => {
-    const start = performance.now();
     controller = new AbortController();
+    const built = { ...sources };
     try {
       const bytes = await (
         await request("preview", {}, controller.signal)
@@ -238,21 +297,26 @@ function schedule(delay = 220) {
         new TextDecoder().decode(new Uint8Array(bytes, 4, end - 4)),
       ).products;
       post("scene", { data: bytes });
-      $("#status").textContent =
-        "Built in " +
-        Math.round(performance.now() - start) +
-        " ms · Ctrl+Space for suggestions";
+      good = built;
+      failure = null;
     } catch (e) {
       if (current !== revision) return;
-      post("error", { message: e.message });
-      $("#status").textContent =
-        "Fix the highlighted build error to refresh the model.";
+      const m = e.message.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
+      failure = {
+        message: m ? m[4] : e.message,
+        file: m?.[1].replaceAll("\\", "/"),
+        line: Number(m?.[2]),
+        column: Number(m?.[3]),
+        since: failure?.since ?? Date.now(),
+      };
     }
+    showError();
   }, delay);
 }
 function choose() {
   ready = false;
   products = [];
+  good = edited = failure = null;
   id = picker.value;
   project = catalog[id];
   if (!drafts.has(id)) drafts.set(id, { ...project.sources });

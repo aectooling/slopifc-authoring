@@ -126,7 +126,7 @@ function Viewer() {
           {scene.fallbacks} products have approximate openings
         </div>
       )}
-      <section>
+      <section className={error ? "stale" : undefined}>
         {view && (
           <Viewport
             scene={view.scene}
