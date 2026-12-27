@@ -35,7 +35,18 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Record = struct { name: Text, fields: []const Field, schema: ?[]const Field = null };
+pub const Span = struct { file: Text, line: usize, column: usize };
+pub const Record = struct {
+    name: Text,
+    fields: []const Field,
+    schema: ?[]const Field = null,
+    at: ?Span = null,
+
+    // Source coordinates belong to diagnostics and preview, never the plan.
+    pub fn jsonStringify(r: Record, w: *std.json.Stringify) std.json.Stringify.Error!void {
+        return w.write(.{ .name = r.name, .fields = r.fields, .schema = r.schema });
+    }
+};
 pub const Schema = struct { name: Text, fields: []const Field };
 pub const Value = union(enum) {
     text: Text,
@@ -257,7 +268,8 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
                     error.ExpectedPositiveMaterialProperty => "density, conductivity, specific heat, modulus and strength must be positive",
                     error.ReservedMaterialPropertySet => "choose a project property set name outside Pset_ and Slopifc_Mechanical",
                     error.InvalidMaterialProperties => "properties expects named sets of text, boolean or numeric values with supported units",
-                    else => @errorName(err),
+                    error.DuplicateMaterialProperty => "use unique property set and property names",
+                    else => "supply a valid material definition",
                 };
                 return fail(a, msg, "{s}: {s}", .{ name, reason });
             };

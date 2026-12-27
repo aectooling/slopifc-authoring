@@ -1,5 +1,6 @@
 //! SDK-free assembly validation shared by the editor and native IFC writer.
 const std = @import("std");
+const diagnostic = @import("diagnostic.zig");
 const values = @import("value.zig");
 const Value = values.Value;
 const eq = values.eq;
@@ -11,6 +12,10 @@ const Text = []const u8;
 const Path = []const Text;
 const XYZ = [3]f64;
 const List = std.ArrayList;
+
+fn mm(metres_value: f64) f64 {
+    return @round(metres_value * 1e9) / 1e6;
+}
 pub fn child(a: Alloc, path: Path, key: Text) !Path {
     if (key.len == 0 or path.len > 64) return error.InvalidComponentPath;
     const result = try a.alloc(Text, path.len + 1);
@@ -241,38 +246,60 @@ pub const Assembly = struct {
     shells: List(shell.Shell) = .empty,
     defs: List(Definition) = .empty,
     catalog: layers_api.Catalog = .{},
-    remaining: usize = 10_000,
+    products: usize = 0,
+    sources: ?*diagnostic.Products = null,
+    diag: ?*diagnostic.Diagnostic = null,
+    current: Value = .{ .boolean = false },
+    current_path: Path = &.{},
+    codes: std.StringHashMapUnmanaged(usize) = .empty,
     levels: List(values.Level) = .empty,
     on: ?Text = null,
+    fn site(self: *Assembly, v: Value, path: Path) void {
+        if (v == .record) self.current = v;
+        self.current_path = path;
+    }
+
+    fn reject(self: *Assembly, err: anyerror, comptime format: Text, args: anytype) anyerror {
+        if (self.diag) |d| d.fail(self.a, self.current, self.current_path, format, args) catch return error.OutOfMemory;
+        return err;
+    }
+
+    // A hosted opening and its filling are distinct IfcProducts at the same path.
+    fn product(self: *Assembly, v: Value, path: Path, count: usize) !void {
+        self.site(v, path);
+        if (self.products + count > 1_000_000) return error.ProductLimit;
+        self.products += count;
+        if (self.sources) |sources| if (v.record.at) |span| {
+            try sources.put(self.a, try diagnostic.displayName(self.a, path), span);
+        };
+    }
+
     fn register(self: *Assembly, v: Value) !values.Level {
         if (v != .level or v.level.name.len == 0 or !std.math.isFinite(v.level.elevation)) return error.ExpectedNamedLevel;
         const l = v.level;
         const z = l.base orelse l.elevation;
         for (self.levels.items) |prev| if (eq(l.name, prev.name)) {
-            if (@abs(prev.elevation - z) > 1e-8) return error.ConflictingLevel;
+            if (@abs(prev.elevation - z) > 1e-8) return self.reject(error.ConflictingLevel, "level '{s}' is at {d} m, previously {d} m. Use one elevation per name.", .{ l.name, z, prev.elevation });
             return l;
         };
-        if (self.levels.items.len >= 512) return error.ComponentLimit;
+        if (self.levels.items.len >= 512) return error.LevelLimit;
         try self.levels.append(self.a, .{ .name = l.name, .elevation = z });
         return l;
     }
 
-    // One shared construction can expand into many separate solids per use.
-    fn chargeLayers(self: *Assembly, stack: ?layers_api.Stack, copies: usize) !void {
-        const count = (stack orelse return).items.len * copies;
-        if (count > self.remaining) return error.ComponentLimit;
-        self.remaining -= count;
-    }
-
     fn addShell(self: *Assembly, v: Value, path: Path, at: XYZ) !void {
         const block = try shell.Shell.parse(self.a, &self.catalog, v, path, at);
-        try self.chargeLayers(block.wall_layers, 4);
-        try self.chargeLayers(block.floor_layers, 1);
+        var walls = v;
+        while (!is(walls, "walls")) : (walls = try arg(walls, "0")) {
+            if (is(walls, "floor") or is(walls, "roof"))
+                try self.product(walls, try child(self.a, path, walls.record.name), 1);
+        }
+        self.site(walls, path);
         if (self.shells.items.len > 0) {
             const previous = self.shells.items[0];
-            if (!values.eq(previous.lower.name, block.lower.name) or !values.eq(previous.upper.name, block.upper.name) or previous.lower.elevation != block.lower.elevation or previous.upper.elevation != block.upper.elevation) return error.InconsistentLevels;
+            if (!values.eq(previous.lower.name, block.lower.name) or !values.eq(previous.upper.name, block.upper.name) or previous.lower.elevation != block.lower.elevation or previous.upper.elevation != block.upper.elevation) return self.reject(error.InconsistentLevels, "shell uses {s} ({d} m) to {s} ({d} m). All shells must use {s} ({d} m) to {s} ({d} m).", .{ block.lower.name, block.lower.elevation, block.upper.name, block.upper.elevation, previous.lower.name, previous.lower.elevation, previous.upper.name, previous.upper.elevation });
         }
-        if (block.lower.base != null or block.upper.base != null) return error.ExpectedNamedLevel;
+        if (block.lower.base != null or block.upper.base != null) return self.reject(error.ExpectedNamedLevel, "shell offsets are unsupported. Use two named levels without offsets.", .{});
         _ = try self.register(.{ .level = block.lower });
         _ = try self.register(.{ .level = block.upper });
         try self.shells.append(self.a, block);
@@ -284,6 +311,7 @@ pub const Assembly = struct {
         for (shell.sides, 0..) |side, i| {
             const length = if (i % 2 == 0) w else d;
             const side_path = try child(self.a, walls_path, side);
+            try self.product(walls, side_path, 1);
             const lights = try self.schedule(block.cuts[i], side_path, length, block.height(), block.thickness, block.thickness / 2);
             try self.walls.append(self.a, .{
                 .path = side_path,
@@ -301,19 +329,27 @@ pub const Assembly = struct {
         }
     }
     fn schedule(self: *Assembly, entries: []const values.Field, path: Path, length: f64, height: f64, width: f64, inset: f64) ![]const Light {
-        if (entries.len > self.remaining) return error.ComponentLimit;
-        self.remaining -= entries.len;
+        const capacity = (1_000_000 - self.products) / 2;
+        if (entries.len > capacity) {
+            const excess = entries[capacity];
+            self.site(excess.value, try child(self.a, path, excess.name));
+            return error.ProductLimit;
+        }
         const lights = try self.a.alloc(Light, entries.len);
         for (entries, 0..) |entry, i| {
+            const light_path = try child(self.a, path, entry.name);
+            self.site(entry.value, light_path);
+            if (!is(entry.value, "at")) return error.ExpectedDoorOrWindow;
             try expect(entry.value, "at", 2);
             const station = try dim(entry.value, "1");
             const win = try arg(entry.value, "0");
             const door = is(win, "door");
             if (!door and !is(win, "window")) return error.ExpectedDoorOrWindow;
+            self.site(win, light_path);
             for (win.record.fields) |f| {
                 if (eq(f.name, "0") or eq(f.name, "height") or eq(f.name, "frame_width") or eq(f.name, "frame_depth")) continue;
                 if (!door and (eq(f.name, "panes") or eq(f.name, "sill"))) continue;
-                return error.UnknownOpeningArgument;
+                return self.reject(error.UnknownOpeningArgument, "unknown {s} argument '{s}'. Use width, height, frame_width or frame_depth{s}.", .{ win.record.name, f.name, if (door) @as(Text, "") else ", or sill and panes" });
             }
             const w = try size(win, "0");
             const h = if (values.field(win, "height") != null) try size(win, "height") else if (door) @as(f64, 2.1) else @as(f64, 1.4);
@@ -321,10 +357,25 @@ pub const Assembly = struct {
             const n = if (values.field(win, "panes") != null) try number(win, "panes") else @as(f64, 1);
             const bar = if (values.field(win, "frame_width") != null) try size(win, "frame_width") else @min(0.05, w / (2 * (n + 1)), h / 4);
             const frame = if (values.field(win, "frame_depth") != null) try size(win, "frame_depth") else @min(0.08, width);
-            if (n < 1 or n > 64 or @trunc(n) != n or bar * (n + 1) >= w or 2 * bar >= h or frame > width) return error.InvalidWindowFrame;
-            if (station < inset or station + w > length - inset + 1e-9 or sill < 0 or sill + h > height + 1e-9) return error.OpeningOutsideWall;
-            for (lights[0..i]) |other| if (station < other.station + other.width and station + w > other.station and sill < other.sill + other.height and sill + h > other.sill) return error.OverlappingWindows;
-            lights[i] = .{ .path = try child(self.a, path, entry.name), .station = station, .sill = sill, .width = w, .height = h, .bar = bar, .depth = frame, .panes = @intFromFloat(n), .door = door };
+            if (n < 1 or n > 64 or @trunc(n) != n) return self.reject(error.InvalidWindowFrame, "panes is {d}. Use an integer from 1 to 64.", .{n});
+            if (bar * (n + 1) >= w or 2 * bar >= h) return self.reject(error.InvalidWindowFrame, "frame width {d} mm must be below {d} mm for {d} panes.", .{ mm(bar), mm(@min(w / (n + 1), h / 2)), n });
+            if (frame > width + 1e-9) return self.reject(error.InvalidWindowFrame, "frame depth {d} mm exceeds the wall thickness of {d} mm.", .{ mm(frame), mm(width) });
+            if (station < inset - 1e-9 or station + w > length - inset + 1e-9) {
+                self.site(entry.value, light_path);
+                return self.reject(error.OpeningOutsideWall, "{s} spans {d} to {d} mm. Keep both jambs between {d} and {d} mm.", .{ win.record.name, mm(station), mm(station + w), mm(inset), mm(length - inset) });
+            }
+            if (sill < 0) return self.reject(error.OpeningOutsideWall, "sill {d} mm is below the wall base. Use at least 0 mm.", .{mm(sill)});
+            if (sill + h > height + 1e-9) return self.reject(error.OpeningOutsideWall, "{s} head {d} m is {d} mm above the wall top {d} m.", .{ win.record.name, mm(sill + h) / 1000, mm(sill + h - height), mm(height) / 1000 });
+            for (lights[0..i]) |other| {
+                const dx = @min(station + w, other.station + other.width) - @max(station, other.station);
+                const dy = @min(sill + h, other.sill + other.height) - @max(sill, other.sill);
+                if (dx > 1e-9 and dy > 1e-9) {
+                    self.site(entry.value, light_path);
+                    return self.reject(error.OverlappingWindows, "{s} and {s} overlap by {d} mm horizontally. Separate their interiors.", .{ other.path[other.path.len - 1], entry.name, mm(dx) });
+                }
+            }
+            try self.product(win, light_path, 2);
+            lights[i] = .{ .path = light_path, .station = station, .sill = sill, .width = w, .height = h, .bar = bar, .depth = frame, .panes = @intFromFloat(n), .door = door };
         }
         return lights;
     }
@@ -333,11 +384,10 @@ pub const Assembly = struct {
     }
     fn visit(self: *Assembly, v: Value, path: Path, pose: Frame, depth: usize) anyerror!void {
         const at = pose.origin;
-        if (self.remaining == 0 or depth > 64) return error.ComponentLimit;
+        self.site(v, path);
+        if (depth > 64) return error.ComponentDepth;
         for (at) |coordinate| if (!std.math.isFinite(coordinate)) return error.InvalidPlacement;
-        self.remaining -= 1;
         if (is(v, "assemble")) {
-            if (v.record.fields.len == 0) return error.EmptyAssembly;
             for (v.record.fields) |entry| try self.visit(entry.value, try child(self.a, path, entry.name), pose, depth + 1);
         } else if (is(v, "place")) {
             const previous = self.on;
@@ -358,16 +408,19 @@ pub const Assembly = struct {
         } else if (is(v, "part")) {
             const p = try Part.parse(self.a, v);
             try self.catalog.materials.register(self.a, p.material);
-            const def = for (self.defs.items) |*d| {
-                if (eq(d.part.code, p.code)) {
-                    if (!p.same(d.part)) return error.ConflictingPartDefinition;
-                    break d;
-                }
-            } else blk: {
-                const d = try self.defs.addOne(self.a);
-                d.* = .{ .part = p };
-                break :blk d;
-            };
+            const entry = try self.codes.getOrPut(self.a, p.code);
+            if (!entry.found_existing) {
+                entry.value_ptr.* = self.defs.items.len;
+                try self.defs.append(self.a, .{ .part = p });
+            }
+            const def = &self.defs.items[entry.value_ptr.*];
+            if (entry.found_existing and !p.same(def.part)) {
+                const other = try diagnostic.displayName(self.a, diagnostic.keys(def.instances.items[0].path));
+                if (p.height != def.part.height) return self.reject(error.ConflictingPartDefinition, "part '{s}' is {d} mm long, but {s} is {d} mm. Use different codes for different lengths.", .{ p.code, mm(p.height), other, mm(def.part.height) });
+                if (!std.meta.eql(p.pose, def.part.pose)) return self.reject(error.ConflictingPartDefinition, "part '{s}' differs from {s} in local origin or direction. Place the same local body twice or use distinct codes.", .{ p.code, other });
+                return self.reject(error.ConflictingPartDefinition, "part '{s}' differs from {s}. Reuse one section, role and material per code or choose another code.", .{ p.code, other });
+            }
+            try self.product(v, path, 1);
             try def.instances.append(self.a, .{ .path = path, .pose = pose, .storey = self.on });
         } else if (is(v, "roof") or is(v, "floor") or is(v, "walls") or (is(v, "host") and !is(try arg(v, "0"), "wall"))) {
             if (!pose.upright()) return error.UnsupportedHostOrientation;
@@ -378,6 +431,7 @@ pub const Assembly = struct {
             const hosted = is(v, "host");
             if (hosted) try expect(v, "host", 2);
             const wall = if (hosted) try arg(v, "0") else v;
+            self.site(wall, path);
             const material = values.field(wall, "material");
             const lower = values.field(wall, "from");
             const upper = values.field(wall, "to");
@@ -393,9 +447,9 @@ pub const Assembly = struct {
             const length = @sqrt(dx * dx + dy * dy);
             if (length == 0 or !std.math.isFinite(length)) return error.InvalidWallLength;
             const height = if (upper) |x| (try self.register(x)).elevation - z else try size(wall, "height");
-            if (!(height > 0) or !std.math.isFinite(height)) return error.InvalidWallHeight;
+            if (!(height > 0) or !std.math.isFinite(height)) return self.reject(error.InvalidWallHeight, "wall top {d} m must be above the base {d} m.", .{ z + height, z });
             const section = try self.catalog.resolve(self.a, try arg(wall, "2"), material);
-            try self.chargeLayers(section.layers, 1);
+            try self.product(wall, path, 1);
             const cuts = if (hosted) try arg(v, "1") else Value{ .map = &.{} };
             if (cuts != .map) return error.ExpectedWindowSchedule;
             const lights = try self.schedule(cuts.map, path, length, height, section.thickness, 0);
@@ -417,23 +471,41 @@ pub const Assembly = struct {
 };
 
 pub fn resolve(a: Alloc, raw: Value) !Assembly {
+    return resolveWith(a, raw, null, null);
+}
+
+pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources: ?*diagnostic.Products) !Assembly {
+    var result = Assembly{ .a = a, .diag = diag, .sources = sources, .current = raw };
+    if (diag) |d| d.message = "";
+    build(&result, raw) catch |err| {
+        if (diag) |d| if (d.message.len == 0 and err != error.OutOfMemory) {
+            try diagnostic.explain(d, a, result.current, result.current_path, err);
+        };
+        return err;
+    };
+    return result;
+}
+
+fn build(result: *Assembly, raw: Value) !void {
     const coords = @import("coordinates.zig");
     const root = coords.unwrap(raw);
     if (!is(root, "assemble")) return error.ExpectedAssembly;
-    var result = Assembly{ .a = a };
     if (coords.is(raw, "project")) if (values.field(raw, "levels")) |levels| {
         if (levels != .list) return error.ExpectedNamedLevel;
         for (levels.list) |l| _ = try result.register(l);
     };
     try result.add(root, &.{"objects"}, .{ 0, 0, 0 }, 0);
-    if (result.levels.items.len == 0) try result.levels.append(a, .{ .name = "Ground", .elevation = 0 });
+    if (result.products == 0) {
+        result.site(root, &.{});
+        return error.EmptyAssembly;
+    }
+    if (result.levels.items.len == 0) try result.levels.append(result.a, .{ .name = "Ground", .elevation = 0 });
     std.mem.sort(values.Level, result.levels.items, {}, struct {
         fn lt(_: void, x: values.Level, y: values.Level) bool {
             if (x.elevation == y.elevation) return std.mem.lessThan(u8, x.name, y.name);
             return x.elevation < y.elevation;
         }
     }.lt);
-    return result;
 }
 pub fn check(arena: Alloc, root: Value) !void {
     _ = try resolve(arena, root);
@@ -503,4 +575,15 @@ test "tube catalog rejects a collapsed void and distinguishes different sections
             else => try std.testing.expectError(error.CollapsedTube, added),
         }
     }
+}
+
+test "product limit excludes groups, placements and the layers of a wall" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var model = Assembly{ .a = arena.allocator(), .products = 999_999 };
+    const wall = Value{ .record = .{ .name = "wall", .fields = &.{} } };
+    try model.product(wall, &.{"last"}, 1);
+    try model.add(.{ .record = .{ .name = "assemble", .fields = &.{} } }, &.{"empty"}, .{ 0, 0, 0 }, 0);
+    try std.testing.expectEqual(1_000_000, model.products);
+    try std.testing.expectError(error.ProductLimit, model.product(wall, &.{"extra"}, 1));
 }

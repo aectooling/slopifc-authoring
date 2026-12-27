@@ -38,6 +38,7 @@ const path = std.Io.Dir.path;
 
 pub const Source = struct { path: Text, line: usize, column: usize };
 pub const Sources = struct {
+    products: @import("diagnostic.zig").Products = .empty,
     marks: std.StringHashMapUnmanaged(?Source) = .empty,
     fallback: ?Source = null,
     fn collect(m: *Sources, a: Allocator, file: Text, n: *const Node) !void {
@@ -50,12 +51,7 @@ pub const Sources = struct {
         for (n.children) |child| try m.collect(a, file, child);
     }
 };
-pub const Diagnostic = struct {
-    file: Text = "",
-    line: usize = 1,
-    column: usize = 1,
-    message: Text = "",
-};
+pub const Diagnostic = @import("diagnostic.zig").Diagnostic;
 
 /// An editor buffer. Like the entry path, relative paths are resolved from cwd.
 pub const Overlay = struct { path: Text, source: Text, tree: ?*const Node = null, library: bool = false, inferred: ?infer.Type = null, issue: ?infer.Issue = null };
@@ -243,7 +239,7 @@ const Engine = struct {
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, "unknown standard module");
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:schedules or std:residential.", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)
@@ -579,7 +575,7 @@ const Engine = struct {
             if (msg.len == 0) return err;
             return self.fail(n, msg);
         };
-        const result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
+        var result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
             if (msg.len == 0) return err;
             if (target == .builtin and eq(target.builtin, "level") and n.children.len > 0) {
                 for (n.children, 0..) |arg, i| if (eq(arg.value, "elevation") or (!arg.named and (i == 1 or args.len == 1))) return self.fail(arg.children[0], msg);
@@ -593,6 +589,7 @@ const Engine = struct {
             }
             return self.fail(n, msg);
         };
+        if (result == .record) result.record.at = .{ .file = self.file, .line = n.line, .column = n.column };
         if (target == .builtin) {
             const name = target.builtin;
             const frames = @import("frames.zig");
@@ -600,7 +597,11 @@ const Engine = struct {
                 _ = frames.parse(result, 0) catch |err| return self.fail(n, frames.reason(err));
             }
             if (eq(name, "sweep") or eq(name, "orient") or eq(name, "extrude")) {
-                _ = frames.body(result, 0) catch |err| return self.fail(n, frames.reason(err));
+                _ = frames.body(result, 0) catch |err| {
+                    if (err == error.NonpositiveDimension) return self.fail(n, try std.fmt.allocPrint(self.a, "extrusion length {d} m must be greater than zero", .{values.field(result, "1").?.length}));
+                    if (eq(name, "sweep") and values.field(result, "x") == null) return self.fail(n, "missing sweep.x. Choose a direction nonparallel to the path.");
+                    return self.fail(n, frames.reason(err));
+                };
             }
         }
         // Report a bad thickness at the layer declaration, before the
@@ -1337,4 +1338,101 @@ test "direction symbols agree with triples in frames, rotations and sweep refere
     , &diag);
     try std.testing.expectEqualDeep(try frames.parse(v.tuple[0], 0), try frames.parse(v.tuple[1], 0));
     try std.testing.expectEqualDeep((try frames.body(v.tuple[2], 0)).pose, (try frames.body(v.tuple[3], 0)).pose);
+}
+
+test "collection syntax and source positions do not change the plan" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const part = "p = part(\"P\", kind: :member, material: \"Steel\", body: extrude(circle(10mm), 1m))\n";
+    const flat = try runTest(a, part ++ "assemble(repeat(3, i -> place(p, (i * 1m, 0m, 0m))))", &diag);
+    const other = try runTest(a, "\n# moved\n" ++ part ++
+        \\xs = 0..2 |> map(i -> (text(i), p |> place((i * 1m, 0m, 0m)))) |> to_map()
+        \\assemble(xs)
+    , &diag);
+    try std.testing.expect(flat.record.at.?.line != other.record.at.?.line);
+    const plan = try std.json.Stringify.valueAlloc(a, flat, .{});
+    try std.testing.expect(std.mem.find(u8, plan, "test.slopifc") == null);
+    try std.testing.expectEqualStrings(plan, try std.json.Stringify.valueAlloc(a, other, .{}));
+    const with_empty = try runTest(a, part ++ "assemble(a: assemble(b: assemble(repeat(0, i -> p))), c: p)", &diag);
+    const without = try runTest(a, part ++ "assemble(c: p)", &diag);
+    try std.testing.expectEqualStrings(try std.json.Stringify.valueAlloc(a, with_empty, .{}), try std.json.Stringify.valueAlloc(a, without, .{}));
+    try std.testing.expectError(error.EmptyAssembly, @import("assembly.zig").resolve(a, try runTest(a, "assemble(a: assemble())", &diag)));
+}
+
+test "assembly uses the library constructor, escaped path and exact product sources" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const assembly = @import("assembly.zig");
+    const entry = "scene.slopifc";
+    const source =
+        \\import "parts.slopifc" as lib
+        \\local = part("L", kind: :member, body: extrude(circle(50mm), 1m), material: "Steel")
+        \\assemble("a/b": assemble(pin: local), west: assemble(pin: lib.make("P")))
+    ;
+    const library =
+        \\make = code ->
+        \\  part(code, kind: :plate, body: extrude(circle(50mm), 1m), material: "Steel")
+    ;
+    var overlays = [_]Overlay{ .{ .path = entry, .source = source }, .{ .path = "parts.slopifc", .source = library } };
+    const raw = try evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays);
+    try std.testing.expectError(error.InvalidPartKind, assembly.resolveWith(a, raw, &diag, null));
+    try std.testing.expect(std.mem.endsWith(u8, diag.file, "parts.slopifc"));
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expectEqual(3, diag.column);
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "west/pin: part kind :plate"));
+    overlays[1].source = try std.mem.replaceOwned(u8, a, library, ":plate", ":member");
+    var sources: Sources = .{};
+    const valid = try evaluateMapped(a, std.testing.io, entry, &diag, &overlays, &sources);
+    const model = try assembly.resolveWith(a, valid, &diag, &sources.products);
+    try std.testing.expectEqual(2, model.products);
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("objects/west/pin").?.file, "parts.slopifc"));
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("objects/a~1b/pin").?.file, entry));
+}
+
+test "opening diagnostics name both occurrences, dimensions and the failing call" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const resolve = @import("assembly.zig").resolveWith;
+    var diag: Diagnostic = .{};
+    const start =
+        \\w = wall((0m, 0m), (4m, 0m), 200mm, height: 2.1m)
+        \\d = door(1m) |> at(0m)
+        \\
+    ;
+    const high = try runTest(a, start ++ "x = window(1m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
+    try std.testing.expectError(error.OpeningOutsideWall, resolve(a, high, &diag, null));
+    try std.testing.expectEqualStrings("ground/south/kitchen: window head 2.2 m is 100 mm above the wall top 2.1 m.", diag.message);
+    try std.testing.expectEqual(3, diag.line);
+    try std.testing.expectEqual(5, diag.column);
+    const overlap = try runTest(a, start ++ "x = window(1m, sill: 500mm) |> at(900mm)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);
+    try std.testing.expectError(error.OverlappingWindows, resolve(a, overlap, &diag, null));
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "south/kitchen: D01 and kitchen overlap by 100 mm"));
+}
+
+test "ten thousand placements and seventy thousand candidate crossings" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const start = std.Io.Clock.awake.now(std.testing.io);
+    const model = try runTest(a,
+        \\stick = part("A", kind: :member, body: extrude(rectangle(50mm, 50mm), 1m), material: "Steel")
+        \\assemble(1..10000 |> map(i -> (text(i), place(stick, (i * 1m, 0m, 0m)))) |> to_map())
+    , &diag);
+    const elapsed = start.durationTo(std.Io.Clock.awake.now(std.testing.io));
+    if (@import("builtin").mode == .fast) try std.testing.expect(elapsed.toMilliseconds() < 200);
+    const resolve = @import("assembly.zig").resolve;
+    try std.testing.expectEqual(10000, (try resolve(a, model)).products);
+    const lattice = try runTest(a,
+        \\stick = part("A", kind: :member, body: extrude(rectangle(50mm, 50mm), 1m), material: "Steel")
+        \\row = y -> runs(0..699, i -> mod(i, 7) == 0)
+        \\  |> map((first, last) -> place(stick, (first * 1m, y * 1m, 0m))) |> assemble()
+        \\assemble(repeat(100, row))
+    , &diag);
+    try std.testing.expectEqual(10000, (try resolve(a, lattice)).products);
 }

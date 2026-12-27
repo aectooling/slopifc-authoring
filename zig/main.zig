@@ -97,7 +97,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
         try validate(a, d, &diag.message);
         if (datums) |*metadata| try coords.houseLevels(a, d, metadata, &diag.message);
     } else {
-        const assembly = try @import("assembly.zig").resolve(a, raw);
+        const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
         if (datums) |*metadata| metadata.levels = assembly.levels.items;
     }
     const identity = if (design) |d| d.identity else namespace orelse project;
@@ -107,8 +107,8 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
         if (datums) |d| try exchange.attach(a, model, identity, d);
         return @import("preview.zig").emit(a, io, try model.bytes(), sources, design, datums orelse .{});
     }
-    const plan = if (datums) |data| if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
+    const plan = if (datums) |data| if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else if (design) |d| try json(a, .{ .format = "slopifc-native/1", .units = "m", .house = d }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
     if (eq(command, "compile")) return stdout.writeStreamingAll(io, plan);
     const output = dest.?;
     if (cwd().access(io, output, .{})) |_| return error.DestinationExists else |err| if (err != error.FileNotFound) return err;
@@ -136,7 +136,7 @@ pub fn main(init: std.process.Init) !u8 {
     var diag: eval.Diagnostic = .{};
     run(init, &diag) catch |err| {
         const msg = if (err == error.Usage) usage else if (diag.message.len != 0) diag.message else @errorName(err);
-        try std.Io.File.stderr().writeStreamingAll(init.io, try std.fmt.allocPrint(init.arena.allocator(), "{s}:{d}:{d} {s}\n", .{ diag.file, diag.line, diag.column, msg }));
+        try std.Io.File.stderr().writeStreamingAll(init.io, try std.fmt.allocPrint(init.arena.allocator(), "{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, msg }));
         return 1;
     };
     return 0;

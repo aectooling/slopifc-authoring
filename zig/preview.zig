@@ -63,15 +63,15 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
         const name = model.get(.text, id, "Name") catch "";
         const kind = try model.typeName(id);
-        const key = marked.get(guid) orelse if (std.mem.startsWith(u8, name, "objects/")) blk: {
-            const leaf = std.fs.path.basenamePosix(name);
-            const slash = try std.mem.replaceOwned(u8, a, leaf, "~1", "/");
-            break :blk try std.mem.replaceOwned(u8, a, slash, "~0", "~");
-        } else if (std.mem.startsWith(u8, name, "Window ") or std.mem.startsWith(u8, name, "Door "))
-            name[std.mem.findScalar(u8, name, ' ').? + 1 ..]
-        else
-            name;
-        const hit = sources.marks.get(key) orelse null;
+        const hit: ?eval.Source = if (sources.products.get(name)) |span|
+            .{ .path = span.file, .line = span.line, .column = span.column }
+        else if (design != null) blk: {
+            const key = marked.get(guid) orelse if (std.mem.startsWith(u8, name, "Window ") or std.mem.startsWith(u8, name, "Door "))
+                name[std.mem.findScalar(u8, name, ' ').? + 1 ..]
+            else
+                name;
+            break :blk sources.marks.get(key) orelse null;
+        } else null;
         p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .exact = hit != null };
         if (std.ascii.eqlIgnoreCase(kind, "IfcDoor") or std.ascii.eqlIgnoreCase(kind, "IfcWindow")) {
             p.width = model.get(.real, id, "OverallWidth") catch null;

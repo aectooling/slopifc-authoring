@@ -148,7 +148,7 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             '0'...'9' => {
                 const unit = @import("units.zig").suffixStart(src, start);
                 i = @import("units.zig").suffixEnd(src, unit);
-                if (unit != i and @import("units.zig").lookup(src[unit..i]) == null) return diagnostic.fail(t, "Unknown unit");
+                if (unit != i and @import("units.zig").lookup(src[unit..i]) == null) return diagnostic.fail(t, try std.fmt.allocPrint(a, "Unknown unit '{s}'. Use a supported suffix such as mm, m or deg.", .{src[unit..i]}));
                 t.tag = .number;
                 t.value = src[start..i];
             },
