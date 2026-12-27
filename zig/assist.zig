@@ -539,8 +539,8 @@ test "assist: pipeline consumes the first parameter and nested commas do not cou
     const src = "import \"std:roofs\" as roofs\nrect(11m,9m)\n  |> roofs.gable(";
     const piped = try queryAtEnd(a, "textDocument/signatureHelp", src);
     try std.testing.expect(std.mem.find(u8, piped, "\"activeParameter\":1") != null);
-    const after = try queryAtEnd(a, "textDocument/signatureHelp", src ++ "250mm, from: level(\"Plate\", 3m), ");
-    try std.testing.expect(std.mem.find(u8, after, "\"activeParameter\":3") != null);
+    const after = try queryAtEnd(a, "textDocument/signatureHelp", src ++ "level(\"Plate\", 3m), ");
+    try std.testing.expect(std.mem.find(u8, after, "\"activeParameter\":2") != null);
 }
 
 test "assist: hover uses the catalogue and respects quoted keys and comments" {

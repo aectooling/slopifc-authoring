@@ -878,6 +878,21 @@ fn runTest(arena: Allocator, source: Text, diag: *Diagnostic) !Value {
     return engine.run(source);
 }
 
+test "fail reports a selected branch's message verbatim" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const valid = try runTest(a, "if(true, 1m, fail(\"unused\"))", &diag);
+    try std.testing.expectEqual(1, valid.length);
+    try std.testing.expectError(error.EvaluationFailed, runTest(a, "if(false, 1m, fail(\"too long: \" <> text(3m)))", &diag));
+    try std.testing.expectEqualStrings("too long: 3000mm", diag.message);
+    for ([_]Text{ "fail(1m)", "fail(\"  \")" }) |src| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(a, src, &diag));
+        try std.testing.expectEqualStrings("fail expects a nonempty text message", diag.message);
+    }
+}
+
 test "imported record access through a pipe and closure" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

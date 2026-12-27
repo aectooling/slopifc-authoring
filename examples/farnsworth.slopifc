@@ -1,0 +1,129 @@
+# Farnsworth House. Eight columns, two slabs and glass, after Mies van der Rohe.
+import "std:profiles" as steel
+import "std:windows" as win
+
+bay = 6.7056m
+bays = 3
+clear = 2.8956m
+steps = 4  # Open treads in each flight, excluding the landing.
+overhang = 1.7145m
+depth = 8.7376m
+terrace_depth = 6.9088m
+going = 355.6mm
+stair_width = 3.6576m
+
+white = material("White steel", appearance: rgb(244, 243, 234))
+stone = material("Roman travertine", appearance: rgb(225, 213, 191))
+glass = material("Polished plate glass", appearance: rgb(154, 186, 184, opacity: 0.21))
+wood = material("Primavera", appearance: rgb(181, 129, 78))
+ground = level("Ground", 0m)
+terrace = level("Terrace", 889mm)
+floor = level("Floor", 1.6002m)
+thick = 381mm
+roof = level("Roof", floor - ground + clear + thick)
+length = bays * bay + 2 * overhang
+porch = 0.75 * bay  # X from the first column to the entrance.
+post = 206mm
+south = -post - terrace_depth
+section = steel.wide_flange(204mm, post, web: 8mm, flange: 12.5mm)
+row = (n, y, h) -> repeat(n, i -> part(kind: :column, role: :column, material: white,
+  body: extrude(section, h)) |> move(i * bay, y))
+high = roof - ground - 80mm
+low = terrace - ground - 64mm
+columns = assemble(front: row(bays + 1, -post / 2, high), rear: row(bays + 1, depth + post / 2, high),
+  outer: row(3, south - post / 2, low) |> move(-bay, 0m), inner: row(1, -post / 2, low) |> move(-bay, 0m))
+
+# Deck origin at the southwest corner, flush with the paving. All four channels open inward.
+lip = 94mm
+fascia = steel.channel(lip, thick, web: 18mm, flange: 16mm)
+cap = box(lip, thick, 6mm) |> move(-lip / 2, -thick / 2)
+edge = w -> part(kind: :beam, role: :beam, material: white,
+  body: [cap, extrude(fascia, w - 12mm) |> move(0m, 0m, 6mm), cap |> move(0m, 0m, w - 6mm)])
+  |> place(frame((0m, lip / 2, -thick / 2), z: :x, x: :y))
+deck = (w, d, nx, ny) -> do
+  dx = (w - 2 * lip) / nx
+  dy = (d - 2 * lip) / max(1, ny)
+  finish = if(ny == 0, 0m, 32mm)
+  assemble(
+    slab: part(kind: :slab, role: if(ny == 0, :roof, :floor), material: white,
+      body: box(w - 2 * lip, d - 2 * lip, thick - finish)) |> move(lip, lip, -thick),
+    paving: repeat(ny, j -> repeat(nx, i -> part(kind: :covering, role: :flooring, material: stone,
+      body: box(dx - 3mm, dy - 3mm, finish)) |> move(lip + i * dx, lip + j * dy, -finish))),
+    south: edge(w), north: edge(w) |> place((w, d, 0m), turn: 180deg),
+    east: edge(d - 2 * lip) |> place((w, lip, 0m), turn: 90deg),
+    west: edge(d - 2 * lip) |> place((0m, d - lip, 0m), turn: -90deg))
+end
+
+# Half-bay lights line up with the columns. Two leaves open onto the porch.
+bar = 25mm
+light = w -> do
+  jamb = box(bar, 2 * bar, clear)
+  rail = box(w - 2 * bar, 2 * bar, bar) |> move(bar, 0m)
+  assemble(frame: part(kind: :member, role: :mullion, material: white,
+    body: [jamb, jamb |> move(w - bar, 0m), rail, rail |> move(0m, 0m, clear - bar)]),
+    glass: part(kind: :plate, role: :curtain_panel, material: glass,
+      body: box(w - 2 * bar, 6mm, clear - 2 * bar)) |> move(bar, bar - 3mm, bar))
+end
+lights = (n, w) -> repeat(n, i -> light(w) |> move(i * w, 0m))
+long = assemble(start: light(bay - porch),
+  middle: lights(2 * (bays - 1), bay / 2) |> move(bay - porch, 0m),
+  end_pane: light(overhang) |> move(bays * bay - porch, 0m)) |> aggregate(:curtain_wall)
+span = depth - 4 * bar
+leaf = 1067mm
+side = span / 2 - leaf
+entry = assemble(left: light(side), right: light(side) |> move(side + 2 * leaf, 0m),
+  doors: lights(2, leaf) |> aggregate(:door, role: :double_door_single_swing) |> move(side, 0m))
+  |> aggregate(:curtain_wall)
+envelope = assemble(south: long |> move(porch, 0m), north: long |> move(porch, depth - 2 * bar),
+  east: lights(3, span / 3) |> aggregate(:curtain_wall) |> place((length - overhang, 2 * bar, 0m), turn: 90deg),
+  west: entry |> place((porch, depth - 2 * bar, 0m), turn: -90deg))
+
+# Two bathrooms flank a service shaft behind the hearth. The kitchen faces north.
+room = length - overhang - porch
+w = min(7.54m, room - 3m)
+top = floor + 2.438m
+bath = win.door(810mm, 2.1m, material: wood) |> at(1.5m)
+divider = x -> wall((x, 50mm), (x, 2.95m), 100mm, from: floor, to: top, material: wood)
+cabinet = (a, b, h) -> part(kind: :furniture, role: :cabinet, material: wood, body: box(a, b, h))
+vanity = assemble(base: cabinet(1.1m, 500mm, 800mm), basin: part(kind: :furniture, role: :basin,
+  material: stone, body: extrude(circle(400mm), 100mm)) |> move(550mm, 250mm, 800mm))
+core = assemble(
+  walls: walls(rect(w, 3m), 100mm, from: floor, to: top, material: wood) |> host(west: {entry: bath}, east: {entry: bath}),
+  left: divider(w / 3), right: divider(2 * w / 3),
+  vanities: repeat(2, i -> vanity |> move((1 + 4 * i) * (w / 6) - 550mm, 2.45m)),
+  kitchen: cabinet(w, 600mm, 875mm) |> move(0m, 3.05m),
+  counter: part(kind: :furniture, role: :counter, material: stone, body: box(w, 630mm, 40mm)) |> move(0m, 3.05m, 875mm),
+  cupboards: cabinet(w, 400mm, 850mm) |> move(0m, 3.05m, 1.588m),
+  firebox: part(kind: :plate, role: :sheet, material: material("Iron", appearance: rgb(51, 44, 39)),
+    body: box(1.8m, 12mm, 600mm)) |> move(w / 2 - 900mm, -62mm, 180mm),
+  hearth: part(kind: :slab, role: :hearth, material: stone, body: box(2m, 600mm, 180mm)) |> move(w / 2 - 1m, -650mm))
+  |> move(porch + (room - w) * 0.55, 3.95m)
+
+# The top edge of each stringer touches the back of every tread.
+t = 51mm
+landing = 762mm
+flight = (from, to, edge_y, apron) -> do
+  rise = (to - from) / (steps + 1)
+  run = steps * going
+  z = to - from - rise - t
+  string = part(kind: :member, role: :stringer, material: white,
+    body: panel([(0m, -run + going * (t / rise), 0m), (0m, -run + going * ((t + 100mm) / rise), 0m),
+      (0m, 0m, z - 100mm), (0m, 0m, z)], 25mm))
+  tread = box(stair_width, going, t)
+  assemble(treads: part(kind: :stair_flight, role: :straight, material: stone,
+    body: (1 .. steps) |> map(i -> tread |> move(0m, -i * going, to - from - i * rise - t))),
+    left: string |> move(140mm, 0m), right: string |> move(stair_width - 165mm, 0m),
+    supports: repeat(if(apron > 0m, 2, 0), i -> part(kind: :member, role: :stringer, material: white,
+      body: box(25mm, apron, rise + 100mm)) |> move(140mm + i * (stair_width - 305mm), 0m, z - 100mm)))
+    |> aggregate(:stair, role: :straight_run_stair) |> place(((bay - stair_width) / 2, edge_y - apron, 0m), on: from)
+end
+
+assemble(
+  steel: columns |> place(on: ground),
+  terrace: deck(2 * bay + 2 * overhang, terrace_depth, 20, 11) |> place((-bay - overhang, south, 0m), on: terrace),
+  floor: deck(length, depth, 8 * bays + 4, 14) |> place((-overhang, 0m, 0m), on: floor),
+  roof: deck(length, depth, 1, 0) |> place((-overhang, 0m, 0m), on: roof),
+  walls: envelope |> place(on: floor), core: core |> place(on: floor),
+  apron: part(kind: :slab, role: :landing, material: stone, body: box(stair_width, landing, t))
+    |> place(((bay - stair_width) / 2, -landing, -t), on: floor),
+  lower: flight(ground, terrace, south, 0m), upper: flight(terrace, floor, 0m, landing))

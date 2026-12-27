@@ -115,6 +115,7 @@ fn native(a: Allocator, name: Text, required: Text, optional: Text, doc: Text) !
 
 fn summary(name: Text) Text {
     const descriptions = .{
+        .{ "fail", "Stop evaluation with a nonempty text message. Use in an if branch to explain an invalid combination of parameters." },
         .{ "material", "Define a named material. Physical properties use SI units. Use rgb(...) for appearance and a map of named maps for custom property sets." },
         .{ "material_name", "Read the text name from a material reference or definition." },
         .{ "physical", "Add mass density to a material. The input stays unchanged." },

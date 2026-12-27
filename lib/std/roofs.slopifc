@@ -100,4 +100,4 @@ end
 # The folds divide the whole cover, including its overhang.
 folded_plate = (plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
   _bays(plan, plan.y - overhang, plan.depth + 2 * overhang, 0m, pitch, folds, 0.5, overhang, thickness, material, material)
-    |> aggregate(:roof, role: :folded_plate) |> place(on: from)
+  |> aggregate(:roof, role: :folded_plate) |> place(on: from)

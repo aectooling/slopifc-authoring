@@ -6,11 +6,12 @@ base = rect(d.width, d.depth)
 inside = d.plan(d.outer, d.outer, d.east - d.outer, d.north - d.outer)
 floor = z -> slab(inside, deck, top: z) |> cut({chimney: d.stack})
 w = d.well
-stair = stairs.straight(d.risers, d.going, w.width, 40mm, from: d.ground, to: d.first, material: d.oak)
-  |> move(w.x, w.y)
+rise = d.storey_height / d.risers
+climb = (i, x, z) -> (x, i * d.going, z)
+stair = assemble(flight: stairs.flight(climb, d.risers, rise, w.width, d.going, tread: 40mm, material: d.oak))
+  |> aggregate(:stair, role: :straight_run_stair) |> place((w.x, w.y, 0m), on: d.ground)
 
 # Closed risers support the treads. The last riser is the edge of the deck.
-rise = d.storey_height / d.risers
 riser = i -> do
   bottom = max(0m, i * rise - 40mm)
   box(w.width, 25mm, (i + 1) * rise - 40mm - bottom) |> move(w.x, w.y + i * d.going, bottom)

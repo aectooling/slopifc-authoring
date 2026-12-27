@@ -227,7 +227,7 @@ async function alder() {
   assert.match(sig.label, /thickness/);
   const projectDefinition = await house.at('definition', './lib/walls.slopifc', 4);
   assert.equal(normalize((Array.isArray(projectDefinition) ? projectDefinition[0] : projectDefinition).uri), normalize(ground.uri));
-  const palette = document('components/materials/steel.slopifc');
+  const palette = document('components/materials.slopifc');
   palette.open();
   const conversion = await palette.at('hover', '210GPa', 4);
   assert.match(conversion.contents.value, /210GPa = 210000000000 Pa/);
