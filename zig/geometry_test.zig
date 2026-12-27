@@ -236,6 +236,19 @@ test "poses factor out of types, and only an uncoded type changes on resize" {
     }
 }
 
+test "length precision in representation maps" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = try evaluate(a,
+        \\beam = l -> part(kind: :beam,body: box(1m,1m,l))
+        \\assemble(first: beam(1m), close: beam(1000.004mm), longer: beam(1000.02mm))
+    );
+    const parts = (try assembly.resolve(a, raw)).products.items;
+    try std.testing.expect(parts[0].definition == parts[1].definition);
+    try std.testing.expect(parts[0].definition != parts[2].definition);
+}
+
 test "overlapping roof faces switch within a wall, ignoring a storey below" {
     try measure(
         \\a = face([(0m,-1m,2m),(4m,-1m,6m),(4m,1m,6m),(0m,1m,2m)])

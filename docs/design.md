@@ -31,7 +31,7 @@ A direction is `:x :y :z` (or `:-x` written as `(-1, 0, 0)`) or a triple of scal
 
 ## Solids
 
-Lengths, right-handed, +Z up. Two lengths within 0.01 mm are the same length, everywhere. A solid has its own frame and is not in the model until a part holds it.
+Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.01 mm. For type sharing, compare lengths rounded to the nearest 0.01 mm so that equality is transitive. The shared geometry keeps the first part's dimensions. A solid has its own frame and is not in the model until a part holds it.
 
 | Function | Meaning |
 |---|---|

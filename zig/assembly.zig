@@ -87,27 +87,31 @@ const Context = struct {
         return pose;
     }
 };
-// Hash numbers after stripping round-off from frame composition. Never include
-// source locations, map keys of occurrences or absolute placements.
-fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype) void {
+// Use the plan resolution for lengths, but preserve axis and angle precision.
+// Rounding a unit vector like a length could displace a long member by millimetres.
+fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) void {
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
-        .float => h.update(std.mem.asBytes(&@as(f64, @round(x * 1e9) + 0.0))),
+        .float => h.update(std.mem.asBytes(&@as(f64, @round(x / (if (angular) 1e-10 else eps)) + 0.0))),
         .@"enum", .bool => h.update(std.mem.asBytes(&x)),
         .pointer => {
             h.update(std.mem.asBytes(&x.len));
-            if (std.meta.Elem(T) == u8) h.update(x) else for (x) |item| hash(h, item);
+            if (std.meta.Elem(T) == u8) h.update(x) else for (x) |item| hash(h, item, angular);
         },
-        .array => for (x) |item| hash(h, item),
+        .array => for (x) |item| hash(h, item, angular),
         .optional => {
-            hash(h, x != null);
-            if (x) |item| hash(h, item);
+            hash(h, x != null, angular);
+            if (x) |item| hash(h, item, angular);
         },
-        .@"struct" => inline for (comptime std.meta.fieldNames(T)) |key| hash(h, @field(x, key)),
+        .@"struct" => inline for (comptime std.meta.fieldNames(T)) |key| {
+            const unitless = comptime (T == Frame and !eq(key, "origin")) or
+                (T == g.Solid and (eq(key, "direction") or eq(key, "radians")));
+            hash(h, @field(x, key), unitless);
+        },
         .@"union" => {
-            hash(h, std.meta.activeTag(x));
+            hash(h, std.meta.activeTag(x), angular);
             switch (x) {
-                inline else => |item| hash(h, item),
+                inline else => |item| hash(h, item, angular),
             }
         },
         else => @compileError(@typeName(T)),
@@ -162,7 +166,7 @@ pub const Assembly = struct {
         for (body) |*s| s.pose = pose.inverse().compose(s.pose);
         body[0].pose = .{};
         var h = std.crypto.hash.sha2.Sha256.init(.{});
-        hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body });
+        hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body }, false);
         const content = try m.a.dupe(u8, &std.fmt.bytesToHex(h.finalResult(), .lower));
         const key = if (code) |id| try std.fmt.allocPrint(m.a, "code/{s}", .{id}) else content;
         const slot = try m.defs.getOrPut(m.a, key);
