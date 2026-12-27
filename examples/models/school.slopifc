@@ -1,0 +1,109 @@
+# Eastfield Secondary School. A brick classroom court faces the road with three smaller buildings behind it.
+import "std:layout" as layout
+import "std:windows" as win
+import "std:roofs" as roofs
+
+bays = 5
+storeys = 2
+court = 27m
+rise = 3.6m
+pitch = 14deg
+
+brick = material("Red brick", appearance: rgb(155, 76, 55))
+slate = material("Slate", appearance: rgb(69, 77, 86))
+felt = material("Roof felt", appearance: rgb(140, 142, 143))
+glass = material("Glass", appearance: rgb(144, 173, 184, opacity: 0.68))
+frame = material("Aluminium", appearance: rgb(219, 215, 199))
+stone = material("Pavers", appearance: rgb(174, 171, 160))
+grass = material("Grass", appearance: rgb(130, 159, 95))
+ground = level("Ground", 0m)
+floor = i -> if(i == 0, ground, level("Floor " <> text(i + 1), i * rise))
+wing = 10.5m
+width = bays * 9m + 2 * wing
+depth = court + 2 * wing
+yard = rect(width - 2 * wing, court) |> move(wing, wing)
+plan = rect(width, depth)
+thick = 300mm
+
+# A central pair of doors takes the place of one window on the approach.
+lights = (w, sill, entry: false, wide: 2.1m) -> do
+  n = if(w == width, 2 * bays + 4, 2 * floor_count(w / 8m) + 1)
+  position = i -> if(w == width, 3.75m + i * 4.5m, (i + 0.5) * w / n)
+  repeat(n, i -> if(entry and i == floor_count(n / 2),
+    win.door(2.4m, 2.45m, role: :double_door_single_swing, material: slate),
+    win.window(wide, 1.3m, sill: sill, panes: 3, material: frame, glass: glass))
+      |> at(position(i)))
+end
+shell = (p, from, to, entry, sill: 1m, wide: 2.1m) -> do
+  row = lights(p.width, sill, wide: wide)
+  ends = lights(p.depth, 1m, wide: 1.6m)
+  walls(p, thick, from: from, to: to, material: brick)
+    |> host(south: lights(p.width, sill, entry: entry, wide: wide), north: row, east: ends, west: ends)
+end
+court_opening = rect(yard.width - thick, court - thick) |> move(wing + 150mm, wing + 150mm)
+base = p -> rect(p.width + thick, p.depth + thick) |> move(-150mm, -150mm)
+teaching = i -> do
+  start = floor(i)
+  stop = start + rise - 250mm
+  rooms = repeat(bays, j -> do
+    x = wing + j * 9m
+    classroom = space(rect(8.85m, 7.275m) |> move(x + 75mm, 150mm), "Classroom", from: start, to: stop)
+    partition = a -> wall((a, 150mm), (a, 7.425m), 150mm, from: start, to: stop, material: "Block")
+    assemble(
+      wall: partition(x), last: if(j == bays - 1, partition(x + 9m), {}),
+      back: wall((x, 7.5m), (x + 9m, 7.5m), 150mm, from: start, to: stop, material: "Block")
+        |> host({door: win.door(1m, 2.1m) |> at(1m)}),
+      room: if(i == 0 and j == floor_count(bays / 2), {}, classroom))
+  end)
+  assemble(
+    floor: slab(base(plan), 250mm, top: start, material: stone) |> cut({court: court_opening}),
+    outside: shell(plan, start, stop, i == 0),
+    inside: shell(yard, start, stop, i == 0, wide: 2.6m),
+    south: rooms, north: rooms |> place((width, depth, 0m), turn: 180deg))
+end
+top = floor(storeys - 1) + rise
+cap = roofs.flat(plan, top - 250mm, overhang: 150mm, thickness: 250mm, material: felt)
+  |> cut({court: court_opening})
+main = assemble(
+  floors: repeat(storeys, teaching), cap: cap,
+  edge: walls(plan, 150mm, from: top, to: top + 350mm, material: brick),
+  rim: walls(yard, 150mm, from: top, to: top + 350mm, material: brick),
+  porch: roofs.flat(rect(6m, 2.5m) |> move(width / 2 - 750mm, -2.65m), ground + 2.6m,
+    overhang: 0m, material: frame))
+
+# The sports hall and sixth form share the roof pitch. The gables follow it.
+block = (w, d, h, pitched: false, upper: false) -> do
+  p = rect(w, d)
+  start = if(upper, floor(1), ground)
+  cover = if(pitched, roofs.gable(p, start + h, pitch, material: slate),
+    roofs.flat(p, start + h, overhang: 150mm, material: felt))
+  assemble(base: slab(base(p), 250mm, top: ground, material: stone),
+    lower: if(upper, assemble(
+      walls: shell(p, ground, start - 250mm, true),
+      floor: slab(base(p), 250mm, top: start, material: stone)), {}),
+    walls: shell(p, start, cover, not upper, sill: if(h > 5m, h - 2m, 1m)),
+    roof: cover)
+end
+paving = (w, d) -> slab(rect(w, d), 250mm, top: ground, material: stone)
+tree = assemble(
+  trunk: part(kind: :geographic_element, role: :tree, material: "Oak", body: extrude(circle(350mm), 2.2m)),
+  leaves: part(kind: :geographic_element, role: :tree, material: material("Foliage", appearance: rgb(77, 117, 66)),
+    body: [extrude(circle(4m), 3m), extrude(circle(2.8m), 1.1m) |> move(0m, 0m, 3m)]) |> move(0m, 0m, 2.2m))
+garden = assemble(
+  west: layout.row(tree, (-10m, 0m), (-10m, depth - 3m), n: 5),
+  court: layout.row(tree, (width / 2 - 8m, depth / 2, 250mm), (width / 2 + 8m, depth / 2, 250mm), n: 2),
+  east: layout.row(tree, (92m, depth + 12m), (92m, depth + 57m), n: 4),
+  front: layout.row(tree, (width - 14m, -14m), (width + 12m, -14m), n: 3),
+  back: layout.row(tree, (4m, depth + 40m), (19m, depth + 50m), n: 3)) |> move(0m, 0m, -250mm)
+assemble(school: main, garden: garden,
+  parking: slab(rect(20m, 15m) |> move(-3m, -24m), 250mm, top: ground, material: slate),
+  sports: block(33m, 18m, 7.2m, pitched: true) |> move(-6m, depth + 12m),
+  changing: block(9.6m, 18m, 3.15m) |> move(27.55m, depth + 12m),
+  assembly: block(18m, 15m, 6m) |> move(48m, depth + 12m),
+  canteen: block(21m, 15m, 3.55m) |> move(66.3m, depth + 12m),
+  sixth: block(55.5m, 18m, 2.9m, pitched: true, upper: true) |> move(27m, depth + 42m),
+  yard: paving(yard.width - thick, court - thick) |> move(wing + 150mm, wing + 150mm),
+  path: paving(13.5m, 29.85m) |> move(width / 2 - 6.75m, -30m),
+  play: slab(rect(24m, 38m) |> move(width + 4m, 2m), 250mm, top: ground, material: slate),
+  lawn: part(kind: :geographic_element, role: :terrain, material: grass,
+    body: box(max(width + 58m, 122m), depth + 100m, 500mm)) |> move(-20m, -30m, -750mm))

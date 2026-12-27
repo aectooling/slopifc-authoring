@@ -11,5 +11,11 @@
     ["bays = 20", "bays = 24"],
     ["hall = 15.6m", "hall = 12m"],
     ["pitch = 46.8m", "pitch = 54m"]
+  ],
+  "school": [
+    ["bays = 5", "bays = 4"],
+    ["storeys = 2", "storeys = 3"],
+    ["pitch = 14deg", "pitch = 22deg"],
+    ["court = 27m", "court = 22m"]
   ]
 }
