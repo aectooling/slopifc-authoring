@@ -131,6 +131,28 @@ body:not(.view) > main {
     13px/1.5 Consolas,
     monospace;
 }
+.num {
+  text-decoration: underline;
+  text-decoration-color: #7d95a3;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.num:hover {
+  text-decoration-thickness: 2px;
+}
+.held,
+.held * {
+  background: #fff;
+  color: #111;
+  text-decoration: none;
+}
+.dragging,
+.dragging * {
+  cursor: ew-resize !important;
+  user-select: none;
+}
 .err {
   background: #111;
   color: #fff;

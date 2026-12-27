@@ -26,6 +26,7 @@ import {
   closeBracketsKeymap,
 } from "@codemirror/autocomplete";
 import { change, errorBlock, numberBefore, setError } from "./errors.js";
+import { numbers } from "./numbers.js";
 
 const $ = (selector) => document.querySelector(selector);
 const picker = $("#sample"),
@@ -77,8 +78,8 @@ let catalog,
   active,
   id,
   editor,
-  controller,
-  timer,
+  states, // one editor state per file, each with its own undo history
+  building = false,
   revision = 0,
   ready = false,
   products = [],
@@ -87,7 +88,8 @@ let catalog,
   typedAt = 0,
   failure, // { message, file, line, column, since }
   errorTimer;
-const drafts = new Map();
+const drafts = new Map(),
+  histories = new Map();
 async function request(method, details = {}, signal) {
   const response = await fetch("/" + method, {
     method: "POST",
@@ -168,6 +170,7 @@ function state(text) {
       EditorView.lineWrapping,
       hover,
       errorBlock,
+      numbers,
       autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
       keymap.of([
         ...completionKeymap,
@@ -201,14 +204,14 @@ function dirty() {
       (sources[option.value] === project.sources[option.value] ? "" : " •");
 }
 function openFile(name, line, column) {
-  active = files.value = name;
-  if (!editor)
-    editor = new EditorView({
-      state: state(sources[name]),
-      parent: $("#editor"),
-    });
-  else editor.setState(state(sources[name]));
-  editor.scrollDOM.scrollTop = 0;
+  if (name !== active || !states[name]) {
+    if (states[active]) states[active] = editor.state;
+    states[name] ??= state(sources[name]);
+    active = files.value = name;
+    if (editor) editor.setState(states[name]);
+    else editor = new EditorView({ state: states[name], parent: $("#editor") });
+    editor.scrollDOM.scrollTop = 0;
+  }
   dirty();
   showError();
   if (line) {
@@ -274,44 +277,54 @@ function goBack() {
   for (const file of Object.keys(good)) {
     if (good[file] === sources[file]) continue;
     if (file === active) editor.dispatch({ changes: change(sources[file], good[file]) });
-    else sources[file] = good[file];
+    else {
+      const changes = change(sources[file], good[file]);
+      states[file] = states[file].update({ changes }).state;
+      sources[file] = good[file];
+    }
   }
-  schedule(0);
+  schedule();
 }
-function schedule(delay = 220) {
-  controller?.abort();
-  clearTimeout(timer);
-  const current = ++revision;
-  if (!ready) return;
-  post("pending");
-  timer = setTimeout(async () => {
-    controller = new AbortController();
-    const built = { ...sources };
+// One build at a time, always of the newest text.
+async function schedule() {
+  revision++;
+  if (!ready || building) return;
+  building = true;
+  let current;
+  while (current !== revision) {
+    current = revision;
+    const built = { ...sources },
+      from = id;
+    let scene, error;
     try {
-      const bytes = await (
-        await request("preview", {}, controller.signal)
-      ).arrayBuffer();
-      if (current !== revision) return;
-      const end = 4 + new DataView(bytes).getUint32(0, true);
+      scene = await (await request("preview")).arrayBuffer();
+    } catch (e) {
+      error = e;
+    }
+    // A picture of slightly older text is still worth showing during a drag.
+    if (from !== id) continue;
+    if (scene) {
+      const end = 4 + new DataView(scene).getUint32(0, true);
       products = JSON.parse(
-        new TextDecoder().decode(new Uint8Array(bytes, 4, end - 4)),
+        new TextDecoder().decode(new Uint8Array(scene, 4, end - 4)),
       ).products;
-      post("scene", { data: bytes });
+      post("scene", { data: scene });
       good = built;
       failure = null;
-    } catch (e) {
-      if (current !== revision) return;
-      const m = e.message.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
-      failure = {
-        message: m ? m[4] : e.message,
-        file: m?.[1].replaceAll("\\", "/"),
-        line: Number(m?.[2]),
-        column: Number(m?.[3]),
-        since: failure?.since ?? Date.now(),
-      };
-    }
+    } else failure = located(error.message);
     showError();
-  }, delay);
+  }
+  building = false;
+}
+function located(text) {
+  const m = text.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
+  return {
+    message: m ? m[4] : text,
+    file: m?.[1].replaceAll("\\", "/"),
+    line: Number(m?.[2]),
+    column: Number(m?.[3]),
+    since: failure?.since ?? Date.now(),
+  };
 }
 function choose() {
   ready = false;
@@ -321,6 +334,10 @@ function choose() {
   project = catalog[id];
   if (!drafts.has(id)) drafts.set(id, { ...project.sources });
   sources = drafts.get(id);
+  if (states?.[active]) states[active] = editor.state;
+  if (!histories.has(id)) histories.set(id, {});
+  states = histories.get(id);
+  active = undefined;
   files.replaceChildren(...Object.keys(sources).map((n) => new Option(n, n)));
   $("#hint").textContent = project.hint;
   openFile(project.focus);
@@ -332,7 +349,7 @@ window.addEventListener("message", (e) => {
   const m = e.data;
   if (m.type === "ready") {
     ready = true;
-    schedule(0);
+    schedule();
   }
   if (m.type === "source" && m.revision === revision) {
     const p = products.find((p) => p.guid === m.guid)?.source;
