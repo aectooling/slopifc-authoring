@@ -16,5 +16,11 @@
     ["spans = 2", "spans = 3"],
     ["gauge = 1435mm", "gauge = 1000mm"],
     ["sleepers = 600mm", "sleepers = 500mm"]
+  ],
+  "viaduct": [
+    ["spans = 7", "spans = 5"],
+    ["span = 32m", "span = 36m"],
+    ["radius = 650m", "radius = 510m"],
+    ["girders = 5", "girders = 6"]
   ]
 }
