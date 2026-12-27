@@ -67,6 +67,7 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "extrude") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
     if (eq(name, "opening") and (key.len == 0 or eq(key, "sill"))) return .length;
+    if (eq(name, "box") and eq(key, "centred")) return null;
     if (one(name, "circle chs rectangle rect box")) return .length;
     if (eq(name, "layer") and (eq(key, "thickness") or index == 1 and key.len == 0)) return .length;
     if (eq(name, "level") and (eq(key, "elevation") or index == 1 and key.len == 0)) return .length;

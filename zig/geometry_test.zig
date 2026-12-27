@@ -793,3 +793,12 @@ test "warehouse names the cap and pitch before constructing an inverted bearing"
     try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &d, &.{.{ .path = entry, .source = edited }}));
     try std.testing.expect(std.mem.find(u8, d.message, "Column cap: a negative pitch") != null);
 }
+
+test "right-handed turns precede translation and leave anchored products upright" {
+    const box = "part(kind: :plate, body: box(2m, 4m, 3m, centred: true))";
+    try measure(box ++ " |> place((1m,2m,3m), turn:90deg, about: :x)", 24, .{ 0, -1, 1 }, .{ 2, 2, 5 });
+    try measure(box ++ " |> place(turn:90deg, about: (0,2,0))", 24, .{ 0, -2, -1 }, .{ 3, 2, 1 });
+    try refuse(box ++ " |> place(on:ground) |> place(turn:15deg, about: :x)", "tilts");
+    try refuse(box ++ " |> place(on:ground, turn:15deg, about: :y)", "tilt");
+    try refuse(box ++ " |> place(turn:15deg, about:(0,0,0))", "nonzero");
+}
