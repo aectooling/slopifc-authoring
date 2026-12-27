@@ -16,5 +16,12 @@
     ["width = 5.1m", "width = 5.65m"],
     ["pitch = 24.23deg", "pitch = 19deg"],
     ["slats = 44", "slats = 55"]
+  ],
+  "renovation": [
+    ["finished = true", "finished = false"],
+    ["section = true", "section = false"],
+    ["pitch = 30.96deg", "pitch = 26deg"],
+    ["width = 7.94m", "width = 8.6m"],
+    ["depth = 13.95m", "depth = 13.2m"]
   ]
 }

@@ -1,0 +1,120 @@
+# Brussels renovation. An 1893 row house with a 1964 shop becomes five flats under a tiled roof.
+import "std:windows" as win
+import "std:roofs" as roofs
+import "std:stairs" as stairs
+
+finished = true
+section = true  # Leave the west party wall and stair enclosure out of the drawing.
+width = 7.94m
+depth = 13.95m
+pitch = 30.96deg
+balcony = 1.45m
+
+brick = material("Old brick", appearance: rgb(166, 104, 84))
+stucco = material("Lime render", appearance: rgb(224, 211, 182))
+oak = material("Floor boards", appearance: rgb(187, 145, 102))
+clay = material("Clay tile", appearance: rgb(137, 87, 73))
+iron = material("Iron", appearance: rgb(53, 59, 64))
+stone = material("Blue stone", appearance: rgb(142, 144, 142))
+white = material("Paint", appearance: rgb(230, 226, 216))
+foot = level("Cellar", -2.6m)
+ground = level("Street", 0m)
+attic = level("Roof space", 13.6m)
+t = 290mm
+x = width * 0.65
+plan = rect(width, depth)
+roof = roofs.gable(plan, attic + 720mm, pitch, overhang: 220mm, thickness: 160mm, material: clay)
+new = item -> item |> properties("Pset_Renovation", {Status: "New", Phase: "Conversion"})
+casement = (w, h, sill) -> win.window(w, h, panes: 2, sill: sill, material: white)
+door = win.door(900mm, 2.1m, material: white)
+front = i -> width * if(i == 0, 0.176, if(i == 1, 0.51, 0.793))
+street = {
+  entry: win.door(1.1m, 2.7m, material: oak) |> at(front(0)),
+  shop: win.window(4.25m, 2.8m, sill: 150mm, material: white) |> at(x)}
+
+# The stair well and the two cross walls stay in the same place on each floor.
+well = rect(2.06m, 3.6m) |> move(300mm, 5.5m)
+floor = (from, to, i) -> do
+  high = if(i == 0, 2.95m, to - from - 650mm)
+  lights = repeat(3, j -> casement(if(j == 0, 1m, 1.15m), high - 600mm, 600mm) |> at(front(j)))
+  back = if(finished, casement(1.4m, high, 0m), casement(1.4m, high - 700mm, 700mm))
+  pair = {small: if(i == 0, door, casement(900mm, high - 700mm, 700mm)) |> at(width - front(0)),
+    wide: back |> at(width - x)}
+  wall_at = (a, b, mat) -> wall(a, b, t, from: from, to: to, material: mat)
+  windows = if(finished, {entry: win.door(1.1m, 2.7m, material: oak) |> at(front(0)),
+    left: casement(1.3m, 2.35m, 600mm) |> at(front(1)), right: casement(1.3m, 2.35m, 600mm) |> at(front(2))}, street)
+  walls = assemble(
+    front: wall_at((0m, t / 2), (width, t / 2), stucco) |> host(if(i == 0, windows, lights)),
+    back: wall_at((width, depth - t / 2), (0m, depth - t / 2), brick) |> host(pair),
+    east: wall_at((width - t / 2, t), (width - t / 2, depth - t), brick),
+    west: if(section, {}, wall_at((t / 2, t), (t / 2, depth - t), brick)))
+  cross = y -> wall((if(section, 0m, 2.645m), y), (width - t, y), 190mm, from: from, to: to - 220mm, material: brick)
+    |> host({entry: door |> at(if(section, 3.595m, 950mm))})
+  inside = assemble(
+    spine: if(section, {}, wall((2.55m, t), (2.55m, depth - t), 190mm, from: from, to: to - 220mm, material: brick)
+        |> host({entry: door |> at(4.35m), rear: door |> at(10.5m)})),
+    front: cross(5.25m), rear: cross(9.7m),
+    bath: new(if(finished, assemble(
+      lining: wall((width - 2.5m, 5.345m), (width - 2.5m, 9.605m), 100mm, from: from, to: to - 220mm, material: white)
+        |> host({entry: door |> at(1m)}),
+      partition: wall((width - 2.45m, 7.3m), (width - t, 7.3m), 100mm,
+        from: from, to: to - 220mm, material: white) |> host({door: door |> at(1m)}),
+      tub: part(kind: :furniture, role: :bath, material: white, body: box(750mm, 1.7m, 550mm))
+        |> place((width - 1.1m, 5.4m, 0m), on: from),
+      vanity: part(kind: :furniture, role: :cabinet, material: white, body: box(1m, 550mm, 850mm))
+        |> place((width - 2m, 9m, 0m), on: from)), {})))
+  trim = repeat(3, j -> do
+    w = if(j == 0, 1.22m, 1.37m)
+    part(kind: :covering, role: :molding, material: stone,
+      body: [box(w, 85mm, 70mm), box(w, 85mm, 90mm) |> move(0m, 0m, high - 530mm)])
+      |> place((front(j) - w / 2, -85mm, 530mm), on: from)
+  end)
+  rail = (a, b, n) -> stairs.railing((0 .. n) |> map(j -> (a * j / n, b * j / n, 0m)), height: 1.06m, material: iron)
+  terrace = assemble(
+    deck: part(kind: :slab, role: :floor, material: iron, body: box(1.7m, balcony, 160mm)) |> move(0m, 0m, -160mm),
+    left: rail(0m, balcony, 13), right: rail(0m, balcony, 13) |> move(1.7m, 0m),
+    end_rail: rail(1.7m, 0m, 16) |> move(0m, balcony))
+    |> place((x - 850mm, depth, 0m), on: from)
+  floor_plan = rect(width - t - if(section, 0m, t), depth - 2 * t) |> move(if(section, 0m, t), t)
+  deck = slab(floor_plan, 220mm, top: to, material: oak)
+  assemble(walls: walls, rooms: inside,
+    deck: if(section, deck, deck |> cut({stair: well})),
+    stairs: if(section, {}, stairs.dogleg(from, to, width: 930mm, going: 250mm) |> move(310mm, 5.5m)),
+    trim: if(i == 0, {}, trim), balcony: new(if(i > 0 and finished, terrace, {})))
+end
+first = level("First", 3.8m)
+second = level("Second", 7.4m)
+third = level("Third", 10.7m)
+cellar = assemble(
+  walls: repeat(4, i -> wall((0m, t / 2 + i * (depth - t) / 3), (width, t / 2 + i * (depth - t) / 3),
+    t, from: foot, to: ground - 300mm, material: brick)),
+  sides: repeat(if(section, 1, 2), i -> wall((width - t / 2 - i * (width - t), t),
+    (width - t / 2 - i * (width - t), depth - t), t, from: foot, to: ground - 300mm, material: brick)),
+  floor: slab(plan, 100mm, top: foot, material: brick), vault: slab(plan, 300mm, top: ground, material: stone))
+
+# The new dormer starts at the back slope and closes against it at the top.
+run = 2.95m
+head = attic + 720mm + run * tan(pitch) + 160mm / cos(pitch)
+opening_plan = rect(1.5m, run - 700mm) |> move(x - 750mm, depth - run)
+cheek = a -> wall((a, depth - run), (a, depth - 800mm), 100mm, from: roof, to: head, material: stucco)
+dormer = assemble(left: cheek(x - 700mm), right: cheek(x + 700mm),
+  front: wall((x - 750mm, depth - 750mm), (x + 750mm, depth - 750mm), 100mm,
+    from: attic, to: head, material: stucco) |> host({window: casement(1.2m, 850mm, 1.35m) |> at(750mm)}),
+  top: roofs.flat(opening_plan, head, overhang: 0m, thickness: 100mm, material: stone))
+gable = a -> wall((a, 0m), (a, depth), t, from: attic, to: roof, material: brick)
+annex = rect(2.8m, 3.7m)
+assemble(
+  cornice: part(kind: :beam, role: :beam, material: stucco, body: box(width, 100mm, 160mm))
+    |> place((0m, -100mm, -180mm), on: first),
+  cellar: cellar, ground: floor(ground, first, 0), first: floor(first, second, 1),
+  second: floor(second, third, 2), third: floor(third, attic, 3),
+  roof: if(finished, roof |> cut({dormer: opening_plan}), roof), dormer: new(if(finished, dormer, {})),
+  east: gable(width - t / 2), west: if(section, {}, gable(t / 2)),
+  ends: repeat(2, j -> wall((if(section, 0m, t), t / 2 + j * (depth - t)), (width - t, t / 2 + j * (depth - t)),
+    t, from: attic, to: roof, material: brick)),
+  uprights: if(finished, repeat(2, i -> part(kind: :column, role: :column, material: iron, body: box(80mm, 80mm, third - ground + 1.06m))
+      |> move(x - 850mm + i * 1.62m, depth + balcony - 80mm) |> new()), {}),
+  annex: assemble(walls: walls(annex, 180mm, from: ground, to: ground + 2.8m, material: brick)
+      |> host(south: {door: door |> at(front(0) - 200mm)}, north: {light: casement(1.1m, 1m, 1.2m) |> at(1.4m)}),
+    roof: roofs.flat(annex, ground + 2.8m, overhang: 90mm, material: stone)) |> move(200mm, depth + 90mm),
+  yard: slab(rect(width, 5m) |> move(0m, depth), 130mm, top: ground, material: stone))
