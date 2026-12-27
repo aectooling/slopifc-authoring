@@ -164,9 +164,7 @@ const Engine = struct {
         if (fields.len <= 16) return values.get(fields, key);
         const entry = try self.indexes.getOrPut(self.a, fields.ptr);
         if (!entry.found_existing) {
-            const idx = (try Index.create(self.a, fields.len)).?;
-            for (fields, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
-            entry.value_ptr.* = idx;
+            entry.value_ptr.* = (try Index.build(self.a, fields)).?;
         }
         return fields[entry.value_ptr.*.slots.get(key) orelse return null].value;
     }
@@ -298,7 +296,7 @@ const Engine = struct {
         while (names.next()) |member| : (segment += 1) {
             if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
             if (n.kind == .call and names.peek() == null and eq(member, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
-            if (obj == .record and eq(obj.record.name, "layers") and eq(member, "thickness")) {
+            if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(member, "thickness")) {
                 if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
                 obj = values.field(obj, member) orelse return self.fail(n, "layers.thickness requires a nonempty list of layers with positive finite thicknesses");
                 continue;
@@ -557,8 +555,7 @@ const Engine = struct {
             const previous = self.file;
             self.file = fnc.file;
             defer self.file = previous;
-            const index = try Index.create(self.a, bound.len);
-            if (index) |idx| for (bound, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
+            const index = try Index.build(self.a, bound);
             return self.expr(fnc.node.children[0], try self.frame(fnc.scope, bound, index));
         }
         if (target == .builtin) {
@@ -727,6 +724,7 @@ const Engine = struct {
                 if (index) |idx| idx.slots.putAssumeCapacity(key, i);
                 f.* = .{ .name = key, .value = item.tuple[1] };
             }
+            if (index) |idx| try self.indexes.put(self.a, result.ptr, idx);
             return .{ .map = result };
         }
         const repeat = eq(name, "repeat");
@@ -1315,11 +1313,12 @@ test "new helpers reject invalid dimensions, domains, collections and predicates
     defer arena.deinit();
     var diag: Diagnostic = .{};
     for ([_]Text{
-        "sin(1)",                             "cos(1m)",                              "tan(-270deg)",          "tan(90deg)",                      "tan(1Pa)",                         "atan2(0, 0)",                      "atan2(1, 1m)",
-        "sqrt(-1)",                           "sqrt(1m)",                             "abs(true)",             "min(1m, 1deg)",                   "max(1, 1Pa)",                      "mod(1m, 0m)",                      "mod(1m, 1)",
-        "repeat(-1, x -> x)",                 "repeat(1m, x -> x)",                   "repeat(1.5, x -> x)",   "repeat(0, 1)",                    "filter(1, x -> true)",             "filter([0], x -> x)",              "filter({x: 1}, x -> x)",
-        "runs(1..2, x -> x)",                 "runs([0, 2], i -> true)",              "runs([0m], i -> true)", "runs(1..3, i -> true, every: 0)", "runs(1..3, i -> true, every: -1)", "runs(1..3, i -> true, every: 1m)", "runs(1..3, i -> true, every: 0.5)",
-        "x = layers(\"X\", [])\nx.thickness", "x = layers(\"X\", [1m])\nx.thickness", "assemble([])",          "if(true, 0m, sin(1m) * 1m)",      "if(true, 1, sqrt(4m))",            "if(true, 1m, min(2m, 2deg))",
+        "sin(1)",                             "cos(1m)",                              "tan(-270deg)",          "tan(90deg)",                          "tan(1Pa)",                         "atan2(0, 0)",                          "atan2(1, 1m)",
+        "sqrt(-1)",                           "sqrt(1m)",                             "abs(true)",             "min(1m, 1deg)",                       "max(1, 1Pa)",                      "mod(1m, 0m)",                          "mod(1m, 1)",
+        "repeat(-1, x -> x)",                 "repeat(1m, x -> x)",                   "repeat(1.5, x -> x)",   "repeat(0, 1)",                        "filter(1, x -> true)",             "filter([0], x -> x)",                  "filter({x: 1}, x -> x)",
+        "runs(1..2, x -> x)",                 "runs([0, 2], i -> true)",              "runs([0m], i -> true)", "runs(1..3, i -> true, every: 0)",     "runs(1..3, i -> true, every: -1)", "runs(1..3, i -> true, every: 1m)",     "runs(1..3, i -> true, every: 0.5)",
+        "x = layers(\"X\", [])\nx.thickness", "x = layers(\"X\", [1m])\nx.thickness", "assemble([])",          "if(true, [], filter(1..3, i -> 1m))", "if(true, {}, runs(0..1, i -> 1))", "if(true, {}, repeat(3, i -> i + 1m))", "if(true, 0m, sin(1m) * 1m)",
+        "if(true, 1, sqrt(4m))",              "if(true, 1m, min(2m, 2deg))",
     }) |src| {
         try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
         try std.testing.expect(diag.message.len != 0);
@@ -1355,7 +1354,7 @@ test "collection syntax and source positions do not change the plan" {
     const plan = try std.json.Stringify.valueAlloc(a, flat, .{});
     try std.testing.expect(std.mem.find(u8, plan, "test.slopifc") == null);
     try std.testing.expectEqualStrings(plan, try std.json.Stringify.valueAlloc(a, other, .{}));
-    const with_empty = try runTest(a, part ++ "assemble(a: assemble(b: assemble(repeat(0, i -> p))), c: p)", &diag);
+    const with_empty = try runTest(a, part ++ "assemble(a: assemble(b: assemble(repeat(0, i -> p))) |> place((1m, 2m, 0m)), c: p)", &diag);
     const without = try runTest(a, part ++ "assemble(c: p)", &diag);
     try std.testing.expectEqualStrings(try std.json.Stringify.valueAlloc(a, with_empty, .{}), try std.json.Stringify.valueAlloc(a, without, .{}));
     try std.testing.expectError(error.EmptyAssembly, @import("assembly.zig").resolve(a, try runTest(a, "assemble(a: assemble())", &diag)));

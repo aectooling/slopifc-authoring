@@ -352,3 +352,25 @@ test "IFC4 grid and survey survive serialization with separate storey containmen
         try std.testing.expectEqual(count, r.RelatedElements.len);
     }
 }
+
+test "source positions and repetition syntax leave IFC bytes and identities unchanged" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    const part = "p = part(\"A\", kind: :member, material: \"Steel\", body: extrude(circle(50mm), 1m))\n";
+    const entry = "identity.slopifc";
+    const before = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{
+        .path = entry,
+        .source = part ++ "assemble(0..19 |> map(i -> (text(i), place(p, (i * 1m, 0m, 0m)))) |> to_map())",
+    }});
+    const after = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{
+        .path = entry,
+        .source = "\n# moved\n" ++ part ++ "\nassemble(repeat(20, i -> place(p, (i * 1m, 0m, 0m))))",
+    }});
+    const left = try components.author(a, before, "Example", "Example");
+    defer left.close();
+    const right = try components.author(a, after, "Example", "Example");
+    defer right.close();
+    try std.testing.expectEqualSlices(u8, try left.bytes(), try right.bytes());
+}

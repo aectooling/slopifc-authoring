@@ -388,7 +388,10 @@ pub const Assembly = struct {
         if (depth > 64) return error.ComponentDepth;
         for (at) |coordinate| if (!std.math.isFinite(coordinate)) return error.InvalidPlacement;
         if (is(v, "assemble")) {
-            for (v.record.fields) |entry| try self.visit(entry.value, try child(self.a, path, entry.name), pose, depth + 1);
+            for (v.record.fields) |entry| {
+                self.site(v, path);
+                try self.visit(entry.value, try child(self.a, path, entry.name), pose, depth + 1);
+            }
         } else if (is(v, "place")) {
             const previous = self.on;
             defer self.on = previous;
@@ -529,6 +532,7 @@ test "layer depths drive shell, deck and hosted wall checks" {
     var result = Assembly{ .a = a };
     try result.add(deck, &.{"wing"}, .{ 0, 0, 0 }, 0);
     try std.testing.expectEqual(4, result.walls.items.len);
+    try std.testing.expectEqual(5, result.products);
     const block = result.shells.items[0];
     try std.testing.expectApproxEqAbs(0.15, block.floor.?, 1e-12);
     for (result.walls.items) |wall| {
@@ -577,7 +581,7 @@ test "tube catalog rejects a collapsed void and distinguishes different sections
     }
 }
 
-test "product limit excludes groups, placements and the layers of a wall" {
+test "a group may still vanish after the millionth product" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var model = Assembly{ .a = arena.allocator(), .products = 999_999 };

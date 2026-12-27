@@ -116,6 +116,15 @@ pub const Check = struct {
         }
         return value;
     }
+    fn apply(c: *Check, fnc: *const Closure, bound: []const Field) anyerror!Type {
+        const prev = c.file;
+        c.file = fnc.file;
+        defer c.file = prev;
+        const scope = try c.frame(bound, fnc.scope);
+        scope.index = try Index.build(c.a, bound);
+        return c.expr(fnc.node.children[0], scope);
+    }
+
     fn call(c: *Check, n: *const Node, s: *const Scope, pipe: ?Type) anyerror!Type {
         if (n.kind != .call) return .{};
         const name = n.value;
@@ -144,14 +153,12 @@ pub const Check = struct {
         if (callee.function) |fnc| {
             if (fnc.node.params.len != args.len) return .{};
             const bound = try c.a.alloc(Field, args.len);
+            const named_args = Type{ .fields = args, .index = if (args.len != 0 and args[args.len - 1].name.len > 0) try Index.build(c.a, args) else null };
             for (fnc.node.params, bound, 0..) |param, *b, i| {
-                const ty = if (args[i].name.len == 0) args[i].ty else (Type{ .fields = args }).get(param);
+                const ty = if (args[i].name.len == 0) args[i].ty else named_args.get(param);
                 b.* = .{ .name = param, .ty = ty };
             }
-            const prev = c.file;
-            c.file = fnc.file;
-            defer c.file = prev;
-            return c.expr(fnc.node.children[0], try c.frame(bound, fnc.scope));
+            return c.apply(fnc, bound);
         }
         if (eq(name, "layers")) return named("layers");
         if (one(name, "sin cos tan sqrt abs atan2 min max mod") and args.len > 0) {
@@ -178,6 +185,19 @@ pub const Check = struct {
             if (eq(name, "runs")) {
                 const step = (Type{ .fields = args }).get("every");
                 if (step.name.len != 0 and !eq(step.name, "scalar")) return c.fail(n, "runs every: expects a positive integer, got {s}", .{step.name});
+            }
+            if (!eq(name, "map")) {
+                const callback = if (args.len >= 2 and args[1].name.len == 0) args[1].ty else (Type{ .fields = args }).get("fn");
+                if (callback.name.len > 0 and !eq(callback.name, "function")) return c.fail(n, "{s} expects a function, got {s}", .{ name, callback.name });
+                if (callback.function) |fnc| {
+                    const filter = eq(name, "filter");
+                    if (!filter and fnc.node.params.len != 1) return c.fail(n, "{s} passes one integer to its callback", .{name});
+                    const bound = try c.a.alloc(Field, fnc.node.params.len);
+                    for (bound, fnc.node.params) |*f, param| f.* = .{ .name = param, .ty = if (filter) .{} else named("scalar") };
+                    const result = try c.apply(fnc, bound);
+                    if (!eq(name, "repeat") and result.name.len > 0 and !eq(result.name, "bool"))
+                        return c.fail(n, "{s} predicate must return a boolean, got {s}", .{ name, result.name });
+                }
             }
             return if (one(name, "map filter")) input else named("map");
         }

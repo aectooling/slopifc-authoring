@@ -16,6 +16,12 @@ pub const Index = struct {
         return index;
     }
 
+    pub fn build(a: Allocator, fields: anytype) !?*Index {
+        const idx = try create(a, fields.len) orelse return null;
+        for (fields, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
+        return idx;
+    }
+
     pub fn find(index: ?*const Index, fields: anytype, key: Text) ?usize {
         if (index) |idx| {
             const i = idx.slots.get(key) orelse return null;
@@ -172,7 +178,13 @@ fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{In
 }
 
 fn emptyGroup(v: Value) bool {
-    return v == .record and v.record.schema == null and eq(v.record.name, "assemble") and v.record.fields.len == 0;
+    var item = v;
+    while (item == .record and item.record.schema == null) {
+        if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
+        if (!eq(item.record.name, "place") and !eq(item.record.name, "move")) break;
+        item = get(item.record.fields, "0") orelse break;
+    }
+    return false;
 }
 
 pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const Field, msg: *Text) !Value {
