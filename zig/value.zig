@@ -3,6 +3,28 @@ const std = @import("std");
 const units = @import("units.zig");
 const Allocator = std.mem.Allocator;
 const Text = []const u8;
+/// Large immutable maps and lexical scopes keep their order in the slice.
+/// A closure sees only the prefix that existed at its definition.
+pub const Index = struct {
+    slots: std.StringHashMapUnmanaged(usize) = .empty,
+
+    pub fn create(a: Allocator, count: usize) !?*Index {
+        if (count <= 16) return null;
+        const index = try a.create(Index);
+        index.* = .{};
+        try index.slots.ensureTotalCapacity(a, @intCast(count));
+        return index;
+    }
+
+    pub fn find(index: ?*const Index, fields: anytype, key: Text) ?usize {
+        if (index) |idx| {
+            const i = idx.slots.get(key) orelse return null;
+            return if (i < fields.len) i else null;
+        }
+        for (fields, 0..) |f, i| if (eq(f.name, key)) return i;
+        return null;
+    }
+};
 pub const Field = struct { name: Text, value: Value };
 pub const Level = struct {
     name: Text,

@@ -2,6 +2,7 @@
 const std = @import("std");
 const Node = @import("parser.zig").Node;
 const units = @import("units.zig");
+const Index = @import("value.zig").Index;
 const eq = @import("value.zig").eq;
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
@@ -9,11 +10,12 @@ pub const Field = struct { name: Text, ty: Type };
 pub const Type = struct {
     name: Text = "",
     fields: []const Field = &.{},
+    index: ?*Index = null,
     function: ?*const Closure = null,
     schema: ?*const Node = null,
     constructor: bool = false,
     pub fn get(t: Type, key: Text) Type {
-        for (t.fields) |f| if (eq(key, f.name)) return f.ty;
+        if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
         if (eq(t.name, "material")) if (units.measurement(key)) |m| return named(if (eq(key, m.name)) @tagName(m.dimension) else "scalar");
         return .{};
     }
@@ -23,10 +25,11 @@ fn named(s: Text) Type {
 }
 const Scope = struct {
     fields: []const Field,
+    index: ?*Index = null,
     parent: ?*const Scope = null,
     fn lookup(s: *const Scope, key: Text) Type {
         var cur: ?*const Scope = s;
-        while (cur) |p| : (cur = p.parent) for (p.fields) |f| if (eq(f.name, key)) return f.ty;
+        while (cur) |p| : (cur = p.parent) if (Index.find(p.index, p.fields, key)) |i| return p.fields[i].ty;
         return .{};
     }
 };
@@ -76,6 +79,7 @@ pub const Check = struct {
     }
     fn forms(c: *Check, n: *const Node, parent: *const Scope) anyerror!Type {
         const fields = try c.a.alloc(Field, n.children.len);
+        const index = try Index.create(c.a, fields.len);
         var count: usize = 0;
         var s = parent;
         for (n.children) |child| {
@@ -88,10 +92,13 @@ pub const Check = struct {
             var t = try c.expr(child.children[0], s);
             if (t.constructor and t.name.len == 0) t.name = child.value;
             fields[count] = .{ .name = child.value, .ty = t };
+            if (index) |idx| idx.slots.putAssumeCapacity(child.value, count);
             count += 1;
-            s = try c.frame(fields[0..count], parent);
+            const frame_ptr = try c.frame(fields[0..count], parent);
+            frame_ptr.index = index;
+            s = frame_ptr;
         }
-        return .{ .name = "module", .fields = fields[0..count] };
+        return .{ .name = "module", .fields = fields[0..count], .index = index };
     }
     fn resolve(s: *const Scope, text: Text) Type {
         var parts = std.mem.splitScalar(u8, text, '.');

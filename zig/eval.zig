@@ -5,6 +5,31 @@ const infer = @import("infer.zig");
 const parser = @import("parser.zig");
 const values = @import("value.zig");
 const Value = values.Value;
+const Index = values.Index;
+const max_work = 50_000_000;
+const max_memory = 1 << 30;
+
+/// Count actual arena allocations, including parser, inference and callback
+/// captures. Memory lives until the caller releases its arena.
+const Memory = struct {
+    arena: Allocator,
+    left: usize = max_memory,
+    exhausted: bool = false,
+
+    fn allocator(m: *Memory) Allocator {
+        return .{ .ptr = m, .vtable = &.{ .alloc = alloc, .resize = Allocator.noResize, .remap = Allocator.noRemap, .free = Allocator.noFree } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const m: *Memory = @ptrCast(@alignCast(ctx));
+        if (len > m.left) {
+            m.exhausted = true;
+            return null;
+        }
+        m.left -= len;
+        return m.arena.rawAlloc(len, alignment, ra);
+    }
+};
 const Field = values.Field;
 const Node = parser.Node;
 const Text = []const u8;
@@ -68,11 +93,6 @@ fn near(a: Text, b: Text) bool {
     return i < a.len and (eq(a[i + 1 ..], b[i + 1 ..]) or (i + 1 < a.len and a[i] == b[i + 1] and a[i + 1] == b[i] and eq(a[i + 2 ..], b[i + 2 ..])));
 }
 
-fn find(fields: []const Field, name: Text) ?Value {
-    for (fields) |f| if (eq(f.name, name)) return f.value;
-    return null;
-}
-
 fn inside(root: Text, child: Text) bool {
     return child.len > root.len and std.mem.startsWith(u8, child, root) and
         (path.isSep(root[root.len - 1]) or path.isSep(child[root.len]));
@@ -100,11 +120,12 @@ fn kit() Value {
 const Scope = struct {
     parent: ?*const Scope = null,
     fields: []const Field = &.{},
+    index: ?*Index = null,
 
     fn get(scope: *const Scope, key: Text) ?Value {
         var current: ?*const Scope = scope;
         while (current) |frame| : (current = frame.parent) {
-            if (find(frame.fields, key)) |v| return v;
+            if (Index.find(frame.index, frame.fields, key)) |i| return frame.fields[i].value;
         }
         return null;
     }
@@ -128,9 +149,8 @@ const Engine = struct {
     types: std.StringHashMapUnmanaged(infer.Type) = .empty,
     imports: std.AutoHashMapUnmanaged(*const Node, infer.Type) = .empty,
     modules: std.StringHashMapUnmanaged(?Value) = .empty,
-    steps: usize = 250000,
-    items: usize = 100000,
-    text_left: usize = 16 << 20,
+    work: usize = max_work,
+    indexes: std.AutoHashMapUnmanaged([*]const Field, *Index) = .empty,
     depth: usize = 0,
     calls: usize = 0,
 
@@ -140,8 +160,30 @@ const Engine = struct {
     }
 
     fn charge(self: *Engine, n: *const Node, size: usize) !void {
-        if (size > 10000 or size > self.items) return self.fail(n, "collection budget exceeded");
-        self.items -= size;
+        if (size > self.work) return self.fail(n, "evaluation exceeds 50,000,000 units of work");
+        self.work -= size;
+    }
+
+    fn lookup(self: *Engine, fields: []const Field, key: Text) !?Value {
+        if (fields.len <= 16) return values.get(fields, key);
+        const entry = try self.indexes.getOrPut(self.a, fields.ptr);
+        if (!entry.found_existing) {
+            const idx = (try Index.create(self.a, fields.len)).?;
+            for (fields, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
+            entry.value_ptr.* = idx;
+        }
+        return fields[entry.value_ptr.*.slots.get(key) orelse return null].value;
+    }
+
+    fn run(self: *Engine, source: ?Text) !Value {
+        var memory = Memory{ .arena = self.a };
+        self.a = memory.allocator();
+        defer self.a = memory.arena;
+        return self.load(self.file, source, false) catch |err| {
+            if (!memory.exhausted) return err;
+            self.diag.message = "evaluation exceeds the 1 GiB memory limit";
+            return error.EvaluationFailed;
+        };
     }
 
     fn load(self: *Engine, key: Text, source: ?Text, library: bool) anyerror!Value {
@@ -220,16 +262,17 @@ const Engine = struct {
         return imported;
     }
 
-    fn frame(self: *Engine, parent: ?*const Scope, fields: []const Field) !*const Scope {
+    fn frame(self: *Engine, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*const Scope {
         const scope = try self.a.create(Scope);
-        scope.* = .{ .parent = parent, .fields = fields };
+        scope.* = .{ .parent = parent, .fields = fields, .index = index };
         return scope;
     }
 
     fn forms(self: *Engine, n: *const Node, parent: ?*const Scope, library: bool) anyerror!Value {
         try self.charge(n, n.children.len);
         const bindings = try self.a.alloc(Field, n.children.len);
-        var scope = try self.frame(parent, &.{});
+        const index = try Index.create(self.a, bindings.len);
+        var scope = try self.frame(parent, &.{}, index);
         for (n.children, 0..) |child, i| {
             if (child.kind != .bind and child.kind != .import) return self.expr(child, scope);
             const name = if (child.kind == .bind) child.value else child.alias;
@@ -237,7 +280,8 @@ const Engine = struct {
             var value = if (child.kind == .import) try self.importModule(child) else try self.expr(child.children[0], scope);
             if (value == .schema and value.schema.name.len == 0) value.schema.name = name;
             bindings[i] = .{ .name = name, .value = value };
-            scope = try self.frame(parent, bindings[0 .. i + 1]);
+            if (index) |idx| idx.slots.putAssumeCapacity(name, i);
+            scope = try self.frame(parent, bindings[0 .. i + 1], index);
         }
         if (!library) return self.fail(n, "expected a result");
         var exports: std.ArrayList(Field) = .empty;
@@ -258,7 +302,7 @@ const Engine = struct {
         while (names.next()) |member| : (segment += 1) {
             if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
             if (n.kind == .call and names.peek() == null and eq(member, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
-            obj = values.field(obj, member) orelse {
+            obj = (if (obj == .module) try self.lookup(obj.module, member) else values.field(obj, member)) orelse {
                 const fields = if (obj == .module) obj.module else obj.record.fields;
                 var suggestion: ?Text = null;
                 for (fields) |f| {
@@ -279,27 +323,35 @@ const Engine = struct {
     }
 
     fn expr(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
-        const result = try self.evalNode(n, scope);
-        // Check only newly built collections. Aliases and closures reference
-        // immutable values, including the module's unique schema allocation.
-        if (n.kind == .list or n.kind == .map or n.kind == .binary or n.kind == .call) {
-            const count = switch (result) {
-                .list => result.list.len,
-                .map => result.map.len,
-                else => 0,
-            };
-            if (count > 1) {
-                const first = if (result == .list) result.list[0] else result.map[0].value;
-                const schema = if (first == .record) first.record.schema else null;
-                for (1..count) |i| {
-                    const item = if (result == .list) result.list[i] else result.map[i].value;
-                    const other = if (item == .record) item.record.schema else null;
-                    if ((schema == null) != (other == null) or (schema != null and schema.?.ptr != other.?.ptr)) {
-                        const expected = if (schema != null) first.record.name else @tagName(first);
-                        const actual = if (other != null) item.record.name else @tagName(item);
-                        const key = if (result == .list) try std.fmt.allocPrint(self.a, "{d}", .{i}) else result.map[i].name;
-                        return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible record declaration at '{s}': expected {s}, got {s}", .{ key, expected, actual }));
-                    }
+        if (self.depth >= 160) return self.fail(n, "expression nesting exceeds 160 levels");
+        try self.charge(n, 1);
+        self.depth += 1;
+        defer self.depth -= 1;
+        const result = self.evalNode(n, scope) catch |err| {
+            if (err == error.OutOfMemory and self.diag.message.len == 0) self.diag.* = .{ .file = self.file, .line = n.line, .column = n.column, .message = "out of memory" };
+            return err;
+        };
+        if (n.kind == .list or n.kind == .map or (n.kind == .binary and eq(n.value, "<>"))) return self.checked(n, result);
+        return result;
+    }
+
+    fn checked(self: *Engine, n: *const Node, result: Value) !Value {
+        const count = switch (result) {
+            .list => result.list.len,
+            .map => result.map.len,
+            else => 0,
+        };
+        if (count > 1) {
+            const first = if (result == .list) result.list[0] else result.map[0].value;
+            const schema = if (first == .record) first.record.schema else null;
+            for (1..count) |i| {
+                const item = if (result == .list) result.list[i] else result.map[i].value;
+                const other = if (item == .record) item.record.schema else null;
+                if ((schema == null) != (other == null) or (schema != null and schema.?.ptr != other.?.ptr)) {
+                    const expected = if (schema != null) first.record.name else @tagName(first);
+                    const actual = if (other != null) item.record.name else @tagName(item);
+                    const key = if (result == .list) try std.fmt.allocPrint(self.a, "{d}", .{i}) else result.map[i].name;
+                    return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible record declaration at '{s}': expected {s}, got {s}", .{ key, expected, actual }));
                 }
             }
         }
@@ -307,10 +359,6 @@ const Engine = struct {
     }
 
     fn evalNode(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
-        if (self.steps == 0 or self.depth >= 160) return self.fail(n, "expression budget exceeded");
-        self.steps -= 1;
-        self.depth += 1;
-        defer self.depth -= 1;
         const text = n.value;
         const children = n.children;
         switch (n.kind) {
@@ -351,8 +399,10 @@ const Engine = struct {
             .map => {
                 try self.charge(n, children.len);
                 const fields = try self.a.alloc(Field, children.len);
+                const index = try Index.create(self.a, children.len);
                 for (children, fields, 0..) |child, *item, i| {
-                    if (find(fields[0..i], child.value) != null) return self.fail(child, "duplicate key");
+                    if (Index.find(index, fields[0..i], child.value) != null) return self.fail(child, "duplicate key");
+                    if (index) |idx| idx.slots.putAssumeCapacity(child.value, i);
                     item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope) };
                 }
                 return .{ .map = fields };
@@ -384,8 +434,7 @@ const Engine = struct {
         if (eq(op, "<>")) {
             if (x == .text and y == .text) {
                 const size = x.text.len + y.text.len;
-                if (size > 1 << 20 or size > self.text_left) return self.fail(n, "text budget exceeded");
-                self.text_left -= size;
+                try self.charge(n, size);
                 return .{ .text = try std.mem.concat(self.a, u8, &.{ x.text, y.text }) };
             }
             if (x == .list and y == .list) {
@@ -397,7 +446,7 @@ const Engine = struct {
         if (eq(op, "..")) {
             if (x != .scalar or y != .scalar or @floor(x.scalar) != x.scalar or @floor(y.scalar) != y.scalar or x.scalar < 0) return self.fail(n, "expected nonnegative integer range");
             if (x.scalar == 1 and y.scalar == 0) return .{ .list = &.{} };
-            if (y.scalar < x.scalar or y.scalar - x.scalar >= 10000 or y.scalar > 9007199254740991.0) return self.fail(n, "invalid range");
+            if (y.scalar < x.scalar or y.scalar > 9007199254740991.0) return self.fail(n, "use ascending integers up to 9007199254740991, or 1..0 for an empty range");
             const count: usize = @intFromFloat(y.scalar - x.scalar + 1);
             try self.charge(n, count);
             const result = try self.a.alloc(Value, count);
@@ -461,8 +510,11 @@ const Engine = struct {
         const target = try self.resolve(n, scope);
         const size = n.children.len + @as(usize, @intFromBool(piped != null));
         try self.charge(n, size);
-        const args = try self.a.alloc(Value, size);
-        const kwargs = try self.a.alloc(Field, n.children.len);
+        var named: usize = 0;
+        for (n.children) |arg| named += @intFromBool(arg.named);
+        const args = try self.a.alloc(Value, size - named);
+        const kwargs = try self.a.alloc(Field, named);
+        const index = try Index.create(self.a, named);
         var i: usize = 0;
         var j: usize = 0;
         if (piped) |v| {
@@ -472,7 +524,8 @@ const Engine = struct {
         for (n.children) |arg| {
             const v = try self.expr(arg.children[0], scope);
             if (arg.named) {
-                if (find(kwargs[0..j], arg.value) != null) return self.fail(arg, "duplicate named argument");
+                if (Index.find(index, kwargs[0..j], arg.value) != null) return self.fail(arg, "duplicate named argument");
+                if (index) |idx| idx.slots.putAssumeCapacity(arg.value, j);
                 kwargs[j] = .{ .name = arg.value, .value = v };
                 j += 1;
             } else {
@@ -488,7 +541,7 @@ const Engine = struct {
         try self.charge(n, params.len);
         const result = try self.a.alloc(Field, params.len);
         for (params, result, 0..) |name, *param, i| {
-            const v = if (i < args.len) args[i] else find(kwargs, name) orelse
+            const v = if (i < args.len) args[i] else try self.lookup(kwargs, name) orelse
                 return self.fail(n, try std.fmt.allocPrint(self.a, "missing parameter '{s}'", .{name}));
             param.* = .{ .name = name, .value = v };
         }
@@ -505,11 +558,16 @@ const Engine = struct {
             const previous = self.file;
             self.file = fnc.file;
             defer self.file = previous;
-            return self.expr(fnc.node.children[0], try self.frame(fnc.scope, bound));
+            const index = try Index.create(self.a, bound.len);
+            if (index) |idx| for (bound, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
+            return self.expr(fnc.node.children[0], try self.frame(fnc.scope, bound, index));
         }
         if (target == .builtin) {
             const name = target.builtin;
-            if (eq(name, "map") or eq(name, "merge") or eq(name, "lookup") or eq(name, "to_map")) return self.collection(n, name, args, kwargs);
+            if (eq(name, "map") or eq(name, "merge") or eq(name, "lookup") or eq(name, "to_map")) {
+                const result = try self.collection(n, name, args, kwargs);
+                return if (eq(name, "lookup")) result else self.checked(n, result);
+            }
             inline for (.{ "count", "ceil_count", "floor_count", "text", "round_to" }) |helper| {
                 if (eq(name, helper)) return self.numeric(n, name, args, kwargs);
             }
@@ -563,8 +621,6 @@ const Engine = struct {
                 try std.fmt.allocPrint(self.a, "{d}", .{v.scalar})
             else
                 return self.fail(n, "text expects an integer or length");
-            if (result.len > self.text_left) return self.fail(n, "text budget exceeded");
-            self.text_left -= result.len;
             return .{ .text = result };
         }
         if (eq(name, "round_to")) {
@@ -602,7 +658,7 @@ const Engine = struct {
             const rhs = p[1].value;
             if (lhs != .map or rhs != .map) return self.fail(n, "merge expects two maps");
             try self.charge(n, lhs.map.len + rhs.map.len);
-            for (rhs.map) |f| if (find(lhs.map, f.name) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{f.name}));
+            for (rhs.map) |f| if (try self.lookup(lhs.map, f.name) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{f.name}));
             return .{ .map = try std.mem.concat(self.a, Field, &.{ lhs.map, rhs.map }) };
         }
         if (eq(name, "lookup")) {
@@ -610,17 +666,19 @@ const Engine = struct {
             const m = p[0].value;
             const k = p[1].value;
             if (m != .map or k != .text) return self.fail(n, "lookup expects a map and text key");
-            return find(m.map, k.text) orelse self.fail(n, try std.fmt.allocPrint(self.a, "unknown key '{s}'", .{k.text}));
+            return try self.lookup(m.map, k.text) orelse self.fail(n, try std.fmt.allocPrint(self.a, "unknown key '{s}'", .{k.text}));
         }
         if (eq(name, "to_map")) {
             const items = (try self.bind(n, &.{"list"}, args, kwargs))[0].value;
             if (items != .list) return self.fail(n, "to_map expects a list");
             try self.charge(n, items.list.len);
             const result = try self.a.alloc(Field, items.list.len);
+            const index = try Index.create(self.a, result.len);
             for (items.list, result, 0..) |item, *f, i| {
                 if (item != .tuple or item.tuple.len != 2 or item.tuple[0] != .text) return self.fail(n, "expected a (text, value) pair");
                 const key = item.tuple[0].text;
-                if (find(result[0..i], key) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{key}));
+                if (Index.find(index, result[0..i], key) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{key}));
+                if (index) |idx| idx.slots.putAssumeCapacity(key, i);
                 f.* = .{ .name = key, .value = item.tuple[1] };
             }
             return .{ .map = result };
@@ -683,12 +741,12 @@ pub fn evaluateMapped(arena: Allocator, io: std.Io, entry: Text, diagnostic: *Di
         return err;
     };
     var engine: Engine = .{ .a = arena, .io = io, .root = path.dirname(key) orelse return error.InvalidPath, .file = key, .diag = diagnostic, .buffers = buffers, .trees = trees, .sources = sources };
-    return engine.load(key, null, false);
+    return engine.run(null);
 }
 
 fn runTest(arena: Allocator, source: Text, diag: *Diagnostic) !Value {
     var engine: Engine = .{ .a = arena, .io = std.testing.io, .root = ".", .file = "test.slopifc", .diag = diag };
-    return engine.load(engine.file, source, false);
+    return engine.run(source);
 }
 
 test "imported record access through a pipe and closure" {
@@ -1034,4 +1092,32 @@ test "invalid grids and ambiguous survey input fail before authoring" {
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 0deg, second: 2m)",
         "survey_map((0m,0m,0m),1m,2m,3m, second: control_mark(\"P\", (0m,0m,3m), (1m,2m,6m)))",
     }) |source| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), source, &diag));
+}
+
+test "large maps, repeated lookups and lexical prefixes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const large = try runTest(a,
+        \\pairs = ns -> map(ns, i -> (text(i), i)) |> to_map()
+        \\data = merge(pairs(0..5000), pairs(5001..10000))
+        \\map(0..10000, i -> lookup(data, text(i)))
+    , &diag);
+    try std.testing.expectEqual(10001, large.list.len);
+    for (large.list, 0..) |item, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)), item.scalar);
+    const prefix = "f = x -> x + later\na = 1\nb = 2\nc = 3\nd = 4\ne = 5\ng = 6\nh = 7\ni = 8\nj = 9\nk = 10\nl = 11\nm = 12\no = 13\np = 14\nq = 15\nlater = 16\n";
+    try std.testing.expectError(error.EvaluationFailed, runTest(a, prefix ++ "f(1)", &diag));
+    try std.testing.expectEqualStrings("unknown name 'later'", diag.message);
+    try std.testing.expectEqual(17, (try runTest(a, prefix ++ "a + later", &diag)).scalar);
+}
+
+test "work and arena limits reject excessive ranges before allocating" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "0..50000000", &diag));
+    try std.testing.expect(std.mem.find(u8, diag.message, "work") != null);
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "0..30000000", &diag));
+    try std.testing.expect(std.mem.find(u8, diag.message, "memory") != null);
 }
