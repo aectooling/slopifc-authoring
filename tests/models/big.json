@@ -23,5 +23,12 @@
     ["bays = 10", "bays = 12"],
     ["inner = 6m", "inner = 7m"],
     ["rise = 3m", "rise = 3.3m"]
+  ],
+  "village": [
+    ["bays = 29", "bays = 25"],
+    ["bays = 29", "bays = 33"],
+    ["recess = 1.68m", "recess = 2.2m"],
+    ["pilotis = 8.3m", "pilotis = 7m"],
+    ["fins = 4", "fins = 6"]
   ]
 }
