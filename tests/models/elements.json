@@ -1,0 +1,9 @@
+{
+  "floors": [
+    ["courses = 10", "courses = 7"],
+    ["joists = 6", "joists = 8"],
+    ["pedestal = 270mm", "pedestal = 410mm"],
+    ["cores = 6", "cores = 5"],
+    ["width = 2.4m", "width = 2.8m"]
+  ]
+}
