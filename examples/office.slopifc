@@ -81,7 +81,7 @@ columns = (nx, clear) -> do
   end)
   flank = x -> repeat(depth_bays - 1, j -> post |> move(x, (j + 1) * bay))
   assemble(south: row(750mm), north: row(depth - 750mm), west: flank(750mm), east: flank(nx * bay - 750mm),
-    terrace: repeat(if(nx == bays and inset > 0m, 1, 0), j -> flank(bay + 750mm)))
+    terrace: if(nx == bays and inset > 0m, flank(bay + 750mm), assemble()))
 end
 
 storey = i -> do
@@ -105,7 +105,7 @@ storey = i -> do
     box(bay - skin - 20mm, 20mm, 1.1m) |> move(skin + 20mm, depth - skin - 20mm)])
   assemble(deck: plate(i) |> cut({lift: shaft}), core: core(floor, h - thickness),
     columns: columns(nx, h - thickness) |> move(west(i), 0m),
-    terrace: repeat(if(stepped(i) and i == setback_at, 1, 0), j -> guard),
+    terrace: if(stepped(i) and i == setback_at, guard, assemble()),
     south: facade(nx, nx * bay, false, entry: i == 0) |> move(west(i), 0m),
     north: facade(nx, nx * bay, false) |> place((width, depth, 0m), turn: 180deg),
     east: short |> place((width, skin, 0m), turn: 90deg),
