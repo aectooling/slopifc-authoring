@@ -10,5 +10,11 @@
     ["bays = 9", "bays = 11"],
     ["strings = 7", "strings = 4"],
     ["rise = 3.9m", "rise = 4.3m"]
+  ],
+  "sprinklers": [
+    ["bays = 17", "bays = 9"],
+    ["spans = 2", "spans = 1"],
+    ["pitch = 3.43deg", "pitch = 7deg"],
+    ["tiers = 5", "tiers = 6"]
   ]
 }
