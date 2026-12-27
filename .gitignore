@@ -13,3 +13,6 @@ out/
 .zig-cache/
 zig-out/
 .DS_Store
+
+# Agent scratch
+.build/
