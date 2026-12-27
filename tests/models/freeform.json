@@ -22,5 +22,11 @@
     ["width = 160m", "width = 172m"],
     ["lean = 6deg", "lean = 4deg"],
     ["bridge = 161m", "bridge = 148m"]
+  ],
+  "museum": [
+    ["bays = 14", "bays = 16"],
+    ["panels = 22", "panels = 18"],
+    ["width = 46m", "width = 50m"],
+    ["wave = 2.4m", "wave = 1.5m"]
   ]
 }
