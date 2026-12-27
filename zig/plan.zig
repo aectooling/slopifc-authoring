@@ -101,6 +101,7 @@ pub const Wall = struct {
 };
 pub const Contact = union(enum) {
     none,
+    overlap,
     crossing: Point,
     penetration: struct { first: bool, depth: f64 },
     connection: struct { a: ?usize, b: ?usize, first: End, second: End },
@@ -114,6 +115,20 @@ fn face(a: Wall, b: Wall, at: usize, other: ?usize) End {
     // For a T solve the same face equation at the nearer face only.
     if (other) |j| return .{ .station = x, .slope = (c + (if (at == j) b.width else -b.width) / a.width) / s };
     return .{ .station = x + (if (at == 0) b.width else -b.width) / (2 * @abs(s)), .slope = c / s };
+}
+// Project both unjoined rectangles on each wall's length and width axes.
+// This also finds overlaps where neither centreline enters the other wall.
+fn separated(a: Wall, b: Wall) bool {
+    const u = sub(b.a, a.a);
+    const v = sub(b.b, a.a);
+    const dx = @abs(cross(a.axis, b.axis)) * b.width / 2;
+    const x = dot(a.axis, u);
+    const y = dot(a.axis, v);
+    if (@max(x, y) + dx <= eps or @min(x, y) - dx >= a.length - eps) return true;
+    const reach = (a.width + @abs(dot(a.axis, b.axis)) * b.width) / 2;
+    const p = cross(a.axis, u);
+    const q = cross(a.axis, v);
+    return @max(p, q) <= -reach + eps or @min(p, q) >= reach - eps;
 }
 pub fn contact(a: Wall, b: Wall) Contact {
     const d = sub(b.a, a.a);
@@ -138,7 +153,7 @@ pub fn contact(a: Wall, b: Wall) Contact {
         const depth = v.width / 2 - @abs(cross(v.axis, off));
         if (x > eps and x < v.length - eps and depth > eps) return .{ .penetration = .{ .first = i == 0, .depth = depth } };
     };
-    return .none;
+    return if (separated(a, b) or separated(b, a)) .none else .overlap;
 }
 
 // Split convex cells along outline edges. Membership is constant inside each

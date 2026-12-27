@@ -18,6 +18,16 @@ pub const Plane = struct {
     normal: f.V,
     origin: f.V,
     base: bool,
+    fn extreme(p: Plane, a: std.mem.Allocator, ring: Ring, high: bool) !f64 {
+        var cells = try plan.Cells.init(a, ring);
+        try cells.partition(p.ring);
+        var result: f64 = if (high) -std.math.inf(f64) else std.math.inf(f64);
+        for (cells.pieces.items) |cell| {
+            if (!plan.inside(p.ring, plan.centre(cell))) continue;
+            for (cell) |q| result = if (high) @max(result, p.z(q)) else @min(result, p.z(q));
+        }
+        return result;
+    }
     pub fn z(p: Plane, at: Point) f64 {
         return p.origin[2] - ((at[0] - p.origin[0]) * p.normal[0] + (at[1] - p.origin[1]) * p.normal[1]) / p.normal[2];
     }
@@ -50,19 +60,20 @@ pub const Limit = struct {
         var relevant: std.ArrayList(Plane) = .empty;
         for (l.panels.items) |p| {
             if (plan.disjoint(ring, p.ring)) continue;
-            if (base) |floor| {
-                var cells = try plan.Cells.init(a, ring);
-                try cells.partition(p.ring);
-                var high: f64 = -std.math.inf(f64);
-                for (cells.pieces.items) |cell| {
-                    if (!plan.inside(p.ring, plan.centre(cell))) continue;
-                    for (cell) |q| high = @max(high, p.z(q));
-                }
-                if (high < floor - eps) continue;
-            }
+            if (base) |floor| if (try p.extreme(a, ring, true) < floor - eps) continue;
             try relevant.append(a, p);
         }
         if (relevant.items.len > 0) l.panels = relevant;
+    }
+    pub fn extent(l: Limit, a: std.mem.Allocator, wall: plan.Wall, high: bool) !f64 {
+        if (l.level) |z| return z;
+        const ring = plan.rect(0, -wall.width / 2, wall.length, wall.width);
+        var result: f64 = if (high) -std.math.inf(f64) else std.math.inf(f64);
+        for (l.panels.items) |p| {
+            const z = try p.extreme(a, &ring, high);
+            result = if (high) @max(result, z) else @min(result, z);
+        }
+        return result;
     }
     fn height(l: Limit, centre: Point, p: Point) ?f64 {
         if (l.level) |z| return z;

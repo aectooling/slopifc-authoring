@@ -334,3 +334,19 @@ test "non-products in roof values are rejected before serialization" {
 test "the part of a lower roof beyond the wall cannot block the upper roof" {
     try measure(roof_panel ++ "a = assemble(high:r |> place(on:top),low:face([(0m,-1m,-2m),(10m,-1m,1m),(10m,1m,1m),(0m,1m,-2m)]))\n" ++ trimmed, 3, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
 }
+
+const joined_wall = "w = wall((0m,0m),(5m,0m),200mm,from:ground,to:top)\n";
+
+test "join refuses coincident, reversed and offset parallel walls" {
+    inline for (.{ "w", "wall((5m,0m),(0m,0m),200mm,from:ground,to:top)", "w |> move(0m,150mm)" }) |b|
+        try refuse(joined_wall ++ "assemble(a:w,b:" ++ b ++ ") |> join()", "a and b overlap");
+}
+
+test "an angled end on the face would leave a wedge of overlap" {
+    try refuse(joined_wall ++ "assemble(a:w,b:wall((1m,100mm),(3m,2.1m),200mm,from:ground,to:top)) |> join()", "centreline");
+}
+
+test "walls on successive storeys keep square ends even where their axes meet or cross" {
+    inline for (.{ "0m", "2m" }) |x|
+        try measure(joined_wall ++ "assemble(a:w,b:wall((" ++ x ++ ",-1m),(" ++ x ++ ",1m),200mm,from:top,to:top+3m)) |> join()", 4.2, .{ if (x[0] == '0') -0.1 else 0, -1, 0 }, .{ 5, 1, 6 });
+}

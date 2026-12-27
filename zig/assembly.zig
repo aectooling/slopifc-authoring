@@ -239,8 +239,15 @@ pub const Assembly = struct {
             const a = if ((p.host orelse continue).wall) |*wall| wall else continue;
             for (list[i + 1 ..], i + 1..) |q, j| {
                 const b = if ((q.host orelse continue).wall) |*wall| wall else continue;
-                switch (plan.contact(a.*, b.*)) {
-                    .none => {},
+                const contact = plan.contact(a.*, b.*);
+                if (contact == .none) continue;
+                const x_host = p.host.?;
+                const y_host = q.host.?;
+                if (try x_host.to.extent(m.a, a.*, true) <= try y_host.from.extent(m.a, b.*, false) + eps or
+                    try y_host.to.extent(m.a, b.*, true) <= try x_host.from.extent(m.a, a.*, false) + eps) continue;
+                switch (contact) {
+                    .none => unreachable,
+                    .overlap => return m.diag.fail(v, path, "join: {s} and {s} overlap. Separate parallel walls or end a T on the other wall's centreline.", .{ try p.name(m.a), try q.name(m.a) }),
                     .crossing => |pt| return m.diag.fail(v, path, "join: {s} and {s} cross at ({d} m, {d} m). End one of them there.", .{ try p.name(m.a), try q.name(m.a), g.metres(pt[0]), g.metres(pt[1]) }),
                     .penetration => |hit| {
                         const x = try p.name(m.a);
