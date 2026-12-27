@@ -29,5 +29,11 @@
     ["bar = 4", "bar = 5"],
     ["module = 3.4m", "module = 3.2m"],
     ["height = 3m", "height = 3.25m"]
+  ],
+  "interior": [
+    ["bays = 6", "bays = 5"],
+    ["shelves = 8", "shelves = 9"],
+    ["drawer = 330mm", "drawer = 0mm"],
+    ["risers = 15", "risers = 17"]
   ]
 }
