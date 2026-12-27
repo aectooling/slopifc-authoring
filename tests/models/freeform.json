@@ -1,0 +1,8 @@
+{
+  "gridshell": [
+    ["bays = 35", "bays = 28"],
+    ["rows = 24", "rows = 28"],
+    ["rise = 9.6m", "rise = 7m"],
+    ["lift = 2.7m", "lift = 3.3m"]
+  ]
+}
