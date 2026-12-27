@@ -163,7 +163,7 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
     fs
       .readFileSync(main, "utf8")
       .split("\n")
-      [front.product.source.line - 1].includes("front:"),
+      [front.product.source.line - 1].includes("brace = part("),
   );
   const input = fs.readFileSync(main, "utf8");
   const edited = decode(
@@ -260,7 +260,7 @@ test("storey offsets, grid-based walls and rotated plan frames resolve once", as
         source: source.replace("grid: g", 'grid: g, levels: [level("L1", 5m)]'),
       },
     ]),
-    /ConflictingLevel/,
+    /each level name needs one consistent elevation/,
   );
   scene.dispose();
 });
