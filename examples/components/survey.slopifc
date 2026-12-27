@@ -1,4 +1,4 @@
-# Survey grid. Set out a frame from A1 and check the bearing against A2.
+# Survey grid. Set out a frame and check it against a surveyed mark. Changing depth moves A2 off its mark, so the check stops it.
 bay = 4m
 depth = 4m
 axes = grid("Frame", x: {A: 0m, B: bay, C: 2 * bay},

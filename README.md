@@ -10,7 +10,7 @@ Install the local Windows x64 VSIX from [the extension build](editors/vscode/REA
 
 For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
-Explore [four stairs](examples/stairs.slopifc) or [seven roofs](examples/roofs.slopifc) by editing the parameters at the top. For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
+Each example has its parameters at the top: the [Farnsworth House](examples/farnsworth.slopifc), an [office](examples/office.slopifc), a [warehouse](examples/warehouse.slopifc), a [diagrid tower](examples/diagrid.slopifc), a [ribbed dome](examples/dome.slopifc), a [timber lattice](examples/lattice.slopifc), [four stairs](examples/stairs.slopifc) and [seven roofs](examples/roofs.slopifc). For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
 
 ## Native Zig compiler
 
@@ -34,7 +34,7 @@ Use a new directory for each build. `compile FILE` writes the resolved native pl
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
 - [Local libraries](examples/components/README.md) and the [layered studio](examples/components/studio.slopifc) with a [material catalogue](examples/components/materials.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
 
-The native build covers keyed assemblies, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. The design reference also describes features outside this subset, including exact arithmetic, general curved paths and multi-body checks. Invoke the executable by path to select the native build.
+The native build covers keyed assemblies, joined walls, layered floors, panel roofs, spaces, hosted openings and typed parts in composed 3D frames. It uses floating-point measurements and checks inferred dimensions across functions, records, modules and branches. Invoke the executable by path to select the native build.
 
 ## Editing without the IFC SDK
 

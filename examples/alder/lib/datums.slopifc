@@ -1,4 +1,4 @@
-# Outside dimensions from the south-west corner. Edit one line and rebuild.
+# Outside dimensions from the south-west corner. Change any number and the house follows.
 width = 11m
 depth = 9m
 storey_height = 2.7m
