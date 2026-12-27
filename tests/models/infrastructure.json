@@ -1,0 +1,8 @@
+{
+  "stays": [
+    ["span = 300m", "span = 240m"],
+    ["back = 144m", "back = 165m"],
+    ["height = 97m", "height = 112m"],
+    ["stays = 11", "stays = 7"]
+  ]
+}
