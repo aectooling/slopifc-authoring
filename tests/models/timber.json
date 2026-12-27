@@ -23,5 +23,11 @@
     ["pitch = 30.96deg", "pitch = 26deg"],
     ["width = 7.94m", "width = 8.6m"],
     ["depth = 13.95m", "depth = 13.2m"]
+  ],
+  "modular": [
+    ["tower = 6", "tower = 4"],
+    ["bar = 4", "bar = 5"],
+    ["module = 3.4m", "module = 3.2m"],
+    ["height = 3m", "height = 3.25m"]
   ]
 }
