@@ -183,11 +183,20 @@ pub const Assembly = struct {
         p.role = role;
         p.pose = p.pose.compose(pose);
     }
-    fn limit(m: *Assembly, v: Value, path: Path, key: Text, local: Frame) !roof.Limit {
+    fn limit(m: *Assembly, v: Value, path: Path, key: Text, local: Frame, on: ?val.Level) !roof.Limit {
         const raw = try arg(v, key);
         if (raw == .level) return .{ .level = (try m.register(raw)).elevation };
         var result = roof.Limit{};
-        try result.read(m.diag, path, raw, local.inverse(), eq(key, "from"), "roof");
+        // Resolve in the frame of the wall points, inheriting only the surrounding
+        // storey. Share the level registry, but never emit these products or cuts.
+        var value = Assembly{ .a = m.a, .diag = m.diag, .levels = m.levels };
+        try value.visit(raw, &.{"roof"}, .{ .on = on });
+        m.levels = value.levels;
+        for (value.products.items) |p| {
+            const def = p.definition orelse continue;
+            if (!eq(def.class, "IfcSlab")) continue;
+            try result.add(m.diag, path, p.source, def.body, local.inverse().compose(p.pose), eq(key, "from"), try p.name(m.a));
+        }
         return result;
     }
     fn host(m: *Assembly, v: Value, path: Path, c: Context, points: ?[2]Point) !void {
@@ -220,8 +229,8 @@ pub const Assembly = struct {
             b.height = section.thickness;
             p.pose.origin[2] = level.?.elevation - b.height;
         } else {
-            b.from = try m.limit(v, path, "from", local);
-            b.to = try m.limit(v, path, "to", local);
+            b.from = try m.limit(v, path, "from", local, c.on);
+            b.to = try m.limit(v, path, "to", local, c.on);
         }
     }
     fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
@@ -261,7 +270,11 @@ pub const Assembly = struct {
     fn walk(m: *Assembly, v: Value, path: Path, c: Context) anyerror!void {
         const start = m.products.items.len;
         if (v == .map or is(v, "assemble")) {
-            for (if (v == .map) v.map else v.record.fields) |entry| try m.visit(entry.value, try child(m.a, path, entry.name), c);
+            for (if (v == .map) v.map else v.record.fields) |entry| {
+                const key = try child(m.a, path, entry.name);
+                if (entry.value != .record and entry.value != .map) return m.diag.fail(v, key, "expected a part, wall, slab, space or group of products", .{});
+                try m.visit(entry.value, key, c);
+            }
         } else if (is(v, "place") or is(v, "move")) {
             var next = c;
             if (field(v, "on")) |raw| {

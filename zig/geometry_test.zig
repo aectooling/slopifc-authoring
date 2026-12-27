@@ -295,3 +295,42 @@ test "every language reference block authors IFC4" {
     }
     try std.testing.expect(count > 0);
 }
+
+const roof_panel = "r = face([(-1m,-1m,0m),(6m,-1m,0m),(6m,2m,0m),(-1m,2m,0m)])\n";
+const trimmed = "wall((0m,0m),(5m,0m),200mm,from:ground,to:a)";
+
+test "the inner storey fixes both the panel and the wall top" {
+    try measure(roof_panel ++ "a = r |> place(on:top) |> place(on:level(\"Upper\",9m))\nassemble(roof:a,w:" ++ trimmed ++ ")", 3 + 21 * 0.16, .{ -1, -1, 0 }, .{ 6, 2, 3.16 });
+}
+
+test "the roof value inherits the group's storey" {
+    try measure(roof_panel ++ "a = r |> move(0m,0m,2m)\nassemble(roof:a,w:" ++ trimmed ++ ") |> place(on:top)", 5 + 21 * 0.16, .{ -1, -1, 0 }, .{ 6, 2, 5.16 });
+}
+
+fn refuse(body: Text, reason: Text) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    try std.testing.expectError(error.InvalidGeometry, assembly.resolveWith(a, try evaluate(a, body), &diag, null));
+    try std.testing.expect(diag.line > 1 and std.mem.find(u8, diag.message, reason) != null);
+}
+
+test "a roof used only as a limit registers and obeys levels" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, roof_panel ++ "a = r |> place(on:level(\"H\",3m))\n" ++ trimmed), "House", "test");
+    defer model.close();
+    try std.testing.expectEqual(2, (try model.ofType("IfcBuildingStorey")).len);
+    try refuse(roof_panel ++ "a = r |> place(on:top) |> move(0m,0m,1m)\n" ++ trimmed, "lifts it");
+    try refuse(roof_panel ++ "a = r |> place(on:level(\"Ground\",3m))\n" ++ trimmed, "consistent elevation");
+}
+
+test "non-products in roof values are rejected before serialization" {
+    inline for (.{ "x -> x", "1m" }) |extra| try refuse(roof_panel ++ "a = assemble(panel:r |> place(on:top),extra:" ++ extra ++ ")\n" ++ trimmed, "roof/extra");
+}
+
+test "the part of a lower roof beyond the wall cannot block the upper roof" {
+    try measure(roof_panel ++ "a = assemble(high:r |> place(on:top),low:face([(0m,-1m,-2m),(10m,-1m,1m),(10m,1m,1m),(0m,1m,-2m)]))\n" ++ trimmed, 3, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+}

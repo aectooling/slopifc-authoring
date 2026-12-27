@@ -3,7 +3,6 @@
 const std = @import("std");
 const val = @import("value.zig");
 const Value = val.Value;
-const field = val.field;
 const is = @import("coordinates.zig").is;
 const f = @import("frames.zig");
 const Frame = f.Frame;
@@ -26,34 +25,22 @@ pub const Plane = struct {
 pub const Limit = struct {
     level: ?f64 = null,
     panels: std.ArrayList(Plane) = .empty,
-    pub fn read(l: *Limit, d: *g.Diagnostic, path: g.Path, v: Value, pose: Frame, base: bool, key: Text) anyerror!void {
+    pub fn add(l: *Limit, d: *g.Diagnostic, path: g.Path, v: Value, solids: []const g.Solid, pose: Frame, base: bool, key: Text) !void {
         const a = d.a;
-        if (is(v, "assemble") or v == .map) {
-            for (if (v == .map) v.map else v.record.fields) |entry| try l.read(d, path, entry.value, pose, base, try std.fmt.allocPrint(a, "{s}/{s}", .{ key, entry.name }));
-        } else if (is(v, "place") or is(v, "move")) {
-            var local = try f.placement(v);
-            if (field(v, "on")) |on| {
-                if (on != .level) return error.ExpectedNamedLevel;
-                local.origin[2] += on.level.elevation;
+        const body = try arg(v, "body");
+        const list: []const Value = if (body == .list) body.list else &.{body};
+        for (list, solids) |item, s| {
+            if (!s.panel) {
+                var raw = item;
+                while (is(raw, "place") or is(raw, "move")) raw = try arg(raw, "0");
+                return d.fail(raw, path, "{s} is a {s}. Only panels can trim a wall.", .{ key, raw.record.name });
             }
-            try l.read(d, path, try arg(v, "0"), pose.compose(local), base, key);
-        } else if (is(v, "aggregate") or is(v, "cut") or is(v, "join")) try l.read(d, path, try arg(v, "0"), pose, base, key) else if (is(v, "properties")) try l.read(d, path, try arg(v, "material"), pose, base, key) else if (is(v, "part") and val.eq(try g.symbol(v, "kind"), "slab")) {
-            const body = try arg(v, "body");
-            const list: []const Value = if (body == .list) body.list else &.{body};
-            for (list) |item| {
-                const s = try g.Solid.parse(d, path, item);
-                if (!s.panel) {
-                    var raw = item;
-                    while (is(raw, "place") or is(raw, "move")) raw = try arg(raw, "0");
-                    return d.fail(raw, path, "{s} is a {s}. Only panels can trim a wall.", .{ key, raw.record.name });
-                }
-                var frame = pose.compose(s.pose);
-                if (frame.z[2] <= 1e-10) return d.fail(item, path, "{s} must face upwards to trim a wall", .{key});
-                if (base) frame.origin = frame.pointAt(f.mul(s.direction, s.depth));
-                const ring = try a.alloc(Point, s.section.outer.len);
-                for (ring, s.section.outer) |*p, q| p.* = frame.pointAt(.{ q[0], q[1], 0 })[0..2].*;
-                try l.panels.append(a, .{ .ring = ring, .origin = frame.origin, .normal = frame.z, .base = base });
-            }
+            var frame = pose.compose(s.pose);
+            if (frame.z[2] <= 1e-10) return d.fail(item, path, "{s} must face upwards to trim a wall", .{key});
+            if (base) frame.origin = frame.pointAt(f.mul(s.direction, s.depth));
+            const ring = try a.alloc(Point, s.section.outer.len);
+            for (ring, s.section.outer) |*p, q| p.* = frame.pointAt(.{ q[0], q[1], 0 })[0..2].*;
+            try l.panels.append(a, .{ .ring = ring, .origin = frame.origin, .normal = frame.z, .base = base });
         }
     }
     // Ignore complete lower storeys in a roof value. A plane which crosses
@@ -64,9 +51,14 @@ pub const Limit = struct {
         for (l.panels.items) |p| {
             if (plan.disjoint(ring, p.ring)) continue;
             if (base) |floor| {
-                for (p.ring) |q| {
-                    if (p.z(q) >= floor - eps) break;
-                } else continue;
+                var cells = try plan.Cells.init(a, ring);
+                try cells.partition(p.ring);
+                var high: f64 = -std.math.inf(f64);
+                for (cells.pieces.items) |cell| {
+                    if (!plan.inside(p.ring, plan.centre(cell))) continue;
+                    for (cell) |q| high = @max(high, p.z(q));
+                }
+                if (high < floor - eps) continue;
             }
             try relevant.append(a, p);
         }
