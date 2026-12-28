@@ -8,27 +8,60 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <div id="left">
-      <div id="top">
-        <button id="project"></button><span id="slash">/</span
-        ><button id="file"></button
-        ><span id="views" role="group" aria-label="View"
-          ><button id="sliding">Sliders</button
-          ><button id="coding">Code</button></span
-        ><button id="save"></button> <b id="title"></b
-        ><button id="close">Esc</button>
+    <nav id="nav" aria-label="Models">
+      <div id="find">
+        <svg viewBox="0 0 16 16" aria-hidden="true"
+          ><circle cx="7" cy="7" r="4.5" /><path d="m10.5 10.5 3 3" /></svg
+        ><input
+          id="search"
+          type="search"
+          placeholder="Search"
+          aria-label="Search models and files"
+          aria-keyshortcuts="Control+K"
+          autocomplete="off"
+          spellcheck="false"
+        /><kbd>Ctrl K</kbd>
       </div>
-      <div id="sliders"></div>
-      <div id="editor"></div>
-      <div id="list" role="listbox" tabindex="-1" aria-labelledby="title"></div>
-      <div id="note" hidden></div>
-      <div id="foot"></div>
-    </div>
-    <div id="view">
-      <div id="split"></div>
-      <div id="model"></div>
-      <div id="about"></div>
-      <button id="export">Export IFC</button>
+      <div id="sift">
+        <span id="found" role="status"></span
+        ><select id="discipline" aria-label="Discipline"></select>
+      </div>
+      <div id="shelves"></div>
+      <div id="files"></div>
+    </nav>
+    <button id="scrim" aria-label="Close the navigation" hidden></button>
+    <div id="work">
+      <div id="left">
+        <div id="top">
+          <button
+            id="toggle"
+            aria-label="Navigation"
+            aria-controls="nav"
+            aria-keyshortcuts="Control+B"
+            title="Navigation  (Ctrl+B)"
+            ><svg viewBox="0 0 16 16" aria-hidden="true"
+              ><path d="M1.5 2.5h13v11h-13zM6 2.5v11" /></svg></button
+          ><button id="project"></button><span id="slash">/</span
+          ><button id="file"></button
+          ><b id="title"></b
+          ><button id="save"></button
+          ><span id="views" role="group" aria-label="View"
+            ><button id="sliding">Sliders</button
+            ><button id="coding">Code</button></span
+          ><button id="close">Esc</button>
+        </div>
+        <div id="sliders"></div>
+        <div id="editor"></div>
+        <div id="list" role="listbox" tabindex="-1" aria-labelledby="title"></div>
+        <div id="note" hidden></div>
+        <div id="foot"></div>
+      </div>
+      <div id="view">
+        <div id="split"></div>
+        <div id="model"></div>
+        <div id="about"></div>
+        <button id="export">Export IFC</button>
+      </div>
     </div>
     <script src="/app.js"></script>
   </body>
