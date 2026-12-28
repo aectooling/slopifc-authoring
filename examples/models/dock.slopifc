@@ -1,0 +1,149 @@
+# Dry dock. A double-ended ferry sits on keel blocks between stepped dock walls under a travelling gantry crane.
+import "std:solids" as solids
+import "std:windows" as win
+
+length = 160m  # Of the dock floor, from the head wall to the gate.
+ship = 84m
+beam = 16m
+crane_at = 112m  # From the head wall.
+cope = 3.4m  # Above mean sea level.
+bed = -7.6m
+block = 1.8m  # Under the keel.
+
+concrete = material("Concrete", appearance: rgb(188, 185, 176))
+paving = material("Quay asphalt", appearance: rgb(128, 128, 126))
+soil = material("Fill", appearance: rgb(150, 128, 104))
+water = material("Sea", appearance: rgb(48, 68, 76))
+red = material("Antifouling red", appearance: rgb(116, 48, 42))
+white = material("Ship white", appearance: rgb(216, 214, 202))
+deck_green = material("Deck green", appearance: rgb(84, 102, 92))
+glass = material("Ship glass", appearance: rgb(58, 70, 76))
+crane_blue = material("Crane blue-grey", appearance: rgb(80, 97, 106))
+gate_green = material("Gate green", appearance: rgb(76, 90, 84))
+iron = material("Cast iron", appearance: rgb(56, 56, 56))
+steel = material("Galvanised steel", appearance: rgb(142, 146, 148))
+oak = material("Oak", appearance: rgb(134, 108, 80))
+bronze = material("Bronze", appearance: rgb(158, 126, 66))
+centred = (w, d, h) -> box(w, d, h, centred: true)
+
+# Dock: a section across, drawn as Y and Z, runs along X. The walls step back twice.
+run = (points, a, b) -> extrude(profile(ring(points)), b - a) |> place(frame((a, 0m, 0m), z: :x, x: :y))
+flip = points -> points |> map((y, z) -> (-y, z))
+pair = (points, a, b, kind, role, mat) -> assemble(
+  port: part(kind: kind, role: role, material: mat, body: run(points, a, b)),
+  starboard: part(kind: kind, role: role, material: mat, body: run(flip(points), a, b)))
+third = (cope - bed) / 3
+steps = [(14m, bed), (20.4m, bed), (20.4m, cope), (16m, cope), (16m, cope - third),
+  (15m, cope - third), (15m, bed + third), (14m, bed + third)]
+cheek = y -> [(y, bed), (20.4m, bed), (20.4m, cope), (y, cope)]
+basin = assemble(
+  floor: part(kind: :slab, role: :base_slab, material: concrete, body: centred(length + 14m, 40.8m, 3m)) |> move(length / 2 + 2m, 0m, bed - 3m),
+  walls: pair(steps, 0m, length, :building_element_proxy, :dock_wall, concrete),
+  head: part(kind: :building_element_proxy, role: :dock_wall, material: concrete, body: box(5m, 40.8m, cope - bed + 3m)) |> move(-5m, -20.4m, bed - 3m),
+  entrance: pair(cheek(13m), length, length + 3m, :building_element_proxy, :dock_wall, concrete),
+  recess: pair(cheek(14.6m), length + 3m, length + 9m, :building_element_proxy, :dock_wall, concrete),
+  sill: part(kind: :slab, role: :sill, material: concrete, body: box(3m, 26m, 600mm)) |> move(length, -13m, bed),
+  quay: pair([(20.4m, cope - 400mm), (52m, cope - 400mm), (52m, cope), (20.4m, cope)], -5m, length + 9m, :slab, :paving, paving),
+  fill: pair([(20.4m, bed - 3m), (52m, bed - 3m), (52m, cope - 400mm), (20.4m, cope - 400mm)], -5m, length + 9m, :geographic_element, :terrain, soil))
+gate = assemble(
+  box: part(kind: :plate, role: :caisson_gate, material: gate_green, body: centred(4.6m, 28.4m, cope - bed + 100mm)),
+  fenders: part(kind: :member, role: :fender, material: oak, body: (0 .. 5) |> map(i -> centred(200mm, 300mm, cope - bed - 1m) |> move(-2.4m, i * 4.8m - 12m, 600mm))))
+  |> move(length + 5.4m, 0m, bed)
+sea_body = part(kind: :geographic_element, role: :water, material: water, body: box(60m, 104m, -bed)) |> move(length + 9m, -52m, bed)
+
+# Hull: half-breadth and height from keel to waterline at stations from midship, for a ship 84 m long and 16 m wide.
+waterline = 3.4m
+main = 5.4m  # The main deck above the keel.
+frames = [(0m, [(2.4m, 0m), (5.5m, 20mm), (6.9m, 610mm), (7.7m, 1.99m), (7.87m, waterline)]),
+  (12m, [(2.4m, 90mm), (5.5m, 130mm), (6.9m, 710mm), (7.65m, 2.06m), (7.83m, waterline)]),
+  (18m, [(2.3m, 430mm), (5.35m, 460mm), (6.7m, 1.01m), (7.5m, 2.26m), (7.69m, waterline)]),
+  (24m, [(2.2m, 970mm), (5.1m, 1.01m), (6.4m, 1.49m), (7.2m, 2.6m), (7.37m, waterline)]),
+  (30m, [(2.1m, 1.69m), (4.7m, 1.75m), (5.9m, 2.15m), (6.5m, 2.75m), (6.77m, waterline)]),
+  (36m, [(1.85m, 2.58m), (2.94m, 2.61m), (4.1m, 2.68m), (5.1m, 2.98m), (5.57m, waterline)]),
+  (40m, [(800mm, 3.26m), (1.6m, 3.27m), (2.6m, 3.3m), (3.2m, 3.35m), (3.55m, waterline)])]
+wide = beam / 16m
+long = ship / 84m
+# A ring runs up one side and down the other. Stations are listed for one end and mirrored to the other.
+ring_at = (x, points) -> do
+  n = count(points) - 1
+  ((0 .. n) |> map(i -> (x * long, points[i].x * wide, points[i].y))) <>
+    ((0 .. n) |> map(i -> (x * long, -points[n - i].x * wide, points[n - i].y)))
+end
+hull = (role, mat, rings) -> do
+  n = count(rings)
+  bow = rings |> map((x, points) -> ring_at(x, points))
+  stern = rings |> map((x, points) -> ring_at(-x, points))
+  part(kind: :plate, role: role, material: mat, body: loft(((1 .. n - 1) |> map(i -> stern[n - i])) <> bow))
+end
+topsides = [(0m, [(7.87m, waterline), (8m, main)]), (12m, [(7.83m, waterline), (7.98m, main)]), (18m, [(7.69m, waterline), (7.89m, main)]),
+  (24m, [(7.37m, waterline), (7.66m, main)]), (30m, [(6.77m, waterline), (7.23m, main)]), (36m, [(5.57m, waterline), (6.53m, main)]),
+  (40m, [(3.55m, waterline), (5.89m, main)]), (42m, [(2.4m, 3.68m), (5.5m, main)])]
+decks = [(0m, 8m), (12m, 7.98m), (18m, 7.89m), (24m, 7.66m), (30m, 7.23m), (36m, 6.53m)]
+band = (role, mat, inset, z0, z1) -> hull(role, mat, decks |> map((x, y) -> (x, [(y - inset, z0), (y - inset, z1)])))
+tier = (l, w, h) -> assemble(
+  walls: part(kind: :building_element_proxy, role: :deckhouse, material: white, body: centred(l, w, h)),
+  windows: part(kind: :plate, role: :window_pane, material: glass, body: (1 .. floor_count(l / 2.2m)) |> map(i ->
+      centred(1.2m, w + 60mm, 900mm) |> move((i - 0.5) * 2.2m - l / 2, 0m, h - 1.7m))),
+  roof: part(kind: :slab, role: :roof, material: white, body: centred(l + 1.2m, w + 1.2m, 120mm)) |> move(0m, 0m, h))
+blade = part(kind: :member, role: :propeller_blade, material: bronze, body: centred(80mm, 550mm, 1m) |> place(turn: 35deg))
+drive = assemble(
+  skeg: part(kind: :plate, role: :skeg, material: red, body: extrude(profile(ring([(27m * long, 1.4m), (27.6m * long, 100mm),
+    (33.6m * long, 100mm), (34.4m * long, 2.6m)])), 400mm) |> place(frame((0m, 200mm, 0m), z: (0, -1, 0), x: :x))),
+  screw: repeat(4, i -> blade |> move(0m, 0m, 100mm) |> place((34.9m * long, 0m, 1.3m), turn: i * 90deg, about: :x)),
+  shaft: part(kind: :member, role: :shaft, material: bronze, body: sweep(circle(350mm), line((33m * long, 0m, 1.3m), (35.2m * long, 0m, 1.3m)))),
+  rudder: part(kind: :plate, role: :rudder, material: red, body: box(1.5m, 160mm, 2.6m)) |> move(35.8m * long, -80mm, 300mm))
+ferry = assemble(
+  bottom: hull(:shell_plating, red, frames <> [(40.8m, (1 .. 5) |> map(i -> (i * 640mm, waterline)))]),
+  sides: hull(:shell_plating, white, topsides), bulwark: band(:shell_plating, white, 0m, main, 7.9m),
+  openings: band(:garage_opening, glass, 350mm, 7.9m, 9.7m), beam: band(:shell_plating, white, 0m, 9.7m, 10.6m),
+  deck: band(:sheet, deck_green, 100mm, 10.6m, 10.72m), drives: repeat(2, i -> drive |> place(turn: i * 180deg)),
+  saloon: tier(42m * long, 12.6m * wide, 2.7m) |> move(0m, 0m, 10.72m),
+  cabins: tier(26m * long, 10.6m * wide, 2.7m) |> move(0m, 0m, 13.54m),
+  bridge: tier(9m, 8m * wide, 2.6m) |> move(6m * long, 0m, 16.36m),
+  funnel: part(kind: :member, role: :funnel, material: white, body: extrude(circle(1.6m), 4m)) |> move(-8m * long, 0m, 16.36m))
+
+# Concrete blocks with timber caps follow the rise of the keel.
+rises = [(0m, 0m), (12m, 90mm), (18m, 430mm), (24m, 970mm)]
+support = (x, y, w) -> do
+  i = if(abs(x) < 12m, 0, if(abs(x) < 18m, 1, 2))
+  h = block - 500mm + lerp(rises[i].y, rises[i + 1].y, (abs(x) - rises[i].x) / (rises[i + 1].x - rises[i].x))
+  assemble(base: part(kind: :footing, role: :keel_block, material: concrete, body: centred(900mm, w, h)),
+    cap: part(kind: :member, role: :block_cap, material: oak, body: centred(900mm, w, 500mm)) |> move(0m, 0m, h)) |> move(x * long, y)
+end
+blocks = assemble(keel: repeat(31, i -> support((i - 15) * 1.6m, 0m, 1.6m)),
+  bilge: repeat(5, i -> repeat(2, s -> support((i - 2) * 6m, (2 * s - 1) * 4.2m * wide, 1.4m))))
+
+# The crane straddles the dock on rails at the cope. A trolley carries the hook between twin girders.
+piece = (role, mat, body) -> part(kind: :beam, role: role, material: mat, body: body)
+crane_leg = assemble(
+  sill: piece(:sill, crane_blue, centred(14m, 1.2m, 1.5m)) |> move(0m, 0m, 1.1m),
+  bogies: repeat(2, i -> part(kind: :transport_element, role: :bogie, material: iron, body: centred(4m, 700mm, 1m)) |> move((2 * i - 1) * 5m, 0m, 100mm)),
+  legs: repeat(2, i -> part(kind: :column, role: :column, material: crane_blue, body: centred(900mm, 1.2m, 20.4m)) |> move((2 * i - 1) * 2.6m, 0m, 2.6m)),
+  tie: piece(:tie, crane_blue, centred(4.3m, 500mm, 700mm)) |> move(0m, 0m, 12m))
+crane = assemble(
+  legs: repeat(2, i -> crane_leg |> move(0m, (2 * i - 1) * 19.8m)),
+  girders: repeat(2, i -> piece(:girder, crane_blue, centred(900mm, 47m, 2.2m)) |> move((2 * i - 1) * 2.6m, 0m, 23m)),
+  ends: repeat(2, i -> piece(:tie, crane_blue, centred(4.3m, 500mm, 1.2m)) |> move(0m, (2 * i - 1) * 23.2m, 23.5m)),
+  trolley: part(kind: :transport_element, role: :lifting_gear, material: iron, body: [centred(6m, 3m, 700mm) |> move(0m, 0m, 25.2m),
+    centred(80mm, 80mm, 6m) |> move(0m, 0m, 19.2m), centred(700mm, 500mm, 1.2m) |> move(0m, 0m, 18m)]) |> move(0m, 6m),
+  cabin: part(kind: :building_element_proxy, role: :operator_cabin, material: glass, body: centred(1.8m, 2.4m, 2.2m)) |> move(0m, -13m, 20.8m))
+  |> aggregate(:transport_element, role: :gantry_crane)
+
+# Rails, bollards and a guard rail waterline both copes. The pumps stand in a house beside the gate.
+edge = assemble(
+  rail: part(kind: :beam, role: :crane_rail, material: iron, body: box(length + 6m, 120mm, 100mm)) |> move(0m, -60mm),
+  bollards: repeat(max(1, floor_count(length / 20m)), i -> part(kind: :discrete_accessory, role: :bollard, material: iron,
+    body: solids.cone(450mm, 600mm, 700mm)) |> move(10m + i * 20m, -1.8m)),
+  guard: part(kind: :railing, role: :guardrail, material: steel, body: ((0 .. 80) |> map(i ->
+      centred(50mm, 50mm, 1.1m) |> move(i * length / 80, 0m))) <> [box(length, 50mm, 50mm) |> move(0m, -25mm, 1.1m),
+        box(length, 40mm, 40mm) |> move(0m, -20mm, 550mm)]) |> move(0m, -3.5m))
+quay = level("Quay", cope)
+pumps = assemble(
+  walls: walls(rect(18m, 11m), 300mm, from: quay, to: quay + 5m, material: white) |> host(
+    north: repeat(4, i -> win.window(1.2m, 1.8m, sill: 1.6m, panes: 2, material: steel) |> at(3m + i * 4m)),
+    west: {door: win.door(2.4m, 3m, material: crane_blue) |> at(5.5m)}),
+  roof: slab(rect(19m, 12m) |> move(-500mm, -500mm), 300mm, top: quay + 5.3m, material: concrete))
+assemble(basin: basin, gate: gate, sea: sea_body, blocks: blocks |> move(length / 2 + 4m, 0m, bed),
+  ferry: ferry |> move(length / 2 + 4m, 0m, bed + block), crane: crane |> move(crane_at, 0m, cope),
+  north: edge |> move(0m, 19.8m, cope), south: edge |> place((length, -19.8m, cope), turn: 180deg),
+  pumps: pumps |> move(length - 22m, -38m))

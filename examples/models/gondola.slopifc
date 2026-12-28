@@ -1,0 +1,149 @@
+# Cable car. Ten-seat cabins climb on one endless rope through a forest aisle from valley to ridge.
+import "std:solids" as solids
+import "std:windows" as win
+
+towers = 5
+length = 640m
+rise = 190m
+height = 15m  # Of the rope above the foot of a tower.
+interval = 45m  # Between two cabins on one side.
+pull = 420000  # Newton in the rope. More pull, less sag.
+treeline = 0.7  # Of the way up.
+gauge = 5.6m
+
+zinc = material("Galvanised steel", appearance: rgb(161, 166, 168))
+steel = material("Grey steel", appearance: rgb(92, 97, 102))
+black = material("Rope wire and rubber", appearance: rgb(48, 50, 52))
+green = material("Loden green skin", appearance: rgb(66, 84, 70))
+pane = material("Cabin pane", appearance: rgb(150, 172, 178, opacity: 0.5))
+concrete = material("Concrete", appearance: rgb(176, 173, 164))
+larch = material("Larch boards", appearance: rgb(140, 112, 86))
+sheet = material("Titanium zinc", appearance: rgb(112, 118, 122))
+meadow = material("Alpine meadow", appearance: rgb(143, 158, 104))
+floor_mat = material("Forest floor", appearance: rgb(96, 106, 74))
+needles = material("Spruce", appearance: rgb(58, 80, 60))
+bark = material("Bark", appearance: rgb(84, 71, 59))
+
+# Level at both stations, a short run-out below and a long, rounded ridge above.
+flat = 34m
+low = 70m
+high = 220m
+grade = rise / (length - 2 * flat - (low + high) / 2)
+profile_z = x -> do
+  u = max(0m, x - flat)
+  v = max(0m, length - flat - x)
+  if(u < low, grade / 2 * (u / low) * u, if(v < high, rise - grade / 2 * (v / high) * v, grade * (u - low / 2)))
+end
+ground = (x, y) -> do
+  wave = min(1, max(0m, min(x - flat, length - flat - x)) / 80m)
+  (x, y, profile_z(x) + wave * 4m * (sin(x / 1m * 1deg + y / 1m * 1.4deg) - sin(x / 1m * 1deg)))
+end
+
+# The rope rests on the stations and the towers and hangs between them: sag = weight x span^2 / (8 pull).
+mouth = 24.6m
+gap = (length - 2 * mouth) / (towers + 1)
+support = i -> if(i == 0, (mouth, 0m, 5.1m), if(i > towers, (length - mouth, 0m, rise + 5.1m),
+  ground(mouth + i * gap, 0m) + (0m, 0m, height + if(i == 1, 4m, 0m))))
+sag = 305 * (gap / 1m) / (8 * pull) * gap
+rope = (x, y) -> do
+  i = min(towers, floor_count(max(0m, x - mouth) / gap))
+  t = min(1, max(0m, x - mouth - i * gap) / gap)
+  p = lerp(support(i), support(i + 1), t)
+  (x, y, p.z - sag * 4 * t * (1 - t))
+end
+side = (from, to, y) -> (0 .. 8 * towers + 8) |> map(i -> rope(lerp(from, to, i / (8 * towers + 8)), y))
+bend = (x, z, start) -> (1 .. 11) |> map(i -> (x + gauge / 2 * cos(start + i * 15deg), gauge / 2 * sin(start + i * 15deg), z))
+way = [(0m, -gauge / 2, 5.1m)] <> side(mouth, length - mouth, -gauge / 2) <> [(length, -gauge / 2, rise + 5.1m)] <>
+  bend(length, rise + 5.1m, -90deg) <> [(length, gauge / 2, rise + 5.1m)] <> side(length - mouth, mouth, gauge / 2) <>
+  [(0m, gauge / 2, 5.1m)] <> bend(0m, 5.1m, 90deg) <> [(0m, -gauge / 2, 5.1m)]
+cable = part(kind: :tendon, role: :strand, material: black, body: sweep(circle(54mm), polyline(way)))
+
+# A cabin hangs from its grip. The skin leans in above and below the windows.
+ring8 = (l, w, z) -> do
+  c = 260mm
+  [(-l + c, -w, z), (l - c, -w, z), (l, c - w, z), (l, w - c, z), (l - c, w, z), (c - l, w, z), (-l, w - c, z), (-l, c - w, z)]
+end
+shell = (mat, rings) -> part(kind: :covering, role: :cladding, material: mat, body: loft(rings))
+cabin = assemble(
+  hanger: part(kind: :member, role: :hanger, material: zinc, body: sweep(circle(90mm),
+    curve([(0m, 0m, 50mm), (0m, -320mm, -150mm), (0m, -320mm, -1.3m), (0m, 0m, -2m), (0m, 0m, -2.9m)]))),
+  grip: part(kind: :discrete_accessory, role: :grip, material: steel, body: box(500mm, 200mm, 200mm, centred: true)) |> move(0m, 0m, 30mm),
+  roof: shell(green, [ring8(1.1m, 860mm, -3.2m), ring8(950mm, 720mm, -2.9m), ring8(700mm, 500mm, -2.82m)]),
+  windows: shell(pane, [ring8(1.15m, 950mm, -4.3m), ring8(1.08m, 840mm, -3.2m)]),
+  posts: part(kind: :member, role: :post, material: black, body: (0 .. 7) |> map(i ->
+      sweep(circle(70mm), line(ring8(1.16m, 960mm, -4.3m)[i], ring8(1.09m, 850mm, -3.2m)[i])))),
+  skin: shell(green, [ring8(850mm, 680mm, -5.22m), ring8(1.08m, 880mm, -5m), ring8(1.18m, 975mm, -4.3m)]))
+  |> aggregate(:transport_element, role: :cabin)
+per_side = floor_count((length - 2 * mouth - 12m) / interval) + 1
+cabins = repeat(2, s -> repeat(per_side, i ->
+    cabin |> place(rope(mouth + 6m + i * interval, (s - 0.5) * gauge), turn: s * 180deg)))
+
+# Round shafts carry a crosshead with six rollers under each rope and a lifting frame on top.
+along_y = (d, w) -> extrude(circle(d), w) |> place(frame((0m, -w / 2, 0m), z: :y, x: :x))
+rollers = assemble(
+  wheels: repeat(6, i -> part(kind: :discrete_accessory, role: :roller, material: black, body: along_y(500mm, 110mm))
+      |> move((i - 2.5) * 550mm, 0m, -280mm)),
+  rocker: part(kind: :beam, role: :rocker, material: zinc, body: box(3.2m, 90mm, 160mm, centred: true)) |> move(0m, 110mm, -420mm))
+tower = i -> do
+  top = support(i)
+  foot = ground(top.x, 0m)
+  h = top.z - foot.z
+  slope = atan2(support(i + 1).z - support(i - 1).z, support(i + 1).x - support(i - 1).x)
+  assemble(
+    base: part(kind: :footing, role: :pad_footing, material: concrete, body: extrude(circle(2.2m), 3m)) |> move(0m, 0m, -2.4m),
+    shaft: part(kind: :column, role: :column, material: zinc, body: solids.cone(900mm, 600mm, h - 1.2m)) |> move(0m, 0m, 500mm),
+    head: part(kind: :beam, role: :crosshead, material: zinc, body: box(500mm, gauge + 500mm, 450mm, centred: true)) |> move(0m, 0m, h - 1m),
+    frame: part(kind: :member, role: :lifting_frame, material: zinc, body: [box(140mm, 140mm, 2.6m, centred: true) |> move(0m, -900mm),
+      box(140mm, 140mm, 2.6m, centred: true) |> move(0m, 900mm), box(160mm, gauge + 700mm, 200mm, centred: true) |> move(0m, 0m, 2.6m)])
+      |> move(0m, 0m, h - 600mm),
+    trains: repeat(2, s -> rollers |> place((0m, (s - 0.5) * gauge, h), turn: -slope, about: :y)))
+    |> aggregate(:assembly, role: :rigid_frame) |> place(foot)
+end
+
+# One hall for both ends: concrete below, larch above, open where the ropes leave.
+station = name -> do
+  hall = (a, b, base, top, mat) -> wall(a, b, 300mm, from: name + base, to: top, material: mat)
+  lights = repeat(6, i -> win.window(4.4m, 1.5m, sill: 1.4m, panes: 1, material: steel) |> at(4.5m + i * 6.6m))
+  # The roof rises toward the line, and the walls below it follow.
+  cover = part(kind: :slab, role: :roof, material: sheet, body: panel([(-15.5m, -10m, 7.95m), (31m, -10m, 10.4m),
+    (31m, 10m, 10.4m), (-15.5m, 10m, 7.95m)], 350mm, edges: :plumb)) |> place((0m, 0m, 0m), on: name)
+  long_wall = (a, b) -> assemble(low: hall(a, b, 0m, name + 4.4m, concrete), high: hall(a, b, 4.4m, cover, larch) |> host(lights))
+  assemble(roof: cover,
+    slab: slab(rect(43m, 19m) |> move(-14.5m, -9.5m), 550mm, top: name, material: concrete),
+    south: long_wall((-14m, -9m), (28m, -9m)), north: long_wall((28m, 9m), (-14m, 9m)),
+    front: repeat(2, i -> hall((28m, 5.3m - i * 14.6m), (28m, 9.3m - i * 14.6m), 0m, cover, concrete)),
+    glazing: win.screen(17.7m, 7.95m, columns: 8, rows: 3, bar: 80mm, pane: 24mm, material: steel, glass: pane)
+      |> place((-14m, -8.85m, 0m), turn: 90deg) |> place((0m, 0m, 0m), on: name),
+    wheel: part(kind: :discrete_accessory, role: :rope_wheel, material: steel, body: [extrude(chs(gauge, wall: 260mm), 160mm),
+      box(gauge - 200mm, 200mm, 120mm, centred: true), box(200mm, gauge - 200mm, 120mm, centred: true)]) |> place((0m, 0m, 5.02m), on: name),
+    girders: repeat(2, i -> part(kind: :beam, role: :girder, material: steel, body: box(29.8m, 300mm, 600mm)
+        |> move(-3.2m, (2 * i - 1) * 1.15m - 150mm, 0m)) |> place((0m, 0m, 5.75m), on: name)),
+    piers: repeat(3, i -> part(kind: :column, role: :pier, material: concrete, body: box(900mm, 2.6m, 5.75m, centred: true))
+        |> place((5m + i * 9.6m, 0m, 0m), on: name)))
+end
+
+# Spruces stand on a jittered grid, clear of the aisle and below the tree line.
+dice = k -> mod(k * 7919 + 131, 101) / 100
+wood = 62m  # Where the forest begins.
+columns = max(1, floor_count((length * treeline - wood) / 11m))
+tree = h -> assemble(
+  trunk: part(kind: :geographic_element, role: :trunk, material: bark, body: extrude(circle(400mm), 4m)),
+  crown: part(kind: :geographic_element, role: :tree, material: needles, body: solids.cone(4.8m, 0m, h, sides: 7)) |> move(0m, 0m, 2.5m))
+forest_end = wood + columns * 11m + 4m
+forest = repeat(columns, i -> repeat(2, s -> repeat(6, j -> do
+  k = i * 12 + s * 6 + j
+  x = wood + (i + 0.8 * dice(k)) * 11m
+  y = (2 * s - 1) * (12m + (j + 0.8 * dice(k + 37)) * 11m)
+  tree(12m + mod(k * 5 + i, 3) * 3.5m) |> place(ground(x, y) + (0m, 0m, -500mm))
+end)))
+cover = (a, b, steps, y, mat) -> part(kind: :geographic_element, role: :terrain, material: mat, body: surface(
+  y |> map(v -> (0 .. steps) |> map(i -> ground(lerp(a, b, i / steps), v) - (0m, 0m, 2.3m))), 2.2m))
+sides = [-82m, -60m, -40m, -20m, -9m]
+others = [9m, 20m, 40m, 60m, 82m]
+assemble(
+  valley: station(level("Valley station", 0m)), top: station(level("Ridge station", rise)) |> place((length, 0m), turn: 180deg),
+  rope: cable, towers: repeat(towers, i -> tower(i + 1)), cabins: cabins, forest: forest,
+  aisle: cover(wood - 4m, forest_end, 40, [-9m, 0m, 9m], meadow),
+  south: cover(wood - 4m, forest_end, 40, sides, floor_mat), north: cover(wood - 4m, forest_end, 40, others, floor_mat),
+  foot: cover(-40m, wood - 4m, 8, sides <> [0m] <> others, meadow),
+  ridge: cover(forest_end, length + 40m, 24, sides <> [0m] <> others, meadow))

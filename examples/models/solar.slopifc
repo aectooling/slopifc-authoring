@@ -1,0 +1,108 @@
+# Solar farm. Rows of single-axis trackers follow rolling ground beside a gravel track and a small substation.
+import "std:layout" as layout
+import "std:solids" as solids
+
+rows = 16  # On each side of the track.
+bays = 10  # Of eight modules, from pile to pile.
+pitch = 6m  # Between two rows.
+tilt = 48deg  # Morning, facing east. Noon is 0deg and evening is -48deg.
+hills = 5m
+axle = 1.65m  # Height of the torque tube above the ground.
+module = (2.384m, 1.134m)
+
+cell = material("Solar glass", appearance: rgb(33, 43, 61))
+frame_metal = material("Anodised aluminium", appearance: rgb(158, 163, 166))
+steel = material("Galvanised steel", appearance: rgb(148, 153, 153))
+grass = material("Dry meadow", appearance: rgb(153, 158, 107))
+stone = material("Gravel", appearance: rgb(189, 178, 156))
+render = material("Lime render", appearance: rgb(219, 214, 199))
+roof = material("Roof sheet", appearance: rgb(128, 115, 105))
+paint = material("Painted steel", appearance: rgb(184, 191, 181))
+ceramic = material("Brown porcelain", appearance: rgb(128, 92, 77))
+wire = material("Aluminium conductor", appearance: rgb(110, 113, 115))
+concrete = material("Concrete", appearance: rgb(184, 181, 173))
+
+bay = 8 * (module.y + 16mm) + 100mm
+length = bays * bay
+width = (rows + 1) * pitch
+gap = 9m  # From the middle of the track to the first pile.
+yard = 46m
+slope = (x, y) -> hills * (sin(x / 70m * 57deg + 20deg) * 0.5 + sin(y / 90m * 57deg - x / 160m * 57deg))
+# The ground is level under the substation, east of the rows.
+ground = (x, y) -> do
+  t = min(1, max(0, (x - width + 24m) / 34m))
+  (x, y, lerp(slope(x, y), slope(width + yard / 2, 0m), t * t * (3 - 2 * t)))
+end
+
+# A bay is drawn along Z with its glass toward -Y, then laid from pile head to pile head.
+step = module.y + 16mm
+bay_deck = assemble(
+  modules: repeat(8, i -> part(kind: :solar_device, role: :solar_panel, material: cell,
+    body: box(module.x, 30mm, module.y) |> move(-module.x / 2, -190mm, 60mm + i * step))),
+  rails: part(kind: :member, role: :purlin, material: frame_metal, body: (0 .. 8) |> map(i ->
+      box(1.6m, 60mm, 50mm) |> move(-800mm, -160mm, 27mm + i * step))))
+tracker = (x, start) -> do
+  head = i -> ground(x, start + i * bay) + (0m, 0m, axle)
+  assemble(
+    bays: repeat(bays, i -> bay_deck |> place(turn: tilt)
+        |> place(frame(head(i), z: direction(head(i + 1) - head(i)), x: :x))),
+    tube: part(kind: :member, role: :torque_tube, material: steel,
+      body: sweep(circle(140mm), polyline((0 .. bays) |> map(head)))),
+    piles: repeat(bays + 1, i -> part(kind: :pile, role: :driven, material: steel,
+      body: box(100mm, 150mm, axle + 1.5m, centred: true)) |> place(head(i) + (0m, 0m, -axle - 1.5m))),
+    motor: part(kind: :electric_motor, role: :dc, material: paint, body: box(320mm, 420mm, 500mm, centred: true))
+      |> place(head(floor_count(bays / 2)) + (0m, 0m, -600mm)))
+end
+
+edge = gap + length + 8m
+strip = (x0, x1, nx, sides, lift, thickness) -> surface(sides |> map(y -> (0 .. nx) |> map(i ->
+    ground(lerp(x0, x1, i / nx), y) + (0m, 0m, lift))), thickness)
+columns = 8 + rows
+# Two lines of the terrain follow the edges of the track.
+north = (0 .. 8) |> map(i -> lerp(1.75m, edge, i / 8))
+south = (0 .. 8) |> map(i -> lerp(-edge, -1.75m, i / 8))
+land = part(kind: :geographic_element, role: :terrain, material: grass,
+  body: strip(-8m, width + yard + 24m, columns, south <> north, -1m, 1m))
+track = part(kind: :civil_element, role: :access_track, material: stone,
+  body: strip(-8m, width + yard + 24m, columns, [-1.75m, 1.75m], 0m, 150mm))
+
+# Inverters and a transformer share one steel cabin beside the track.
+station = assemble(
+  base: part(kind: :slab, role: :base_slab, material: concrete, body: box(7m, 3m, 1m, centred: true)) |> move(0m, 0m, -700mm),
+  inverter: part(kind: :transformer, role: :inverter, material: paint, body: box(3.6m, 2.2m, 2.3m, centred: true)) |> move(-1.4m, 0m, 300mm),
+  transformer: part(kind: :transformer, role: :voltage, material: paint, body: box(2m, 1.8m, 1.8m, centred: true)) |> move(1.9m, 0m, 300mm))
+
+# Three phases run from the transformer over two rows of posts to the gantry of the outgoing line.
+post = (h, top) -> assemble(
+  leg: part(kind: :column, role: :column, material: steel, body: box(180mm, 180mm, h, centred: true)),
+  insulator: part(kind: :discrete_accessory, role: :insulator, material: ceramic, body: solids.cone(260mm, 180mm, top - h)) |> move(0m, 0m, h))
+span = (a, b) -> part(kind: :cable_segment, role: :conductor_segment, material: wire, body: sweep(circle(40mm),
+  polyline((0 .. 8) |> map(i -> lerp(a, b, i / 8) - (0m, 0m, abs(b - a) * 0.12 * (i / 8) * (1 - i / 8))))))
+phase = i -> do
+  y = 10m + (i - 1) * 3m
+  assemble(bushing: post(100mm, 1.6m) |> move(-11m, y / 3 + 6.67m, 3m),
+    posts: repeat(3, j -> post(2.6m, 4.6m) |> move(-5m + j * 5m, y)),
+    drop: span((-11m, y / 3 + 6.67m, 4.6m), (-5m, y, 4.6m)),
+    bus: span((-5m, y, 4.6m), (0m, y, 4.6m)), next: span((0m, y, 4.6m), (5m, y, 4.6m)),
+    rise: span((5m, y, 4.6m), (14m, y, 10.6m)))
+end
+fence_post = part(kind: :member, role: :post, material: steel, body: extrude(circle(70mm), 2.4m))
+substation = assemble(
+  deck: part(kind: :slab, role: :base_slab, material: stone, body: box(yard, yard, 900mm, centred: true)) |> move(0m, 0m, -600mm),
+  fence: layout.posts(fence_post, yard - 2m, yard - 2m, spacing: 3m) |> move(1m - yard / 2, 1m - yard / 2),
+  house: assemble(walls: part(kind: :building_element_proxy, role: :control_building, material: render, body: box(16m, 6m, 3.4m)),
+    roof: part(kind: :slab, role: :roof, material: roof, body: box(16.8m, 6.8m, 300mm)) |> move(-400mm, -400mm, 3.4m)) |> move(-8m, -16m),
+  sump: part(kind: :footing, role: :pad_footing, material: concrete, body: box(5.6m, 7m, 300mm, centred: true)) |> move(-12m, 10m),
+  tank: part(kind: :transformer, role: :voltage, material: paint, body: [box(2.4m, 4.4m, 2.7m, centred: true),
+    box(2m, 1.6m, 1m, centred: true) |> move(-1.2m, 0m, 2.9m)] <> ((0 .. 8) |> map(i ->
+        box(3.6m, 80mm, 2m, centred: true) |> move(0m, -2m + i * 500mm, 400mm)))) |> move(-12m, 10m, 300mm),
+  phases: repeat(3, phase),
+  gantry: assemble(legs: repeat(2, i -> part(kind: :column, role: :column, material: steel,
+    body: box(400mm, 400mm, 11m, centred: true)) |> move(14m, 4.5m + i * 11m)),
+    beam: part(kind: :beam, role: :beam, material: steel, body: box(500mm, 11.8m, 500mm, centred: true)) |> move(14m, 10m, 10.6m)))
+
+assemble(land: land, track: track,
+  north: repeat(rows, i -> tracker((i + 0.5) * pitch, gap)),
+  south: repeat(rows, i -> tracker((i + 0.5) * pitch, -gap - length)),
+  station: station |> place(ground(width / 2, 4.6m)),
+  substation: substation |> place(ground(width + yard / 2 + 6m, 0m) + (0m, 0m, 150mm)))
