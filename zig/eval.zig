@@ -290,6 +290,7 @@ const Engine = struct {
             return self.fail(n, try std.fmt.allocPrint(self.a, "{d}D vector has no coordinate '{s}'", .{ coords.len, key }));
         }
         if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
+        if (@import("coordinates.zig").is(obj, "frame") and values.known(key, "origin x y z")) return @import("frames.zig").member(self.a, obj, key);
         if (callable and eq(key, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
         if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(key, "thickness")) {
             if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
