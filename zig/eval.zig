@@ -302,6 +302,12 @@ const Engine = struct {
         }
         if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
         if (@import("coordinates.zig").is(obj, "frame") and values.known(key, "origin x y z")) return @import("frames.zig").member(self.a, obj, key);
+        if (eq(key, "points") and values.isOutline(obj)) {
+            var msg: Text = "";
+            const ring = values.corners(self.a, "points", obj, &msg) catch |err| return if (msg.len == 0) err else self.fail(n, msg);
+            try self.charge(n, ring.len);
+            return values.pairs(self.a, ring);
+        }
         if (callable and eq(key, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
         if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(key, "thickness")) {
             if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
@@ -679,6 +685,7 @@ const Engine = struct {
             if (msg.len == 0) return err;
             return self.fail(n, msg);
         };
+        if (target == .builtin and eq(target.builtin, "clip")) try self.charge(n, 200);
         var result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
             if (msg.len == 0) return err;
             if (target == .builtin and eq(target.builtin, "level") and n.children.len > 0) {

@@ -194,6 +194,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "rectangle", "width depth", "Draw a centred rectangular section." },
     .{ "ring", "points", "Close a simple polygon of 2D points." },
     .{ "offset", "outline by", "Move every edge of a rect or ring out by a distance, or in by a negative one. A rect stays a rect." },
+    .{ "clip", "piece outline holes:?", "Keep what lies inside an outline and outside its holes. A rect or ring gives a list of sections, a pair of points a list of pairs." },
     .{ "line", "start end", "Directed segment between two 3D points." },
     .{ "arc", "start through end", "Circular bend through three points in order." },
     .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop." },
@@ -477,6 +478,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         return .{ .record = .{ .name = "rect", .fields = rect } };
     }
+    if (eq(name, "clip")) return clip(a, args[0], args[1], get(kwargs, "holes"), msg);
     if (eq(name, "offset")) return offset(a, args[0], args[1], msg);
     const keys = [_]Text{ "0", "1", "2", "3" };
     for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
@@ -490,27 +492,74 @@ fn offset(a: Allocator, outline: Value, by: Value, msg: *Text) !Value {
     const g = @import("geometry.zig");
     const plan = @import("plan.zig");
     if (by != .length) return fail(a, msg, "offset: the distance is a length such as 150mm, or -150mm to move in", .{});
-    var base = outline;
-    while (is(base, "move")) base = base.record.fields[0].value;
-    if (!is(base, "rect") and !is(base, "ring")) return fail(a, msg, "offset: give a rect or a ring", .{});
-    const ring = g.outline(a, outline) catch |err| return switch (err) {
-        error.OutOfMemory => err,
-        error.ExpectedPlanShift => fail(a, msg, "offset: an outline moves in its own plane. Give move dx and dy", .{}),
-        else => fail(a, msg, "offset: use a simple ring of at least three distinct 2D points, without repeating the first", .{}),
-    };
+    const ring = try corners(a, "offset", outline, msg);
     const d = by.length;
     const moved = try plan.offset(a, ring, d) orelse {
         const most = @floor(@abs(try plan.furthest(a, ring, d)) * 1000 + 1e-6);
         return fail(a, msg, "offset: moved {s} by {d} mm this outline closes up or meets itself. It can move {d} mm at most", .{ if (d < 0) "in" else "out", g.mm(@abs(d)), most });
     };
-    if (is(base, "rect")) {
-        const rect = try a.dupe(Field, base.record.fields);
+    if (is(outline, "rect")) {
+        const rect = try a.dupe(Field, outline.record.fields);
         for (rect, [_]f64{ -d, -d, 2 * d, 2 * d }) |*side, more| side.value.length += more;
         return .{ .record = .{ .name = "rect", .fields = rect } };
     }
-    const points = try a.alloc(Value, moved.len);
-    for (points, moved) |*p, q| p.* = .{ .tuple = try a.dupe(Value, &.{ .{ .length = q[0] }, .{ .length = q[1] } }) };
-    return .{ .record = .{ .name = "ring", .fields = try a.dupe(Field, &.{.{ .name = "0", .value = .{ .list = points } }}) } };
+    return ringOf(a, moved);
+}
+/// The counterclockwise corners of a rect or ring, moved or not.
+pub fn corners(a: Allocator, name: Text, outline: Value, msg: *Text) ![]const [2]f64 {
+    if (!isOutline(outline)) return fail(a, msg, "{s}: give a rect or a ring", .{name});
+    return @import("geometry.zig").outline(a, outline) catch |err| switch (err) {
+        error.OutOfMemory => err,
+        error.ExpectedPlanShift => fail(a, msg, "{s}: an outline moves in its own plane. Give move dx and dy", .{name}),
+        else => fail(a, msg, "{s}: use a simple ring of at least three distinct 2D points, without repeating the first", .{name}),
+    };
+}
+pub fn isOutline(v: Value) bool {
+    const is = @import("coordinates.zig").is;
+    var base = v;
+    while (is(base, "move")) base = base.record.fields[0].value;
+    return is(base, "rect") or is(base, "ring");
+}
+fn pair(a: Allocator, p: [2]f64) !Value {
+    return .{ .tuple = try a.dupe(Value, &.{ .{ .length = p[0] }, .{ .length = p[1] } }) };
+}
+pub fn pairs(a: Allocator, ring: []const [2]f64) !Value {
+    const points = try a.alloc(Value, ring.len);
+    for (points, ring) |*p, q| p.* = try pair(a, q);
+    return .{ .list = points };
+}
+fn ringOf(a: Allocator, ring: []const [2]f64) !Value {
+    return .{ .record = .{ .name = "ring", .fields = try a.dupe(Field, &.{.{ .name = "0", .value = try pairs(a, ring) }}) } };
+}
+fn clip(a: Allocator, piece: Value, outline: Value, holes: ?Value, msg: *Text) !Value {
+    const c = @import("clip.zig");
+    const ring = try corners(a, "clip", outline, msg);
+    const raw = holes orelse Value{ .list = &.{} };
+    if (raw != .list) return fail(a, msg, "clip: holes: takes a list of rects or rings", .{});
+    const cuts = try a.alloc([]const [2]f64, raw.list.len);
+    for (cuts, raw.list) |*cut, h| cut.* = try corners(a, "clip: holes:", h, msg);
+    if (piece == .tuple and piece.tuple.len == 2 and point(piece.tuple[0], 2) and point(piece.tuple[1], 2)) {
+        const ends = piece.tuple;
+        const from = [2]f64{ ends[0].tuple[0].length, ends[0].tuple[1].length };
+        const to = [2]f64{ ends[1].tuple[0].length, ends[1].tuple[1].length };
+        if (@abs(from[0] - to[0]) + @abs(from[1] - to[1]) <= 0.00001) return fail(a, msg, "clip: a line needs two distinct points", .{});
+        const lines = try c.segment(a, from, to, ring, cuts);
+        const out = try a.alloc(Value, lines.len);
+        for (out, lines) |*o, l| o.* = .{ .tuple = try a.dupe(Value, &.{ try pair(a, l[0]), try pair(a, l[1]) }) };
+        return .{ .list = out };
+    }
+    if (!isOutline(piece)) return fail(a, msg, "clip: give a rect, a ring or a pair of 2D points", .{});
+    const pieces = c.cell(a, try corners(a, "clip", piece, msg), ring, cuts) catch |err| return switch (err) {
+        error.OutOfMemory => err,
+        else => fail(a, msg, "clip: this cell meets the outline in a shape too fine to draw. Move the grid a little", .{}),
+    };
+    const out = try a.alloc(Value, pieces.len);
+    for (out, pieces) |*o, p| {
+        const inner = try a.alloc(Value, p.holes.len);
+        for (inner, p.holes) |*h, r| h.* = try ringOf(a, r);
+        o.* = .{ .record = .{ .name = "profile", .fields = try a.dupe(Field, &.{ .{ .name = "0", .value = try ringOf(a, p.outer) }, .{ .name = "holes", .value = .{ .list = inner } } }) } };
+    }
+    return .{ .list = out };
 }
 
 /// Append to a named set by copying only the maps on the modified path.

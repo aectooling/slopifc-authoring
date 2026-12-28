@@ -67,6 +67,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `rectangle(width, depth)` — Draw a centred rectangular section.
 - `ring(points)` — Close a simple polygon of 2D points.
 - `offset(outline, by)` — Move every edge of a rect or ring out by a distance, or in by a negative one. A rect stays a rect.
+- `clip(piece, outline, holes:?)` — Keep what lies inside an outline and outside its holes. A rect or ring gives a list of sections, a pair of points a list of pairs.
 - `line(start, end)` — Directed segment between two 3D points.
 - `arc(start, through, end)` — Circular bend through three points in order.
 - `polyline(points)` — Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop.
@@ -379,6 +380,24 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `material` — Optional, pass by name. Default is "Steel".
   - `fittings` — Optional, pass by name. Default is material.
   - `back` — Optional, pass by name. Default is false.
+
+## std:fill
+
+- `tiles(outline, width, depth, piece, joint: 0mm, holes: [], turn: 0deg, shift: 0, from: _corner(outline, width, depth, joint, turn))` — Cover an outline with cells and cut them at its edges and holes. piece(section, column, row) makes each one.
+  - `joint` — Optional, pass by name. Default is 0mm.
+  - `holes` — Optional, pass by name. Default is [].
+  - `turn` — Optional, pass by name. Default is 0deg.
+  - `shift` — Optional, pass by name. Default is 0.
+  - `from` — Optional, pass by name. Default is _corner(outline, width, depth, joint, turn).
+- `lines(outline, every, piece, holes: [], turn: 0deg, first: _first(outline, every, turn))` — Parallel lines inside an outline, every apart. piece(a, b) makes each stretch between two XYZ points.
+  - `holes` — Optional, pass by name. Default is [].
+  - `turn` — Optional, pass by name. Default is 0deg.
+  - `first` — Optional, pass by name. Default is _first(outline, every, turn).
+- `joists(outline, every, width, piece, holes: [], clear: 0mm, turn: 0deg, first: _first(outline, every, turn))` — Parallel lines with a frame around each hole: a full joist on both sides and a trimmer at both ends.
+  - `holes` — Optional, pass by name. Default is [].
+  - `clear` — Optional, pass by name. Default is 0mm.
+  - `turn` — Optional, pass by name. Default is 0deg.
+  - `first` — Optional, pass by name. Default is _first(outline, every, turn).
 
 ## IFC4 product classes
 

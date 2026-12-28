@@ -936,6 +936,126 @@ test "an outline moves out and in with its edges parallel" {
     _ = try evaluate(a, plate_b ++ "offset = 20mm\nb |> move(offset, 0m)");
 }
 
+test "a cell and a line are cut to an outline with holes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const u = "u = ring([(0m,0m),(3m,0m),(3m,2m),(2m,2m),(2m,1m),(1m,1m),(1m,2m),(0m,2m)])\n";
+    const h = "h = rect(1m,1m) |> move(1m,1m)\n";
+    for ([_]struct { Text, []const []const [2]f64 }{
+        // Wholly in, with its corners as drawn, and wholly out.
+        .{ "clip(rect(500mm,500mm), rect(2m,2m))", &.{&.{ .{ 0, 0 }, .{ 0.5, 0 }, .{ 0.5, 0.5 }, .{ 0, 0.5 } }} },
+        .{ "clip(rect(1m,1m) |> move(2m,0m), rect(2m,2m))", &.{} },
+        // Across a U the cell falls into two pieces, the left one first.
+        .{ u ++ "clip(rect(3m,500mm) |> move(0m,1.2m), u)", &.{ &.{ .{ 0, 1.2 }, .{ 1, 1.2 }, .{ 1, 1.7 }, .{ 0, 1.7 } }, &.{ .{ 2, 1.2 }, .{ 3, 1.2 }, .{ 3, 1.7 }, .{ 2, 1.7 } } } },
+        // A notch at a corner, and a slanted edge.
+        .{ h ++ "clip(rect(1.5m,1.5m), rect(3m,3m), holes: [h])", &.{&.{ .{ 0, 0 }, .{ 1.5, 0 }, .{ 1.5, 1 }, .{ 1, 1 }, .{ 1, 1.5 }, .{ 0, 1.5 } }} },
+        .{ "clip(rect(1m,1m), ring([(0m,0m),(1.5m,0m),(0m,1.5m)]))", &.{&.{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, 0.5 }, .{ 0.5, 1 }, .{ 0, 1 } }} },
+    }) |case| {
+        const got = (try evaluate(a, case[0])).list;
+        try std.testing.expectEqual(case[1].len, got.len);
+        for (got, case[1]) |piece, want| {
+            const ring = try g.outline(a, piece.record.fields[0].value);
+            try std.testing.expectEqual(want.len, ring.len);
+            for (ring, want) |p, q| for (p, q) |x, y| try std.testing.expectApproxEqAbs(y, x, 1e-9);
+        }
+    }
+    // A hole within the cell stays a hole. One that touches the cell at a corner stands just clear.
+    try measure(h ++ "part(kind: :plate, body: clip(rect(3m,3m), rect(3m,3m), holes: [h]) |> map(s -> extrude(s, 1m)))", 8, .{ 0, 0, 0 }, .{ 3, 3, 1 });
+    const pinched = try evaluate(a, "clip(rect(2m,2m), rect(4m,4m), holes: [ring([(0m,1m),(1m,500mm),(1.5m,1m),(1m,1.5m)])])");
+    try std.testing.expectEqual(1, pinched.list.len);
+    try std.testing.expectEqual(1, pinched.list[0].record.fields[1].value.list.len);
+    for ([_]struct { Text, []const [2]f64 }{
+        .{ u ++ "clip(((-1m,1.5m),(9m,1.5m)), u)", &.{ .{ 0, 1 }, .{ 2, 3 } } },
+        .{ h ++ "clip(((-1m,1.5m),(9m,1.5m)), rect(3m,3m), holes: [h])", &.{ .{ 0, 1 }, .{ 2, 3 } } },
+        // Along the bottom of the notch the line has material on one side only.
+        .{ u ++ "clip(((-1m,1m),(9m,1m)), u)", &.{ .{ 0, 1 }, .{ 2, 3 } } },
+        .{ "clip(((0m,5m),(9m,5m)), rect(3m,3m))", &.{} },
+    }) |case| {
+        const got = (try evaluate(a, case[0])).list;
+        try std.testing.expectEqual(case[1].len, got.len);
+        for (got, case[1]) |line, want| for (line.tuple, want) |p, x| try std.testing.expectApproxEqAbs(x, p.tuple[0].length, 1e-9);
+    }
+    const read = try evaluate(a, "r = rect(2m,1m) |> move(1m,1m)\n(count(r.points), r.points[2].x, (ring([(0m,0m),(0m,1m),(1m,0m)]) |> move(1m,0m)).points[0].x)");
+    for (read.tuple[1..]) |v| try std.testing.expect(v == .length);
+    try std.testing.expectEqual(4, read.tuple[0].scalar);
+    try std.testing.expectEqual(3, read.tuple[1].length);
+}
+
+const fill_test =
+    \\import "std:fill" as fill
+    \\import "std:layout" as layout
+    \\t = (s, i, j) -> part(kind: :covering, material: "Stone", body: extrude(s, 1m))
+    \\bar = (a, b) -> layout.member(a, b, rectangle(100mm, 100mm), "Pine", kind: :beam)
+    \\
+;
+fn filled(a: std.mem.Allocator, body: Text) !assembly.Assembly {
+    var diag: eval.Diagnostic = .{};
+    errdefer std.debug.print("{s}\n{s}\n", .{ body, diag.message });
+    const entry = "geometry.slopifc";
+    const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = try std.mem.concat(a, u8, &.{ fill_test, body }) }});
+    return assembly.resolveWith(a, raw, &diag, null);
+}
+fn typeCount(m: assembly.Assembly) !usize {
+    var seen: std.AutoArrayHashMapUnmanaged(*const anyopaque, void) = .empty;
+    for (m.products.items) |p| if (p.definition) |d| try seen.put(m.a, @ptrCast(d), {});
+    return seen.count();
+}
+
+test "tiles leave opposite edges alike and equal ones share a type" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // 2.2 m takes three tiles of 600 and two cuts of 200, or two tiles and two cuts of 500. The wider cut wins.
+    const even = try filled(a, "rect(2.2m, 1.2m) |> fill.tiles(600mm, 600mm, t)");
+    try std.testing.expectEqual(8, even.products.items.len);
+    // Left cuts, whole tiles and right cuts.
+    try std.testing.expectEqual(3, try typeCount(even));
+    // An exact fit has no cuts, with joints too: 3 * 600 + 2 * 10.
+    const exact = try filled(a, "rect(1.82m, 600mm) |> move(3m, 5m) |> fill.tiles(600mm, 600mm, t, joint: 10mm)");
+    try std.testing.expectEqual(3, exact.products.items.len);
+    try std.testing.expectEqual(1, try typeCount(exact));
+    // From a corner the cut is on one side.
+    try std.testing.expectEqual(4, (try filled(a, "rect(2m, 600mm) |> fill.tiles(600mm, 600mm, t, from: (0m, 0m))")).products.items.len);
+    // Half a tile further in every second row.
+    try std.testing.expectEqual(2 + 3, (try filled(a, "rect(1.2m, 1.2m) |> fill.tiles(600mm, 600mm, t, from: (0m, 0m), shift: 0.5)")).products.items.len);
+}
+
+test "joists are framed round a hole" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Joists at 0.5, 1 … 3.5. The hole with its gap runs from 1.4 to 2.1, so its frame lies at 1.35 and 2.15.
+    const one = try filled(a, "rect(6m, 4m) |> fill.joists(500mm, 100mm, bar, first: 500mm, clear: 50mm, holes: [rect(1m, 600mm) |> move(2m, 1.45m)])");
+    for ([_]Text{ "joists/0", "joists/1", "joists/2", "joists/2-2", "joists/3", "joists/3-2", "joists/4", "joists/6", "sides/1a", "sides/1b", "trimmers/1start", "trimmers/1end" }) |name| _ = try product(one, name);
+    // The cut joists end on the outer faces of the trimmers.
+    const cut = try product(one, "joists/2");
+    try std.testing.expectApproxEqAbs(1.85, cut.definition.?.body[0].depth, 1e-9);
+    try std.testing.expectApproxEqAbs(0.7, (try product(one, "trimmers/1start")).definition.?.body[0].depth, 1e-9);
+    // At a wall there is no joist or trimmer beyond it.
+    const wall = try filled(a, "rect(6m, 4m) |> fill.joists(500mm, 100mm, bar, holes: [rect(1m, 600mm)])");
+    try std.testing.expectError(error.MissingProduct, product(wall, "sides/1a"));
+    try std.testing.expectError(error.MissingProduct, product(wall, "trimmers/1start"));
+    // Two holes in a line share the joists beside them.
+    const two = try filled(a, "rect(6m, 4m) |> fill.joists(500mm, 100mm, bar, holes: [rect(600mm, 600mm) |> move(1m, 1m), rect(600mm, 600mm) |> move(4m, 1m)])");
+    try std.testing.expectError(error.MissingProduct, product(two, "sides/2a"));
+    _ = try product(two, "trimmers/2end");
+}
+
+test "the filled room follows its numbers" {
+    for ([_][2]Text{
+        .{ "every = 450mm", "every = 300mm" }, .{ "every = 450mm", "every = 600mm" },
+        .{ "tile = 300mm", "tile = 200mm" },   .{ "tile = 300mm", "tile = 600mm" },
+        .{ "turn = 45deg", "turn = 0deg" },    .{ "turn = 45deg", "turn = 90deg" },
+        .{ "flue_x = 2.1m", "flue_x = 1m" },   .{ "flue_x = 2.1m", "flue_x = 3m" },
+        .{ "(5.5m, 4.5m)", "(6.5m, 4.5m)" },
+    }) |edit| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        _ = try product(try editExample(arena.allocator(), "fill", edit[0], edit[1]), "joists/trimmers/1end");
+    }
+}
+
 test "the studio follows its line, its walls and its overhang" {
     for ([_][2]Text{
         .{ "thick = 300mm", "thick = 150mm" },                   .{ "thick = 300mm", "thick = 500mm" },
@@ -979,6 +1099,11 @@ test "wrong shifts and frames name the argument" {
         // Two halls joined by a passage 1 m wide.
         .{ "ring([(0m,0m),(4m,0m),(4m,2m),(8m,2m),(8m,0m),(12m,0m),(12m,5m),(8m,5m),(8m,3m),(4m,3m),(4m,5m),(0m,5m)]) |> offset(-600mm)", "It can move 499 mm at most" },
         .{ "rect(2m,1m) |> offset(2)", "offset: the distance is a length" },
+        .{ "clip(circle(1m), rect(1m,1m))", "clip: give a rect, a ring or a pair of 2D points" },
+        .{ "clip(rect(1m,1m), circle(1m))", "clip: give a rect or a ring" },
+        .{ "clip(rect(1m,1m), rect(1m,1m), holes: rect(1m,1m))", "clip: holes: takes a list" },
+        .{ "clip(((0m,0m),(0m,0m)), rect(1m,1m))", "clip: a line needs two distinct points" },
+        .{ "circle(1m).points", "unknown member" },
         .{ "circle(1m) |> offset(100mm)", "offset: give a rect or a ring" },
         .{ "ring([(0m,0m),(1m,1m),(1m,0m),(0m,1m)]) |> offset(100mm)", "offset: use a simple ring" },
         .{ "side |> place(on: ground)", "place: a frame belongs to no storey and takes no on:" },
