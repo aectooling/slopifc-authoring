@@ -19,6 +19,14 @@ concrete = material("Concrete", appearance: rgb(190, 185, 170))
 block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
 pipe = (d, points, mat: pipework) -> part(kind: :pipe_segment, role: :rigid_segment, material: mat,
   body: sweep(circle(d), polyline(points)))
+blue = material("Blue enamel", appearance: rgb(49, 92, 112))
+valve = part(kind: :valve, role: :isolating, material: blue, body: [sweep(circle(330mm), line((-280mm, 0m, 0m), (280mm, 0m, 0m))),
+  extrude(circle(70mm), 620mm), extrude(chs(460mm, wall: 45mm), 45mm) |> move(0m, 0m, 575mm)])
+upright = valve |> place(turn: 90deg, about: :y)
+# A lying vessel with dished ends, centred on its axis.
+vessel = (d, l) -> revolve(profile(ring([(0m, 0m), (0.28 * d, 0.05 * d), (0.44 * d, 0.14 * d), (0.5 * d, 0.27 * d),
+  (0.5 * d, l - 0.27 * d), (0.44 * d, l - 0.14 * d), (0.28 * d, l - 0.05 * d), (0m, l)])))
+  |> place((-l / 2, 0m, 0m), turn: 90deg, about: :y)
 post = h -> block(:column, :column, steel, 240mm, 240mm, h)
 beam = (w, d, h) -> block(:beam, :beam, steel, w, d, h)
 
@@ -59,10 +67,10 @@ basin = assemble(
   feed: tank(9m, 9m) |> move(8m, -18m), light: tank(7.5m, 8m) |> move(23.5m, -18m),
   heavy: tank(8.5m, 9m) |> move(36.5m, -18m))
 
-# Two tangent elbows take the vapour over the column and down beside the platforms.
-bend = part(kind: :pipe_fitting, role: :bend, material: white,
-  body: sweep(circle(420mm), arc((0m, 0m, 0m), (1m - 1m / sqrt(2), 0m, 1m / sqrt(2)), (1m, 0m, 1m))))
+# Vapour turns over the column in a round bend. Three draws leave between the platforms and a reboiler heats the foot.
+exchanger = part(kind: :heat_exchanger, role: :shell_and_tube, material: white, body: vessel(1.8m, 6.4m)) |> move(0m, 0m, 900mm)
 deck = diameter + 2m
+reach = -deck / 2 - 300mm
 column = assemble(
   shell: part(kind: :tank, role: :vessel, material: white, body: extrude(chs(diameter, wall: 25mm), top)),
   trays: repeat(trays, i -> part(kind: :plate, role: :sheet, material: steel,
@@ -72,27 +80,28 @@ column = assemble(
     floor: part(kind: :slab, role: :landing, material: steel, body: extrude(chs(deck, wall: 1m), 120mm)),
     guard: rail(deck - 100mm) |> move(0m, 0m, 120mm)) |> move(0m, 0m, (top - 1.5m) * (i + 1) / landings)),
   ladder: ladder(top) |> move(0m, deck / 2 + 30mm),
-  neck: pipe(420mm, [(0m, 0m, top + 100mm), (0m, 0m, top + 700mm)], mat: white),
-  elbow: bend |> move(0m, 0m, top + 700mm),
-  crown: pipe(420mm, [(1m, 0m, top + 1.7m), (2m, 0m, top + 1.7m)], mat: white),
-  turn: bend |> place((3m, 0m, top + 700mm), turn: 180deg),
-  vapour: pipe(420mm, [(3m, 0m, top + 700mm), (3m, 0m, 11.8m), (16m, 0m, 11.8m),
-    (16m, -3m, 11.8m), (16m, -3m, 10.8m)], mat: white))
-exchanger = part(kind: :heat_exchanger, role: :shell_and_tube, material: white,
-  body: sweep(circle(1.8m), line((-3m, 0m, 900mm), (3m, 0m, 900mm))))
+  draws: repeat(3, i -> do
+    x = (i - 1) * 600mm
+    z = (top - 1.5m) * (i + 1.5) / landings
+    pipe(200mm, [(x, 200mm - diameter / 2, z), (x, reach, z), (x, reach, 6.71m), (x, -9.6m, 6.71m)], mat: white)
+  end),
+  reboiler: exchanger |> place((-5.5m, 0m, 600mm), turn: 90deg),
+  shoes: layout.row(block(:footing, :pad_footing, concrete, 1.6m, 450mm, 800mm), (-5.5m, -2m), (-5.5m, 2m), n: 2),
+  liquid: pipe(260mm, [(-900mm, 0m, 900mm), (-5m, 0m, 900mm)], mat: white),
+  boilup: pipe(420mm, [(-5.5m, 0m, 2.2m), (-5.5m, 0m, 3.4m), (-900mm, 0m, 3.4m)], mat: white),
+  bottoms: pipe(260mm, [(900mm, 0m, 900mm), (5m, 0m, 900mm), (5m, -1m, 900mm), (11m, -1m, 900mm)], mat: white),
+  vapour: pipe(420mm, [(0m, 0m, top)] <> ((0 .. 8) |> map(i -> (1.5m - 1.5m * cos(i * 22.5deg), 0m, top + 700mm + 1.5m * sin(i * 22.5deg)))) <>
+      [(3m, 0m, 11.8m), (16m, 0m, 11.8m), (16m, -3m, 11.8m), (16m, -3m, 10.8m)], mat: white))
 cooler = assemble(
   vessel: exchanger |> place((0m, 0m, 350mm), turn: 90deg),
   shoes: layout.row(block(:footing, :pad_footing, concrete, 1.6m, 450mm, 350mm), (0m, -2m), (0m, 2m), n: 2),
   inlet: pipe(200mm, [(0m, -3m, 1.25m), (0m, -4m, 1.25m), (0m, -4m, 4.96m), (0m, -6m, 4.96m)]),
-  return: pipe(160mm, [(0m, 3m, 1.25m), (0m, 4m, 1.25m), (1.6m, 4m, 1.25m),
-    (1.6m, 4m, 3.5m), (1.6m, -4.3m, 3.5m), (1.6m, -4.3m, 4.96m), (1.6m, -6m, 4.96m)]),
-  valve: part(kind: :valve, role: :regulating, material: steel, body: extrude(circle(340mm), 500mm))
-    |> move(1.6m, 4m, 2m))
+  return: pipe(160mm, [(0m, 3m, 1.25m), (0m, 4m, 1.25m), (1.6m, 4m, 1.25m), (1.6m, 4m, 3.5m), (1.6m, -4.3m, 3.5m), (1.6m, -4.3m, 4.96m), (1.6m, -6m, 4.96m)]),
+  valve: upright |> move(1.6m, 4m, 2.3m))
 guard = assemble(
   posts: layout.posts(block(:member, :post, yellow, 50mm, 50mm, 1.1m), 7.8m, 4.8m),
   rails: repeat(2, i -> part(kind: :railing, role: :guardrail, material: yellow,
-    body: sweep(circle(55mm), polyline([(0m, 0m, 0m), (7.8m, 0m, 0m), (7.8m, 4.8m, 0m),
-      (0m, 4.8m, 0m), (0m, 0m, 0m)]))) |> move(0m, 0m, 550mm * (i + 1)))) |> move(-3.9m, -2.4m, 200mm)
+    body: sweep(circle(55mm), polyline([(0m, 0m, 0m), (7.8m, 0m, 0m), (7.8m, 4.8m, 0m), (0m, 4.8m, 0m), (0m, 0m, 0m)]))) |> move(0m, 0m, 550mm * (i + 1)))) |> move(-3.9m, -2.4m, 200mm)
 stand = assemble(
   feed: pipe(260mm, [(-3m, 0m, 5.9m), (-4.5m, 0m, 5.9m), (-4.5m, 0m, 6.71m), (-4.5m, -6.6m, 6.71m)], mat: white),
   return: pipe(220mm, [(3m, 0m, 9.9m), (4.7m, 0m, 9.9m), (4.7m, 0m, 4.96m), (4.7m, -6.6m, 4.96m)]),
@@ -101,10 +110,27 @@ stand = assemble(
     deck: block(:slab, :landing, steel, 8m, 5m, 200mm),
     guard: guard, unit: exchanger |> move(0m, 0m, 200mm)) |> move(0m, 0m, 4.8m + 4m * i)),
   ladder: ladder(9m) |> move(0m, 2.53m))
+# Pumps draw from a header behind them and lift into the rack.
+along = (d, from, to) -> sweep(circle(d), line((0m, from, 900mm), (0m, to, 900mm)))
 pump = assemble(
-  motor: block(:electric_motor, :induction, steel, 680mm, 1m, 680mm),
-  pump: block(:pump, :end_suction, pipework, 600mm, 700mm, 600mm) |> move(0m, -850mm),
-  feed: pipe(120mm, [(0m, -850mm, 600mm), (0m, -850mm, 4.96m), (0m, -5.6m, 4.96m)]))
+  plinth: block(:footing, :pad_footing, concrete, 1.1m, 2.8m, 400mm),
+  motor: part(kind: :electric_motor, role: :induction, material: steel, body: [along(640mm, -1.2m, 0m), box(500mm, 900mm, 300mm) |> move(-250mm, -1.05m, 400mm)]),
+  coupling: part(kind: :building_element_part, material: yellow, body: along(260mm, 0m, 500mm)),
+  pump: part(kind: :pump, role: :end_suction, material: blue, body: [along(760mm, 500mm, 850mm), box(400mm, 300mm, 300mm) |> move(-200mm, 520mm, 400mm)]),
+  suction: pipe(200mm, [(0m, 850mm, 900mm), (0m, 3m, 900mm)]), gate: valve |> place((0m, 2m, 900mm), turn: 90deg),
+  check: upright |> move(0m, 675mm, 2.1m),
+  feed: pipe(160mm, [(0m, 675mm, 1.2m), (0m, 675mm, 4.96m), (0m, -5.6m, 4.96m)]))
+reflux = assemble(
+  drum: part(kind: :tank, role: :vessel, material: white, body: vessel(2.4m, 7m)) |> move(0m, 0m, 2.6m),
+  shoes: layout.row(block(:footing, :pad_footing, concrete, 450mm, 2m, 1.6m), (-2m, 0m), (2m, 0m), n: 2),
+  feed: pipe(260mm, [(1m, 0m, 3.6m), (1m, 0m, 6.71m), (1m, -9.6m, 6.71m)], mat: white),
+  drop: pipe(260mm, [(0m, 0m, 1.6m), (0m, 0m, 900mm), (0m, -2m, 900mm)]), header: pipe(260mm, [(-2.6m, -2m, 900mm), (2.6m, -2m, 900mm)]),
+  pumps: layout.row(pump, (-2.5m, -5m), (2.5m, -5m), n: 3))
+# A line drops from the rack, passes a valve at hand height and returns.
+station = assemble(
+  line: pipe(160mm, [(0m, 2.4m, 4.96m), (0m, 4.4m, 4.96m), (0m, 4.4m, 900mm), (3m, 4.4m, 900mm), (3m, 4.4m, 6.71m), (3m, 2.4m, 6.71m)]),
+  valve: valve |> move(1.5m, 4.4m, 900mm), low: upright |> move(0m, 4.4m, 2.2m),
+  feet: layout.row(block(:member, :post, steel, 120mm, 120mm, 820mm), (600mm, 4.4m), (2.4m, 4.4m), n: 2))
 control = assemble(
   walls: walls(rect(17m, 12m), 250mm, from: ground, to: ground + 6m, material: concrete)
     |> host(north: repeat(5, i -> win.window(2.5m, 1.8m, sill: 2.4m, glass: steel) |> at(2.5m + i * 3m))),
@@ -114,10 +140,10 @@ assemble(
   rack: rack, basin: basin, tower: column |> move(44m, 12m),
   coolers: layout.row(cooler, (8m, 8.4m), (24m, 8.4m), n: 4),
   condenser: stand |> move(60m, 9m), expansion: stand |> move(length - 18m, 9m),
-  pumps: layout.grid(2, 1, 2.5m, 0m, pump) |> move(52.5m, 8m),
-  oil: pipe(220mm, [(length - 9m, 11.5m, 3m), (length - 9m, 9m, 3m), (length - 9m, 9m, 6.71m),
-    (length - 9m, 2.4m, 6.71m)], mat: white),
+  pumps: layout.grid(2, 1, 2.5m, 0m, pump) |> move(52.5m, 8m), reflux: reflux |> move(71m, 12m),
+  stations: layout.row(station, (27.5m, 0m), (32.5m, 0m), n: 2),
+  returns: layout.row(station |> place(turn: 180deg), (45m, 0m), (length - 3m, 0m), n: 6),
+  oil: pipe(220mm, [(length - 9m, 11.5m, 3m), (length - 9m, 9m, 3m), (length - 9m, 9m, 6.71m), (length - 9m, 2.4m, 6.71m)], mat: white),
   heater: block(:boiler, :hot_oil, white, 5m, 5m, 6m) |> move(length - 9m, 14m),
-  stack: part(kind: :chimney, material: steel, body: extrude(chs(1.1m, wall: 65mm), 10m))
-    |> move(length - 9m, 14m, 6m),
+  stack: part(kind: :chimney, material: steel, body: extrude(chs(1.1m, wall: 65mm), 10m)) |> move(length - 9m, 14m, 6m),
   control: control |> move(50m, -23m))
