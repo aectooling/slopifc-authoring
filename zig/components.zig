@@ -11,6 +11,7 @@ const Frame = f.Frame;
 const g = @import("geometry.zig");
 const plan = @import("plan.zig");
 const eq = values.eq;
+const kinds = @import("kinds.zig");
 const Definition = model_api.Definition;
 pub const check = model_api.check;
 
@@ -87,6 +88,11 @@ const Writer = struct {
     axis_context: Id,
     materials: @import("material_ifc.zig").Writer,
     stacks: std.StringHashMapUnmanaged(Id) = .empty,
+    project: Id = 0,
+    title: Text = "",
+    /// With stages every product says whether it is new, existing, temporary or to be demolished.
+    staged: bool = false,
+    statuses: Id = 0,
 
     const Entity = struct { id: Id, loc: Id, gid: [22]u8 };
     const Type = struct { gid: [22]u8, id: Id, map: Id, members: List(Id) = .empty };
@@ -354,13 +360,121 @@ const Writer = struct {
             if (space) try store.spaces.append(w.a, id) else try store.contained.append(w.a, id);
         }
         if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", &.{&gid}), null, null, null, w.emitted.get(o).?.id, id });
+        const status = if (w.staged and p.opening == null) try kinds.statusSet(w.a, p.class) else null;
+        var stated = false;
         for (p.sets) |set| {
+            const own = status != null and eq(status.?, set.name);
+            stated = stated or own;
             const path: Path = &.{ &gid, set.name };
-            const props = try w.a.alloc(Id, set.value.map.len);
-            for (props, set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            const props = try w.a.alloc(Id, set.value.map.len + @intFromBool(own));
+            for (props[0..set.value.map.len], set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            if (own) props[set.value.map.len] = try w.statusOf(p);
             const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set.name, null, props });
             _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
         }
+        if (status) |set| if (!stated) {
+            const path: Path = &.{ &gid, set };
+            const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set, null, .{try w.statusOf(p)} });
+            _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
+        };
+    }
+    fn statusOf(w: *Writer, p: *const Product) !Id {
+        const words = [_]Text{ "NEW", "EXISTING", "DEMOLISH", "TEMPORARY", "OTHER", "NOTKNOWN", "UNSET" };
+        if (w.statuses == 0) {
+            var labels: [words.len]@TypeOf(ifc.typed("IFCLABEL", @as(Text, ""))) = undefined;
+            for (&labels, words) |*label, word| label.* = ifc.typed("IFCLABEL", word);
+            w.statuses = try w.tx.create("IfcPropertyEnumeration", .{ "PEnum_ElementStatus", labels, null });
+        }
+        const word = words[if (p.built != null) (if (p.removed != null) @as(usize, 3) else 0) else if (p.removed != null) @as(usize, 2) else 1];
+        return w.tx.create("IfcPropertyEnumeratedValue", .{ "Status", null, .{ifc.typed("IFCLABEL", word)}, w.statuses });
+    }
+    /// Ports, systems, stages and the revision follow everything else, so a model without them is written as before.
+    fn information(w: *Writer, m: model_api.Assembly) !void {
+        var ports: std.AutoArrayHashMapUnmanaged(*Product, List(Id)) = .empty;
+        for (m.links.items) |l| {
+            const ends = [_]*Product{ l.from, l.to };
+            var ids: [2]Id = undefined;
+            const kind = ifc.Value{ .enumeration = switch (l.medium) {
+                .any => "NOTDEFINED",
+                .duct => "DUCT",
+                .pipe => "PIPE",
+                .cable => "CABLE",
+                .carrier => "CABLECARRIER",
+            } };
+            const a = w.emitted.get(l.from).?;
+            const b = w.emitted.get(l.to).?;
+            for (ends, &ids, 0..) |p, *id, i| {
+                const other = try ends[1 - i].name(w.a);
+                id.* = try w.tx.createNamed(&w.names, "IfcDistributionPort", .{
+                    .GlobalId = guid(w.ns, "port", &.{ &a.gid, &b.gid, if (i == 0) "out" else "in" }),
+                    .Name = try std.fmt.allocPrint(w.a, "{s} {s}", .{ if (i == 0) "to" else "from", other }),
+                    .FlowDirection = ifc.Value{ .enumeration = if (i == 0) "SOURCE" else "SINK" },
+                    .PredefinedType = kind,
+                });
+                const slot = try ports.getOrPut(w.a, p);
+                if (!slot.found_existing) slot.value_ptr.* = .empty;
+                try slot.value_ptr.append(w.a, id.*);
+            }
+            _ = try w.tx.create("IfcRelConnectsPorts", .{ guid(w.ns, "feed", &.{ &a.gid, &b.gid }), null, null, null, ids[0], ids[1], null });
+        }
+        for (ports.keys(), ports.values()) |p, list| {
+            const owner = w.emitted.get(p).?;
+            _ = try w.tx.create("IfcRelNests", .{ guid(w.ns, "ports", &.{&owner.gid}), null, null, null, owner.id, list.items });
+        }
+        for (m.systems.values()) |s| {
+            const id = try w.tx.createNamed(&w.names, "IfcDistributionSystem", .{ .GlobalId = guid(w.ns, "system", &.{s.name}), .Name = s.name, .ObjectType = s.role.custom, .PredefinedType = ifc.Value{ .enumeration = s.role.predefined } });
+            const members = try w.a.alloc(Id, s.members.count());
+            for (members, s.members.keys()) |*member, p| member.* = w.emitted.get(p).?.id;
+            _ = try w.tx.create("IfcRelAssignsToGroup", .{ guid(w.ns, "system members", &.{s.name}), null, null, null, members, null, id });
+        }
+        if (m.stages.len > 0) {
+            var begin: Text = created[0..10];
+            for (m.stages) |s| if (s.start) |day| {
+                begin = day;
+                break;
+            };
+            const schedule = try w.tx.createNamed(&w.names, "IfcWorkSchedule", .{ .GlobalId = guid(w.ns, "stages", &.{}), .Name = "Stages", .CreationDate = @as(Text, created[0..19]), .StartTime = try moment(w.a, begin), .PredefinedType = .PLANNED });
+            _ = try w.tx.create("IfcRelDeclares", .{ guid(w.ns, "declares stages", &.{}), null, null, null, w.project, .{schedule} });
+            const tasks = try w.a.alloc(Id, m.stages.len);
+            for (m.stages, tasks, 0..) |s, *task, i| {
+                const timed = s.days != null or s.start != null or s.finish != null;
+                const time: ?Id = if (timed) try w.tx.createNamed(&w.names, "IfcTaskTime", .{
+                    .ScheduleDuration = if (s.days) |days| try std.fmt.allocPrint(w.a, "P{d}D", .{days}) else @as(?Text, null),
+                    .ScheduleStart = if (s.start) |day| try moment(w.a, day) else @as(?Text, null),
+                    .ScheduleFinish = if (s.finish) |day| try moment(w.a, day) else @as(?Text, null),
+                }) else null;
+                const builds = s.built.items.len > 0;
+                const removes = s.removed.items.len > 0;
+                task.* = try w.tx.createNamed(&w.names, "IfcTask", .{
+                    .GlobalId = guid(w.ns, "stage", &.{s.name}),
+                    .Name = s.name,
+                    .Identification = try std.fmt.allocPrint(w.a, "{d}", .{i + 1}),
+                    .IsMilestone = !builds and !removes and s.days == null,
+                    .TaskTime = time,
+                    .PredefinedType = ifc.Value{ .enumeration = if (builds and removes) "RENOVATION" else if (builds) "CONSTRUCTION" else if (removes) "DEMOLITION" else "NOTDEFINED" },
+                });
+                for (s.built.items) |p| {
+                    const made = w.emitted.get(p).?;
+                    _ = try w.tx.create("IfcRelAssignsToProduct", .{ guid(w.ns, "built", &.{&made.gid}), null, null, null, .{task.*}, null, made.id });
+                }
+                if (removes) {
+                    const gone = try w.a.alloc(Id, s.removed.items.len);
+                    for (gone, s.removed.items) |*id, p| id.* = w.emitted.get(p).?.id;
+                    _ = try w.tx.create("IfcRelAssignsToProcess", .{ guid(w.ns, "removed", &.{s.name}), null, null, null, gone, null, task.*, null });
+                }
+                if (i > 0) _ = try w.tx.create("IfcRelSequence", .{ guid(w.ns, "then", &.{ m.stages[i - 1].name, s.name }), null, null, null, tasks[i - 1], task.*, null, .FINISH_START, null });
+            }
+            _ = try w.tx.create("IfcRelAssignsToControl", .{ guid(w.ns, "staged", &.{}), null, null, null, tasks, null, schedule });
+        }
+        if (m.revision) |r| {
+            const name = w.title;
+            const doc = try w.tx.createNamed(&w.names, "IfcDocumentInformation", .{ .Identification = name, .Name = name, .Description = r.reason, .Revision = r.label, .LastRevisionTime = if (r.date) |day| try moment(w.a, day) else @as(?Text, null) });
+            _ = try w.tx.create("IfcRelAssociatesDocument", .{ guid(w.ns, "revision", &.{}), null, null, null, .{w.project}, doc });
+        }
+    }
+    const created = "2026-01-01T00:00:00Z";
+    fn moment(a: Alloc, day: Text) !Text {
+        return std.fmt.allocPrint(a, "{s}T00:00:00", .{day});
     }
     fn aggregate(w: *Writer, owner: [22]u8, id: Id, children: []const Id) !void {
         if (children.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "aggregate", &.{&owner}), null, null, null, id, children });
@@ -389,6 +503,7 @@ const Writer = struct {
             if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
             if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
         }
+        try w.information(m);
     }
 };
 pub fn write(arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
@@ -400,7 +515,7 @@ pub fn author(a: Alloc, root: Value, project: Text, identity: Text) !ifc.Model {
     return emit(a, try model_api.resolve(a, root), project, identity);
 }
 pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc.Model {
-    const model = try ifc.Model.create(a, .IFC4, "2026-01-01T00:00:00Z");
+    const model = try ifc.Model.create(a, .IFC4, Writer.created);
     errdefer model.close();
     const bytes = seed(identity, "project", &.{});
     const ids = try model.bootstrap(.{ .project_name = project, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = &bytes });
@@ -409,6 +524,9 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
     const tx = &batch;
     var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
+    w.project = ids.project;
+    w.title = project;
+    w.staged = m.stages.len > 0;
     const site_loc = try w.place(0, .{});
     const site_gid = guid(identity, "site", &.{});
     const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = site_gid, .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
@@ -430,6 +548,86 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     try tx.flush();
     try transaction.publish();
     return model;
+}
+
+test "connections, stages and a revision are written and wrong references are named" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const eval = @import("eval.zig");
+    const entry = "works.slopifc";
+    const good =
+        \\pipe = (a, b) -> part(kind: :pipe_segment, body: sweep(circle(100mm), line(a, b)))
+        \\head = part(kind: :fire_suppression_terminal, role: :sprinkler, body: extrude(circle(40mm), 100mm))
+        \\duct = part(kind: :duct_segment, body: box(1m, 300mm, 300mm)) |> move(0m, 3m)
+        \\ground = level("Ground", 0m)
+        \\assemble(
+        \\  pump: part(kind: :pump, body: box(1m, 1m, 1m, centred: true)) |> move(-500mm, 0m, -500mm),
+        \\  main: pipe((0m, 0m, 0m), (6m, 0m, 0m)),
+        \\  heads: repeat(3, i -> head |> move(1m + i * 2m, 0m, 50mm)),
+        \\  duct: duct, far: pipe((9m, 0m, 0m), (10m, 0m, 0m)),
+        \\  hut: walls(rect(4m, 3m), 200mm, from: ground, to: ground + 2.4m)
+        \\    |> host(south: {door: opening(900mm, 2.1m, fill: part(kind: :plate, body: box(900mm, 40mm, 2.1m)) |> aggregate(:door)) |> at(2m)}) |> move(0m, 5m),
+        \\  old: part(kind: :building_element_proxy, body: box(1m, 1m, 1m)) |> move(8m, 0m),
+        \\  crane: part(kind: :transport_element, body: box(1m, 1m, 6m)) |> move(8m, 5m))
+    ;
+    const tail =
+        \\
+        \\  |> feed("pump", "main", "heads/*") |> system("Sprinklers", role: :fireprotection)
+        \\  |> stages([stage("Enabling", built: "crane", removed: "old", days: 5, start: "2027-03-01"),
+        \\    stage("Shell", built: "hut"), stage("Services", built: ["pump", "main", "heads"]),
+        \\    stage("Handover", removed: "crane", finish: "2027-05-01")])
+        \\  |> revision("B", reason: "Sprinklers added", date: "2027-02-10")
+    ;
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source = good ++ tail }});
+    const model = try author(a, raw, "Works", "Works");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    inline for (.{ .{ "IfcRelConnectsPorts", 4 }, .{ "IfcDistributionPort", 8 }, .{ "IfcRelNests", 5 }, .{ "IfcDistributionSystem", 1 }, .{ "IfcTask", 4 }, .{ "IfcRelSequence", 3 }, .{ "IfcWorkSchedule", 1 }, .{ "IfcRelAssignsToProcess", 2 }, .{ "IfcDocumentInformation", 1 } }) |row|
+        try std.testing.expectEqual(row[1], (try saved.ofType(row[0])).len);
+    // Four walls, the door and its leaf, the crane and the five services are built. The opening is not.
+    try std.testing.expectEqual(4 + 2 + 1 + 5, (try saved.ofType("IfcRelAssignsToProduct")).len);
+    // Every product but the opening states its status: twelve built, the old block and the duct and far pipe that were there before.
+    try std.testing.expectEqual(4 + 2 + 1 + 5 + 3, (try saved.ofType("IfcPropertyEnumeratedValue")).len);
+    const plain = try author(a, try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source = good }}), "Works", "Works");
+    defer plain.close();
+    inline for (.{ "IfcDistributionPort", "IfcTask", "IfcPropertyEnumeratedValue", "IfcDocumentInformation", "IfcDistributionSystem" }) |class|
+        try std.testing.expectEqual(0, (try plain.ofType(class)).len);
+    const cases = [_][2]Text{
+        .{ "|> feed(\"pump\", \"mains\")", "feed: nothing is called mains" },
+        .{ "|> feed(\"main\", \"heads/3\")", "feed: nothing is called heads/3" },
+        .{ "|> feed(\"main\", \"heads\")", "feed: heads is a group of 3 products. Name one, such as heads/0" },
+        .{ "|> feed(\"main\", \"hut/south\")", "feed: hut/south is an IfcWall. Only ducts, pipes, cables, their fittings, terminals and equipment connect." },
+        .{ "|> feed(\"main\", \"duct\")", "feed: main is a pipe and duct is a duct" },
+        .{ "|> feed(\"main\", \"far\")", "feed: main stops 3000 mm short of far" },
+        .{ "|> feed(\"heads/*\", \"heads/*\")", "feed: heads/* names 3 products and heads/* names 3. One side of a connection is one product." },
+        .{ "|> feed(\"pump\", \"main\") |> feed(\"pump\", \"main\")", "feed: pump already feeds main" },
+        .{ "|> feed(\"pump\", \"main\") |> feed(\"main\", \"pump\", back: true)", "feed: pump already feeds main" },
+        .{ "|> system(\"Air\", role: :heating) |> system(\"Air\", role: :exhaust)", "system \"Air\" has two roles, HEATING and EXHAUST. Give it one" },
+        .{ "|> stages([stage(\"A\", built: \"hutt\")])", "stages: \"A\" builds hutt, which names nothing" },
+        .{ "|> stages([stage(\"A\", built: \"hut\"), stage(\"B\", built: \"hut/south\")])", "stages: \"B\" builds hut/south, which \"A\" already builds" },
+        .{ "|> stages([stage(\"A\", removed: \"crane\"), stage(\"B\", built: \"crane\")])", "stages: \"A\" removes crane, which \"B\" builds later" },
+        .{ "|> stages([stage(\"A\"), stage(\"A\")])", "stages: two stages are called \"A\"" },
+        .{ "|> stages([stage(\"A\", start: \"2027-03-01\", finish: \"2027-02-01\")])", "stage \"A\": finish 2027-02-01 is before start 2027-03-01" },
+        .{ "|> stages([stage(\"A\", start: \"2027-02-30\")])", "stage: start: is a date as text, such as \"2027-03-01\"" },
+        .{ "|> stages([stage(\"A\", days: 1.5)])", "stage: days: is a whole number of days, at least 1" },
+        .{ "|> stages([stage(\"A\")]) |> stages([stage(\"B\")])", "stages: a model has one list of stages. Join the lists with <>" },
+        .{ "|> revision(\"A\") |> revision(\"B\")", "revision: a file is one issue. Name it once" },
+        .{ "|> properties(\"Pset_PumpTypeCommon\", {Status: \"NEW\"}) |> stages([stage(\"A\", built: \"pump\")])", "pump: properties: Pset_PumpTypeCommon.Status comes from the stages. Leave it out" },
+    };
+    for (cases) |case| {
+        var d: eval.Diagnostic = .{};
+        const source = try std.mem.concat(a, u8, &.{ good, "\n  ", case[0] });
+        if (eval.evaluateWithOverlays(a, std.testing.io, entry, &d, &.{.{ .path = entry, .source = source }})) |value| {
+            try std.testing.expect(std.meta.isError(model_api.resolveWith(a, value, &d, null)));
+        } else |_| {}
+        std.testing.expectEqualStrings(case[1], d.message) catch |err| {
+            std.debug.print("{s}\n", .{case[0]});
+            return err;
+        };
+    }
 }
 
 test "named products still reference their own placements across IFC batch boundaries" {

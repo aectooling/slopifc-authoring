@@ -205,6 +205,11 @@ pub const geometry_calls = [_]Primitive{
     .{ "extrude", "section length", "Extrude a section along positive Z." },
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
     .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
+    .{ "feed", "group from to... back:?", "Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key. With back: true the flow runs from the last to the first." },
+    .{ "system", "component name role:?", "Put every duct, pipe, cable, fitting, terminal and piece of equipment of the component in a named system." },
+    .{ "stage", "name built:? removed:? days:? start:? finish:?", "One step of the works: the paths it builds and removes, its working days and its dates as text such as \"2027-03-01\"." },
+    .{ "stages", "model steps", "State the works as a list of stages in order. Paths are read from the model." },
+    .{ "revision", "model label reason:? date:?", "Name the issue this file is, with the reason and the date as text such as \"2027-03-01\"." },
 };
 pub const move_help = "move: give a pair or triple of lengths, or dx, dy and dz";
 pub fn geometryCall(name: Text) ?Text {
@@ -216,8 +221,14 @@ fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const
     var it = std.mem.tokenizeScalar(u8, shape, ' ');
     var pos: usize = 0;
     var named: usize = 0;
+    var open = false;
     while (it.next()) |token| {
-        if (std.mem.endsWith(u8, token, "...")) break;
+        if (std.mem.endsWith(u8, token, "...")) {
+            // A positional slot that repeats takes at least one value.
+            open = std.mem.findScalar(u8, token, ':') == null;
+            if (open and n <= pos) return fail(a, msg, "{s}: missing {s}", .{ name, token[0 .. token.len - 3] });
+            break;
+        }
         const optional = token[token.len - 1] == '?';
         const slot = token[0 .. token.len - @intFromBool(optional)];
         if (slot[slot.len - 1] == ':') {
@@ -232,7 +243,7 @@ fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const
             pos += 1;
         }
     }
-    if (n > pos) return fail(a, msg, "{s}: got {d} positional arguments, expected at most {d}", .{ name, n, pos });
+    if (n > pos and !open) return fail(a, msg, "{s}: got {d} positional arguments, expected at most {d}", .{ name, n, pos });
     if (named != kwargs.len and !eq(name, "host")) {
         for (kwargs) |kw| {
             var tokens = std.mem.tokenizeScalar(u8, shape, ' ');
@@ -241,6 +252,50 @@ fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const
             } else return fail(a, msg, "{s}: unknown argument {s}. Use {s}({s})", .{ name, kw.name, name, shape });
         }
     }
+}
+/// A calendar date written as text, "2027-03-01".
+pub fn date(v: Value) bool {
+    if (v != .text or v.text.len != 10 or v.text[4] != '-' or v.text[7] != '-') return false;
+    const year = std.fmt.parseInt(u16, v.text[0..4], 10) catch return false;
+    const month = std.fmt.parseInt(u8, v.text[5..7], 10) catch return false;
+    const day = std.fmt.parseInt(u8, v.text[8..10], 10) catch return false;
+    if (month < 1 or month > 12 or day < 1) return false;
+    const leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0);
+    const days = [_]u8{ 31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    return day <= days[month - 1];
+}
+fn nonblank(v: Value) bool {
+    return v == .text and std.mem.trim(u8, v.text, " \t\r\n").len != 0;
+}
+/// What a stage, a revision or a connection says is checked where it is written.
+fn checkInformation(a: Allocator, msg: *Text, name: Text, args: []const Value, kwargs: []const Field) !void {
+    if (eq(name, "feed")) {
+        if (args.len < 3) return fail(a, msg, "feed: name at least two products, the source first", .{});
+        for (args[1..]) |path| if (!nonblank(path)) return fail(a, msg, "feed: a path is text such as \"main\" or \"taps/*/neck\"", .{});
+    }
+    if (known(name, "system stage") and !nonblank(args[if (eq(name, "system")) 1 else 0])) return fail(a, msg, "{s}: the name is nonempty text", .{name});
+    if (eq(name, "revision") and !nonblank(args[1])) return fail(a, msg, "revision: the label is nonempty text such as \"B\"", .{});
+    if (eq(name, "stages")) {
+        if (args[1] != .list or args[1].list.len == 0) return fail(a, msg, "stages: supply a list of stage(...) values", .{});
+        for (args[1].list) |step| if (step != .record or step.record.schema != null or !eq(step.record.name, "stage")) return fail(a, msg, "stages: supply a list of stage(...) values", .{});
+    }
+    for (kwargs) |kw| {
+        if (known(kw.name, "built removed")) {
+            const paths: []const Value = if (kw.value == .list) kw.value.list else &.{kw.value};
+            for (paths) |path| if (!nonblank(path)) return fail(a, msg, "stage: {s}: takes a path or a list of paths, such as \"floors/*/walls\"", .{kw.name});
+        } else if (eq(kw.name, "days")) {
+            if (kw.value != .scalar or kw.value.scalar < 1 or @trunc(kw.value.scalar) != kw.value.scalar or kw.value.scalar > 100000) return fail(a, msg, "stage: days: is a whole number of days, at least 1", .{});
+        } else if (known(kw.name, "start finish date")) {
+            if (!date(kw.value)) return fail(a, msg, "{s}: {s}: is a date as text, such as \"2027-03-01\"", .{ name, kw.name });
+        } else if (eq(kw.name, "reason")) {
+            if (!nonblank(kw.value)) return fail(a, msg, "revision: reason: is nonempty text", .{});
+        } else if (eq(kw.name, "role") and kw.value != .symbol) {
+            return fail(a, msg, "system: role: is a symbol such as :heating", .{});
+        } else if (eq(kw.name, "back") and kw.value != .boolean) return fail(a, msg, "feed: back: expects true or false", .{});
+    }
+    if (eq(name, "stage")) if (get(kwargs, "start")) |start| if (get(kwargs, "finish")) |finish| {
+        if (std.mem.order(u8, finish.text, start.text) == .lt) return fail(a, msg, "stage \"{s}\": finish {s} is before start {s}", .{ args[0].text, finish.text, start.text });
+    };
 }
 const Signature = struct { name: Text, required: Text, optional: Text = "" };
 pub const signatures = [_]Signature{
@@ -273,7 +328,7 @@ pub fn emptyGroup(v: Value) bool {
     var item = v;
     while (item == .record and item.record.schema == null) {
         if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
-        if (!known(item.record.name, "place move aggregate join properties")) break;
+        if (!known(item.record.name, "place move aggregate join properties feed system stages revision")) break;
         item = get(item.record.fields, if (eq(item.record.name, "properties")) "material" else "0") orelse break;
     }
     if (item != .map) return false;
@@ -390,6 +445,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     try checkGeometry(a, msg, name, args.len, kwargs);
     if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
         return fail(a, msg, "place: about: needs turn: with an angle", .{});
+    if (known(name, "feed system stage stages revision")) try checkInformation(a, msg, name, args, kwargs);
     if (eq(name, "move")) {
         const one = args.len == 2 and args[1] == .tuple;
         const by = if (one) args[1].tuple else args[1..];

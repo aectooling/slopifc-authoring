@@ -66,11 +66,20 @@ pub const Product = struct {
     opening: ?Opening = null,
     sets: []const Field = &.{},
     children: List(*Product) = .empty,
+    /// The stages that build and remove it, by their place in the list.
+    built: ?usize = null,
+    removed: ?usize = null,
     pub fn name(p: *const Product, a: Alloc) !Text {
         return diagnostic.displayName(a, p.path);
     }
 };
 pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
+/// Flow runs from one product to the other through a port on each.
+pub const Link = struct { from: *Product, to: *Product, medium: kinds.Medium };
+pub const System = struct { name: Text, role: Role, source: Value, members: std.AutoArrayHashMapUnmanaged(*Product, void) = .empty };
+pub const Stage = struct { name: Text, days: ?f64 = null, start: ?Text = null, finish: ?Text = null, built: List(*Product) = .empty, removed: List(*Product) = .empty };
+pub const Revision = struct { label: Text, reason: ?Text, date: ?Text };
+const Request = struct { v: Value, path: Path };
 const Light = struct { field: Field, cuts: List(*Cut) = .empty };
 const Cut = struct {
     v: Value,
@@ -152,6 +161,12 @@ pub const Assembly = struct {
     defs: std.StringHashMapUnmanaged(*Definition) = .empty,
     joins: List(Join) = .empty,
     cuts: List(*Cut) = .empty,
+    links: List(Link) = .empty,
+    linked: std.AutoHashMapUnmanaged([2]*Product, void) = .empty,
+    systems: std.StringArrayHashMapUnmanaged(*System) = .empty,
+    plan: ?Request = null,
+    stages: []Stage = &.{},
+    revision: ?Revision = null,
     fn keyed(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
         const key = try std.mem.concat(m.a, Text, &.{ path, &.{entry.name} });
         var count: usize = path.len;
@@ -404,6 +419,20 @@ pub const Assembly = struct {
         } else if (is(v, "join")) {
             try m.visit(try arg(v, "0"), path, c);
             try m.connect(v, path, start);
+        } else if (is(v, "feed")) {
+            try m.visit(try arg(v, "0"), path, c);
+            try m.feed(v, path, start);
+        } else if (is(v, "system")) {
+            try m.visit(try arg(v, "0"), path, c);
+            try m.system(v, path, start);
+        } else if (is(v, "stages")) {
+            try m.visit(try arg(v, "0"), path, c);
+            if (m.plan != null) return m.diag.fail(v, path, "stages: a model has one list of stages. Join the lists with <>", .{});
+            m.plan = .{ .v = v, .path = path };
+        } else if (is(v, "revision")) {
+            try m.visit(try arg(v, "0"), path, c);
+            if (m.revision != null) return m.diag.fail(v, path, "revision: a file is one issue. Name it once", .{});
+            m.revision = .{ .label = try g.label(v, "1"), .reason = if (field(v, "reason")) |r| r.text else null, .date = if (field(v, "date")) |d| d.text else null };
         } else if (is(v, "wall")) try m.host(v, path, c, .{ try g.point(try arg(v, "0")), try g.point(try arg(v, "1")) }) else if (is(v, "walls")) {
             const rect = try arg(v, "0");
             if (!is(rect, "rect")) return m.diag.fail(v, path, "walls: use rect(width, depth) or join individual walls", .{});
@@ -427,6 +456,137 @@ pub const Assembly = struct {
         } else return m.diag.fail(v, path, "expected a part, wall, slab, space or group of products", .{});
     }
 
+    /// Products below `base` whose next keys fit the pattern. `*` fits any one key.
+    fn select(m: *Assembly, products: []const *Product, base: Path, pattern: Text) ![]const *Product {
+        var keys: List(Text) = .empty;
+        var parts = std.mem.splitScalar(u8, pattern, '/');
+        while (parts.next()) |raw| {
+            const tilde = try std.mem.replaceOwned(u8, m.a, raw, "~1", "/");
+            try keys.append(m.a, try std.mem.replaceOwned(u8, m.a, tilde, "~0", "~"));
+        }
+        var found: List(*Product) = .empty;
+        next: for (products) |p| {
+            if (p.path.len < base.len + keys.items.len) continue;
+            for (base, p.path[0..base.len]) |x, y| if (!eq(x, y)) continue :next;
+            for (keys.items, p.path[base.len..][0..keys.items.len]) |key, own| if (!eq(key, own) and !eq(key, "*")) continue :next;
+            try found.append(m.a, p);
+        }
+        return found.items;
+    }
+    fn keyCount(pattern: Text) usize {
+        return std.mem.count(u8, pattern, "/") + 1;
+    }
+    /// The single products a path names, one for each way its `*` can be read.
+    fn named(m: *Assembly, v: Value, path: Path, start: usize, pattern: Text) ![]const *Product {
+        const all = try m.select(m.products.items[start..], path, pattern);
+        if (all.len == 0) return m.diag.fail(v, path, "feed: nothing is called {s}", .{pattern});
+        var found: List(*Product) = .empty;
+        const depth = path.len + keyCount(pattern);
+        for (all) |p| {
+            if (p.path.len != depth) continue;
+            // An aggregate and a part directly in it share one path. The parent is the product.
+            if (p.parent) |parent| if (parent.path.len == depth) continue;
+            if (kinds.medium(p.class) == null) return m.diag.fail(v, path, "feed: {s} is an {s}. Only ducts, pipes, cables, their fittings, terminals and equipment connect.", .{ try p.name(m.a), p.class });
+            try found.append(m.a, p);
+        }
+        if (found.items.len == 0) return m.diag.fail(v, path, "feed: {s} is a group of {d} products. Name one, such as {s}", .{ pattern, all.len, try diagnostic.displayName(m.a, all[0].path[path.len..]) });
+        return found.items;
+    }
+    /// A box around a product in the model. Rotated parts are bounded from outside.
+    fn bounds(p: *const Product, box: *g.Box) void {
+        if (p.definition) |def| for (def.body) |s| {
+            const b = s.box();
+            for ([_]f64{ b.lo[0], b.hi[0] }) |x| for ([_]f64{ b.lo[1], b.hi[1] }) |y| for ([_]f64{ b.lo[2], b.hi[2] }) |z| box.add(p.pose.pointAt(.{ x, y, z }));
+        };
+        for (p.children.items) |child| bounds(child, box);
+    }
+    fn feed(m: *Assembly, v: Value, path: Path, start: usize) !void {
+        var prev: []const *Product = &.{};
+        var before: Text = "";
+        const back = if (field(v, "back")) |b| b.boolean else false;
+        for (v.record.fields[1..]) |item| {
+            if (eq(item.name, "back")) continue;
+            const pattern = item.value.text;
+            const next = try m.named(v, path, start, pattern);
+            if (prev.len > 1 and next.len > 1) return m.diag.fail(v, path, "feed: {s} names {d} products and {s} names {d}. One side of a connection is one product.", .{ before, prev.len, pattern, next.len });
+            for (prev) |from| for (next) |to| try m.link(v, path, if (back) to else from, if (back) from else to);
+            prev = next;
+            before = pattern;
+        }
+    }
+    fn link(m: *Assembly, v: Value, path: Path, from: *Product, to: *Product) !void {
+        const a = try from.name(m.a);
+        const b = try to.name(m.a);
+        if (from == to) return m.diag.fail(v, path, "feed: {s} cannot feed itself", .{a});
+        const x = kinds.medium(from.class).?;
+        const y = kinds.medium(to.class).?;
+        const noun = [_]Text{ "equipment", "duct", "pipe", "cable", "cable carrier" };
+        if (x != .any and y != .any and x != y) return m.diag.fail(v, path, "feed: {s} is a {s} and {s} is a {s}", .{ a, noun[@backingInt(x)], b, noun[@backingInt(y)] });
+        if ((try m.linked.getOrPut(m.a, .{ from, to })).found_existing) return m.diag.fail(v, path, "feed: {s} already feeds {s}", .{ a, b });
+        var p = g.Box{};
+        var q = g.Box{};
+        bounds(from, &p);
+        bounds(to, &q);
+        var gap: f.V = undefined;
+        inline for (0..3) |k| gap[k] = @max(0, @max(p.lo[k] - q.hi[k], q.lo[k] - p.hi[k]));
+        if (f.norm(gap) > 0.001) return m.diag.fail(v, path, "feed: {s} stops {d} mm short of {s}", .{ a, g.mm(f.norm(gap)), b });
+        try m.links.append(m.a, .{ .from = from, .to = to, .medium = if (x != .any) x else y });
+    }
+    fn system(m: *Assembly, v: Value, path: Path, start: usize) !void {
+        const name = try g.label(v, "1");
+        const role = try Role.init(kinds.system, v);
+        const slot = try m.systems.getOrPut(m.a, name);
+        if (slot.found_existing) {
+            const prev = slot.value_ptr.*;
+            if (!eq(prev.role.predefined, role.predefined) or !eq(prev.role.custom orelse "", role.custom orelse ""))
+                return m.diag.fail(v, path, "system \"{s}\" has two roles, {s} and {s}. Give it one", .{ name, prev.role.custom orelse prev.role.predefined, role.custom orelse role.predefined });
+        } else {
+            slot.value_ptr.* = try m.a.create(System);
+            slot.value_ptr.*.* = .{ .name = name, .role = role, .source = v };
+        }
+        var count: usize = 0;
+        for (m.products.items[start..]) |p| if (kinds.medium(p.class) != null) {
+            try slot.value_ptr.*.members.put(m.a, p, {});
+            count += 1;
+        };
+        if (count == 0) return m.diag.fail(v, path, "system \"{s}\": nothing here is a duct, pipe, cable, fitting, terminal or piece of equipment", .{name});
+    }
+    /// Stages are read last, when doors, windows and cuts exist.
+    fn schedule(m: *Assembly) !void {
+        const request = m.plan orelse return;
+        const v = request.v;
+        const steps = (try arg(v, "1")).list;
+        m.stages = try m.a.alloc(Stage, steps.len);
+        for (steps, m.stages, 0..) |step, *stage, i| {
+            const name = try g.label(step, "0");
+            for (m.stages[0..i]) |prev| if (eq(prev.name, name)) return m.diag.fail(step, request.path, "stages: two stages are called \"{s}\"", .{name});
+            stage.* = .{ .name = name, .days = if (field(step, "days")) |d| d.scalar else null, .start = if (field(step, "start")) |d| d.text else null, .finish = if (field(step, "finish")) |d| d.text else null };
+            for ([_]Text{ "built", "removed" }, [_]Text{ "builds", "removes" }, 0..) |key, verb, removes| {
+                const raw = field(step, key) orelse continue;
+                const paths: []const Value = if (raw == .list) raw.list else &.{raw};
+                for (paths) |pattern| {
+                    var any = false;
+                    for (try m.select(m.products.items, request.path, pattern.text)) |p| {
+                        if (p.opening != null) continue;
+                        any = true;
+                        const slot = if (removes == 1) &p.removed else &p.built;
+                        if (slot.*) |earlier| return m.diag.fail(step, request.path, "stages: \"{s}\" {s} {s}, which \"{s}\" already {s}", .{ name, verb, try p.name(m.a), m.stages[earlier].name, verb });
+                        slot.* = i;
+                        try (if (removes == 1) &stage.removed else &stage.built).append(m.a, p);
+                    }
+                    if (!any) return m.diag.fail(step, request.path, "stages: \"{s}\" {s} {s}, which names nothing", .{ name, verb, pattern.text });
+                }
+            }
+        }
+        for (m.products.items) |p| {
+            if (p.built) |made| if (p.removed) |gone| if (gone <= made)
+                return m.diag.fail(steps[gone], request.path, "stages: \"{s}\" removes {s}, which \"{s}\" builds {s}", .{ m.stages[gone].name, try p.name(m.a), m.stages[made].name, if (gone == made) "in the same stage" else "later" });
+            if (p.opening != null) continue;
+            const set = try kinds.statusSet(m.a, p.class) orelse continue;
+            if (val.get(p.sets, set)) |fields| if (val.get(fields.map, "Status") != null)
+                return m.diag.fail(p.source, p.path, "properties: {s}.Status comes from the stages. Leave it out", .{set});
+        }
+    }
     fn finish(m: *Assembly, p: *Product) !void {
         const h = p.host orelse return;
         if (eq(p.class, "IfcSlab")) return;
@@ -560,6 +720,7 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
         m.finish(p) catch |err| return d.explain(p.source, p.path, err);
     }
     for (m.cuts.items) |request| m.cut(request) catch |err| return d.explain(request.v, request.path, err);
+    m.schedule() catch |err| return d.explain(m.plan.?.v, m.plan.?.path, err);
     if (sources) |map| for (m.products.items) |p| {
         if (p.source.record.at) |span| try map.put(a, try diagnostic.displayName(a, p.path), span);
     };

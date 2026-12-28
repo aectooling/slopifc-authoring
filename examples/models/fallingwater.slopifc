@@ -11,8 +11,8 @@ ochre = material("Ochre concrete", appearance: rgb(236, 210, 176))
 red = material("Red steel", appearance: rgb(103, 50, 39))
 glass = material("Plate glass", appearance: rgb(139, 163, 162, opacity: 0.38))
 sand = material("Sandstone", appearance: rgb(153, 143, 125))
-shale = material("Dark sandstone", appearance: rgb(130, 123, 111))
-rock = material("Bedrock", appearance: rgb(95, 94, 85))
+shale = material("Dark sandstone", appearance: rgb(138, 129, 114))
+bedrock = material("Bedrock", appearance: rgb(122, 117, 104))
 water = material("Bear Run", appearance: rgb(100, 130, 133))
 foam = material("White water", appearance: rgb(217, 229, 228, opacity: 0.79))
 p = (x, y, z) -> (x * ft, y * ft, z * ft)
@@ -62,14 +62,11 @@ main = assemble(
   south: edge(0, 0, east, 0.7, 3.05), west: edge(0, 0.7, 0.7, 15.5, 3.05), east: edge(east - 0.7, 0.7, 0.7, 29.3, 3.05),
   return_wall: edge(0.7, 15.5, 10.1, 0.7, 3.05), stair: stair,
   windows: lights(14.1, 0.45, 3.05, 24.5, 4.5, panes),
-  left: lights(14.1, 0.7, 0, 13.8, 7.55, 6, turn: 90deg),
-  right: lights(38.6, 0.7, 0, 13.8, 7.55, 6, turn: 90deg),
+  left: lights(14.1, 0.7, 0, 13.8, 7.55, 6, turn: 90deg), right: lights(38.6, 0.7, 0, 13.8, 7.55, 6, turn: 90deg),
   bay: lights(11.15, 16.2, 3.05, 12.1, 4.5, 5, turn: 90deg),
   ledge: edge(10.8, 16.2, 0.7, 12.1, 3.05), canopy: tray([(10.8, -1.7), (14.1, -1.7), (14.1, 28.3), (10.8, 28.3)], 7.55, 7.98, role: :roof),
-  pier: stone(12.5, 14.5, 2.9, 2.5, 0, 7.55), jamb: stone(37, 14.5, 3.1, 2.5, 0, 7.55),
-  west_wall: stone(16.7, 38.6, 2, 6.4, 0, 7.55),
-  stringers: repeat(3, i -> part(kind: :beam, role: :beam, material: ochre,
-    body: block(1.1, 14, 1)) |> place(p(13.4 + i * 10, 1, -2.91))),
+  pier: stone(12.5, 14.5, 2.9, 2.5, 0, 7.55), jamb: stone(37, 14.5, 3.1, 2.5, 0, 7.55), west_wall: stone(16.7, 38.6, 2, 6.4, 0, 7.55),
+  stringers: repeat(3, i -> part(kind: :beam, role: :beam, material: ochre, body: block(1.1, 14, 1)) |> place(p(13.4 + i * 10, 1, -2.91))),
   rear: stone(16.7, 45, 35.1, 3, 0, 7.55), wall: stone(50.2, 23, 1.6, 22, 0, 7.55),
   entrance: lights(50.4, 15, 0, 8, 7.55, 4, turn: 90deg, rows: 3),
   hatch: lights(38.6, 15, 0, 11.8, 7.55, 5, rows: 3)) |> place(on: level("Living", 0m))
@@ -85,8 +82,7 @@ second = assemble(
   beam: part(kind: :beam, role: :beam, material: ochre, body: block(1, 21.7 + projection, 0.43)) |> place(p(51.5, -projection, -1.78)),
   bedroom: lights(14.8, 23.7, 0, 23.5, 7.02, 9), side: lights(14.45, 23.7, 2.52, 4.6, 4.5, 2, turn: 90deg),
   end_pier: stone(76.5, 30.5, 2.2, 3.2, 0, 7.02),
-  return_glass: lights(38.3, 22, 2.52, 12, 4.5, 5), wall: stone(50.3, 23.4, 1.6, 21.6, 0, 7.02),
-  west_wall: stone(16.7, 38.6, 2, 6.4, 0, 7.02),
+  return_glass: lights(38.3, 22, 2.52, 12, 4.5, 5), wall: stone(50.3, 23.4, 1.6, 21.6, 0, 7.02), west_wall: stone(16.7, 38.6, 2, 6.4, 0, 7.02),
   rear: stone(16.7, 45, 35.2, 4, 0, 7.02),
   roof: tray([(5.7, 21), (85.5, 21), (85.5, 33.5), (52, 33.5), (52, 50.8), (16.7, 50.8),
     (16.7, 28.3), (12.5, 28.3), (12.5, 30.9), (5.7, 30.9)], 7.02, 7.72, role: :roof))
@@ -113,30 +109,41 @@ tower = assemble(
   west_deck: tray([(-26.2, 41.7), (1, 41.7), (1, 60.3), (-26.2, 60.3)], 10.5, 12.2),
   parapet: edge(-26.2, 41.7, 27.2, 0.7, 3.5) |> move(0m, 0m, 12.2 * ft))
 
-# Broken ledges, two pools and curtains of water.
-ledge = (x, y, z, w, d, h, mat: rock) -> part(kind: :slab, role: :terrain, material: mat, body: block(w, d, h)) |> place(p(x, y, z))
+# Worn sandstone lies in beds. Every bed of a rock has its own ragged outline, up to `rough` feet inside its box.
+noise = (i, j) -> abs(mod(sin((i * 127.1 + j * 311.7) * 1deg) * 437.58, 1))
+rock = (x, y, z, w, d, h, beds: 3, rough: 1.5, sides: 12, mat: bedrock) -> part(kind: :geographic_element, role: :terrain, material: mat,
+  body: loft((0 .. 2 * beds - 1) |> map(k -> do
+    bed = floor_count(k / 2)
+    inner = k > 0 and k < 2 * beds - 1
+    (0 .. sides - 1) |> map(i -> do
+      a = (i + 0.5) * 360deg / sides
+      square = lerp(1, 1 / max(abs(cos(a)), abs(sin(a))), 0.8)
+      cut = rough * noise(i + x, bed + y)
+      p(x + w / 2 + cos(a) * square * (w / 2 - cut), y + d / 2 + sin(a) * square * (d / 2 - cut),
+        z + h * (bed + 0.8 * mod(k, 2) + if(k == 2 * beds - 1, 0.2, 0) + if(inner, 0.2 * noise(i, k + x), 0)) / beds)
+    end)
+  end)))
+scatter = (n, a, b, z, size, high) -> repeat(n, i -> do
+  s = size * (0.6 + 0.8 * noise(i, a.x))
+  rock(lerp(a.x, b.x, i / (n - 1)) - s / 2, lerp(a.y, b.y, i / (n - 1)) - 4 * noise(i, 3), z, s, s * 0.8, high * (0.5 + noise(i, 7)),
+    beds: 2, rough: s / 5, sides: 9, mat: [bedrock, shale, bedrock][mod(i, 3)])
+end)
 fall = (w, h) -> repeat(60, i -> do
   reach = 3 + mod(i * 3, 7) / 3
   jet = (0 .. 6) |> map(j -> p(i * w / 60 + 0.025 * j * sin(i * 80deg), -reach * j / 6, -h * j * j / 36))
   part(kind: :covering, role: :water, material: foam, body: sweep(circle(95mm + mod(i, 5) * 10mm), polyline(jet)))
 end)
 stream = assemble(
-  upper: ledge(15, -5, -11, 75, 31, 0.5, mat: water), pool: ledge(-55, -32, -34.5, 110, 42, 0.6, mat: water),
-  lower: ledge(-85, -32, -44.2, 30, 42, 0.6, mat: water),
-  falls: fall(19, 23.4) |> place(p(15, -5, -10.5)),
-  rapid: fall(27, 9.7) |> place(p(-55, -2, -33.9), turn: -90deg),
-  cliff: repeat(7, i -> ledge(-31 + mod(i * 5, 6), 4 + mod(i * 3, 5), -34 + 3.5 * i, 46 - mod(i * 5, 6), 55, 3.5)),
-  bank: ledge(15, 26, -34, 75, 36, 24.5), shelf: ledge(15, -5, -34, 75, 31, 23),
-  bed: ledge(-55, -32, -43.6, 145, 42, 9.1),
-  lower_bed: ledge(-85, -32, -45, 30, 42, 0.8),
-  below: ledge(-31, 10, -43.6, 121, 52, 9.6),
-  lip: repeat(8, j -> repeat(7, i -> do
-    y = -10 + mod(i * 3 + j * 2, 5)
-    ledge(34 + i * 8, y, -34 + 3 * j, 8, -5 - y, 3, mat: if(mod(j, 3) == 1, shale, rock))
-  end)),
-  boulders: repeat(12, i -> ledge(-42 + i * 4, -mod(7 * i, 10), -33.9, 4, 7, 2 + mod(i * 5, 7))),
-  spurs: repeat(14, i -> ledge(-27 + mod(i * 11, 34), -mod(i * 7, 4), -27 + mod(i * 7, 13), 8, 12, 3)),
+  upper: rock(12, -4.5, -12, 78, 34, 1.5, beds: 1, rough: 0.3, mat: water),
+  pool: rock(-55, -33, -36, 144, 44, 2, beds: 1, rough: 0.6, sides: 40, mat: water),
+  lower: rock(-88, -34, -46.4, 40, 46, 1.1, beds: 1, rough: 2, sides: 24, mat: water),
+  falls: fall(19, 23.4) |> place(p(15, -5, -10.5)), rapid: fall(27, 11.3) |> place(p(-55, -2, -33.9), turn: -90deg),
+  bluff: rock(-34, 0, -36, 52, 64, 26.5, beds: 9, rough: 5, sides: 44), bank: rock(8, 23, -36, 86, 41, 26.5, beds: 9, rough: 3, sides: 44),
+  sill: rock(9, -4.5, -36, 30, 34, 24.9, beds: 8, rough: 1.5, sides: 32, mat: shale), shelf: rock(33, -11, -36, 61, 44, 24.9, beds: 8, rough: 5, sides: 48),
+  bed: rock(-56, -38, -47, 152, 102, 12, beds: 4, rough: 2, sides: 60),
+  floor: rock(-94, -42, -50, 192, 108, 4.4, beds: 2, rough: 4, sides: 60, mat: shale),
+  foot: scatter(9, (-32, 0), (10, -5), -35, 9, 7), toe: scatter(8, (38, -10), (90, -12), -35, 9, 6),
+  rim: scatter(9, (37, -4), (88, -5), -11.5, 6, 2), shore: scatter(14, (-46, -33), (84, -33), -35.5, 9, 3),
   supports: repeat(3, i -> stone(12.5 + i * 15, 15, 3, 11, -10.5, -1.91)),
-  eastern_pier: stone(76.5, 30.5, 2.2, 3.2, -9.5, 7.55),
-  base: stone(16.7, 28.3, 35.1, 19.7, -9.5, -1.91))
+  eastern_pier: stone(76.5, 30.5, 2.2, 3.2, -9.5, 7.55), base: stone(16.7, 28.3, 35.1, 19.7, -9.5, -1.91))
 assemble(main: main, bedrooms: second, gallery: third, tower: tower, stream: stream)

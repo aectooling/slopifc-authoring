@@ -287,7 +287,7 @@ const Query = struct {
             return json(a, list.items);
         }
         if (try self.call()) |c| {
-            if (end > 0 and self.tokens[end - 1].is(":") and (eq(c.info.name, "part") or eq(c.info.name, "aggregate"))) {
+            if (end > 0 and self.tokens[end - 1].is(":") and (eq(c.info.name, "part") or eq(c.info.name, "aggregate") or eq(c.info.name, "system"))) {
                 const param = c.info.parameters[c.active];
                 if (eq(param, "kind")) {
                     const aggregate = eq(c.info.name, "aggregate");
@@ -298,7 +298,7 @@ const Query = struct {
                     }
                     return json(a, list.items);
                 }
-                if (eq(param, "role")) if (c.product) |k| {
+                if (eq(param, "role")) if (if (eq(c.info.name, "system")) @as(?kinds.Kind, kinds.system) else c.product) |k| {
                     var roles = std.mem.tokenizeScalar(u8, k.roles, ' ');
                     while (roles.next()) |role| {
                         const label = try std.ascii.allocLowerString(a, role);
@@ -701,6 +701,25 @@ test "assist: defaults retain nested expressions and named-only slots" {
     try std.testing.expect(std.mem.find(u8, names, "\"label\":\"h:\"") == null);
     const units_result = try queryAtEnd(a, "textDocument/completion", src ++ "sill: 90m");
     try std.testing.expect(std.mem.find(u8, units_result, "90mm") != null);
+}
+
+test "assist: connections, stages and revisions complete, sign and explain themselves" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][2]Text{ .{ "fee", "feed" }, .{ "sys", "system" }, .{ "stag", "stages" }, .{ "stag", "\"stage\"" }, .{ "revi", "revision" } }) |item| {
+        try std.testing.expect(std.mem.find(u8, try queryAtEnd(a, "textDocument/completion", item[0]), item[1]) != null);
+    }
+    const named = try queryAtEnd(a, "textDocument/completion", "stage(\"Frame\", ");
+    for ([_]Text{ "built:", "removed:", "days:", "start:", "finish:" }) |label| try std.testing.expect(std.mem.find(u8, named, label) != null);
+    const roles = try queryAtEnd(a, "textDocument/completion", "p |> system(\"Sprinklers\", role: :fire");
+    try std.testing.expect(std.mem.find(u8, roles, "fireprotection") != null);
+    const sig = try queryAtEnd(a, "textDocument/signatureHelp", "p |> feed(\"pump\", ");
+    try std.testing.expect(std.mem.find(u8, sig, "feed(group, from, to..., back:?)") != null);
+    const hover = try queryAtEnd(a, "textDocument/hover", "p |> revision");
+    try std.testing.expect(std.mem.find(u8, hover, "issue this file is") != null);
+    const stages = try queryAtEnd(a, "textDocument/hover", "p |> stages");
+    try std.testing.expect(std.mem.find(u8, stages, "stages(model, steps)") != null);
 }
 
 test "IFC completion separates parent classes and suggests roles from the chosen kind" {

@@ -1,0 +1,149 @@
+# Kestrel. A steel roller coaster climbs a chain lift, falls through a loop and a roll, and ends in a helix.
+import "std:layout" as layout
+import "std:solids" as solids
+
+high = 36m
+loop = 9.1m  # Mean radius. The top is tighter than the foot.
+turns = 1
+gauge = 1.1m
+cars = 7
+train = 40m  # How far the front of the train is past the foot of the loop.
+tie = 0.9m
+prop = 13m
+
+red = material("Red steel", appearance: rgb(173, 61, 43))
+white = material("White steel", appearance: rgb(219, 219, 211))
+navy = material("Glass fibre", appearance: rgb(38, 60, 92))
+dark = material("Seat shell", appearance: rgb(44, 44, 46))
+zinc = material("Standing seam zinc", appearance: rgb(140, 152, 158))
+stone = material("Concrete", appearance: rgb(196, 192, 180))
+grass = material("Lawn", appearance: rgb(138, 160, 105))
+leaf = material("Leaves", appearance: rgb(96, 126, 80))
+bark = material("Bark", appearance: rgb(107, 87, 69))
+
+# The riders' line: east and north in metres, height, and the bank to the left.
+Spot = record(at: :point3, bank: :angle)
+low = 3.2m
+spots = rows -> rows |> map((x, y, z, bank) -> Spot(at: (x * 1m, y * 1m, z), bank: bank))
+ease = t -> (1 - cos(180deg * max(0, min(1, t)))) / 2
+climb = spots([(0, 0, low, 0deg), (14, 0, low, 0deg), (25, 0, low, 0deg), (31.5, 2, low, 8deg), (34.7, 6.7, low, 8deg),
+  (31.5, 11.4, low, 8deg), (25, 13.4, low, 0deg), (19, 13.4, low + 500mm, 0deg), (-10, 13.4, lerp(low, high, 0.52), 0deg),
+  (-37, 13.4, high - 1.4m, 0deg), (-44, 13.4, high, 0deg), (-52, 16, high, -4deg), (-55, 20.4, high, -4deg),
+  (-52, 25, high - 200mm, -4deg), (-45, 27.3, high - 400mm, 0deg), (-39, 27.3, high - 1.8m, 0deg),
+  (-29, 27.3, lerp(low, high, 0.75), 0deg), (-21.5, 27.3, lerp(low, high, 0.36), 0deg), (-13, 27.3, 6.3m, 0deg)])
+# Even steps of heading. Longer steps at the foot give the loop its teardrop.
+walk = scan((0 .. 23) |> map(i -> (i + 0.5) * 15deg), (0m, 0m), (p, a) ->
+    p + (cos(a), sin(a)) * (loop * (1 + 0.4 * cos(a)) * 0.2618))
+round = (0 .. 24) |> map(i -> Spot(bank: 0deg,
+  at: (17m - walk[24].x + walk[i].x, 27.3m - 3.8m * ease(i / 24), 4m + walk[i].y)))
+roll = spots((1 .. 14) |> map(i ->
+    (25 + 73 * i / 14, 23.5, 4m + 5.25m * (1 - cos(360deg * i / 14)), 360deg * ease(i / 7 - 0.5))))
+summit = 4.8m + 4.6m * (turns + 0.25)
+hills = spots([(108, 23.5, 5.2m, 1deg), (116, 23.5, 9m, 7deg), (123.5, 24, 14.5m, 50deg), (129, 27, 18.6m, 88deg),
+  (131.5, 33, 20.3m, 104deg), (129.5, 38.2, 19.2m, 98deg), (125, 41.3, 16m, 62deg), (118, 42.2, 11.1m, 24deg),
+  (105, 42.2, 4.3m, 0deg), (90, 42.2, 5.8m, 0deg), (76, 42.2, 11.4m, 0deg), (62, 42.2, 9.1m, 0deg), (48, 42.2, 4.2m, 0deg),
+  (33, 42.2, 6.2m, 0deg), (20, 42.2, 13.4m, 0deg), (5, 42.2, 14.9m, 0deg), (-10, 42.2, 14.4m, 0deg), (-28, 42.2, 12.4m, 0deg),
+  (-43, 42.2, 5.4m, 0deg), (-57, 42.2, 2.7m, 0deg), (-71, 42.2, 5.4m, 0deg), (-83, 42.2, summit + 1m, 0deg),
+  (-93, 42.2, summit + 3m, 0deg), (-105, 38.5, summit + 2m, 26deg), (-114, 26, summit + 1m, 20deg)])
+winds = ceil_count(8 * (turns + 0.25))
+helix = spots((0 .. winds) |> map(i -> do
+  a = 180deg + 360deg * (turns + 0.25) * i / winds
+  (-107.5 + 11.5 * cos(a), 11.5 + 11.5 * sin(a), lerp(summit, 4.8m, i / winds), 48deg * (1 - ease(i - winds + 1)))
+end))
+home = spots([(-96, 0, 4.5m, 0deg), (-88, 0, 4.7m, 0deg), (-75, 0, 6.7m, 0deg), (-60, 0, 3.9m, 0deg), (-30, 0, low, 0deg)])
+course = climb <> round <> roll <> hills <> helix <> home
+
+# A smooth closed curve through the spots, read by the distance along it.
+n = count(course)
+hop = i -> course[mod(i + 1, n)].at - course[mod(i, n)].at
+stops = scan((0 .. n - 1), 0m, (s, i) -> s + abs(hop(i)))
+length = stops[n]
+heading = (0 .. n) |> map(i -> do
+  ratio = abs(hop(i)) / abs(hop(i + n - 1))
+  direction(hop(i + n - 1) * ratio + hop(i) / 1m * (1m / ratio))
+end)
+cross = (a, b) -> (a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+# side and up are one metre long, so a point beside the riders is at + side * y + up * z.
+Seat = record(at: :point3, side: :point3, up: :point3, way: :point3)
+ride = distance -> do
+  s = mod(distance, length)
+  i = count(filter(stops, x -> x <= s)) - 1
+  size = stops[i + 1] - stops[i]
+  t = (s - stops[i]) / size
+  way = direction(hop(i) / size * (6 * t * (1 - t)) + heading[i] * (1 - t) * (1 - 3 * t) + heading[i + 1] * t * (3 * t - 2))
+  # In the loop left stays north, so the riders turn over. Elsewhere it follows the way.
+  north = i >= count(climb) and i < count(climb) + 24
+  flat = direction(cross(way, if(north, (0, 1, 0), (-way.y, way.x, 0))))
+  # Turn the short way round, so a full roll ends level.
+  bank = course[i].bank + ease(t) * (mod(course[mod(i + 1, n)].bank - course[i].bank + 180deg, 360deg) - 180deg)
+  up = flat * cos(bank) + cross(flat, way) * sin(bank)
+  Seat(at: lerp(course[i].at, course[mod(i + 1, n)].at, t * t * (3 - 2 * t))
+    + heading[i] * (size * t * (1 - t) * (1 - t)) - heading[i + 1] * (size * t * t * (1 - t)),
+    side: cross(up, way) * 1m, up: up * 1m, way: way * 1m)
+end
+beside = (seat, y, z) -> seat.at + seat.side * y + seat.up * z
+stand = (thing, seat) -> thing |> place(frame(seat.at, z: seat.up / 1m, x: seat.way / 1m))
+
+# Red track in pieces of twelve ties: two rails, a spine below and a ladder between them.
+ties = floor_count(length / tie)
+seats = (0 .. ties - 1) |> map(k -> ride(k * length / ties))
+tube = (d, points) -> sweep(circle(d), polyline(points))
+piece = i -> do
+  line = (y, z) -> (12 * i .. min(ties, 12 * i + 12)) |> map(k -> beside(seats[mod(k, ties)], y, z))
+  part(kind: :member, role: :track, material: red, body: [tube(170mm, line(gauge / 2m, -1.1)),
+    tube(170mm, line(-gauge / 2m, -1.1)), tube(410mm, line(0, -1.72))])
+end
+ladder = part(kind: :member, role: :tie, material: red, body: [
+  tube(90mm, [(0m, -gauge / 2, -1.1m), (0m, 0m, -1.6m), (0m, gauge / 2, -1.1m)]),
+  tube(90mm, [(0m, -gauge / 2, -1.1m), (0m, gauge / 2, -1.1m)])])
+track = assemble(rails: repeat(ceil_count(ties / 12), piece), ties: repeat(ties, k -> ladder |> stand(seats[k])))
+
+# Four riders to a car, on two rows of seats.
+hull = (x, w, foot, top) -> [(x, -w, foot), (x, w, foot), (x, w, top), (x, -w, top)]
+car = assemble(
+  hull: part(kind: :transport_element, role: :car, material: navy,
+    body: loft([hull(-1m, 680mm, -950mm, -500mm), hull(700mm, 680mm, -950mm, -500mm), hull(1.05m, 450mm, -900mm, -650mm)])),
+  seats: repeat(2, i -> repeat(2, j -> part(kind: :furniture, role: :chair, material: dark,
+    body: [box(500mm, 480mm, 250mm), box(130mm, 480mm, 1.1m)]) |> move(-900mm + i * 850mm, -530mm + j * 580mm, -500mm))))
+
+# A column wherever the track is upright, a pair of raking legs where it is high.
+leg = (a, b) -> layout.member(a, b, circle(410mm), white, kind: :column, role: :column)
+foot = p -> part(kind: :footing, role: :pad_footing, material: stone, body: box(1.8m, 1.8m, 300mm, centred: true)) |> move(p.x, p.y)
+support = k -> do
+  seat = ride(k * prop + 6m)
+  head = beside(seat, 0, -1.8)
+  rake = if(head.z > 10m, 0.22, 0) * head.z
+  flat = direction((seat.side.x, seat.side.y, 0m))
+  feet = if(rake > 0m, [1, -1], [0]) |> map(s -> (head.x, head.y, 0m) + flat * (rake * s))
+  if(seat.up.z < 0.6m or head.z < 500mm, {},
+    repeat(count(feet), i -> assemble(leg: leg(feet[i], head), foot: foot(feet[i]))))
+end
+# The loop hangs between two masts that stand clear of the way in and out.
+mast = i -> do
+  head = beside(ride(stops[count(climb) + i]), 0, -1.8)
+  out = head + (if(i < 12, 2.2m, -2.2m), 0m, 1m)
+  assemble(leg: leg((out.x, out.y, 0m), out), arm: leg(out, head), foot: foot(out))
+end
+
+# Station, queue and workshop stand beside the start. The track dives below a grass mound at the far side.
+hall = (w, d, h) -> assemble(
+  posts: layout.posts(part(kind: :column, role: :column, material: white, body: box(180mm, 180mm, h, centred: true)), w, d, spacing: 6m),
+  roof: part(kind: :slab, role: :roof, material: zinc, body: box(w + 1.6m, d + 1.6m, 250mm)) |> move(-800mm, -800mm, h))
+yard = assemble(
+  station: hall(24m, 11m, 7m) |> move(1m, -5.5m),
+  platforms: repeat(2, i -> part(kind: :slab, role: :platform, material: stone, body: box(24m, 3.8m, 1.9m)) |> move(1m, i * 5.2m - 4.5m)),
+  queue: hall(20m, 11m, 3m) |> move(0m, -24m),
+  workshop: part(kind: :building_element_proxy, role: :workshop, material: stone, body: box(22m, 9m, 5m)) |> move(-26m, -14m),
+  store: hall(22m, 9m, 5m) |> move(-26m, -14m))
+mound = profile(ring(solids.arch(16m, 7m, rise: 6.9m)), holes: [ring(solids.arch(6m, 5.4m)) |> move(5m, 300mm)])
+tunnel = part(kind: :geographic_element, role: :terrain, material: grass, body: extrude(mound, 18m)
+    |> place(frame((-66m, 34.2m, 0m), z: :x, x: :y)))
+wood = (0 .. 150) |> map(i -> (-134m + mod(i * 61.8, 282) * 1m, -38m + mod(i * 37.3, 98) * 1m, 0m))
+  |> filter(p -> count(filter(course, s -> abs((s.at.x - p.x, s.at.y - p.y)) < 11m)) == 0 and (p.y > 0m or abs(p.x) > 30m))
+tree = assemble(trunk: part(kind: :geographic_element, role: :vegetation, material: bark, body: extrude(circle(300mm), 1.6m)),
+  crown: part(kind: :geographic_element, role: :vegetation, material: leaf,
+    body: loft([(1.4m, 1.4m), (3.4m, 2.8m), (2.6m, 4.8m), (0m, 6.4m)] |> map((d, z) -> solids.circle_at(d, z, sides: 9)))))
+assemble(track: track, train: repeat(cars, i -> car |> stand(ride(stops[count(climb)] + train - i * 2.2m))),
+  supports: repeat(floor_count(length / prop), support), masts: assemble(east: mast(8), west: mast(17)),
+  yard: yard, tunnel: tunnel, trees: repeat(count(wood), i -> tree |> place(wood[i])),
+  lawn: slab(rect(294m, 106m) |> move(-140m, -42m), 1m, top: level("Lawn", 0m), material: grass))

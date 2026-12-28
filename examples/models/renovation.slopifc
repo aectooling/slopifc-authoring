@@ -1,4 +1,5 @@
 # Brussels renovation. An 1893 row house with a 1964 shop becomes five flats under a tiled roof.
+# With finished, the works say what is new, what goes and what stands only for a while. The rest is existing.
 import "std:windows" as win
 import "std:roofs" as roofs
 import "std:stairs" as stairs
@@ -24,7 +25,6 @@ t = 290mm
 x = width * 0.65
 plan = rect(width, depth)
 roof = roofs.gable(plan, attic + 720mm, pitch, overhang: 220mm, thickness: 160mm, material: clay)
-new = item -> item |> properties("Pset_Renovation", {Status: "New", Phase: "Conversion"})
 casement = (w, h, sill) -> win.window(w, h, panes: 2, sill: sill, material: white)
 door = win.door(900mm, 2.1m, material: white)
 front = i -> width * if(i == 0, 0.176, if(i == 1, 0.51, 0.793))
@@ -54,7 +54,7 @@ floor = (from, to, i) -> do
     spine: if(section, {}, wall((2.55m, t), (2.55m, depth - t), 190mm, from: from, to: to - 220mm, material: brick)
         |> host({entry: door |> at(4.35m), rear: door |> at(10.5m)})),
     front: cross(5.25m), rear: cross(9.7m),
-    bath: new(if(finished, assemble(
+    bath: if(finished, assemble(
       lining: wall((width - 2.5m, 5.345m), (width - 2.5m, 9.605m), 100mm, from: from, to: to - 220mm, material: white)
         |> host({entry: door |> at(1m)}),
       partition: wall((width - 2.45m, 7.3m), (width - t, 7.3m), 100mm,
@@ -62,7 +62,7 @@ floor = (from, to, i) -> do
       tub: part(kind: :furniture, role: :bath, material: white, body: box(750mm, 1.7m, 550mm))
         |> place((width - 1.1m, 5.4m, 0m), on: from),
       vanity: part(kind: :furniture, role: :cabinet, material: white, body: box(1m, 550mm, 850mm))
-        |> place((width - 2m, 9m, 0m), on: from)), {})))
+        |> place((width - 2m, 9m, 0m), on: from)), {}))
   trim = repeat(3, j -> do
     w = if(j == 0, 1.22m, 1.37m)
     part(kind: :covering, role: :molding, material: stone,
@@ -80,7 +80,7 @@ floor = (from, to, i) -> do
   assemble(walls: walls, rooms: inside,
     deck: if(section, deck, deck |> cut({stair: well})),
     stairs: if(section, {}, stairs.dogleg(from, to, width: 930mm, going: 250mm) |> move(310mm, 5.5m)),
-    trim: if(i == 0, {}, trim), balcony: new(if(i > 0 and finished, terrace, {})))
+    trim: if(i == 0, {}, trim), balcony: if(i > 0 and finished, terrace, {}))
 end
 first = level("First", 3.8m)
 second = level("Second", 7.4m)
@@ -103,18 +103,25 @@ dormer = assemble(left: cheek(x - 700mm), right: cheek(x + 700mm),
   top: roofs.flat(opening_plan, head, overhang: 0m, thickness: 100mm, material: stone))
 gable = a -> wall((a, 0m), (a, depth), t, from: attic, to: roof, material: brick)
 annex = rect(2.8m, 3.7m)
-assemble(
+prop = part(kind: :member, role: :post, material: iron, body: extrude(circle(90mm), 3.5m))
+works = [
+  stage("Strip out", built: "props", removed: "annex", days: 17),
+  stage("Structure", built: ["ground/walls/front", "dormer", "uprights", "*/balcony"], days: 54),
+  stage("Fit out", built: "*/rooms/bath", removed: "props", days: 46)]
+house = assemble(
   cornice: part(kind: :beam, role: :beam, material: stucco, body: box(width, 100mm, 160mm))
     |> place((0m, -100mm, -180mm), on: first),
   cellar: cellar, ground: floor(ground, first, 0), first: floor(first, second, 1),
   second: floor(second, third, 2), third: floor(third, attic, 3),
-  roof: if(finished, roof |> cut({dormer: opening_plan}), roof), dormer: new(if(finished, dormer, {})),
+  roof: if(finished, roof |> cut({dormer: opening_plan}), roof), dormer: if(finished, dormer, {}),
   east: gable(width - t / 2), west: if(section, {}, gable(t / 2)),
   ends: repeat(2, j -> wall((if(section, 0m, t), t / 2 + j * (depth - t)), (width - t, t / 2 + j * (depth - t)),
     t, from: attic, to: roof, material: brick)),
   uprights: if(finished, repeat(2, i -> part(kind: :column, role: :column, material: iron, body: box(80mm, 80mm, third - ground + 1.06m))
-      |> move(x - 850mm + i * 1.62m, depth + balcony - 80mm) |> new()), {}),
+      |> move(x - 850mm + i * 1.62m, depth + balcony - 80mm)), {}),
+  props: if(finished, repeat(2, i -> prop |> place((1.2m + i * 2.6m, 2.2m, 0m), on: ground)), {}),
   annex: assemble(walls: walls(annex, 180mm, from: ground, to: ground + 2.8m, material: brick)
       |> host(south: {door: door |> at(front(0) - 200mm)}, north: {light: casement(1.1m, 1m, 1.2m) |> at(1.4m)}),
     roof: roofs.flat(annex, ground + 2.8m, overhang: 90mm, material: stone)) |> move(200mm, depth + 90mm),
   yard: slab(rect(width, 5m) |> move(0m, depth), 130mm, top: ground, material: stone))
+if(finished, house |> stages(works), house)

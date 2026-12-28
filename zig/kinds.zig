@@ -130,6 +130,35 @@ pub const table = [_]Kind{
     .{ .name = "waste_terminal", .class = "IfcWasteTerminal", .roles = "FLOORTRAP FLOORWASTE GULLYSUMP GULLYTRAP ROOFDRAIN WASTEDISPOSALUNIT WASTETRAP", .form = .both },
     .{ .name = "window", .class = "IfcWindow", .roles = "SINGLE_PANEL DOUBLE_PANEL_VERTICAL DOUBLE_PANEL_HORIZONTAL TRIPLE_PANEL_VERTICAL TRIPLE_PANEL_BOTTOM TRIPLE_PANEL_TOP TRIPLE_PANEL_LEFT TRIPLE_PANEL_RIGHT TRIPLE_PANEL_HORIZONTAL", .form = .aggregate },
 };
+/// IfcDistributionSystemEnum, matched like a role.
+pub const system = Kind{ .name = "system", .class = "IfcDistributionSystem", .roles = "AIRCONDITIONING AUDIOVISUAL CHEMICAL CHILLEDWATER COMMUNICATION COMPRESSEDAIR CONDENSERWATER CONTROL CONVEYING DATA DISPOSAL DOMESTICCOLDWATER DOMESTICHOTWATER DRAINAGE EARTHING ELECTRICAL ELECTROACOUSTIC EXHAUST FIREPROTECTION FUEL GAS HAZARDOUS HEATING LIGHTING LIGHTNINGPROTECTION MUNICIPALSOLIDWASTE OIL OPERATIONAL POWERGENERATION RAINWATER REFRIGERATION SECURITY SEWAGE SIGNAL STORMWATER TELEPHONE TV VACUUM VENT VENTILATION WASTEWATER WATERSUPPLY" };
+fn among(class: Text, names: Text) bool {
+    var it = std.mem.tokenizeScalar(u8, names, ' ');
+    while (it.next()) |name| if (std.mem.eql(u8, class[3..], name)) return true;
+    return false;
+}
+/// What a distribution element carries. Equipment takes any of them.
+pub const Medium = enum { any, duct, pipe, cable, carrier };
+/// Null for a class that is no distribution element and has no ports.
+pub fn medium(class: Text) ?Medium {
+    for (table) |k| {
+        if (!std.mem.eql(u8, k.class, class)) continue;
+        if (k.form != .both or among(class, "BuildingElementProxy Furniture Railing Ramp ShadingDevice SystemFurnitureElement TransportElement")) return null;
+        if (among(class, "DuctSegment DuctFitting DuctSilencer Damper AirTerminal AirTerminalBox")) return .duct;
+        if (among(class, "PipeSegment PipeFitting Valve FireSuppressionTerminal SanitaryTerminal WasteTerminal StackTerminal")) return .pipe;
+        if (among(class, "CableSegment CableFitting")) return .cable;
+        if (among(class, "CableCarrierSegment CableCarrierFitting")) return .carrier;
+        return .any;
+    }
+    return null;
+}
+/// The IFC4 property set that holds Status for a class, or null where the standard has none.
+pub fn statusSet(a: std.mem.Allocator, class: Text) !?Text {
+    if (among(class, "GeographicElement Space SystemFurnitureElement OpeningElement")) return null;
+    if (among(class, "BuildingElementPart DiscreteAccessory MechanicalFastener")) return "Pset_ElementComponentCommon";
+    const typed = (medium(class) != null and !among(class, "DistributionChamberElement")) or among(class, "Furniture VibrationIsolator");
+    return try std.fmt.allocPrint(a, "Pset_{s}{s}Common", .{ class[3..], if (typed) "Type" else "" });
+}
 pub fn find(name: Text, aggregate: bool) ?Kind {
     for (table) |k| if (k.accepts(aggregate) and std.mem.eql(u8, name, k.name)) return k;
     return null;

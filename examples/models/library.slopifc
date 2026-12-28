@@ -1,4 +1,5 @@
 # Town library. A timber reading house and lower garden hall share a square on Weaver Street.
+# The reading house goes up first while the old library stays open. The garden hall then takes its place.
 import "std:layout" as layout
 import "std:windows" as win
 
@@ -76,6 +77,17 @@ house = i -> do
     body: panel([(0m, 0m, 0m), (0m, 9m, 0m), (0m, 9m, h), (0m, 4.5m, h + 3.2m), (0m, 0m, h)], w))
     |> move(left + i * (w + 500mm), back + 3m)
 end
+
+# The works in order. Whatever no stage builds was there before: the street, its markings and the neighbours.
+floors = (0 .. storeys - 1) |> map(i -> stage("Reading house floor " <> text(i + 1),
+  built: "reading/floors/" <> text(i), days: 25))
+works = [stage("Hoarding", built: "hoarding", days: 5, start: "2027-03-01")] <> floors <> [
+  stage("Reading house roof", built: "reading/roof", days: 20),
+  stage("Books move", days: 10),
+  stage("Old library comes down", removed: "old", days: 15),
+  stage("Garden hall", built: "hall", days: 80),
+  stage("Square and garden", built: ["square", "walk", "garden", "avenue", "maples"], removed: "hoarding", days: 30),
+  stage("Opening", finish: "2028-09-01")]
 assemble(reading: block("Reading house", bays, rows, storeys, 4.2m, 0),
   hall: block("Garden hall", hall_bays, 2, 1, 4.8m, hall_bays - 1) |> move(west, 0m),
   square: paving(left, -13.5m, width, back + 26.5m, stone),
@@ -86,4 +98,9 @@ assemble(reading: block("Reading house", bays, rows, storeys, 4.2m, 0),
     material: stone, body: box(2.4m, 120mm, 5mm))) |> move(left + 2m, -17m),
   avenue: layout.row(tree(7.5m, leaf), (left + 7m, -12.2m), (left + width - 5m, -12.2m), spacing: 14m),
   maples: layout.row(tree(5.2m, leaf), (west + 5m, -6m), (bays * 6m - 6m, -6m), n: 5),
-  houses: repeat(neighbours, house))
+  houses: repeat(neighbours, house),
+  old: part(kind: :building_element_proxy, role: :old_library, material: stone,
+    body: box(hall_bays * 6m - 2m, 11m, 6.5m)) |> move(west + 1m, 1.5m),
+  hoarding: part(kind: :building_element_proxy, role: :hoarding, material: zinc,
+    body: box(width, 60mm, 2.4m)) |> move(left, -13.4m))
+  |> stages(works)

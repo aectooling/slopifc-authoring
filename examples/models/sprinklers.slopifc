@@ -1,4 +1,5 @@
 # Warehouse sprinklers. A sectional tank and two pumps feed red mains under the open steel roofs and between the racks.
+# Every feed line says what the water passes next, so each head can be followed back to the tank.
 import "std:layout" as layout
 
 bays = 17
@@ -39,8 +40,8 @@ range = assemble(
     z = height(y) - 340mm
     assemble(
       tee: part(kind: :pipe_fitting, role: :junction, material: red, body: extrude(circle(85mm), 65mm)),
-      sprinkler: head |> move(0m, 0m, 65mm)) |> move(0m, y, z)
-  end))
+      sprinkler: head |> move(0m, 0m, 65mm)) |> feed("tee", "sprinkler") |> move(0m, y, z)
+  end)) |> feed("line", "heads/*/tee")
 slope = assemble(
   main: pipe(168mm, [(500mm, 400mm, axis), (length - 300mm, 400mm, axis)]),
   ranges: layout.row(range, (1.5m, 0m), (length - 1.5m, 0m), n: bays * 2),
@@ -49,11 +50,9 @@ slope = assemble(
   purlins: repeat(2 * heads, j -> do
     y = (j + 0.5) * step / 2
     box_part(:member, :purlin, zinc, length, 75mm, 160mm) |> move(length / 2, y, height(y) - 160mm)
-  end))
+  end)) |> feed("main", "ranges/*/line")
 portal = box_part(:column, :column, steel, 280mm, 360mm, eaves - 640mm)
-roof = assemble(
-  south: slope, north: slope |> place((length, 2 * half, 0m), turn: 180deg),
-  link: pipe(168mm, [(500mm, 400mm, axis), (500mm, 2 * half - 400mm, axis)]))
+roof = assemble(south: slope, north: slope |> place((length, 2 * half, 0m), turn: 180deg))
 
 # A 300 mm flue separates the two banks of pallets.
 places = floor_count((length - 10m) / 2.8m)
@@ -73,14 +72,15 @@ row = assemble(
   lines: repeat(floor_count(tiers / 2), i -> assemble(
     pipe: pipe(48mm, [(0m, 0m, 0m), (rack, 0m, 0m)]),
     heads: layout.row(head |> place(turn: 180deg, about: :x), (1.4m, 0m), (rack - 1.4m, 0m), n: places))
-      |> move(0m, 0m, (i + 1) * 2 * tier))) |> move(5m, 0m)
+      |> feed("pipe", "heads/*") |> move(0m, 0m, (i + 1) * 2 * tier))) |> feed("drop", "lines/*/pipe") |> move(5m, 0m)
 rows = floor_count((half * 2 - 2m) / 6.4m)
 spacing = 2 * half / rows
 storage = assemble(
   racks: layout.row(row, (0m, spacing / 2), (0m, width - spacing / 2), n: rows * spans),
   header: pipe(114mm, [(5m, 1m, axis - 400mm), (5m, width - spacing / 2, axis - 400mm)]))
+  |> feed("header", "racks/*/drop")
 
-# The header splits at the west gable into roof and rack risers.
+# Each pump draws from the tank through its own valve. The discharge splits at the west gable into roof and rack risers.
 tank = assemble(
   base: part(kind: :footing, role: :pad_footing, material: stone, body: extrude(circle(13.5m), 300mm)),
   shell: part(kind: :tank, role: :storage, material: green, body: extrude(circle(12.7m), 7.5m)) |> move(0m, 0m, 300mm),
@@ -88,19 +88,28 @@ tank = assemble(
     body: extrude(chs(12.8m, wall: 50mm), 65mm)) |> move(0m, 0m, 1.48m + 1.25m * i)))
 pump = assemble(
   set: box_part(:pump, :end_suction, blue, 1.5m, 750mm, 880mm),
-  delivery: pipe(168mm, [(750mm, 0m, 560mm), (1.1m, 0m, 560mm), (1.1m, 0m, 2.1m)]),
+  delivery: pipe(168mm, [(750mm, 0m, 560mm), (1.1m, 0m, 560mm), (1.1m, 0m, 1.1m)]),
   valve: valve |> move(1.1m, 0m, 1.1m),
+  outlet: pipe(168mm, [(1.1m, 0m, 1.48m), (1.1m, 0m, 2.1m)]),
   suction: pipe(220mm, [(-750mm, 0m, 560mm), (-3.9m, 0m, 560mm)]))
+  |> feed("suction", "set", "delivery", "valve", "outlet")
 plant = assemble(
   tank: tank |> move(-17m, 3m),
   pad: box_part(:slab, :base_slab, stone, 6m, 6m, 250mm) |> move(-7m, 3m, -250mm),
   pumps: layout.row(pump, (-7m, 1.5m), (-7m, 4.5m), n: 2),
   discharge: pipe(168mm, [(-5.9m, 4.5m, 2.1m), (-5.9m, 1.5m, 2.1m), (500mm, 1.5m, 2.1m),
-    (500mm, 1.5m, axis)]),
+    (500mm, 1.5m, 2.6m)]),
   valve: valve |> move(500mm, 1.5m, 2.6m),
+  riser: pipe(168mm, [(500mm, 1.5m, 2.98m), (500mm, 1.5m, axis)]),
   racks: pipe(114mm, [(500mm, 1.5m, 2.1m), (5m, 1.5m, 2.1m), (5m, 1.5m, axis - 400mm)]))
+  |> feed("tank/shell", "pumps/*/suction")
+  |> feed("pumps/*/outlet", "discharge", "valve", "riser")
+  |> feed("discharge", "racks")
+# One cross main under the west gable serves the main of every slope.
 assemble(plant: plant, storage: storage,
   roofs: repeat(spans, i -> roof |> move(0m, 2 * i * half)),
-  links: repeat(spans - 1, i -> pipe(168mm, [(500mm, -400mm, axis), (500mm, 400mm, axis)])
-      |> move(0m, (i + 1) * 2 * half)),
+  cross: pipe(168mm, [(500mm, 400mm, axis), (500mm, width - 400mm, axis)]),
   posts: layout.grid(bays + 1, spans + 1, bay, 2 * half, portal))
+  |> feed("plant/riser", "cross", "roofs/*/*/main")
+  |> feed("plant/racks", "storage/header")
+  |> system("Sprinklers", role: :fireprotection)
