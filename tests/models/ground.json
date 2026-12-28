@@ -32,5 +32,14 @@
     ["side_spans = 2", "side_spans = 3"],
     ["side_spans = 2", "side_spans = 1"],
     ["old_bridge = true", "old_bridge = false"]
+  ],
+  "park": [
+    ["slope = 0.07", "slope = 0.05"],
+    ["slope = 0.07", "slope = 0.1"],
+    ["paved = 32m", "paved = 44m"],
+    ["path_width = 3m", "path_width = 2m"],
+    ["pond_size = 22m", "pond_size = 28m"],
+    ["grove = 7.5m", "grove = 11m"],
+    ["stalls = 17", "stalls = 11"]
   ]
 }
