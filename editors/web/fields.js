@@ -35,8 +35,8 @@ function box(view, getParameter, tried) {
   };
   const value = inputOf(""),
     ends = { low: inputOf("least"), high: inputOf("most") };
-  ends.low.placeholder = "min";
-  ends.high.placeholder = "max";
+  ends.low.placeholder = "+min";
+  ends.high.placeholder = "+max";
 
   const say = (...content) => message.replaceChildren(...content);
   const textOf = (input, p) =>

@@ -520,9 +520,6 @@ button:focus-visible {
 .card:is(:hover, :focus-within) input::placeholder {
   color: var(--soft);
 }
-.card:is(:hover, :focus-within) .ends [hidden] {
-  display: inline !important;
-}
 .card .value {
   display: flex;
   align-items: baseline;
@@ -533,12 +530,17 @@ button:focus-visible {
   font-size: 16px;
   color: var(--amber);
 }
-/* Where the number stands between its limits */
+/* Every card has the line. With limits it shows where the number stands. */
+.card::after,
 .card .bar {
+  content: "";
   position: absolute;
   inset: auto 0 0;
   height: 2px;
   background: var(--track);
+}
+.card .bar {
+  z-index: 1;
 }
 .card .bar i {
   display: block;
