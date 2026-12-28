@@ -232,35 +232,6 @@ button:focus-visible {
   font-size: 13px;
   color: var(--soft);
 }
-.row input {
-  appearance: none;
-  width: 100%;
-  height: 24px;
-  margin: 0;
-  background:
-    linear-gradient(var(--ink) 0 0) no-repeat 0 50% / var(--at) 2px,
-    linear-gradient(#cfcfcf 0 0) no-repeat 0 50% / 100% 1px;
-  cursor: ew-resize;
-  touch-action: pan-y;
-}
-.row input::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink);
-}
-.row input::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--ink);
-}
-.row input:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
 .row [role="switch"] {
   align-self: center;
   width: 32px;

@@ -16,6 +16,7 @@ type Props = {
   model: string;
   fit: number;
   cut?: number;
+  hidden: Set<string>; // products that do not stand at the chosen stage
   selected: string[];
   pick: (guid?: string, point?: XYZ) => void;
   rendered?: (camera: number[]) => void;
@@ -67,22 +68,32 @@ function groupsOf(scene: Scene) {
   return [...groups];
 }
 function Copies({
-  parts,
+  parts: all,
+  hidden,
   selected,
   cut,
   pick,
 }: {
   parts: Part[];
+  hidden: Set<string>;
   selected: Set<string>;
   cut: boolean;
   pick: Props["pick"];
 }) {
-  const { geometry, opacity } = parts[0];
+  const { geometry, opacity } = all[0];
+  const parts = useMemo(
+    () => all.filter((p) => !hidden.has(p.product.guid)),
+    [all, hidden],
+  );
   const material = solidOf(opacity);
   const solid = useRef<THREE.InstancedMesh>(null);
   const place = useCallback(
     (mesh: THREE.InstancedMesh | null) => {
-      parts.forEach(({ matrix }, i) => mesh?.setMatrixAt(i, matrix));
+      if (!mesh) return;
+      parts.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.count = parts.length;
+      mesh.visible = parts.length > 0;
     },
     [parts],
   );
@@ -100,13 +111,13 @@ function Copies({
         color.lerp(pale, 0.72);
       mesh.setColorAt(i, color);
     });
-    mesh.instanceColor!.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [parts, selected]);
   return (
     <>
       <instancedMesh
         ref={solid}
-        args={[geometry, material, parts.length]}
+        args={[geometry, material, all.length]}
         onClick={(e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
           if (e.delta < 4)
@@ -119,7 +130,7 @@ function Copies({
           <instancedMesh
             key={i}
             ref={place}
-            args={[geometry, count, parts.length]}
+            args={[geometry, count, all.length]}
             renderOrder={-2}
           />
         ))}
@@ -169,6 +180,7 @@ function View({
   model,
   fit,
   cut,
+  hidden,
   selected,
   pick,
   rendered,
@@ -229,7 +241,7 @@ function View({
   }, [scene, center, model, fit, camera, invalidate]);
   useLayoutEffect(() => {
     invalidate();
-  }, [guides, invalidate]);
+  }, [guides, hidden, invalidate]);
   useFrame(() => {
     // Keep the depth range tight, or thin boards show their dark insides.
     const lens = camera as THREE.PerspectiveCamera;
@@ -269,6 +281,7 @@ function View({
         <Copies
           key={key}
           parts={parts}
+          hidden={hidden}
           selected={chosen}
           cut={cut != null}
           pick={pick}

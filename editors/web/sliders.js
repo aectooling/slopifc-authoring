@@ -14,7 +14,7 @@ const element = (tag, props = {}, ...children) => {
 function slider(view, getParameter) {
   const value = element("output");
   const ends = [element("span"), element("span")];
-  const input = element("input", { type: "range" });
+  const input = element("input", { type: "range", className: "slider" });
   let range, held;
   function show(p) {
     // The ends stay where they are while the number is between them.

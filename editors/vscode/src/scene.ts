@@ -11,7 +11,18 @@ export type Product = {
   exact: boolean;
   width?: number | null;
   height?: number | null;
+  built?: number | null; // the stages that build and remove it, by index
+  removed?: number | null;
 };
+export type Stage = {
+  name: string;
+  days?: number | null;
+  start?: string | null;
+  finish?: string | null;
+};
+// Whether a product stands once the first `done` stages are finished.
+export const stands = ({ built, removed }: Product, done: number) =>
+  (built ?? -1) < done && (removed ?? Infinity) >= done;
 // Where the user made a product. The library line behind it is in `source`.
 export const placeOf = (p: Product) =>
   p.exact ? (p.caller ?? p.source) : null;
@@ -45,6 +56,7 @@ interface Header {
   lengths: number[];
   meshes: [number, number, number, number, number, number][];
   products: Product[];
+  stages: Stage[];
   fallbacks: number;
 }
 export function header(data: ArrayBuffer): Header {
@@ -139,6 +151,7 @@ export function decode(data: ArrayBuffer) {
     bounds,
     coordinates: h.coordinates,
     products: h.products,
+    stages: h.stages,
     fallbacks: h.fallbacks,
     dispose: () => geometries.forEach((g) => g.dispose()),
   };

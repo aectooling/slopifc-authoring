@@ -69,6 +69,8 @@ pub const Product = struct {
     /// The stages that build and remove it, by their place in the list.
     built: ?usize = null,
     removed: ?usize = null,
+    /// Its entity in the file, once that is written.
+    id: u64 = 0,
     pub fn name(p: *const Product, a: Alloc) !Text {
         return diagnostic.displayName(a, p.path);
     }
