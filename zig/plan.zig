@@ -163,27 +163,99 @@ pub const Contact = union(enum) {
     overlap,
     crossing: Point,
     penetration: struct { first: bool, depth: f64 },
-    connection: struct { a: ?usize, b: ?usize, first: End, second: End },
+    /// Two ends on one point, or one end on the line of the other wall and
+    /// where it stops there.
+    connection: struct { a: ?usize, b: ?usize, stop: End = .{ .station = 0 } },
 };
-fn face(a: Wall, b: Wall, at: usize, other: ?usize) End {
+/// Where end `at` of a stops at the nearer face of b, whose line it reaches.
+fn face(a: Wall, b: Wall, at: usize) End {
     const s = cross(a.axis, b.axis);
     const c = dot(a.axis, b.axis);
-    const x: f64 = if (at == 0) 0 else a.length;
-    if (@abs(s) < 1e-10) return .{ .station = x };
-    // At a corner a face of a meets the face of b that carries on from it. The
-    // cut runs from there to the point where both lines end and on to the
-    // other pair of faces.
-    if (other) |j| {
-        var end = End{ .station = x };
-        const faces = if (at == j) [2]f64{ b.left(), b.right } else [2]f64{ b.right, b.left() };
-        for (&end.slopes, [_]f64{ a.right, a.left() }, faces) |*slope, y, f| {
-            if (@abs(y) > eps) slope.* = (c * y - f) / s / y;
-        }
-        return end;
-    }
-    // At a T stop at the nearer face only.
     const near = if ((s < 0) == (at == 0)) b.left() else b.right;
-    return .{ .station = x - near / s, .slopes = .{ c / s, c / s } };
+    return .{ .station = (if (at == 0) 0 else a.length) - near / s, .slopes = .{ c / s, c / s } };
+}
+/// A wall seen from the end that lies in a joint.
+pub const Arm = struct {
+    wall: *Wall,
+    end: usize,
+    /// The next arm counterclockwise, and whether the arm runs through.
+    next: usize = 0,
+    through: bool = false,
+    pub fn out(m: Arm) Point {
+        const d = m.wall.axis;
+        return if (m.end == 0) d else .{ -d[0], -d[1] };
+    }
+    fn side(m: Arm, left: bool) f64 {
+        return if (m.end == 0) (if (left) m.wall.left() else m.wall.right) else if (left) -m.wall.right else -m.wall.left();
+    }
+    /// The cut goes from the point of the joint to `x` out along one face.
+    fn slope(m: Arm, left: bool, x: f64) void {
+        const y = m.side(left);
+        if (@abs(y) > eps) m.wall.ends[m.end].slopes[@intFromBool(left == (m.end == 0))] = x / y;
+    }
+    pub fn same(m: Arm, o: Arm) bool {
+        return @abs(cross(m.out(), o.out())) < 1e-10 and dot(m.out(), o.out()) > 0;
+    }
+    pub fn alike(m: Arm, o: Arm) bool {
+        return @abs(m.side(true) - o.side(true)) <= eps and @abs(m.side(false) - o.side(false)) <= eps;
+    }
+};
+/// Cut two or more walls that end on one point, each pointing another way.
+/// Neighbours part along the line from the point to where their faces meet.
+/// Two walls in one line run through if at most one other stands on each side.
+pub fn meet(arms: []Arm) void {
+    for (arms, 0..) |*m, i| {
+        m.wall.ends[m.end] = .{ .station = if (m.end == 0) 0 else m.wall.length };
+        var least = std.math.inf(f64);
+        for (arms, 0..) |o, j| {
+            if (i == j) continue;
+            var turn = std.math.atan2(cross(m.out(), o.out()), dot(m.out(), o.out()));
+            if (turn <= 0) turn += 2 * std.math.pi;
+            if (turn < least) {
+                least = turn;
+                m.next = j;
+            }
+        }
+    }
+    var line: ?[2]usize = null;
+    if (arms.len > 2) for (arms, 0..) |m, i| for (arms[i + 1 ..], i + 1..) |o, j| {
+        const u = m.out();
+        if (@abs(cross(u, o.out())) > 1e-10) continue;
+        var sides = [_]usize{ 0, 0 };
+        for (arms, 0..) |x, k| {
+            if (k != i and k != j) sides[@intFromBool(cross(u, x.out()) > 0)] += 1;
+        }
+        if (@max(sides[0], sides[1]) > 1) continue;
+        if (line) |l| if (@min(m.wall.width, o.wall.width) <= @min(arms[l[0]].wall.width, arms[l[1]].wall.width) + eps) continue;
+        line = .{ i, j };
+    };
+    if (line) |l| {
+        const u = arms[l[0]].out();
+        for (l) |k| arms[k].through = true;
+        for (arms) |m| {
+            if (m.through) continue;
+            // Stop at whichever of the two stands out further on this side.
+            const left = cross(u, m.out()) > 0;
+            const one = arms[l[0]].side(left);
+            const two = -arms[l[1]].side(!left);
+            const first = if (left) one >= two else one <= two;
+            const k = l[@intFromBool(!first)];
+            const stop = face(m.wall.*, arms[k].wall.*, m.end);
+            m.wall.ends[m.end] = stop;
+        }
+        return;
+    }
+    for (arms) |m| {
+        const o = arms[m.next];
+        const u = m.out();
+        const v = o.out();
+        const s = cross(u, v);
+        if (@abs(s) < 1e-10) continue;
+        const y = m.side(true);
+        const x = (dot(u, v) * y - o.side(false)) / s;
+        m.slope(true, x);
+        o.slope(false, x * dot(u, v) + y * s);
+    }
 }
 // Project both unjoined rectangles on each wall's length and width axes.
 // This also finds overlaps where neither line enters the other wall.
@@ -211,11 +283,11 @@ pub fn contact(a: Wall, b: Wall) Contact {
             const i = a.endpoint(t);
             const j = b.endpoint(u);
             if (i == null and j == null) return .{ .crossing = along(a.a, a.axis, t) };
-            return .{ .connection = .{ .a = i, .b = j, .first = if (i) |k| face(a, b, k, j) else undefined, .second = if (j) |k| face(b, a, k, i) else undefined } };
+            return .{ .connection = .{ .a = i, .b = j, .stop = if (i != null and j != null) .{ .station = 0 } else if (i) |k| face(a, b, k) else face(b, a, j.?) } };
         }
     } else {
         for ([_]Point{ a.a, a.b }, 0..) |p, i| for ([_]Point{ b.a, b.b }, 0..) |q, j| {
-            if (len(sub(p, q)) <= eps and (dot(a.axis, b.axis) > 0) == (i != j)) return .{ .connection = .{ .a = i, .b = j, .first = a.ends[i], .second = b.ends[j] } };
+            if (len(sub(p, q)) <= eps and (dot(a.axis, b.axis) > 0) == (i != j)) return .{ .connection = .{ .a = i, .b = j } };
         };
     }
     for ([_]Wall{ a, b }, [_]Wall{ b, a }, 0..) |w, v, i| for ([_]Point{ w.a, w.b }) |p| {
@@ -320,13 +392,69 @@ pub fn overlaps(a: Alloc, r: Ring, other: Ring) !bool {
     return false;
 }
 test "unequal mitres and a tee meet on both faces" {
-    const a = try Wall.init(.{ 0, 0 }, .{ 4, 0 }, 0.2, -0.1);
-    const b = try Wall.init(.{ 4, 0 }, .{ 4, 3 }, 0.4, -0.2);
-    const c = contact(a, b).connection;
-    try std.testing.expectApproxEqAbs(4.2, c.first.at(-0.1), eps);
-    try std.testing.expectApproxEqAbs(-0.1, c.second.at(-0.2), eps);
+    var a = try Wall.init(.{ 0, 0 }, .{ 4, 0 }, 0.2, -0.1);
+    var b = try Wall.init(.{ 4, 0 }, .{ 4, 3 }, 0.4, -0.2);
+    var arms = [_]Arm{ .{ .wall = &a, .end = 1 }, .{ .wall = &b, .end = 0 } };
+    meet(&arms);
+    try std.testing.expectApproxEqAbs(4.2, a.ends[1].at(-0.1), eps);
+    try std.testing.expectApproxEqAbs(-0.1, b.ends[0].at(-0.2), eps);
     const t = contact(a, try Wall.init(.{ 1, 2 }, .{ 1, 0 }, 0.2, -0.1)).connection;
-    try std.testing.expectApproxEqAbs(1.9, t.second.at(0), eps);
+    try std.testing.expectApproxEqAbs(1.9, t.stop.at(0), eps);
+}
+test "walls that meet in a point share it without a gap or an overlap" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var random = std.Random.DefaultPrng.init(3);
+    const rand = random.random();
+    for (0..400) |round| {
+        _ = arena.reset(.retain_capacity);
+        const n = 2 + rand.uintLessThan(usize, 5);
+        var walls: [6]Wall = undefined;
+        var arms: [6]Arm = undefined;
+        // Turn in steps of 15 or 45 degrees, so that some run in one line.
+        const step: f64 = if (round % 2 == 0) 15 else 45;
+        const middles = round % 3 == 0;
+        var used: [24]bool = @splat(false);
+        for (walls[0..n], arms[0..n]) |*w, *m| {
+            var k = rand.uintLessThan(usize, 8);
+            while (used[k]) k = (k + 1) % 8;
+            used[k] = true;
+            const t = std.math.degreesToRadians(step * @as(f64, @floatFromInt(k)));
+            const p = Point{ 9 * @cos(t), 9 * @sin(t) };
+            const width = 0.1 + 0.4 * rand.float(f64);
+            const right = if (middles) -width / 2 else -width * ([_]f64{ 0, 0.5, 1, rand.float(f64) })[rand.uintLessThan(usize, 4)];
+            const end = rand.uintLessThan(usize, 2);
+            w.* = if (end == 0) try Wall.init(.{ 0, 0 }, p, width, right) else try Wall.init(p, .{ 0, 0 }, width, right);
+            m.* = .{ .wall = w, .end = end };
+        }
+        meet(arms[0..n]);
+        var through = false;
+        for (arms[0..n]) |m| through = through or m.through;
+        for (0..400) |_| {
+            const p = Point{ 3 * rand.float(f64) - 1.5, 3 * rand.float(f64) - 1.5 };
+            var raw: usize = 0;
+            var cut: usize = 0;
+            for (walls[0..n]) |w| {
+                const d = sub(p, w.a);
+                const x = dot(d, w.axis);
+                const y = cross(w.axis, d);
+                if (y < w.right + eps or y > w.left() - eps) continue;
+                if (x > eps and x < w.length - eps) raw += 1;
+                if (x > w.ends[0].at(y) + eps and x < w.ends[1].at(y) - eps) cut += 1;
+            }
+            try std.testing.expect(cut <= 1);
+            // What two walls both reach belongs to one of them. A thin wall among four or more can leave a chink behind it. Beside walls of
+            // two widths in one line a third stops at the thicker one.
+            if (raw > 1 and cut == 0 and !through and middles and step == 45 and n < 4) {
+                for (walls[0..n]) |w| {
+                    const d = sub(p, w.a);
+                    const y = cross(w.axis, d);
+                    const x = dot(d, w.axis);
+                    if (y > w.right - 1e-4 and y < w.left() + 1e-4 and (@abs(x - w.ends[0].at(y)) < 1e-3 or @abs(x - w.ends[1].at(y)) < 1e-3)) break;
+                } else return error.Gap;
+            }
+        }
+    }
 }
 test "concave footprint and boundary contact" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
