@@ -136,6 +136,41 @@ def sprinklers(edits=(), tag="plain"):
     return len(heads)
 
 
+def pipes(edits=(), tag="plain"):
+    model = ifcopenshell.open(build("../pipes", edits, tag))
+    what = "pipes " + tag
+    valid(what, model)
+    ports_are_sound(what, model)
+    fixtures = model.by_type("IfcSanitaryTerminal")
+    ends = lambda e: {p.Name for p in reached(e, after, "IfcPipeSegment")}
+    check(what + ": every fixture drains to the end of the pipe", len(fixtures) == 3 and all("waste/drain/legs/end" in ends(e) for e in fixtures))
+    faces = model.by_type("IfcAirTerminal")
+    check(what + ": every diffuser is fed by the unit", faces and all(len(reached(e, before, "IfcUnitaryEquipment")) == 1 for e in faces))
+    # The first leg feeds a chain without gaps: each piece but the last feeds exactly one more of the run, and all are reached.
+    run = [e for e in model.by_type("IfcFlowSegment") + model.by_type("IfcFlowFitting") if e.Name.startswith("waste/drain/")]
+    first = next(e for e in run if e.Name.endswith("legs/start"))
+    follow = reached(first, after, "IfcFlowSegment") + reached(first, after, "IfcFlowFitting")
+    check(what + ": the drain is one chain", {e.Name for e in follow} == {e.Name for e in run}, str(len(follow)))
+    return len(faces)
+
+
+def refinery(edits=(), tag="plain"):
+    model = ifcopenshell.open(build("refinery", edits, tag))
+    what = "refinery " + tag
+    valid(what, model)
+    ports_are_sound(what, model)
+    pumps = model.by_type("IfcPump")
+    fed = [p for p in pumps if any(t.Name in ("tower/shell", "reflux/drum") for t in reached(p, before, "IfcTank"))]
+    check(what + ": the column or the reflux drum feeds every pump", len(pumps) == 5 and len(fed) == 5, str(len(fed)))
+    shell = next(t for t in model.by_type("IfcTank") if t.Name == "tower/shell")
+    names = {e.Name for e in reached(shell, after, "IfcDistributionElement")}
+    check(what + ": vapour condenses and returns to the column",
+          {"condenser/levels/1/unit", "tower/reboiler"} <= names)
+    loose = [e.Name for e in model.by_type("IfcPipeSegment") + model.by_type("IfcPipeFitting")
+             if not system.get_ports(e) and "/services/" not in e.Name]
+    check(what + ": no process pipe hangs loose", not loose, str(loose[:5]))
+
+
 def status(e):
     for values in element.get_psets(e).values():
         if "Status" in values:
@@ -272,18 +307,23 @@ try:
     base = sprinklers()
     fewer = sprinklers([("heads = 5", "heads = 3"), ("bays = 17", "bays = 9")], "smaller")
     check("sprinklers: fewer heads and bays give fewer heads, all connected", 0 < fewer < base)
+    base = pipes()
+    more = pipes([("heads = 3", "heads = 2"), ("fall = 0.02", "fall = 0.05"), ("\nbend = 300mm", "\nbend = 600mm")], "steeper")
+    check("pipes: fewer heads leave fewer diffusers, all connected", 0 < more < base)
+    refinery()
+    refinery([("bays = 17", "bays = 20"), ("landings = 5", "landings = 4")], "longer")
     library()
     library(2)
     renovation()
     clinic()
 
-    refused("sprinklers", [('"heads/*/tee"', '"heads/9/tee"')], "feed: nothing is called heads/9/tee")
+    refused("sprinklers", [('"storage/header/legs/start")', '"storage/header/legs/9")')], "feed: nothing is called storage/header/legs/9")
     refused("sprinklers", [('feed("tank/shell"', 'feed("tank"')], "feed: tank is a group of 8 products. Name one, such as tank/base")
-    refused("sprinklers", [('"storage/header")', '"posts/0/0")')], "feed: posts/0/0 is an IfcColumn. Only ducts, pipes, cables")
-    refused("sprinklers", [("(500mm, 1.5m, axis)]),", "(500mm, 1.5m, axis - 1m)]),")], "feed: plant/riser stops 832 mm short of cross")
-    refused("sprinklers", [('feed("header", "racks/*/drop")', 'feed("racks/*/drop", "racks/*/lines/*/pipe")')], "One side of a connection is one product")
-    refused("sprinklers", [('|> feed("discharge", "racks")', '|> feed("discharge", "racks") |> feed("discharge", "racks")')], "already feeds")
-    refused("air", [('|> feed("supply/main", "*/supply/*/*/control")', '|> feed("flow", "supply/main")')], "is a pipe and east/supply/main is a duct")
+    refused("sprinklers", [('"storage/header/legs/start")', '"posts/0/0")')], "feed: posts/0/0 is an IfcColumn. Only ducts, pipes, cables")
+    refused("sprinklers", [("(500mm, 100mm, axis)]),", "(500mm, 50mm, axis)]),")], "feed: plant/riser/legs/end stops 50 mm short of cross/legs/start")
+    refused("sprinklers", [('feed("tank/shell", "pumps/*/suction/legs/start")', 'feed("pumps/*/set", "pumps/*/suction/legs/start")')], "One side of a connection is one product")
+    refused("sprinklers", [('|> feed("tank/shell", "pumps/*/suction/legs/start")', '|> feed("tank/shell", "pumps/*/suction/legs/start") |> feed("tank/shell", "pumps/*/suction/legs/start")')], "already feeds")
+    refused("air", [('|> feed("supply/main", "*/supply/*/*/control")', '|> feed("flow/legs/start", "supply/main")')], "is a pipe and east/supply/main is a duct")
     refused("air", [("hand * 575mm", "hand * 900mm")], "mm short of")
     refused("library", [('built: "hall"', 'built: "hal"')], 'stages: "Garden hall" builds hal, which names nothing')
     refused("library", [('built: "reading/roof"', 'built: "reading"')], "already builds")

@@ -991,6 +991,112 @@ test "every IFC4 kind exports its occurrence and mapped type or decomposed paren
     }
 }
 
+fn runLine(a: std.mem.Allocator, d: *eval.Diagnostic, body: Text) !assembly.Assembly {
+    const entry = "runs.slopifc";
+    const source = try std.mem.concat(a, u8, &.{ "import \"std:runs\" as runs\nz = [(0m,0m),(3m,0m),(3m,2m),(5m,2m)]\n", body });
+    return assembly.resolveWith(a, try eval.evaluateWithOverlays(a, io, entry, d, &.{.{ .path = entry, .source = source }}), d, null);
+}
+
+test "a run has the lengths, turns and joints worked out by hand" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var d: eval.Diagnostic = .{};
+    const near = std.testing.expectApproxEqAbs;
+    // Level: every bend is a quarter of radius 400 mm and takes 400 mm from both legs. The tee takes 1.5 times its 50 mm.
+    var m = try runLine(a, &d, "runs.pipe(z,110mm,bend:400mm,tees:[runs.tee(\"basin\",1.2m,d:50mm)])");
+    for ([_]struct { Text, f64 }{ .{ "legs/start", 1.1625 }, .{ "legs/basin", 1.3625 }, .{ "legs/bend2", 1.2 }, .{ "legs/end", 1.6 }, .{ "tees/basin", 0.075 } }) |leg|
+        try near(leg[1], (try product(m, leg[0])).definition.?.body[0].depth, 1e-9);
+    for ([_]Text{ "bends/2", "bends/3" }) |name| {
+        const bend = (try product(m, name)).definition.?.body[0];
+        try near(0.4, @abs(bend.radius), 1e-9);
+        try near(std.math.pi / 2.0, @abs(bend.radians), 1e-9);
+    }
+    try std.testing.expectEqual(7, m.products.items.len);
+    try std.testing.expectEqual(6, m.links.items.len);
+    try std.testing.expectEqualStrings("start", (try product(m, "legs/start")).path[1]);
+    try std.testing.expectEqual(try product(m, "legs/start"), m.links.items[0].from);
+
+    // Seven metres of plan at a fall of 2 % end 140 mm lower.
+    m = try runLine(a, &d, "assemble(run: runs.pipe(z,110mm,bend:400mm,fall:0.02), mark: part(kind: :plate, body: box(1m,1m,1m,centred:true)) |> place(runs.point(runs.falling(z,0.02),3m*sqrt(1.0004))))");
+    const end = try product(m, "run/legs/end");
+    const tip = end.pose.pointAt(.{ 0, 0, end.definition.?.body[0].depth });
+    for (tip, f.V{ 5, 2, -0.14 }) |got, want| try near(want, got, 1e-9);
+    for ((try product(m, "mark")).pose.origin, f.V{ 3, 0, -0.06 }) |got, want| try near(want, got, 1e-9);
+    // Each piece starts where the one before ended, and in the same direction.
+    const names = [_]Text{ "run/legs/start", "run/bends/2", "run/legs/bend2", "run/bends/3", "run/legs/end" };
+    var at = f.V{ 0, 0, 0 };
+    var way = (try product(m, names[0])).pose.z;
+    for (names) |name| {
+        const p = try product(m, name);
+        const s = p.definition.?.body[0];
+        const pose = p.pose.compose(s.pose);
+        try near(0, f.norm(f.sub(pose.origin, at)), 1e-9);
+        try near(0, f.norm(f.sub(pose.z, way)), 1e-9);
+        if (s.radius == 0) at = pose.pointAt(.{ 0, 0, s.depth }) else {
+            // The chord of an arc halves the turn between its ends and is 2 r sin(turn / 2) long.
+            const next = (try product(m, if (std.mem.endsWith(u8, name, "2")) names[2] else names[4])).pose;
+            const middle = f.add(way, next.z);
+            const chord = 2 * @abs(s.radius) * @sin(@abs(s.radians) / 2);
+            for (next.origin, at, middle) |got, from, m1| try near(from + m1 * chord / f.norm(middle), got, 1e-9);
+            way = next.z;
+            at = next.origin;
+        }
+    }
+
+    // A duct keeps its width level through a riser and a flat turn.
+    m = try runLine(a, &d, "runs.duct([(0m,0m,0m),(0m,0m,2m),(0m,3m,2m),(4m,3m,2m)],300mm,200mm,bend:400mm,across:(1,0,0))");
+    const last = try product(m, "legs/end");
+    try near(3.6, last.definition.?.body[0].depth, 1e-9);
+    try near(0, @abs(last.pose.x[2]), 1e-9);
+    try near(1, @abs(last.pose.x[1]), 1e-9);
+    // Flow the other way round, one leg alone, and a leg its bends use up.
+    m = try runLine(a, &d, "runs.pipe(z,110mm,back:true)");
+    try std.testing.expectEqual(try product(m, "legs/start"), m.links.items[0].to);
+    m = try runLine(a, &d, "runs.pipe([(0m,0m,0m),(0m,0m,3m)],110mm)");
+    try std.testing.expectEqual(1, m.products.items.len);
+    m = try runLine(a, &d, "runs.pipe(z,110mm,bend:1m)");
+    try std.testing.expectEqual(4, m.products.items.len);
+    try std.testing.expectEqual(3, m.links.items.len);
+}
+
+test "a run that does not fit names the corner and the length it needs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][2]Text{
+        .{ "pipe(z,110mm,bend:1.3m)", "pipe: the leg from corner 2 to 3 is 2000 mm long, but its bends need 2600 mm. Move a corner, or use a bend of at most 1000 mm" },
+        .{ "pipe(z,110mm,bend:50mm)", "pipe: a bend of 50 mm is too tight. Make it more than 55 mm" },
+        .{ "pipe([(0m,0m),(1m,0m),(2m,0m)],110mm)", "corner 2 lies on a straight line" },
+        .{ "pipe([(0m,0m),(1m,0m),(0m,0m)],110mm)", "the line turns back at corner 2" },
+        .{ "pipe([(0m,0m),(0m,0m)],110mm)", "points 1 and 2 are the same" },
+        .{ "pipe([(0m,0m)],110mm)", "a line needs at least two points" },
+        .{ "pipe(z,110mm,bend:400mm,tees:[runs.tee(\"basin\",2.7m)])", "pipe: tee basin at 2700 mm overlaps the bend at corner 2 by 183 mm" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"b\",1.1m),runs.tee(\"a\",1m)])", "tee a at 1000 mm overlaps tee b by 65 mm" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",9m)])", "there is no point at 9000 mm. The line is 7000 mm long" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",1m,d:200mm)])", "tee a is wider than the run" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",1m,toward:(1,0,0))])", "tee a leaves along the run" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",1m,reach:50mm)])", "tee a ends inside the run. Make reach: more than 55 mm" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",1m,toward:(1,0,1),reach:60mm)])", "tee a ends inside the run" },
+        .{ "duct(z,300mm,200mm,tees:[runs.tee(\"a\",1m,d:100mm,toward:(0,1,0),reach:120mm)])", "tee a ends inside the run. Make reach: more than 150 mm" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"a\",1m,reach:-1m)])", "tee a has a negative reach:" },
+        .{ "pipe(z,110mm,tees:[runs.tee(\"bend2\",1m)])", "two pieces would be called bend2" },
+        .{ "pipe([],110mm)", "a line needs at least two points" },
+        .{ "pipe(z,0mm)", "the size must be more than 0 mm" },
+        .{ "duct(z,300mm,200mm,across:(1,0,0))", "across: runs along the duct" },
+        .{ "duct(z,300mm,200mm,fall:0.004)", "would twist the duct" },
+        .{ "duct(z,300mm,200mm,fall:0.02)", "duct: the bend at corner 2 would twist the duct" },
+        .{ "duct(z,300mm,200mm,bend:150mm)", "duct: a bend of 150 mm is too tight. Make it more than 150 mm" },
+    }) |case| {
+        var d: eval.Diagnostic = .{};
+        if (runLine(a, &d, try std.mem.concat(a, u8, &.{ "runs.", case[0] }))) |_| return error.TestExpectedError else |_| {}
+        if (std.mem.find(u8, d.message, case[1]) == null) {
+            std.debug.print("{s}: {s}\n", .{ case[0], d.message });
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
 test "layout uses global stations, outgoing tangents and unique corners" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

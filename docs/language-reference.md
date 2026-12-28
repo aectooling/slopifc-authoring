@@ -31,6 +31,7 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 |---|---|
 | `std:layout` | [Rows, grids, circles, path stations, posts, catalogues and members](../lib/std/layout.slopifc) |
 | `std:solids` | [Rings for lofts, tapers, cones, arches, domes, a thickened outline and a mirror](../lib/std/solids.slopifc), each a few lines over `loft` and `revolve` |
+| `std:runs` | [Pipes and ducts](../lib/std/runs.slopifc) along a line, with bends, tees and joined ends, and [a washroom](../examples/pipes.slopifc) that uses them |
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
@@ -125,7 +126,7 @@ A pipe inserts the left value as the first argument, so `a |> f(b) |> g()` expan
 
 Use lists for order and maps for identity. List indices are integers from zero through `count(list) - 1`. Use `lookup(map, key)` for text keys. Ranges can start below zero, as in `-1..1`. Concatenation binds before the pipe, so `[a] <> (1..2) |> map(f)` maps the whole list. Write `[a] <> (1..2 |> map(f))` to transform only the range.
 
-`map` and `filter` keep the keys of maps. A range includes both endpoints. A callback can unpack a tuple by declaring one parameter per element.
+`map` and `filter` keep the keys of maps. A range includes both endpoints. A callback can unpack a tuple by declaring one parameter per element. With a default, as in `points |> map((x, y, z: 0m) -> (x, y, z))`, it takes pairs and triples.
 
 ~~~slopifc
 bays = runs(0..7, i -> i != 3)
@@ -327,6 +328,33 @@ assemble(
 ~~~
 
 The pump feeds the main and the main feeds every head. A return or waste run is laid out like its supply while the flow comes the other way: write it in the same order with `back: true`, as `feed("run", "taps/*/neck", back: not fresh)` does for both in one function. Both ends are distribution elements, one product each. An aggregate counts as its parent, and a group is refused with the name of a product in it. A duct, a pipe, a cable and a cable carrier connect to their own kind or to equipment. The boxes around the two products must touch within 1 mm, so a `main` that is 2 m shorter is reported as `feed: main stops 980 mm short of heads/2`. A `feed` written inside a function connects every copy of it, so a branch states its own taps and the floor states only which main the branches hang on.
+
+### Pipes and ducts
+
+~~~slopifc
+import "std:runs" as runs
+
+line = [(0m, 0m), (3m, 0m), (3m, 2m), (5m, 2m)]
+clay = material("Clay", appearance: rgb(178, 124, 96))
+drain = runs.pipe(line, 110mm, bend: 400mm, fall: 0.02, material: clay,
+  tees: [runs.tee("basin", 1.2m, d: 50mm)])
+air = runs.duct([(0m, 0m, 0m), (0m, 0m, 2m), (4m, 0m, 2m)], 300mm, 200mm, across: (0, 1, 0))
+basin = part(kind: :sanitary_terminal, role: :wash_hand_basin, material: "Ceramic",
+  body: box(500mm, 400mm, 150mm, centred: true))
+assemble(drain: drain, air: air |> move(0m, 4m),
+  basin: basin |> move(runs.point(runs.falling(line, 0.02), 1.2m)) |> move(0m, 0m, 80mm))
+  |> feed("basin", "drain/tees/basin")
+~~~
+
+Give the corners as if the legs met in a point. `runs.pipe(points, d)`, `runs.round_duct(points, d)` and `runs.duct(points, width, height)` cut the corners back and return the straight pieces, bends and tees as separate products that feed each other from the first point to the last, or the other way with `back: true`.
+
+- Points are 3D. Plan points start at Z = 0. `fall: 0.02` lowers the line by 20 mm for each metre of plan. Risers keep their height.
+- `bend:` is the radius of the centre line. It defaults to 1.5 times a pipe's diameter, to the diameter of a round duct and to the larger side of a duct. In the example the drain takes a bend of up to 1 m. With 1.3 m and no fall the message is `pipe: the leg from corner 2 to 3 is 2000 mm long, but its bends need 2600 mm. Move a corner, or use a bend of at most 1000 mm`.
+- `tees:` is a list of `runs.tee(name, at)`, `at` being the distance along the line from the first point. `d:` is the diameter of the branch, `toward:` its direction as a triple (up unless given, at least 30° away from the run) and `reach:` its end, measured from the centre of the run. Without `reach:` the branch ends half its width outside the run.
+- A path to a piece reads `drain/legs/start`, `drain/legs/end`, `drain/bends/2` for corner 2 and `drain/tees/basin`. The leg after a fitting is named after it: `legs/bend2`, `legs/basin`. So a new tee leaves the names of the other pieces, and with them their GlobalIds, as they were. A run of a single piece is `legs/start`. A leg that its bends use up entirely has no piece.
+- The width of a duct lies level on the first leg and turns with the bends. A duct that starts with a riser has it along X, or along `across:`. A duct bends flat or on edge. A bend that would twist it, such as a corner on a falling duct, is an error.
+- `runs.falling(points, fall)` gives the lowered points and `runs.point(points, at)` the point at a distance along them, to place what the run serves. `runs.connect(group, [(from, to), …])` feeds many single pairs, such as a tee into each head.
+- `fittings:` gives bends and tees their own material. Pipes and ducts are drawn solid. Nothing is routed round obstacles, and no size or flow is calculated.
 
 ### What is built when
 

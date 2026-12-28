@@ -345,6 +345,40 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `sides` — Optional, pass by name. Default is ceil_count(_sides(d) / 2).
 - `mirror(points)` — Mirror XYZ points in the YZ plane.
 
+## std:runs
+
+- `falling(points, fall)` — The points of a line lowered by fall for every metre of plan before them.
+- `point(points, at)` — The 3D point at a distance along a line of 3D points.
+- `Tee(name: :text, at: :length, d: :length, aim: :point3, reach: :length)` — Construct a Tee record using all named fields.
+- `tee(name, at, d: 0m, toward: (0, 0, 1), reach: 0m)` — Branch for tees: at a distance along the line. It leaves toward a direction and ends reach from the centre of the run.
+  - `d` — Optional, pass by name. Default is 0m.
+  - `toward` — Optional, pass by name. Default is (0, 0, 1).
+  - `reach` — Optional, pass by name. Default is 0m.
+- `connect(group, pairs, back: false)` — Feed the first path of each (from, to) pair into the second.
+  - `back` — Optional, pass by name. Default is false.
+- `pipe(points, d, bend: 1.5 * d, fall: 0, tees: [], material: "Steel", fittings: material, back: false)` — Round pipe along a line of plan or 3D points: legs, bends and tees as separate products, joined in the direction of flow.
+  - `bend` — Optional, pass by name. Default is 1.5 * d.
+  - `fall` — Optional, pass by name. Default is 0.
+  - `tees` — Optional, pass by name. Default is [].
+  - `material` — Optional, pass by name. Default is "Steel".
+  - `fittings` — Optional, pass by name. Default is material.
+  - `back` — Optional, pass by name. Default is false.
+- `round_duct(points, d, bend: d, fall: 0, tees: [], material: "Steel", fittings: material, back: false)` — Round duct along a line of plan or 3D points, with legs, bends and tees like pipe.
+  - `bend` — Optional, pass by name. Default is d.
+  - `fall` — Optional, pass by name. Default is 0.
+  - `tees` — Optional, pass by name. Default is [].
+  - `material` — Optional, pass by name. Default is "Steel".
+  - `fittings` — Optional, pass by name. Default is material.
+  - `back` — Optional, pass by name. Default is false.
+- `duct(points, width, height, bend: max(width, height), fall: 0, across: _level(points), tees: [], material: "Steel", fittings: material, back: false)` — Rectangular duct along a line of plan or 3D points. The width lies level, or along across: when it starts with a riser.
+  - `bend` — Optional, pass by name. Default is max(width, height).
+  - `fall` — Optional, pass by name. Default is 0.
+  - `across` — Optional, pass by name. Default is _level(points).
+  - `tees` — Optional, pass by name. Default is [].
+  - `material` — Optional, pass by name. Default is "Steel".
+  - `fittings` — Optional, pass by name. Default is material.
+  - `back` — Optional, pass by name. Default is false.
+
 ## IFC4 product classes
 
 Use the symbols in the first column for `kind`. Roles ignore case and underscores. Door and window roles describe operation and partitioning. Civil elements store the role as ObjectType.

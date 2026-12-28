@@ -1,0 +1,8 @@
+# volume: 0.0636527 tol 0.013
+# A 110 mm pipe: legs 2.6 + 1.2 + 1.6 = 5.4 m and two quarter bends of radius 400 mm, 1.256637 m.
+# 0.0095033 m2 * 6.656637 m = 0.0632600 m3. A side branch of 50 mm from the axis to 200 mm adds
+# 0.0019635 m2 * 0.2 m = 0.0003927 m3, counted whole. Together 0.0636527 m3. The measured
+# triangles have 24 sides, which enclose 1.1 % less than the circle.
+import "std:runs" as runs
+runs.pipe([(0m, 0m), (3m, 0m), (3m, 2m), (5m, 2m)], 110mm, bend: 400mm,
+  tees: [runs.tee("basin", 1.2m, d: 50mm, toward: (0, -1, 0), reach: 200mm)])

@@ -1,0 +1,172 @@
+# Pipes and ducts along a line of 3D points: straight legs, bends and tees as separate products, joined end to end.
+# Corners count from 1, the first point. The keys are legs/start, legs/end, bends/2 for corner 2 and tees/<name>.
+# The leg after bend 2 is legs/bend2 and the leg after tee basin is legs/basin. A single leg is legs/start.
+
+_mm = l -> if(l < 0m, "-", "") <> text(round_to(abs(l) / 1mm, 1)) <> " mm"
+_line = points -> if(count(points) < 2, fail("runs: a line needs at least two points"), points)
+_stops = points -> scan(1 .. count(points) - 1, 0m, (s, i) -> s + abs(points[i] - points[i - 1]))
+_leg = (stops, at) -> do
+  n = count(stops) - 1
+  inside = (0 .. n - 1) |> filter(i -> stops[i + 1] >= at - 0.01mm)
+  if(at < 0m or count(inside) == 0, fail("runs: there is no point at " <> _mm(at) <> ". The line is " <> _mm(stops[n]) <> " long"), inside[0])
+end
+_cross = (a, b) -> (a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+_dot = (a, b) -> a.x * b.x + a.y * b.y + a.z * b.z
+_level = points -> do
+  plan = _line(points) |> map((x, y, z: 0m) -> (x, y))
+  d = plan[1] - plan[0]
+  if(abs(d) < 0.01mm, (1, 0, 0), direction((-d.y, d.x, 0m)))
+end
+_flat = lists -> scan(lists, [], (all, l) -> all <> l)[count(lists)]
+
+# Lower each point by `fall` for every metre of plan before it. Risers keep their height. Plan points start at Z = 0.
+falling = (points, fall) -> do
+  plan = _line(points) |> map((x, y, z: 0m) -> (x, y))
+  walked = scan(1 .. count(points) - 1, 0m, (s, i) -> s + abs(plan[i] - plan[i - 1]))
+  drawn = points |> map((x, y, z: 0m) -> (x, y, z))
+  (0 .. count(points) - 1) |> map(i -> drawn[i] - (0m, 0m, 1m) * (fall * (walked[i] / 1m)))
+end
+
+# The point at a distance along the line.
+point = (points, at) -> do
+  stops = _stops(points)
+  i = _leg(stops, at)
+  points[i] + direction(points[i + 1] - points[i]) * (at - stops[i])
+end
+
+# A branch at a distance along the line. It ends `reach` from the centre of the run.
+# With 0m the branch is as wide as the run and ends half its width outside it.
+Tee = record(name: :text, at: :length, d: :length, aim: :point3, reach: :length)
+tee = (name, at, d: 0m, toward: (0, 0, 1), reach: 0m) ->
+  if(d < 0m or reach < 0m, fail("runs: tee " <> name <> " has a negative " <> if(d < 0m, "d:", "reach:")),
+    Tee(name: name, at: at, d: d, aim: direction(toward) * 1m, reach: reach))
+
+# Feed many single pairs: connect([("line/tees/a", "heads/0"), ("line/tees/b", "heads/1")]).
+connect = (group, pairs, back: false) -> do
+  steps = pairs |> map((a, b) -> [a, b])
+  scan(steps, group, (g, s) -> g |> feed(s[0], s[1], back: back))[count(pairs)]
+end
+
+_run = (word, points, width, height, across, bend, tees, material, fittings, back) -> do
+  say = words -> fail(word <> ": " <> words)
+  n = if(min(width, height) <= 0m, say("the size must be more than 0 mm"), count(points) - 1)
+  round = word != "duct"
+  corner = i -> "corner " <> text(i + 1)
+  ways = (0 .. n - 1) |> map(i -> if(abs(points[i + 1] - points[i]) > 0.01mm, direction(points[i + 1] - points[i]),
+    say("points " <> text(i + 1) <> " and " <> text(i + 2) <> " are the same")))
+  lengths = (0 .. n - 1) |> map(i -> abs(points[i + 1] - points[i]))
+  stops = _stops(points)
+
+  # The turn at each corner, and the length its bend takes from both legs.
+  turn = i -> do
+    a = atan2(abs(_cross(ways[i - 1], ways[i])), _dot(ways[i - 1], ways[i]))
+    if(a < 0.01deg, say(corner(i) <> " lies on a straight line. Leave it out"),
+      if(a > 179deg, say("the line turns back at " <> corner(i)), a))
+  end
+  turns = (0 .. n) |> map(i -> if(i == 0 or i == n, 0deg, turn(i)))
+  used = turns |> map(a -> bend * tan(a / 2))
+  axis = i -> direction(_cross(ways[i - 1], ways[i]))
+
+  # The direction of the width along each leg. A bend carries it round with the duct.
+  carry = (w, i) -> do
+    k = axis(i)
+    side = _dot(w, _cross(k, ways[i - 1]))
+    if(abs(_dot(w, k)) > 1 - 0.000000001, w, if(abs(side) > 1 - 0.000000001, _cross(k, ways[i]) * side,
+      say("the bend at " <> corner(i) <> " would twist the duct. A duct bends flat or on edge, and it cannot fall round a corner")))
+  end
+  first = if(round, across, if(abs(_cross(across, ways[0])) < 0.001 * abs(across), say("across: runs along the duct. Give the direction of its width"),
+    frame(points[0], z: ways[0], x: across).x))
+  widths = if(round, [], scan(1 .. n - 1, first, carry))
+  straight = (i, a, b) -> if(round, sweep(circle(width), line(a, b)), sweep(rectangle(width, height), line(a, b), x: widths[i]))
+
+  # Tees sorted along the line, with the stretch each one takes.
+  all = 1 .. count(tees)
+  rank = i -> count(all |> filter(j -> tees[j - 1].at < tees[i - 1].at or tees[j - 1].at == tees[i - 1].at and j < i))
+  ranks = all |> map(rank)
+  sorted = all |> map(k -> tees[(all |> filter(i -> ranks[i - 1] == k - 1))[0] - 1])
+  size = t -> if(t.d > 0m, t.d, min(width, height))
+  homes = sorted |> map(t -> _leg(stops, t.at))
+  lean = (i, t) -> abs(_cross(t.aim / 1m, ways[i]))
+  # From the centre of the run to its surface along the branch.
+  skin = (i, t) -> do
+    aim = t.aim / 1m
+    if(round, width / 2 / lean(i, t), min(width / 2 / max(0.000001, abs(_dot(aim, widths[i]))),
+      height / 2 / max(0.000001, abs(_dot(aim, _cross(ways[i], widths[i]))))))
+  end
+  half = (i, t) -> do
+    square = lean(i, t)
+    if(square < 0.49, say("tee " <> t.name <> " leaves along the run. Turn toward: at least 30 degrees away from it"),
+      if(size(t) > min(width, height) + 0.01mm, say("tee " <> t.name <> " is wider than the run"),
+        max(0.75 * size(t) / square, skin(i, t) * abs(_dot(t.aim / 1m, ways[i])) + size(t) / 2 / square)))
+  end
+  leg = i -> do
+    here = (1 .. count(sorted)) |> filter(k -> homes[k - 1] == i) |> map(k -> sorted[k - 1])
+    m = count(here)
+    halves = here |> map(t -> half(i, t))
+    names = [if(i == 0, "start", "bend" <> text(i + 1))] <> (here |> map(t -> t.name))
+    starts = [used[i]] <> ((1 .. m) |> map(k -> here[k - 1].at - stops[i] + halves[k - 1]))
+    ends = ((1 .. m) |> map(k -> here[k - 1].at - stops[i] - halves[k - 1])) <> [lengths[i] - used[i + 1]]
+    at = s -> points[i] + ways[i] * s
+    cramped = k -> do
+      t = here[max(0, k - 1)]
+      other = if(k > 0 and k < m, "tee " <> here[k].name, if(k == 0, if(i == 0, "the start of the run", "the bend at " <> corner(i)),
+        if(i == n - 1, "the end of the run", "the bend at " <> corner(i + 1))))
+      say("tee " <> t.name <> " at " <> _mm(t.at) <> " overlaps " <> other <> " by " <> _mm(starts[k] - ends[k]))
+    end
+    piece = k -> do
+      key = if(i == n - 1 and k == m and i + k > 0, "end", names[k])
+      if(ends[k] < starts[k] - 0.01mm, cramped(k), if(ends[k] - starts[k] < 0.01mm, [],
+        [("legs", key, straight(i, at(starts[k]), at(ends[k])))]))
+    end
+    junction = k -> do
+      t = here[k]
+      p = at(t.at - stops[i])
+      # The whole end of a slanted branch stands clear of the surface.
+      clear = skin(i, t) + size(t) / 2 * abs(_dot(t.aim / 1m, ways[i])) / lean(i, t)
+      reach = if(t.reach > 0m, t.reach, clear + size(t) / 2)
+      if(reach <= clear, say("tee " <> t.name <> " ends inside the run. Make reach: more than " <> _mm(clear)),
+        [("tees", t.name, [straight(i, at(ends[k]), at(starts[k + 1])),
+          sweep(circle(size(t)), line(p, p + t.aim * (reach / 1m)))])])
+    end
+    need = used[i] + used[i + 1]
+    if(need > lengths[i] + 0.01mm, say("the leg from " <> corner(i) <> " to " <> text(i + 2) <> " is " <> _mm(lengths[i])
+      <> " long, but its bends need " <> _mm(need) <> ". Move a corner, or use a bend of at most "
+      <> text(floor_count(bend * (lengths[i] / need) / 1mm + 0.001)) <> " mm"),
+      _flat((0 .. m) |> map(k -> piece(k) <> if(k == m, [], junction(k)))))
+  end
+
+  # The bend at corner c. Its arc starts and ends where the legs do.
+  elbow = c -> do
+    k = axis(c)
+    m = direction(ways[c] - ways[c - 1])
+    crown = points[c] + m * (bend / cos(turns[c] / 2) - bend)
+    path = arc(points[c] - ways[c - 1] * used[c], crown, points[c] + ways[c] * used[c])
+    edge = not round and abs(_dot(widths[c - 1], k)) > 0.5
+    deep = if(round or not edge, width, height)
+    if(bend <= deep / 2 + 0.01mm, say("a bend of " <> _mm(bend) <> " is too tight. Make it more than " <> _mm(deep / 2)),
+      [("bends", text(c + 1), if(round, sweep(circle(width), path),
+        sweep(if(edge, rectangle(width, height), rectangle(height, width)), path, x: k)))])
+  end
+  pieces = _flat((0 .. n - 1) |> map(i -> leg(i) <> if(i == n - 1, [], elbow(i + 1))))
+  keys = (tees |> map(t -> t.name)) <> ["start", "end"] <> ((2 .. n + 1) |> map(i -> "bend" <> text(i)))
+  twice = keys |> filter(a -> count(keys |> filter(b -> a == b)) > 1)
+  chain = if(count(twice) > 0, say("two pieces would be called " <> twice[0] <> ". Give each tee its own name"), pieces)
+  made = (group, kind, role, material) -> chain |> filter((g, key, body) -> g == group)
+    |> map((g, key, body) -> (key, part(kind: kind, role: role, material: material, body: body))) |> to_map()
+  paths = chain |> map((g, key, body) -> g <> "/" <> key)
+  segment = if(word == "pipe", :pipe_segment, :duct_segment)
+  fitting = if(word == "pipe", :pipe_fitting, :duct_fitting)
+  assemble(legs: made("legs", segment, :rigid_segment, material), bends: made("bends", fitting, :bend, fittings),
+    tees: made("tees", fitting, :junction, fittings))
+    |> connect((1 .. count(chain) - 1) |> map(i -> (paths[i - 1], paths[i])), back: back)
+end
+
+# Give the bend as the radius of the centre line. With back: true the flow runs from the last point to the first.
+pipe = (points, d, bend: 1.5 * d, fall: 0, tees: [], material: "Steel", fittings: material, back: false) ->
+  _run("pipe", falling(points, fall), d, d, (0, 0, 0), bend, tees, material, fittings, back)
+round_duct = (points, d, bend: d, fall: 0, tees: [], material: "Steel", fittings: material, back: false) ->
+  _run("round_duct", falling(points, fall), d, d, (0, 0, 0), bend, tees, material, fittings, back)
+# The width lies level. Set across: to its direction when the duct starts with a riser.
+duct = (points, width, height, bend: max(width, height), fall: 0, across: _level(points), tees: [], material: "Steel",
+  fittings: material, back: false) ->
+  _run("duct", falling(points, fall), width, height, across, bend, tees, material, fittings, back)
