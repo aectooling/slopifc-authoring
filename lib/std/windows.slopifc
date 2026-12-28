@@ -55,3 +55,18 @@ at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre)
 Station = record(code: :text, centre: :length, sill: :length)
 schedule = (rows, types) -> rows |> map(row ->
     at_centre(lookup(types, row.code), row.centre, row.sill))
+
+# Local X runs across the opening and Z up, with the frame centred in depth.
+# Full-height stiles, rails between them, and one optional pane per cell.
+screen = (width, height, columns: 1, rows: 1, bar: 40mm, depth: bar,
+  material: _frame, glass: _glass, pane: depth / 4, pane_y: 0m, rail: bar) -> do
+    dx = (width - bar) / columns
+    dz = (height - rail) / rows
+    if(dx <= bar or dz <= rail, fail("screen: bars leave no clear opening"), assemble(
+      stiles: repeat(columns + 1, i -> part(kind: :member, role: :member, material: material,
+        body: box(bar, depth, height)) |> move(i * dx, -depth / 2)),
+      rails: repeat(columns, i -> repeat(rows + 1, j -> part(kind: :member, role: :member, material: material,
+        body: box(dx - bar, depth, rail)) |> move(bar + i * dx, -depth / 2, j * dz))),
+      glass: if(pane == 0m, {}, repeat(columns, i -> repeat(rows, j -> part(kind: :plate, role: :sheet, material: glass,
+        body: box(dx - bar, pane, dz - rail)) |> move(bar + i * dx, pane_y - pane / 2, rail + j * dz))))))
+  end

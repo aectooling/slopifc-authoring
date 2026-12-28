@@ -1,0 +1,101 @@
+# Toilets. Six sections from Ostia's shared bench to a room with folding rails.
+import "std:layout" as layout
+seats = 3
+spacing = 560mm
+cistern = 1.9m
+room = 2.2m
+rail_gap = 700mm
+
+lime = material("Plaster", appearance: rgb(237, 231, 219))
+stone = material("Limestone", appearance: rgb(191, 177, 151))
+tile = material("Porcelain tile", appearance: rgb(217, 216, 208))
+china = material("Vitreous china", appearance: rgb(246, 247, 242))
+wood = material("Oak", appearance: rgb(142, 95, 55))
+iron = material("Cast iron", appearance: rgb(62, 66, 65))
+metal = material("Nickel", appearance: rgb(153, 163, 165))
+brick = material("Brick", appearance: rgb(166, 94, 71))
+water = material("Water", appearance: rgb(109, 152, 153))
+base = level("Plinth", 0m)
+floor = (w, d, z, t, finish) -> part(kind: :slab, role: :floor, material: finish, body: box(w, d, t) |> move(0m, 0m, z - t))
+back = (x, d, h, t, finish) -> wall((x - t / 2, 0m), (x - t / 2, d), t, from: base, to: base + h, material: finish)
+fixture = (role, finish, body) -> part(kind: :sanitary_terminal, role: role, material: finish, body: body)
+pipe = (d, path, finish: metal) -> part(kind: :pipe_segment, role: :rigid_segment, material: finish, body: sweep(circle(d), polyline(path)))
+
+# A circular hole in each length of marble bench opens to the channel.
+length = seats * spacing
+bench = profile(ring([(-280mm, -spacing / 2), (200mm, -spacing / 2), (200mm, spacing / 2), (-280mm, spacing / 2)]),
+  holes: [circle(190mm)])
+leg = part(kind: :member, role: :post, material: stone, body: box(100mm, 60mm, 350mm))
+ostia = assemble(wall: back(0m, length, 2.25m, 330mm, stone),
+  seats: repeat(seats, i -> fixture(:latrine, china, extrude(bench, 80mm)) |> move(280mm, (i + 0.5) * spacing, 1.35m)),
+  bed: floor(480mm, length, 150mm, 150mm, stone), flow: floor(480mm, length, 210mm, 60mm, water),
+  legs: layout.row(leg, (380mm, 0m, 1m), (380mm, length - 60mm, 1m), n: seats + 1),
+  step: floor(950mm, length, 1m, 1m, stone) |> move(480mm, 0m))
+
+# Moule's dry earth closet. Leave the side off the box to show the bucket.
+hut = assemble(floor: floor(1.3m, 1.1m, 100mm, 100mm, wood), end_wall: back(0m, 1.1m, 2.23m, 40mm, wood),
+  side: wall((0m, 1.08m), (1.3m, 1.08m), 40mm, from: base + 100mm, to: base + 2.23m, material: wood),
+  roof: floor(1.5m, 1.3m, 2.29m, 60mm, iron) |> move(-100mm, -100mm),
+  hopper: fixture(:hopper, wood, box(360mm, 750mm, 900mm)) |> move(0m, 120mm, 100mm),
+  lid: fixture(:wc_seat, wood, extrude(bench, 55mm)) |> move(640mm, 120mm + spacing / 2, 495mm),
+  bucket: fixture(:pail, metal, extrude(chs(330mm, wall: 12mm), 330mm)) |> move(640mm, 120mm + spacing / 2, 100mm),
+  panel: part(kind: :furniture, role: :cabinet, material: wood, body: box(35mm, spacing, 395mm)) |> move(805mm, 120mm, 100mm))
+
+# A radial section in height and radius. Leave the front half off in cutaways.
+bowl = (cutaway, z) -> do
+  section = profile(ring([(0m, -105mm), (30mm, -50mm), (190mm, 25mm), (210mm, 25mm),
+    (210mm, 45mm), (180mm, 45mm), (10mm, -35mm), (-15mm, -105mm)]))
+  half = sweep(section, arc((150mm, 0m, 0m), (0m, 150mm, 0m), (-150mm, 0m, 0m)), x: :z)
+  fixture(:toilet_pan, china, if(cutaway, [half], [half, half |> place(turn: 180deg)])) |> move(0m, 0m, z)
+end
+pan = (x, z, cutaway) -> assemble(
+  bowl: bowl(cutaway, z - 210mm) |> move(x, 0m),
+  neck: fixture(:pan, china, box(x - 175mm, 150mm, 90mm)) |> move(0m, 0m, z - 90mm),
+  trap: pipe(90mm, [(x, 0m, z - 210mm), (x, 0m, z - 310mm), (x - 90mm, 0m, z - 310mm),
+    (x - 165mm, 0m, z - 215mm), (0m, 0m, z - 215mm)], finish: china))
+washdown = assemble(wall: back(0m, 1.3m, 2.95m, 210mm, brick),
+  floor: floor(1.25m, 1.3m, 400mm, 400mm, stone), pan: pan(430mm, 800mm, true),
+  tank: fixture(:cistern, iron, box(230mm, 530mm, 330mm)) |> move(0m, -100mm, 400mm + cistern),
+  flush: pipe(40mm, [(95mm, 60mm, 800mm), (95mm, 60mm, 400mm + cistern)]),
+  foot: fixture(:pedestal, china, box(200mm, 120mm, 165mm)) |> move(330mm, 50mm, 400mm),
+  chain: layout.member((185mm, -75mm, 1.4m), (185mm, -75mm, 400mm + cistern), circle(9mm), metal, role: :chain))
+hung = assemble(wall: back(-205mm, 1.3m, 3.1m, 145mm, stone),
+  slab: floor(1.25m, 1.3m, 650mm, 325mm, tile),
+  bearing: floor(205mm, 700mm, 650mm, 325mm, tile) |> move(-205mm, 600mm),
+  pan: pan(360mm, 1.07m, true), frame: repeat(2, i -> part(kind: :member, role: :post, material: iron,
+    body: box(180mm, 45mm, 1.79m)) |> move(-180mm, 70mm + i * 480mm, 0m)),
+  cover: wall((-12.5mm, 600mm), (-12.5mm, 1.3m), 25mm, from: base + 650mm, to: base + 3.1m, material: tile),
+  tank: fixture(:cistern, china, box(140mm, 435mm, 490mm)) |> move(-170mm, 115mm, 1.21m),
+  flush: pipe(40mm, [(-80mm, 150mm, 1.21m), (-80mm, 150mm, 1.02m), (-80mm, 30mm, 1.02m), (0m, 30mm, 1.02m)]),
+  waste: pipe(100mm, [(0m, 0m, 855mm), (-100mm, 0m, 855mm), (-100mm, 0m, 160mm),
+    (-480mm, 0m, 160mm)], finish: iron),
+  stack: pipe(110mm, [(-480mm, 0m, 0m), (-480mm, 0m, 3.3m)], finish: iron))
+
+urinal = assemble(basin: bowl(false, 840mm) |> move(0m, -180mm),
+  back: fixture(:urinal, china, box(330mm, 65mm, 490mm, centred: true)) |> move(0m, -32.5mm, 840mm),
+  flush: pipe(25mm, [(0m, 0m, 1.48m), (0m, -40mm, 1.48m), (0m, -40mm, 1.33m)]),
+  trap: pipe(65mm, [(0m, -180mm, 630mm), (0m, -180mm, 490mm), (0m, 0m, 490mm)]))
+row = assemble(wall: wall((0m, 60mm), (2.15m, 60mm), 120mm, from: base, to: base + 2.55m, material: tile),
+  floor: floor(2.15m, 1.1m, 350mm, 350mm, stone) |> move(0m, -1.1m),
+  pans: repeat(3, i -> urinal |> move(375mm + i * 700mm, 0m)))
+
+accessible = assemble(floor: floor(room, room, 100mm, 100mm, tile), side: back(0m, room + 100mm, 2.35m, 100mm, lime),
+  rear: wall((0m, room + 50mm), (room, room + 50mm), 100mm, from: base, to: base + 2.35m, material: lime),
+  pan: pan(500mm, 570mm, false) |> move(0m, room / 2),
+  rails: repeat(2, i -> part(kind: :railing, role: :handrail, material: metal,
+    body: sweep(circle(34mm), polyline([(0m, 0m, 710mm), (800mm, 0m, 710mm), (800mm, 0m, 850mm), (0m, 0m, 850mm)])))
+      |> move(0m, room / 2 + (i - 0.5) * rail_gap)),
+  mirror: part(kind: :plate, role: :mirror, material: metal, body: box(650mm, 10mm, 890mm))
+    |> move(room - 850mm, room - 10mm, 1.02m),
+  drain: pipe(45mm, [(0m, -220mm, 730mm), (0m, -220mm, 520mm), (0m, 0m, 520mm)]) |> move(room - 525mm, room),
+  basin: fixture(:wash_hand_basin, china, box(650mm, 450mm, 170mm)) |> move(room - 850mm, room - 450mm, 730mm))
+
+width = max(2.4m, room + 200mm)
+depth = max(2.6m, max(room + 400mm, length + 600mm))
+sample = (key, piece, number, x, y) -> (key, piece |> aggregate(:assembly, role: :sanitary)
+    |> properties("Elements_Specimen", {Number: number}) |> move(x, y))
+layout.catalogue([
+  sample("ostia", ostia, 1, 650mm, 600mm), sample("moule", hut, 4, 550mm, 700mm),
+  sample("washdown", washdown, 6, 850mm, 600mm), sample("hung", hung, 12, 850mm, 600mm),
+  sample("urinals", row, 13, 125mm, 1.9m), sample("accessible", accessible, 14, 100mm, 250mm)],
+  floor(width, depth, 0m, 150mm, lime), dx: width + 500mm, dy: depth + 5.9m)

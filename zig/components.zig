@@ -146,9 +146,9 @@ const Writer = struct {
     }
     fn profile(w: *Writer, s: g.Section) !Id {
         switch (s.kind) {
-            .rectangle => return w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, null, s.width, s.depth }),
-            .circle => return w.tx.create("IfcCircleProfileDef", .{ .AREA, null, null, s.width / 2 }),
-            .chs => return w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, null, s.width / 2, s.wall }),
+            .rectangle => return w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width, s.depth }),
+            .circle => return w.tx.create("IfcCircleProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width / 2 }),
+            .chs => return w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width / 2, s.wall }),
             .profile => {},
         }
         const outer = try w.curve(s.outer, true);
@@ -156,16 +156,62 @@ const Writer = struct {
         const holes = try w.a.alloc(Id, s.holes.len);
         for (holes, s.holes) |*id, h| id.* = switch (h) {
             .ring => |r| try w.curve(r, true),
-            .circle => |radius| blk: {
-                const origin = try w.tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0 }});
+            .circle => |c| blk: {
+                const origin = try w.tx.create("IfcCartesianPoint", .{c.at});
                 const axis = try w.tx.create("IfcAxis2Placement2D", .{ origin, null });
-                break :blk try w.tx.create("IfcCircle", .{ axis, radius });
+                break :blk try w.tx.create("IfcCircle", .{ axis, c.radius });
             },
         };
         return w.tx.create("IfcArbitraryProfileDefWithVoids", .{ .AREA, null, outer, holes });
     }
-    fn bodyItem(w: *Writer, s: g.Solid) !Id {
-        if (s.section.round() and (s.line.len > 0 or s.radius != 0)) {
+    /// Where a section that is not on the origin has its centre.
+    fn sectionAt(w: *Writer, at: plan.Point) !?Id {
+        if (at[0] == 0 and at[1] == 0) return null;
+        return try w.tx.create("IfcAxis2Placement2D", .{ try w.tx.create("IfcCartesianPoint", .{at}), null });
+    }
+    /// Faces as they stand in the part: a face set has no placement of its own.
+    fn faces(w: *Writer, m: g.Mesh, pose: Frame) !Id {
+        const pts = try w.a.alloc(XYZ, m.points.len);
+        for (pts, m.points) |*p, q| p.* = pose.pointAt(q);
+        const points = try w.tx.create("IfcCartesianPointList3D", .{pts});
+        var triangles = true;
+        for (m.faces) |face| triangles = triangles and face.len == 1 and face[0].len == 3;
+        if (triangles) {
+            const index = try w.a.alloc([3]i64, m.faces.len);
+            for (index, m.faces) |*t, face| for (t, face[0]) |*i, id| {
+                i.* = id + 1;
+            };
+            return w.tx.create("IfcTriangulatedFaceSet", .{ points, null, true, index, null });
+        }
+        const ids = try w.a.alloc(Id, m.faces.len);
+        for (ids, m.faces) |*id, face| {
+            const loops = try w.a.alloc([]i64, face.len);
+            for (loops, face) |*loop, from| {
+                loop.* = try w.a.alloc(i64, from.len);
+                for (loop.*, from) |*i, n| i.* = n + 1;
+            }
+            id.* = if (face.len == 1) try w.tx.create("IfcIndexedPolygonalFace", .{loops[0]}) else try w.tx.create("IfcIndexedPolygonalFaceWithVoids", .{ loops[0], loops[1..] });
+        }
+        return w.tx.create("IfcPolygonalFaceSet", .{ points, true, ids, null });
+    }
+    fn bodyItem(w: *Writer, s: g.Solid) anyerror!Id {
+        var id = try w.whole(s);
+        for (s.cuts) |cut| {
+            var tool = cut;
+            tool.pose = s.pose.compose(cut.pose);
+            id = try w.tx.create("IfcBooleanResult", .{ .DIFFERENCE, id, try w.bodyItem(tool) });
+        }
+        return id;
+    }
+    fn whole(w: *Writer, s: g.Solid) !Id {
+        if (s.mesh) |m| return w.faces(m, s.pose);
+        if (s.turn != 0) {
+            // The section's Y is the axis, which is the solid's Z.
+            const placement = try w.axes(s.pose.compose(.{ .z = .{ 0, -1, 0 } }));
+            const axis = try w.tx.create("IfcAxis1Placement", .{ try w.tx.create("IfcCartesianPoint", .{XYZ{ 0, 0, 0 }}), try w.tx.create("IfcDirection", .{XYZ{ 0, 1, 0 }}) });
+            return w.tx.create("IfcRevolvedAreaSolid", .{ try w.profile(s.section), placement, axis, s.turn });
+        }
+        if (s.section.round() and (s.line.len > 0 or (s.radius != 0 and s.section.at[0] == 0 and s.section.at[1] == 0))) {
             const radius = s.section.width / 2;
             const inner: ?f64 = if (s.section.wall > 0) radius - s.section.wall else null;
             if (s.line.len > 0) {
@@ -204,12 +250,12 @@ const Writer = struct {
         const entry = try w.types.getOrPut(w.a, def);
         if (!entry.found_existing) {
             const items = try w.a.alloc(Id, def.body.len);
-            var advanced = false;
+            var kind: Text = "SweptSolid";
             for (def.body, items) |s, *id| {
                 id.* = try w.styled(try w.bodyItem(s), def.material);
-                advanced = advanced or s.line.len > 0 or (s.radius != 0 and s.section.round());
+                if (s.cuts.len > 0) kind = "CSG" else if (eq(kind, "CSG")) continue else if (s.mesh != null) kind = "Tessellation" else if (!eq(kind, "Tessellation") and (s.line.len > 0 or (s.radius != 0 and s.section.round()))) kind = "AdvancedSweptSolid";
             }
-            const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", if (advanced) "AdvancedSweptSolid" else "SweptSolid", items });
+            const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", kind, items });
             const map = try w.tx.create("IfcRepresentationMap", .{ w.origin, rep });
             const class = try std.mem.concat(w.a, u8, &.{ def.class, "Type" });
             const gid = guid(w.ns, class, &.{ "definitions", def.key });
@@ -218,7 +264,7 @@ const Writer = struct {
                 .Name = def.code orelse def.class,
                 .RepresentationMaps = .{map},
                 .ElementType = def.role.custom,
-                .PredefinedType = ifc.Value{ .enumeration = def.role.predefined },
+                .PredefinedType = if (eq(def.class, "IfcCivilElement")) ifc.Value.omitted else ifc.Value{ .enumeration = def.role.predefined },
                 .AssemblyPlace = if (eq(def.class, "IfcFurniture")) ifc.Value{ .enumeration = "NOTDEFINED" } else ifc.Value.omitted,
             });
             try w.assign(id, gid, def.material, null, null);
@@ -255,7 +301,8 @@ const Writer = struct {
         return w.shape(if (clips.items.len > 0) "Clipping" else "SweptSolid", items, if (h.wall) |wall| wall.length else null);
     }
     fn openingShape(w: *Writer, o: model_api.Opening) !Id {
-        const s = g.Solid{ .section = if (o.ring.len > 0) .{ .kind = .profile, .outer = o.ring } else .{ .kind = .rectangle, .width = o.width, .depth = o.depth }, .pose = .{ .origin = .{ o.width / 2, 0, 0 } }, .depth = o.height };
+        // A shaped opening is drawn in the wall's elevation and runs through its thickness.
+        const s = if (o.section) |section| g.Solid{ .section = section, .pose = .{ .origin = .{ 0, o.depth / 2, 0 }, .z = .{ 0, -1, 0 } }, .depth = o.depth } else g.Solid{ .section = if (o.ring.len > 0) .{ .kind = .profile, .outer = o.ring } else .{ .kind = .rectangle, .width = o.width, .depth = o.depth }, .pose = .{ .origin = .{ o.width / 2, 0, 0 } }, .depth = o.height };
         return w.shape("SweptSolid", &.{try w.bodyItem(s)}, null);
     }
     fn product(w: *Writer, p: *Product) !void {
@@ -278,7 +325,7 @@ const Writer = struct {
             .ObjectType = p.role.custom,
             .ObjectPlacement = loc,
             .Representation = shape_id,
-            .PredefinedType = predefined,
+            .PredefinedType = if (eq(p.class, "IfcCivilElement")) .omitted else predefined,
             .OperationType = if (door) role else .omitted,
             .PartitioningType = if (window) role else .omitted,
             .UserDefinedOperationType = if (door) p.role.custom else null,

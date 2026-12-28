@@ -1,0 +1,2 @@
+# volume: 0.0168 tol 1e-6 = 0.05*0.08*(2*1.2+2*0.9)
+part(kind: :member, body: sweep(rectangle(50mm, 80mm), polyline([(0m, 0m, 0m), (1.2m, 0m, 0m), (1.2m, 0m, 0.9m), (0m, 0m, 0.9m), (0m, 0m, 0m)]), x: :y))

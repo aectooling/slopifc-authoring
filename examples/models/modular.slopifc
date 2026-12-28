@@ -1,0 +1,114 @@
+# Timber modules. A long bar, a corner house and a stepped tower share the same factory bays.
+import "std:windows" as win
+import "std:stairs" as stairs
+import "std:roofs" as roofs
+
+bar = 4
+corner = 5
+tower = 6
+module = 3.4m
+length = 10.8m
+height = 3m
+base = 3.6m
+out = 1.25m
+
+red = material("Oxide red", appearance: rgb(151, 72, 55))
+silver = material("Silver spruce", appearance: rgb(190, 178, 151))
+black = material("Charred larch", appearance: rgb(61, 60, 54))
+wood = material("Spruce", appearance: rgb(190, 149, 103))
+iron = material("Iron", appearance: rgb(59, 61, 59))
+grass = material("Grass", appearance: rgb(134, 153, 93))
+sedum = material("Sedum", appearance: rgb(122, 134, 84))
+stone = material("Concrete", appearance: rgb(185, 179, 166))
+glass = material("Shop glass", appearance: rgb(177, 200, 203, opacity: 0.55))
+ground = level("Shops", 0m)
+storey = i -> level("Floor " <> text(i + 1), base + i * height)
+bay = module + 25mm
+half = bay / 2
+t = 160mm
+light = (w, h, sill, panes) -> win.window(w, h, sill: sill, panes: panes, material: iron, glass: glass)
+rail = (x, y, n) -> stairs.railing((0 .. n) |> map(i -> (i * x / n, i * y / n, 0m)), height: 1.05m, material: iron)
+balcony = assemble(
+  deck: part(kind: :slab, role: :floor, material: wood, body: box(2.6m, out, 140mm)) |> move(0m, 0m, -140mm),
+  front: rail(2.6m, 0m, 22), west: rail(0m, out, 10), east: rail(0m, out, 10) |> move(2.6m, 0m),
+  rods: repeat(2, i -> part(kind: :member, role: :tiebar, material: iron,
+    body: sweep(circle(30mm), line((0m, 0m, 0m), (0m, out, height - 350mm)))) |> move(100mm + i * 2.4m, 0m)))
+  |> move(half - 1.3m, -out)
+
+# One lift module behind each stair. The two end rooms have hanging balconies.
+row = (n, mat, i, terrace) -> do
+  from = storey(i)
+  to = from + height - 260mm
+  landing = j -> if(n == 9, j == 2 or j == 5, if(n == 6, j == 3, j == 2))
+  room = j -> do
+    core = landing(j)
+    end_room = (j == 0 or j == n - 1) and not core
+    rear = if(core, 7.4m, length)
+    front = if(core, light(1.7m, height - 550mm, 100mm, 1),
+      if(end_room, light(1.85m, 2.2m, 0m, 2), light(1.6m, 1.5m, 770mm, 2)))
+    facade = (y, opening) -> wall((0m, y), (bay, y), t, from: from, to: to, material: mat)
+      |> host({light: opening |> at(half)})
+    side = (x, neighbour) -> do
+      panel = wall((x, t), (x, rear - t), t, from: from, to: to, material: mat)
+      outside = neighbour < 0 or neighbour >= n
+      entry = if(core, opening(1.05m, 2.15m), win.door(1.05m, 2.15m, material: wood)) |> at(5.5m)
+      # Two one-room flats meet at the middle of the long bar.
+      if(n == 9 and j + neighbour == 7, panel,
+        if(terrace and neighbour == 3, panel |> host({exit: win.door(1m, 2.2m, material: iron) |> at(5.5m)}),
+          if(outside, panel |> host(repeat(2, k -> light(900mm, 1.5m, 770mm, 1) |> at((k + 1) * rear / 3))),
+            if(core or landing(neighbour), panel |> host({door: entry}),
+              panel |> host({passage: opening(2.4m, 2.15m) |> at(2.5m)})))))
+    end
+    floor = slab(rect(bay, rear), 260mm, top: from, material: mat)
+    lift = if(core, assemble(walls: walls(rect(bay - t, length - rear - t), t, from: from, to: to, material: mat)
+        |> host(south: {door: win.door(1.1m, 2.1m, material: iron) |> at(half - t / 2)}),
+      floor: slab(rect(bay, length - rear) |> move(-t / 2, -t / 2), 260mm, top: from, material: mat))
+        |> move(t / 2, rear + t / 2), {})
+    assemble(
+      front: facade(t / 2, front), back: if(core, {}, facade(length - t / 2, light(1.6m, 1.5m, 770mm, 2))),
+      west: side(t / 2, j - 1), east: side(bay - t / 2, j + 1),
+      floor: if(core, floor |> cut({stair: rect(2.2m, 3.5m) |> move(half - 1.1m, 1m)}), floor),
+      bedroom: if(core, {}, wall((t, 7.3m), (bay - t, 7.3m), 90mm, from: from, to: to, material: wood)
+          |> host({entry: win.door(850mm, 2.1m, material: wood) |> at(800mm)})),
+      lift: lift, balcony: if(end_room, balcony |> place(on: from), {}),
+      stair: if(core, stairs.dogleg(if(i == 0, ground, storey(i - 1)), from, width: 1m, going: 240mm)
+          |> move(half - 1.08m, 1m), {})) |> move(j * bay, 0m)
+  end
+  repeat(if(terrace, 3, n), room)
+end
+
+shop = n -> do
+  w = n * bay
+  panes = (count_, span) -> repeat(count_, i -> light(span - 300mm, base - 550mm, 50mm, 2) |> at((i + 0.5) * span))
+  assemble(
+    base: slab(rect(w, length), 60mm, top: ground, material: stone),
+    glass: walls(rect(w - t, length - t) |> move(t / 2, t / 2), t, from: ground, to: ground + base - 260mm, material: stone)
+      |> host(south: panes(n, (w - t) / n), north: panes(n, (w - t) / n),
+        east: panes(4, (length - t) / 4), west: panes(4, (length - t) / 4)))
+end
+wing = (n, floors, mat, stepped: false) -> do
+  w = n * bay
+  top = storey(floors)
+  roof_width = if(stepped, 3 * bay, w)
+  assemble(
+    shops: shop(n), floors: repeat(floors, i -> row(n, mat, i, stepped and i == floors - 1)),
+    roof: roofs.flat(rect(roof_width, length), top - 260mm, overhang: 0m, thickness: 300mm, material: sedum),
+    parapet: walls(rect(roof_width - 100mm, length - 100mm) |> move(50mm, 50mm), 100mm,
+      from: top + 40mm, to: top + 360mm, material: mat),
+    lift: repeat(if(n == 9, 2, 1), i -> part(kind: :covering, role: :roofing, material: iron, body: box(2m, 2.7m, 1m))
+        |> place(((if(n == 6, 3, 2) + 3 * i) * bay + half - 1m, length - 4m, 40mm), on: top)),
+    terrace: if(stepped, assemble(
+      boards: slab(rect(2 * bay, length), 300mm, top: top - height + 40mm, material: wood),
+      front: rail(2 * bay, 0m, 48) |> place(on: top - height + 40mm),
+      side: rail(0m, length, 80) |> place((2 * bay, 0m, 40mm), on: top - height),
+      rear: rail(2 * bay, 0m, 48) |> place((0m, length, 40mm), on: top - height)) |> move(roof_width, 0m), {}))
+end
+paving = (w, d) -> slab(rect(w, d), 60mm, top: ground, material: stone)
+assemble(
+  site: slab(rect(78m, 70m) |> move(-40m, -8m), 100mm, top: ground - 60mm, material: grass),
+  bar: wing(9, bar, silver) |> move(0m, 42m),
+  tower: wing(5, tower, black, stepped: true) |> move(-31m, 16m),
+  corner: wing(6, corner, red),
+  return_wing: wing(5, corner, red) |> place((6 * bay + length, length - bay, 0m), turn: 90deg),
+  south: paving(41m, 3.5m) |> move(-6m, -3.5m), east: paving(3.5m, 30m) |> move(6 * bay + length, 0m),
+  north: paving(44m, 3.5m) |> move(-6m, 38.5m), west: paving(28m, 3.5m) |> move(-34m, 12.5m))

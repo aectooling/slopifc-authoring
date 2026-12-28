@@ -1,0 +1,66 @@
+{
+  "wind": [
+    ["turbines = 3", "turbines = 5"],
+    ["diameter = 150m", "diameter = 100m"],
+    ["hub = 125m", "hub = 148m"],
+    ["yaw = 18deg", "yaw = -60deg"],
+    ["hills = 9m", "hills = 20m"]
+  ],
+  "pylons": [
+    ["towers = 3", "towers = 2"],
+    ["span = 340m", "span = 420m"],
+    ["arm = 32m", "arm = 25m"],
+    ["reach = 15.5m", "reach = 12m"],
+    ["pull = 27000", "pull = 20000"]
+  ],
+  "solar": [
+    ["rows = 16", "rows = 6"],
+    ["bays = 10", "bays = 7"],
+    ["tilt = 48deg", "tilt = -30deg"],
+    ["pitch = 6m", "pitch = 9m"],
+    ["hills = 5m", "hills = 9m"]
+  ],
+  "gondola": [
+    ["towers = 5", "towers = 3"],
+    ["length = 640m", "length = 900m"],
+    ["rise = 190m", "rise = 260m"],
+    ["height = 15m", "height = 21m"],
+    ["interval = 45m", "interval = 90m"],
+    ["treeline = 0.7", "treeline = 0.4"],
+    ["pull = 420000", "pull = 250000"]
+  ],
+  "dock": [
+    ["length = 160m", "length = 130m"],
+    ["ship = 84m", "ship = 100m"],
+    ["beam = 16m", "beam = 13m"],
+    ["crane_at = 112m", "crane_at = 40m"],
+    ["cope = 3.4m", "cope = 5m"],
+    ["block = 1.8m", "block = 2.6m"]
+  ],
+  "harbour": [
+    ["length = 240m", "length = 300m"],
+    ["cranes = 1", "cranes = 2"],
+    ["outreach = 42m", "outreach = 55m"],
+    ["ship = 208m", "ship = 150m"],
+    ["beam = 29.8m", "beam = 24m"],
+    ["tiers = 4", "tiers = 2"],
+    ["bed = -13m", "bed = -16m"]
+  ],
+  "sewer": [
+    ["runs = 3", "runs = 2"],
+    ["spacing = 40m", "spacing = 50m"],
+    ["fall = 25mm", "fall = 60mm"],
+    ["foul_depth = 2.95m", "foul_depth = 4m"],
+    ["rain = 500mm", "rain = 800mm"],
+    ["house_gap = 11m", "house_gap = 4m"]
+  ],
+  "airfield": [
+    ["length = 2000m", "length = 1500m"],
+    ["width = 45m", "width = 30m"],
+    ["taxi = 204m", "taxi = 170m"],
+    ["links = 3", "links = 2"],
+    ["stands = 5", "stands = 8"],
+    ["wind = 30deg", "wind = 200deg"],
+    ["surfaces = false", "surfaces = true"]
+  ]
+}

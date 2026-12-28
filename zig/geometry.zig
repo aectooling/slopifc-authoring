@@ -13,6 +13,8 @@ const plan = @import("plan.zig");
 const eps = plan.eps;
 const Point = plan.Point;
 const Ring = plan.Ring;
+const mesh = @import("mesh.zig");
+pub const Mesh = mesh.Mesh;
 const Alloc = std.mem.Allocator;
 const Text = []const u8;
 pub const Path = []const Text;
@@ -34,7 +36,7 @@ pub const Diagnostic = struct {
             error.ExpectedLayerSet, error.ExpectedLayer, error.EmptyLayerSet, error.InvalidLayerSetName => "supply a positive thickness or layers(name, [layer(material, thickness), ...])",
             error.ExpectedPositiveMaterialProperty => "material density, conductivity, specific heat, modulus and strength must be positive",
             error.ExpectedMaterial, error.ExpectedMaterialText => "use a material definition or a nonempty material name",
-            error.InvalidProfileWinding, error.DegenerateProfile, error.SelfIntersectingProfile => "use a simple counterclockwise ring of at least three distinct points, without repeating the first",
+            error.InvalidProfileWinding, error.DegenerateProfile, error.SelfIntersectingProfile => "use a simple ring of at least three distinct points, without repeating the first",
             error.CurveLimit => "the curve exceeds the precision available for a vertical cut",
             error.InvalidPath => "use a path with distinct endpoints and no reversals",
             error.InvalidWallLength => "use two distinct wall endpoints",
@@ -89,59 +91,162 @@ pub fn outline(a: Alloc, input: Value) !Ring {
     if (raw != .list) return error.InvalidProfileWinding;
     const pts = try a.alloc(Point, raw.list.len);
     for (pts, raw.list) |*p, item| p.* = plan.along(try point(item), .{ x, y }, 1);
+    if (plan.area(pts) < 0) std.mem.reverse(Point, pts);
     try plan.validate(pts);
     return pts;
 }
-pub const Hole = union(enum) { circle: f64, ring: Ring };
+/// A list, or the values of a map in their order.
+pub fn items(a: Alloc, v: Value) ![]const Value {
+    if (v == .list) return v.list;
+    if (v != .map) return error.ExpectedPoint;
+    const out = try a.alloc(Value, v.map.len);
+    for (out, v.map) |*o, entry| o.* = entry.value;
+    return out;
+}
+fn points(a: Alloc, v: Value) ![]V {
+    const raw = try items(a, v);
+    const out = try a.alloc(V, raw.len);
+    for (out, raw) |*o, item| o.* = try f.point(item);
+    return out;
+}
+pub const Disc = struct { radius: f64, at: Point = .{ 0, 0 } };
+pub const Hole = union(enum) { circle: Disc, ring: Ring };
+pub const Box = struct {
+    lo: V = @splat(std.math.inf(f64)),
+    hi: V = @splat(-std.math.inf(f64)),
+    pub fn add(b: *Box, p: V) void {
+        inline for (0..3) |k| {
+            b.lo[k] = @min(b.lo[k], p[k]);
+            b.hi[k] = @max(b.hi[k], p[k]);
+        }
+    }
+    fn apart(b: Box, o: Box) bool {
+        inline for (0..3) |k| if (b.hi[k] <= o.lo[k] + eps or o.hi[k] <= b.lo[k] + eps) return true;
+        return false;
+    }
+};
 pub const Section = struct {
-    kind: enum { rectangle, circle, chs, profile },
+    kind: enum { rectangle, circle, chs, profile } = .profile,
     width: f64 = 0,
     depth: f64 = 0,
     wall: f64 = 0,
     outer: Ring = &.{},
     holes: []const Hole = &.{},
+    /// Where a rectangle, a circle or a tube has its centre.
+    at: Point = .{ 0, 0 },
     pub fn round(s: Section) bool {
         return s.kind == .circle or s.kind == .chs;
     }
-    fn parse(a: Alloc, v: Value) !Section {
-        if (is(v, "rectangle")) return .{ .kind = .rectangle, .width = try size(v, "0"), .depth = try size(v, "1") };
+    /// Lower left and upper right corner.
+    pub fn box(s: Section) [2]Point {
+        if (s.kind != .profile) return .{ .{ s.at[0] - s.width / 2, s.at[1] - s.depth / 2 }, .{ s.at[0] + s.width / 2, s.at[1] + s.depth / 2 } };
+        var lo = s.outer[0];
+        var hi = s.outer[0];
+        for (s.outer) |p| inline for (0..2) |k| {
+            lo[k] = @min(lo[k], p[k]);
+            hi[k] = @max(hi[k], p[k]);
+        };
+        return .{ lo, hi };
+    }
+    pub fn shift(s: Section, a: Alloc, by: Point) !Section {
+        var out = s;
+        out.at = plan.along(s.at, by, 1);
+        const outer = try a.alloc(Point, s.outer.len);
+        for (outer, s.outer) |*p, q| p.* = plan.along(q, by, 1);
+        out.outer = outer;
+        const holes = try a.alloc(Hole, s.holes.len);
+        for (holes, s.holes) |*h, old| h.* = switch (old) {
+            .circle => |c| .{ .circle = .{ .radius = c.radius, .at = plan.along(c.at, by, 1) } },
+            .ring => |r| blk: {
+                const ring = try a.alloc(Point, r.len);
+                for (ring, r) |*p, q| p.* = plan.along(q, by, 1);
+                break :blk .{ .ring = ring };
+            },
+        };
+        out.holes = holes;
+        return out;
+    }
+    /// The outer ring and then the holes, all counterclockwise, with curves as segments.
+    pub fn rings(s: Section, a: Alloc) ![]const []const Point {
+        var out: std.ArrayList([]const Point) = .empty;
+        switch (s.kind) {
+            .rectangle => try out.append(a, try a.dupe(Point, &plan.rect(s.at[0] - s.width / 2, s.at[1] - s.depth / 2, s.width, s.depth))),
+            .circle, .chs => {
+                try out.append(a, try mesh.circle(a, s.width / 2, s.at));
+                if (s.wall > 0) try out.append(a, try mesh.circle(a, s.width / 2 - s.wall, s.at));
+            },
+            .profile => {
+                try out.append(a, s.outer);
+                for (s.holes) |h| try out.append(a, switch (h) {
+                    .circle => |c| try mesh.circle(a, c.radius, c.at),
+                    .ring => |r| r,
+                });
+            },
+        }
+        return out.items;
+    }
+    fn moved(input: Value, by: *Point) !Value {
+        var v = input;
+        while (is(v, "move")) {
+            const t = try f.translation(v);
+            if (t.origin[2] != 0) return error.ExpectedPoint;
+            by.* = plan.along(by.*, .{ t.origin[0], t.origin[1] }, 1);
+            v = try arg(v, "0");
+        }
+        return v;
+    }
+    /// `note` says which hole is wrong when the error is InvalidHole.
+    pub fn parse(a: Alloc, input: Value, note: *Text) !Section {
+        var by = Point{ 0, 0 };
+        const v = try moved(input, &by);
+        if (is(v, "rectangle")) return .{ .kind = .rectangle, .width = try size(v, "0"), .depth = try size(v, "1"), .at = by };
         if (is(v, "circle") or is(v, "chs")) {
             const d = try size(v, "0");
             const t = if (is(v, "chs")) try size(v, "wall") else 0;
             if (d - 2 * t <= eps) return error.CollapsedTube;
-            return .{ .kind = if (t > 0) .chs else .circle, .width = d, .depth = d, .wall = t };
+            return .{ .kind = if (t > 0) .chs else .circle, .width = d, .depth = d, .wall = t, .at = by };
         }
         if (!is(v, "profile")) return error.InvalidProfileWinding;
         const outer = try outline(a, try arg(v, "0"));
         const raw = field(v, "holes") orelse Value{ .list = &.{} };
         if (raw != .list) return error.InvalidProfileWinding;
         const holes = try a.alloc(Hole, raw.list.len);
-        const zero = Point{ 0, 0 };
-        for (holes, raw.list, 0..) |*hole, h, i| {
+        for (holes, raw.list, 1..) |*hole, item, i| {
+            var at = Point{ 0, 0 };
+            const h = try moved(item, &at);
             if (is(h, "circle")) {
                 const r = try size(h, "0") / 2;
-                if (!plan.inside(outer, zero) or plan.edgeDistance(outer, zero) <= r + eps) return error.InvalidHole;
-                hole.* = .{ .circle = r };
+                if (!plan.inside(outer, at)) return bad(a, note, "hole {d} is not inside the outer ring", .{i});
+                if (plan.edgeDistance(outer, at) <= r + eps) return bad(a, note, "hole {d} touches the outer ring", .{i});
+                hole.* = .{ .circle = .{ .radius = r, .at = at } };
             } else {
-                const ring = try outline(a, h);
-                if (!plan.inside(outer, ring[0]) or plan.touch(ring, outer)) return error.InvalidHole;
+                const base = try outline(a, h);
+                const ring = try a.alloc(Point, base.len);
+                for (ring, base) |*q, b| q.* = plan.along(b, at, 1);
+                if (!plan.inside(outer, ring[0])) return bad(a, note, "hole {d} is not inside the outer ring", .{i});
+                if (plan.touch(ring, outer)) return bad(a, note, "hole {d} touches the outer ring", .{i});
                 hole.* = .{ .ring = ring };
             }
-            for (holes[0..i]) |other| {
+            for (holes[0 .. i - 1], 1..) |other, j| {
                 const clash = switch (hole.*) {
-                    .circle => |r| switch (other) {
-                        .circle => true,
-                        .ring => |b| plan.inside(b, zero) or plan.edgeDistance(b, zero) <= r + eps,
+                    .circle => |c| switch (other) {
+                        .circle => |o| plan.len(plan.sub(c.at, o.at)) <= c.radius + o.radius + eps,
+                        .ring => |b| plan.inside(b, c.at) or plan.edgeDistance(b, c.at) <= c.radius + eps,
                     },
                     .ring => |b| switch (other) {
-                        .circle => |r| plan.inside(b, zero) or plan.edgeDistance(b, zero) <= r + eps,
+                        .circle => |c| plan.inside(b, c.at) or plan.edgeDistance(b, c.at) <= c.radius + eps,
                         .ring => |c| plan.touch(b, c) or plan.inside(b, c[0]) or plan.inside(c, b[0]),
                     },
                 };
-                if (clash) return error.InvalidHole;
+                if (clash) return bad(a, note, "hole {d} overlaps hole {d}", .{ i, j });
             }
         }
-        return .{ .kind = .profile, .outer = outer, .holes = holes };
+        const section = Section{ .kind = .profile, .outer = outer, .holes = holes };
+        return if (by[0] == 0 and by[1] == 0) section else section.shift(a, by);
+    }
+    fn bad(a: Alloc, note: *Text, comptime fmt: Text, args: anytype) error{ InvalidHole, OutOfMemory } {
+        note.* = try std.fmt.allocPrint(a, fmt, args);
+        return error.InvalidHole;
     }
 };
 fn mitre(axis: V, adjacent: V) !V {
@@ -151,15 +256,21 @@ fn mitre(axis: V, adjacent: V) !V {
     return f.mul(f.add(axis, tangent), 1 / scale);
 }
 pub const Solid = struct {
-    section: Section,
+    section: Section = .{},
     pose: Frame = .{},
-    depth: f64,
+    depth: f64 = 0,
     direction: V = f.Z,
     panel: bool = false,
     radius: f64 = 0,
     radians: f64 = 0,
     line: []const V = &.{},
-    pub fn parse(d: *Diagnostic, path: Path, input: Value) !Solid {
+    /// Faces in the solid's own frame: a loft, a skin or a sweep IFC cannot state exactly.
+    mesh: ?Mesh = null,
+    /// Radians of a revolve about the section's Y axis, which is the solid's Z.
+    turn: f64 = 0,
+    /// Solids taken out of this one, placed in its frame.
+    cuts: []const Solid = &.{},
+    pub fn parse(d: *Diagnostic, path: Path, input: Value) anyerror!Solid {
         var v = input;
         var pose: Frame = .{};
         while (is(v, "move") or is(v, "place")) {
@@ -171,24 +282,76 @@ pub const Solid = struct {
         s.pose = pose.compose(s.pose);
         return s;
     }
+    /// A box around the solid in the frame its pose stands in. Curves are bounded from outside.
+    pub fn box(s: Solid) Box {
+        var b = Box{};
+        if (s.mesh) |m| {
+            for (m.points) |p| b.add(s.pose.pointAt(p));
+            return b;
+        }
+        if (s.line.len > 0) {
+            const r = s.section.width / 2;
+            for (s.line) |p| for ([_]f64{ -r, r }) |x| for ([_]f64{ -r, r }) |y| for ([_]f64{ -r, r }) |z| b.add(s.pose.pointAt(f.add(p, .{ x, y, z })));
+            return b;
+        }
+        const c = s.section.box();
+        const curved = s.radius != 0 or s.turn != 0;
+        const steps: usize = if (curved) 16 else 1;
+        const angle = if (s.turn != 0) s.turn else s.radians;
+        const grow = 1 / @cos(angle / 32);
+        for (0..steps + 1) |i| {
+            const t = @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(steps));
+            for ([_]f64{ c[0][0], c[1][0] }) |x| for ([_]f64{ c[0][1], c[1][1] }) |y| {
+                if (s.turn != 0) {
+                    b.add(s.pose.pointAt(.{ x * grow * @cos(angle * t), x * grow * @sin(angle * t), y }));
+                } else if (s.radius != 0) {
+                    const out = (s.radius + y) * grow;
+                    b.add(s.pose.pointAt(.{ x, out * @cos(angle * t) - s.radius, (if (s.radius > 0) out else -out) * @sin(angle * t) }));
+                } else b.add(s.pose.pointAt(f.add(.{ x, y, 0 }, f.mul(s.direction, s.depth * t))));
+            };
+        }
+        return b;
+    }
+    fn shell(b: *mesh.Builder) !Solid {
+        var pose: Frame = .{};
+        const m = try b.result(&pose);
+        return .{ .mesh = m, .pose = pose };
+    }
+    fn sectionOf(d: *Diagnostic, path: Path, profile: Value) !Section {
+        var note: Text = "";
+        return Section.parse(d.a, profile, &note) catch |err| {
+            if (err == error.InvalidHole) return d.fail(profile, path, "profile: {s}", .{note});
+            return d.explain(profile, path, err);
+        };
+    }
     fn read(d: *Diagnostic, path: Path, v: Value) !Solid {
         const a = d.a;
         if (is(v, "box")) {
             const w = try size(v, "0");
             const b = try size(v, "1");
-            return .{ .section = .{ .kind = .rectangle, .width = w, .depth = b }, .depth = try size(v, "2"), .pose = .{ .origin = .{ w / 2, b / 2, 0 } } };
+            return .{ .section = .{ .kind = .rectangle, .width = w, .depth = b }, .depth = try size(v, "2"), .pose = if ((field(v, "centred") orelse Value{ .boolean = false }).boolean) .{} else .{ .origin = .{ w / 2, b / 2, 0 } } };
         }
         if (is(v, "panel")) {
             const pts = try arg(v, "0");
             if (pts != .list or pts.list.len < 3) return d.fail(v, path, "panel: supply at least three 3D points", .{});
             const o = try f.point(pts.list[0]);
             const x = f.sub(try f.point(pts.list[1]), o);
-            const normal = f.cross(x, f.sub(try f.point(pts.list[2]), o));
-            var pose = Frame.basis(o, normal, x) catch return d.fail(v, path, "panel: points 1 to 3 must define a plane", .{});
+            // The plane is that of the first three points that are not in one line.
+            var normal = V{ 0, 0, 0 };
+            var third: usize = 3;
+            for (pts.list[2..], 3..) |pt, i| {
+                normal = f.cross(x, f.sub(try f.point(pt), o));
+                third = i;
+                if (f.norm(normal) > eps * f.norm(x)) break;
+            }
+            var pose = Frame.basis(o, normal, x) catch return d.fail(v, path, "panel: the points lie in one line. They must define a plane", .{});
             const ring = try a.alloc(Point, pts.list.len);
             for (pts.list, ring, 1..) |pt, *p, i| {
                 const q = pose.inverse().pointAt(try f.point(pt));
-                if (@abs(q[2]) > eps) return d.fail(v, path, "panel: point {d} is {d} mm off the plane of points 1 to 3", .{ i, mm(@abs(q[2])) });
+                if (@abs(q[2]) > eps) {
+                    if (third == 3) return d.fail(v, path, "panel: point {d} is {d} mm off the plane of points 1 to 3", .{ i, mm(@abs(q[2])) });
+                    return d.fail(v, path, "panel: point {d} is {d} mm off the plane of points 1, 2 and {d}", .{ i, mm(@abs(q[2])), third });
+                }
                 p.* = .{ q[0], q[1] };
             }
             // The first corner can be reflex. Orient the face by its signed area.
@@ -204,61 +367,109 @@ pub const Solid = struct {
             const dir = if (plumb) pose.inverse().apply(f.mul(f.Z, if (pose.z[2] > 0) 1 else -1)) else f.Z;
             return .{ .section = .{ .kind = .profile, .outer = ring }, .panel = true, .pose = pose, .depth = try size(v, "1") / dir[2], .direction = dir };
         }
+        if (is(v, "subtract")) {
+            var base = try parse(d, path, try arg(v, "0"));
+            const raw = try arg(v, "1");
+            const list: []const Value = if (raw == .record) &.{raw} else try items(a, raw);
+            if (list.len == 0) return d.fail(v, path, "subtract: supply at least one solid to cut with", .{});
+            const cuts = try a.alloc(Solid, base.cuts.len + list.len);
+            @memcpy(cuts[0..base.cuts.len], base.cuts);
+            const reach = base.box();
+            for (list, cuts[base.cuts.len..], 1..) |item, *cut, i| {
+                cut.* = try parse(d, path, item);
+                if (reach.apart(cut.box())) return d.fail(item, path, "subtract: cut {d} does not reach the solid", .{i});
+                cut.pose = base.pose.inverse().compose(cut.pose);
+            }
+            base.cuts = cuts;
+            return base;
+        }
+        if (is(v, "loft") or is(v, "surface")) {
+            const raw = try items(a, try arg(v, "0"));
+            const rows = try a.alloc([]const V, raw.len);
+            for (raw, rows) |item, *row| row.* = if (item == .tuple) try a.dupe(V, &.{try f.point(item)}) else try points(a, item);
+            var b = mesh.Builder{ .a = a, .name = v.record.name };
+            _ = (if (is(v, "loft")) b.loft(rows) else b.surface(rows, try size(v, "1"))) catch |err| return if (err == error.InvalidMesh) d.fail(v, path, "{s}", .{b.note}) else err;
+            return shell(&b);
+        }
+        if (is(v, "revolve")) {
+            const section = try sectionOf(d, path, try arg(v, "0"));
+            const angle = if (field(v, "angle")) |x| (if (x == .angle) x.angle else 0) else 360;
+            if (!(angle > 1e-9 and angle <= 360 + 1e-9)) return d.fail(v, path, "revolve: angle: takes an angle above 0deg, up to 360deg", .{});
+            const lo = section.box()[0][0];
+            if (lo < -eps) return d.fail(v, path, "revolve: the section reaches {d} mm across the axis. Keep it on the positive side of X.", .{mm(-lo)});
+            if (section.box()[1][0] <= eps) return d.fail(v, path, "revolve: the section lies on the axis. Keep it on the positive side of X.", .{});
+            return .{ .section = section, .turn = std.math.degreesToRadians(@min(angle, 360)) };
+        }
         if (!is(v, "extrude") and !is(v, "sweep")) return d.fail(v, path, "part: body must be a solid or a list of solids", .{});
-        const profile = try arg(v, "0");
-        const section = Section.parse(a, profile) catch |err| {
-            if (err == error.InvalidHole) return d.fail(profile, path, "profile: holes must lie strictly inside the outer ring and clear each other", .{});
-            return d.explain(profile, path, err);
-        };
+        const section = try sectionOf(d, path, try arg(v, "0"));
         if (is(v, "extrude")) return .{ .section = section, .depth = try size(v, "1") };
         const route = try arg(v, "1");
-        if (is(route, "polyline") and !section.round()) return d.fail(v, path, "sweep: only circle and chs can follow a polyline", .{});
         const ref = if (field(v, "x")) |dir| try f.vector(dir) else null;
-        if (ref == null and !section.round()) return d.fail(v, path, "sweep: a {s} needs x: to orient it", .{profile.record.name});
+        // Only a round section on its own centre can be a swept disk.
+        const disk = section.round() and section.at[0] == 0 and section.at[1] == 0;
+        if (ref == null and !disk) return d.fail(v, path, "sweep: a {s} needs x: to orient it", .{if (section.round()) "moved circle" else @tagName(section.kind)});
         if (is(route, "arc")) {
             const arc = try f.bend(route, ref);
-            if (@abs(arc.radius) <= section.depth / 2 + eps) return error.FoldedSweep;
-            for (section.outer) |p| if ((arc.radius + p[1]) * arc.radius <= 0) return error.FoldedSweep;
+            if (disk and @abs(arc.radius) <= section.depth / 2 + eps) return error.FoldedSweep;
+            for (section.box()) |p| if ((arc.radius + p[1]) * arc.radius <= 0) return error.FoldedSweep;
             return .{ .section = section, .pose = arc.pose, .depth = arc.depth, .radius = arc.radius, .radians = arc.radians };
         }
-        if (is(route, "polyline")) {
-            const raw = try arg(route, "0");
-            if (raw != .list or raw.list.len < 2) return error.InvalidPath;
-            const pts = try a.alloc(V, raw.list.len);
-            var length: f64 = 0;
-            for (raw.list, pts) |p, *q| q.* = try f.point(p);
-            for (pts[1..], 1..) |p, i| {
-                const delta = f.sub(p, pts[i - 1]);
-                const l = f.norm(delta);
-                if (l <= eps) return error.InvalidPath;
-                const axis = try f.unit(delta);
-                // Both end planes have unit projection along the segment. Their
-                // difference gives the maximum loss of length per unit radius.
-                const start = if (i == 1) axis else try mitre(axis, f.sub(pts[i - 1], pts[i - 2]));
-                const end = if (i + 1 == pts.len) axis else try mitre(axis, f.sub(pts[i + 1], p));
-                const needed = section.width / 2 * f.norm(f.sub(end, start));
-                if (l <= needed + eps) return d.fail(route, path, "sweep: the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ i, i + 1, mm(needed), mm(l) });
-                length += l;
+        if (is(route, "polyline") or is(route, "curve")) {
+            const ctrl = try points(a, try arg(route, "0"));
+            if (ctrl.len < 2) return error.InvalidPath;
+            for (ctrl[1..], 1..) |p, i| if (f.norm(f.sub(p, ctrl[i - 1])) <= eps) {
+                if (is(route, "polyline")) return error.InvalidPath;
+                return d.fail(route, path, "curve: points {d} and {d} coincide", .{ i, i + 1 });
+            };
+            const closed = ctrl.len > 3 and f.norm(f.sub(ctrl[0], ctrl[ctrl.len - 1])) <= eps;
+            const open = if (closed) ctrl[0 .. ctrl.len - 1] else ctrl;
+            var way = mesh.Path{ .points = open, .source = &.{}, .closed = closed };
+            if (is(route, "curve")) way = try mesh.spline(a, open, closed) else {
+                const source = try a.alloc(usize, open.len);
+                for (source, 1..) |*n, i| n.* = i;
+                way.source = source;
             }
-            const axis = try f.unit(f.sub(pts[1], pts[0]));
-            var x: V = if (@abs(axis[0]) < 0.9) f.X else f.Y;
-            for (pts[2..]) |p| {
-                const n = f.cross(axis, f.sub(p, pts[0]));
-                if (f.norm(n) > eps) {
-                    x = n;
-                    break;
-                }
-            }
-            const pose = try Frame.basis(pts[0], axis, x);
-            for (pts) |*p| p.* = pose.inverse().pointAt(p.*);
-            return .{ .section = section, .pose = pose, .line = pts, .depth = length };
+            if (disk and !closed) return tube(d, route, path, section, way);
+            var b = mesh.Builder{ .a = a, .name = "sweep" };
+            _ = b.sweep(try section.rings(a), way, ref) catch |err| return if (err == error.InvalidMesh) d.fail(route, path, "{s}", .{b.note}) else err;
+            return shell(&b);
         }
-        if (!is(route, "line")) return d.fail(v, path, "sweep: choose a line, arc or polyline", .{});
+        if (!is(route, "line")) return d.fail(v, path, "sweep: choose a line, arc, polyline or curve", .{});
         const start = try f.point(try arg(route, "0"));
         const delta = f.sub(try f.point(try arg(route, "1")), start);
         const l = f.norm(delta);
         if (l <= eps) return error.InvalidPath;
         return .{ .section = section, .depth = l, .pose = try Frame.basis(start, delta, ref orelse if (@abs(delta[0]) < 0.9 * l) f.X else f.Y) };
+    }
+    /// A round section along an open path of straight segments is an exact swept disk.
+    fn tube(d: *Diagnostic, route: Value, path: Path, section: Section, way: mesh.Path) !Solid {
+        const pts = try d.a.dupe(V, way.points);
+        var length: f64 = 0;
+        for (pts[1..], 1..) |p, i| {
+            const delta = f.sub(p, pts[i - 1]);
+            const l = f.norm(delta);
+            const axis = try f.unit(delta);
+            // Both end planes have unit projection along the segment. Their
+            // difference gives the maximum loss of length per unit radius.
+            const start = if (i == 1) axis else try mitre(axis, f.sub(pts[i - 1], pts[i - 2]));
+            const end = if (i + 1 == pts.len) axis else try mitre(axis, f.sub(pts[i + 1], p));
+            const needed = section.width / 2 * f.norm(f.sub(end, start));
+            const from = way.source[i - 1];
+            if (l <= needed + eps) return d.fail(route, path, "sweep: the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ from, if (way.source[i] == from) from + 1 else way.source[i], mm(needed), mm(l) });
+            length += l;
+        }
+        const axis = try f.unit(f.sub(pts[1], pts[0]));
+        var x: V = if (@abs(axis[0]) < 0.9) f.X else f.Y;
+        for (pts[2..]) |p| {
+            const n = f.cross(axis, f.sub(p, pts[0]));
+            if (f.norm(n) > eps) {
+                x = n;
+                break;
+            }
+        }
+        const pose = try Frame.basis(pts[0], axis, x);
+        for (pts) |*p| p.* = pose.inverse().pointAt(p.*);
+        return .{ .section = section, .pose = pose, .line = pts, .depth = length };
     }
 };
 pub fn mm(x: f64) f64 {

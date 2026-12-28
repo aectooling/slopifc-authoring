@@ -1,0 +1,50 @@
+{
+  "pavilion": [
+    ["storeys = 2", "storeys = 1"],
+    ["bays = 3", "bays = 5"],
+    ["bay = 7.2m", "bay = 6.6m"],
+    ["pitch = 5.71deg", "pitch = 12deg"]
+  ],
+  "rebar": [
+    ["storeys = 2", "storeys = 3"],
+    ["span = 7.2m", "span = 6.6m"],
+    ["depth = 6m", "depth = 7.5m"],
+    ["pitch = 200mm", "pitch = 160mm"]
+  ],
+  "library": [
+    ["storeys = 4", "storeys = 6"],
+    ["bays = 10", "bays = 6"],
+    ["hall_bays = 5", "hall_bays = 3"],
+    ["tilt = 16.26deg", "tilt = 30deg"]
+  ],
+  "clinic": [
+    ["concept = false", "concept = true"],
+    ["storeys = 2", "storeys = 3"],
+    ["bay = 3.6m", "bay = 3.2m"],
+    ["gap = 6m", "gap = 9m"]
+  ],
+  "campus": [
+    ["storeys = 8", "storeys = 5"],
+    ["turn = 30deg", "turn = 42deg"],
+    ["bridge = 12m", "bridge = 9m"],
+    ["rise = 3.6m", "rise = 4.1m"]
+  ],
+  "energy": [
+    ["storeys = 6", "storeys = 4"],
+    ["strips = 9", "strips = 11"],
+    ["pitch = 16.26deg", "pitch = 26deg"],
+    ["shade = 900mm", "shade = 600mm"]
+  ],
+  "metro": [
+    ["bays = 18", "bays = 22"],
+    ["rings = 60", "rings = 18"],
+    ["bay = 8m", "bay = 7.5m"],
+    ["opened = true", "opened = false"]
+  ],
+  "town": [
+    ["fronts = 15", "fronts = 11"],
+    ["river_width = 108m", "river_width = 122m"],
+    ["tower = 138m", "tower = 165m"],
+    ["pitch = 32deg", "pitch = 25deg"]
+  ]
+}

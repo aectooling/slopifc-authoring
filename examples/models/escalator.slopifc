@@ -1,0 +1,122 @@
+# Escalators. Six machines from Jesse Reno's Coney Island incline to Piano and Rogers's Pompidou tube.
+import "std:layout" as layout
+rise = 1.5m
+pitch = 30deg
+width = 1m
+handrail = 1m
+flat = 800mm
+hoops = 5
+walk_length = 5.4m
+
+iron = material("Iron", appearance: rgb(62, 68, 72))
+steel = material("Galvanised steel", appearance: rgb(137, 145, 147))
+maple = material("Maple", appearance: rgb(182, 136, 83))
+teak = material("Teak", appearance: rgb(132, 77, 52))
+glass = material("Glass", appearance: rgb(155, 191, 205, opacity: 0.28))
+rubber = material("Rubber", appearance: rgb(42, 41, 38))
+lime = material("Plaster", appearance: rgb(236, 231, 219))
+stone = material("Concrete", appearance: rgb(172, 170, 163))
+bar = (a, b, size, finish) -> layout.member(a, b, rectangle(size, size), finish, role: :brace, x: :y)
+both = (y, f) -> assemble(near: f(-y), far: f(y))
+plate = (w, d, t, finish) -> part(kind: :plate, role: :sheet, material: finish, body: box(w, d, t))
+landing = (x, z, w) -> assemble(
+  slab: part(kind: :slab, role: :landing, material: stone, body: box(350mm, w + 1.1m, 220mm))
+    |> move(x, -w / 2 - 550mm, z - 220mm),
+  legs: both(w / 2 + 310mm, y -> part(kind: :column, role: :column, material: stone,
+    body: extrude(circle(180mm), z - 220mm)) |> move(x + 175mm, y)))
+
+# Each length has two lattice girders and either treads or a continuous belt.
+section = (run, climb, finish, steps) -> do
+  bays = ceil_count(run / 680mm)
+  truss = y -> do
+    point = (i, z) -> (0m, y, z) + (run, 0m, climb) * (i / bays)
+    chord = z -> bar(point(0, z), point(bays, z), 85mm, iron)
+    assemble(top: chord(810mm), bottom: chord(90mm),
+      web: repeat(bays, i -> assemble(
+        up: bar(point(i, 90mm), point(i + 0.5, 810mm), 52mm, steel),
+        down: bar(point(i + 0.5, 810mm), point(i + 1, 90mm), 52mm, steel))))
+  end
+  n = ceil_count(run / 360mm)
+  tread = run / n
+  h = climb / n
+  belt = panel([(0m, -width / 2, 1.03m), (run, -width / 2, 1.03m + climb),
+    (run, width / 2, 1.03m + climb), (0m, width / 2, 1.03m)], 80mm * cos(atan2(climb, run)), edges: :plumb)
+  assemble(frame: both(width / 2 + 230mm, truss),
+    ties: repeat(bays, i -> plate(70mm, width + 460mm, 70mm, iron)
+        |> move((i + 0.5) * run / bays - 35mm, -width / 2 - 230mm, 90mm + (i + 0.5) * climb / bays)),
+    bed: part(kind: :plate, role: :sheet, material: steel, body: panel([
+      (0m, -width / 2, 930mm), (run, -width / 2, climb + 930mm), (run, width / 2, climb + 930mm),
+      (0m, width / 2, 930mm)], 100mm * cos(atan2(climb, run)), edges: :plumb)),
+    skirts: both(width / 2 + 135mm, y -> part(kind: :plate, role: :sheet, material: steel,
+      body: panel([(0m, y + 135mm, 850mm), (run, y + 135mm, 850mm + climb),
+        (run, y + 135mm, climb + 1.11m), (0m, y + 135mm, 1.11m)], 270mm))),
+    deck: if(steps, part(kind: :stair_flight, role: :straight, material: finish,
+      body: (0 .. n - 1) |> map(i -> panel([(0m, width / 2, 0m), (tread - 4mm, width / 2, h * (1 - 4mm / tread)),
+        (tread - 4mm, width / 2, h + 80mm), (0m, width / 2, h + 80mm)], width)
+          |> move(i * tread, 0m, 1.03m + i * h))),
+      part(kind: :plate, role: :belt, material: finish, body: belt)))
+end
+
+# Two semicircular returns carry the handrail back into the skirt.
+machine = (run, climb, level_run, finish, side, steps, cut: false) -> do
+  end_x = run + level_run
+  z = 1.11m
+  high = z + handrail
+  rail = y -> do
+    point = (x, h) -> (x, y, h)
+    end_cap = (x, h, sign) -> sweep(circle(58mm), arc(point(x, h), point(x + sign * 300mm, h - 300mm), point(x, h - 600mm)))
+    sheet = (x, span, h, slope) -> panel([(x, y + 15mm, h), (x + span, y + 15mm, h + slope),
+      (x + span, y + 15mm, h + handrail + slope), (x, y + 15mm, h + handrail)], 30mm)
+    assemble(panels: part(kind: :railing, role: :balustrade, material: side,
+      body: [sheet(-level_run, level_run, z, 0m), sheet(0m, run, z, climb), sheet(run, level_run, z + climb, 0m)]),
+      grip: part(kind: :railing, role: :handrail, material: rubber,
+        body: [sweep(circle(58mm), polyline([point(-level_run, high), point(0m, high),
+          point(run, high + climb), point(end_x, high + climb)])),
+          end_cap(-level_run, high, -1), end_cap(end_x, high + climb, 1)]))
+  end
+  wheel = (x, h) -> part(kind: :member, role: :sprocket, material: steel,
+    body: [sweep(circle(640mm), line((x, -width / 2, h + 500mm), (x, width / 2, h + 500mm))),
+      sweep(circle(95mm), line((x, -width / 2 - 260mm, h + 500mm), (x, width / 2 + 260mm, h + 500mm)))])
+  apron = level_run + 1.35m
+  assemble(bottom: section(apron, 0m, steel, false) |> move(-apron, 0m),
+    slope: section(run, climb, finish, steps), top: section(apron, 0m, steel, false) |> move(run, 0m, climb),
+    guards: if(cut, rail(width / 2 + 100mm), both(width / 2 + 100mm, rail)), drive: wheel(end_x + 480mm, climb), return: wheel(-level_run - 480mm, 0m),
+    entry: landing(-apron - 350mm, z, width), exit: landing(run + apron, z + climb, width))
+    |> aggregate(:transport_element, role: if(steps, :escalator, :moving_walkway))
+end
+
+# The earlier ride is a slatted incline on timber trestles.
+length = 2.134m / tan(25deg)
+reno = assemble(slats: repeat(62, i -> plate(length / 62 - 3mm, 560mm, 65mm, maple)
+    |> move(i * length / 62, -280mm, 635mm + i * 2.134m / 62)),
+  bents: both(330mm, y -> assemble(
+    posts: repeat(8, i -> part(kind: :column, role: :column, material: maple,
+      body: box(80mm, 80mm, 600mm + 2.134m * i / 7, centred: true)) |> move(i * length / 7, y)),
+    beam: bar((0m, y, 630mm), (length, y, 2.764m), 100mm, teak),
+    stanchions: repeat(5, i -> bar((length * i / 4, y, 630mm + 2.134m * i / 4),
+      (length * i / 4, y, 1.6m + 2.134m * i / 4), 40mm, iron)),
+    rail: bar((0m, y, 1.6m), (length, y, 3.734m), 65mm, iron),
+    sides: if(y < 0m, {}, part(kind: :railing, role: :guardrail, material: teak, body: panel([
+      (0m, y, 660mm), (length, y, 2.794m), (length, y, 3.734m), (0m, y, 1.6m)], 40mm))))),
+  axle: layout.member((length, -370mm, 2.45m), (length, 370mm, 2.45m), circle(80mm), iron, role: :shaft),
+  wheel: layout.member((length, -270mm, 2.45m), (length, 270mm, 2.45m), circle(500mm), iron, role: :drive))
+
+run = rise / tan(pitch)
+sleeve = (d, t, span, finish) -> part(kind: :covering, role: :cladding, material: finish,
+  body: extrude(chs(d, wall: t), span)) |> place(frame((0m, 0m, 2.01m), z: direction((run, 0m, rise)), x: :y))
+tube_length = rise / sin(pitch)
+paris = assemble(stair: machine(run, rise, flat, steel, glass, true),
+  tube: sleeve(3.2m, 20mm, tube_length, glass),
+  rings: layout.row(sleeve(3.3m, 50mm, 65mm, lime), (0m, 0m, 0m), (run, 0m, rise), n: hoops))
+
+size = max(10m, max(walk_length + 4.5m, run + 2 * flat + 3.7m))
+show = (piece, number, col, row, span) -> assemble(
+  plinth: part(kind: :slab, role: :base_slab, material: lime, body: box(size, 3.4m, 150mm)) |> move(0m, -1.7m, -150mm),
+  exhibit: piece |> properties("Elements_Specimen", {Number: number}) |> move((size - span) / 2, 0m))
+  |> move(col * (size + 1m), row * 9m)
+steep = rise / tan(35deg)
+trolley = 850mm / tan(12deg)
+assemble(reno: show(reno, 1, 0, 0, length), greenford: show(machine(run, rise, flat, maple, maple, true, cut: true), 3, 1, 0, run),
+  airport: show(machine(walk_length, 0m, 350mm, steel, glass, false), 4, 2, 0, walk_length),
+  store: show(machine(steep, rise, flat, steel, glass, true), 5, 0, 1, steep), paris: show(paris, 6, 1, 1, run),
+  market: show(machine(trolley, 850mm, 400mm, steel, glass, false), 9, 2, 1, trolley))

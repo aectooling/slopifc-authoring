@@ -27,7 +27,7 @@ pub const Entry = struct {
 const primitives = [_]values.Primitive{
     .{ "if", "condition yes no", "Evaluate only the branch selected by a Boolean condition." },
     .{ "record", "fields:...", "Define a record type with named fields and type symbols." },
-    .{ "count", "scalar", "Require a nonnegative whole number." },
+    .{ "count", "scalar", "Require a nonnegative whole number, or return the size of a list." },
     .{ "ceil_count", "scalar", "Round a nonnegative scalar up to a whole number." },
     .{ "floor_count", "scalar", "Round a nonnegative scalar down to a whole number." },
     .{ "round_to", "value step", "Round to a positive step with matching units. Ties go to the even multiple." },
@@ -36,7 +36,10 @@ const primitives = [_]values.Primitive{
     .{ "tan", "angle", "Tangent of an angle. Odd multiples of 90deg are undefined." },
     .{ "atan2", "y x", "Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate." },
     .{ "sqrt", "scalar", "Square root of a nonnegative scalar." },
-    .{ "abs", "value", "Absolute value with the original units." },
+    .{ "abs", "value", "Absolute value or Euclidean vector length with the original units." },
+    .{ "direction", "value", "Unit vector along a nonzero pair or triple, returned as scalars." },
+    .{ "lerp", "a b t", "Interpolate matching numbers or points at scalar fraction t. Use 0.5 for the midpoint." },
+    .{ "scan", "list initial fn", "Return the initial value followed by each running result of fn(previous, item)." },
     .{ "min", "a b", "Smaller of two numbers with matching dimensions." },
     .{ "max", "a b", "Larger of two numbers with matching dimensions." },
     .{ "mod", "a b", "Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor." },
@@ -52,6 +55,8 @@ const primitives = [_]values.Primitive{
 } ++ values.geometry_calls;
 
 fn parameterHelp(func: Text, arg: Text) Text {
+    if (values.eq(func, "place") and values.eq(arg, "about")) return "Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.";
+    if (values.eq(func, "box") and values.eq(arg, "centred")) return "True centres the base in XY and keeps its bottom at Z = 0.";
     if (values.eq(func, "runs") and values.eq(arg, "every")) return "Split before every multiple of this positive integer.";
     if (values.eq(func, "repeat") and values.eq(arg, "n")) return "Nonnegative whole number of calls.";
     if ((values.eq(func, "frame") and values.known(arg, "x z")) or (values.eq(func, "sweep") and values.eq(arg, "x"))) return "Direction as :x, :y, :z or a triple of scalars.";
@@ -134,6 +139,7 @@ fn summary(name: Text) Text {
         .{ "survey_map", "Map a local anchor into survey metres. Specify grid_bearing clockwise from grid north to project +Y, or a second control mark." },
         .{ "project", "Attach grids, named storeys and one optional survey mapping to a complete model." },
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
+        .{ "screen", "Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone." },
         .{ "gable", "Build a gable roof with a ridge along X and plumb panel edges." },
         .{ "rectangular", "Build an RHS section from a RectTube specification." },
         .{ "circular", "Build a CHS section from a RoundTube specification." },
@@ -155,6 +161,37 @@ fn summary(name: Text) Text {
 fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
     const expr = node.children[0];
     var result = Entry{ .module = module, .name = node.value, .kind = "value", .line = node.line, .column = node.column, .signature = node.value, .documentation = summary(node.value) };
+    if (values.eq(module, "std:solids")) {
+        const descriptions = .{
+            .{ "rectangle_at", "Four XYZ points of a rectangle around the Z axis at height z, for loft." },
+            .{ "circle_at", "XYZ points of a circle around the Z axis at height z, for loft." },
+            .{ "taper", "Loft from one rectangle on the ground to another at height h." },
+            .{ "cone", "Loft from one circle on the ground to another at height h. A top of 0m ends in a tip." },
+            .{ "arch", "Outline of an opening with a round or flattened head, standing on Y = 0 from X = 0 to width." },
+            .{ "band", "Outline of a line of XY points made thick toward its left, for profile and revolve." },
+            .{ "dome", "Hemispherical shell on Z = 0 with outside diameter d." },
+            .{ "sphere", "Ball around the origin." },
+            .{ "mirror", "Mirror XYZ points in the YZ plane." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
+    if (values.eq(module, "std:layout")) {
+        const descriptions = .{
+            .{ "row", "Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point." },
+            .{ "grid", "Place a rectangular array from the origin with column and row steps dx and dy." },
+            .{ "polar", "XYZ point at radius and angle from +X, with height z." },
+            .{ "around", "Turn copies about +Z, with local +X pointing out from the circle." },
+            .{ "along", "Call fn(point, direction) at exact spacing along a list of points. Use the outgoing tangent at bends." },
+            .{ "posts", "Place posts around a rectangle from the origin at most spacing apart, sharing corners." },
+            .{ "catalogue", "Display a list of (text key, sample) pairs on copies of a plinth in row order." },
+            .{ "member", "Sweep a section between two XYZ points. Give x: to control its orientation." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
     if (expr.kind == .lambda) {
         result.kind = "function";
         result.parameters = expr.params;
@@ -222,7 +259,7 @@ pub fn entries(a: Allocator) ![]const Entry {
     for (values.signatures) |sig| {
         try result.append(a, try native(a, sig.name, sig.required, sig.optional, summary(sig.name)));
     }
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout", "std:solids" }) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {
@@ -252,6 +289,10 @@ pub fn markdown(a: Allocator) !Text {
                 if (hint.len != 0) try w.print("  - \x60{s}\x60 — {s}\n", .{ param, hint });
             }
         }
+    }
+    try w.writeAll("\n## IFC4 product classes\n\nUse the symbols in the first column for \x60kind\x60. Roles ignore case and underscores. Door and window roles describe operation and partitioning. Civil elements store the role as ObjectType.\n\n| Kind | Class | Use | Roles |\n|---|---|---|---|\n");
+    for (@import("kinds.zig").table) |k| {
+        try w.print("| \x60:{s}\x60 | {s} | {s} | {s} |\n", .{ k.name, k.class, @tagName(k.form), k.roles });
     }
     return out.toOwnedSlice();
 }

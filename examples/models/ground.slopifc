@@ -1,0 +1,78 @@
+# Trent bank. An exploded section under the Nottingham archive shows a buried channel and a fault in the mudstone.
+length = 240m
+depth = 180m
+gap = 9m
+throw = 7m
+dip = 65deg
+bank = 26m
+slices = 30
+
+made = material("Made ground", appearance: rgb(179, 171, 161))
+silt = material("Alluvium", appearance: rgb(184, 191, 156))
+fill = material("Channel fill", appearance: rgb(240, 226, 190))
+sand = material("Holme Pierrepont gravel", appearance: rgb(232, 196, 133))
+clay = material("Weathered mudstone", appearance: rgb(230, 186, 163))
+gun = material("Gunthorpe mudstone", appearance: rgb(204, 145, 125))
+band = material("Skerry", appearance: rgb(199, 217, 199))
+rad = material("Radcliffe mudstone", appearance: rgb(173, 133, 135))
+water = material("Trent", appearance: rgb(140, 181, 199, opacity: 0.76))
+layer = (soil, body, lift) -> part(kind: :geographic_element, role: :terrain, material: soil, body: body)
+  |> move(0m, 0m, lift * gap)
+stations = 0 .. slices
+
+# The dip moves the break east as it descends. Both blocks share the same fault plane.
+rock = west -> do
+  at = (y, z) -> length * 0.42 - (y - depth / 2) * 0.29 + (15m - z) / tan(dip)
+  seam = (x, y) -> 9m - x * 0.04 - y * 0.01 - if(west, 0m, throw)
+  horizon = offset -> (x, y) -> seam(x, y) + offset
+  strip = (soil, low, high) -> layer(soil, loft(stations |> map(i -> do
+    y = depth * i / slices
+    x = if(west, 0m, length)
+    side = f -> (x, y, f(x, y))
+    split = f -> do
+      slope = (f(1m, y) - f(0m, y)) / 1m
+      z = f(at(y, 0m), y) / (1 + slope / tan(dip))
+      (at(y, z), y, z)
+    end
+    [side(low), split(low), split(high), side(high)]
+  end)), 0)
+  assemble(lower: strip(rad, (x, y) -> -18m, horizon(-7m)),
+    middle: strip(gun, horizon(-7m), horizon(-700mm)),
+    skerry: strip(band, horizon(-700mm), seam), upper: strip(gun, seam, (x, y) -> 14m))
+end
+
+# Sections run inland from the water. Adjacent layers use the same sampled boundaries.
+shore = x -> bank + 5m * sin(1.2deg * (x / 1m) + 34deg) + 1.2m * sin(2.7deg * (x / 1m))
+bed = (x, y) -> 17m + 550mm * sin(x / 1m * 2deg + y / 1m * 1.6deg)
+centre = x -> depth / 2 + 13m * sin(x / 1m * 1.15deg - 63deg)
+base = (x, y) -> do
+  inland = max(0m, y - shore(x))
+  min(18.2m + min(3m, inland * 0.75), 18.2m + 3m * (abs(y - centre(x)) / 19m))
+end
+top = (x, y) -> 24.4m + y * 0.014 + max(0m, 1.4m - abs(y - shore(x) - 16m) * 0.22)
+under = (x, y) -> top(x, y) - 1.5m - 420mm * cos((x + y) / 1m * 3deg)
+# Include the banks and the edges of the channel even on a coarse net.
+section = (start, finish, low, high) -> loft(stations |> map(i -> do
+  x = length * i / slices
+  river = shore(x)
+  c = centre(x)
+  breaks = [0m, river, river + 4m, c - 19m, c, c + 19m, depth]
+  n = ceil_count(slices / 6)
+  point = (j, z) -> do
+    k = min(finish - 1, start + floor_count(j / n))
+    y = lerp(breaks[k], breaks[k + 1], j / n - (k - start))
+    (x, y, z(x, y))
+  end
+  last = n * (finish - start)
+  ((0 .. last) |> map(j -> point(j, low))) <> ((0 .. last) |> map(j -> point(last - j, high)))
+end))
+level_silt = (x, y) -> 21.2m
+garden = extrude(circle(38m), 10m) |> move(length * 0.24, depth * 0.79, 20m)
+assemble(
+  west: rock(true), east: rock(false),
+  weathered: layer(clay, section(0, 6, (x, y) -> 14m, bed), 1),
+  gravel: layer(sand, section(0, 6, bed, base), 2),
+  channel: layer(fill, section(3, 5, base, level_silt), 3),
+  alluvium: layer(silt, section(2, 6, level_silt, under), 4),
+  ground: layer(made, section(2, 6, under, top) |> subtract(garden), 5),
+  river: layer(water, section(0, 1, (x, y) -> 18.2m, (x, y) -> 20.9m), 6))

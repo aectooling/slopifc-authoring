@@ -1,0 +1,2 @@
+# error: subtract: cut 2 does not reach the solid
+part(kind: :beam, body: box(2m, 200mm, 300mm) |> subtract([box(100mm, 60mm, 150mm), box(100mm, 60mm, 150mm) |> move(3m, 0m, 0m)]))

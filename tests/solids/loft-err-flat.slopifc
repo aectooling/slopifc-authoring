@@ -1,0 +1,2 @@
+# error: loft: point 2 of section 1 is 6 mm off the plane of that end
+part(kind: :member, body: loft([[(0m, 0m, 0m), (1m, 0m, 0m), (1m, 1m, 12mm), (0m, 1m, 0m)], [(0m, 0m, 1m), (1m, 0m, 1m), (1m, 1m, 1m), (0m, 1m, 1m)]]))

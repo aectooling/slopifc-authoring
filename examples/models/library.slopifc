@@ -1,0 +1,89 @@
+# Town library. A timber reading house and lower garden hall share a square on Weaver Street.
+import "std:layout" as layout
+import "std:windows" as win
+
+storeys = 4
+bays = 10
+rows = 4
+hall_bays = 5
+tilt = 16.26deg
+gap = 9m
+
+wood = material("Larch", appearance: rgb(150, 104, 68))
+frame = material("Bronze", appearance: rgb(71, 68, 60))
+glass = material("Glass", appearance: rgb(138, 174, 190, opacity: 0.58))
+zinc = material("Zinc", appearance: rgb(163, 169, 169))
+grass = material("Sedum", appearance: rgb(143, 160, 100))
+cell = material("Silicon", appearance: rgb(42, 54, 76))
+stone = material("Limestone", appearance: rgb(209, 201, 185))
+road = material("Asphalt", appearance: rgb(112, 111, 110))
+leaf = material("Maple", appearance: rgb(103, 134, 79))
+tree = (h, leaves) -> do
+  r = h / 4
+  outline = (0 .. 8) |> map(i -> (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1)))
+  crown = sweep(profile(ring(outline)), arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)), x: :z)
+  assemble(trunk: part(kind: :geographic_element, role: :tree, material: wood, body: extrude(circle(h / 22), h * 0.45)),
+    crown: part(kind: :geographic_element, role: :tree, material: leaves,
+      body: [crown, crown |> place(turn: 180deg)]) |> move(0m, 0m, h * 0.72))
+end
+
+# Two ranks of collectors on wedge supports along the street edge.
+collector = assemble(
+  glass: part(kind: :solar_device, role: :solar_panel, material: cell, body: box(1.12m, 1.7m, 40mm))
+    |> place(turn: tilt, about: :x),
+  legs: layout.row(part(kind: :member, role: :strut, material: zinc,
+    body: panel([(0m, 0m, 0m), (0m, 1.6m * cos(tilt), 0m), (0m, 1.6m * cos(tilt), 1.6m * sin(tilt))], 50mm)),
+    (120mm, 0m), (950mm, 0m), n: 2))
+plant = part(kind: :unitary_equipment, role: :airhandler, material: zinc, body: box(4.2m, 1.8m, 2m))
+
+block = (name, nx, ny, floors, rise, entrance) -> do
+  w = nx * 6m
+  d = ny * 7.2m
+  clear = rise - 240mm
+  post = part(kind: :column, role: :column, material: wood, body: box(300mm, 300mm, clear, centred: true))
+  floor = i -> do
+    base = level(name <> " " <> text(i + 1), i * rise)
+    light = win.window(if(i == 0, 1.6m, 1.4m), if(i == 0, 3.07m, 2.65m),
+      sill: if(i == 0, 30mm, 450mm), panes: 2, material: frame, glass: glass)
+    door = win.door(1.6m, 3.1m, material: frame, role: :double_door_single_swing)
+    lights = (n, step, entry) -> repeat(3 * n, j ->
+        if(entry and i == 0 and j == entrance * 3 + 1, door, light) |> at((j + 0.5) * step))
+    skin = walls(rect(w, d), 300mm, from: base, to: base + clear, material: wood)
+      |> host(south: lights(nx, 2m, true), north: lights(nx, 2m, false),
+        east: lights(ny, 2.4m, false), west: lights(ny, 2.4m, false))
+    assemble(walls: skin, posts: layout.grid(nx - 1, ny - 1, 6m, 7.2m, post) |> move(6m, 7.2m),
+      cap: slab(rect(w + 300mm, d + 300mm) |> move(-150mm, -150mm), 240mm, top: base + rise, material: wood))
+  end
+  assemble(floors: repeat(floors, floor),
+    roof: assemble(
+      garden: part(kind: :slab, role: :roof, material: grass, body: box(w, d, 330mm)),
+      collectors: layout.grid(nx, 1, 6m, 0m, layout.grid(4, 2, 1.4m, 2.6m, collector)) |> move(340mm, 1.2m, 330mm),
+      air: layout.row(plant, (6.9m, d - 6m), (w - 11.1m, d - 6m), n: if(nx > 4, 2, 1)) |> move(0m, 0m, 330mm))
+      |> place(on: level(name <> " roof", floors * rise)))
+end
+
+west = -gap - hall_bays * 6m
+left = west - 5m
+width = bays * 6m + 7m - left
+back = rows * 7.2m + 8m
+paving = (x, y, w, d, mat) -> part(kind: :civil_element, role: :paving, material: mat,
+  body: box(w, d, 200mm)) |> move(x, y, -200mm)
+neighbours = floor_count(width / 10m)
+house = i -> do
+  h = 5.8m + mod(5 * i, 4) * 800mm
+  w = width / neighbours - 500mm
+  part(kind: :building_element_proxy, role: :neighbour, material: stone,
+    body: panel([(0m, 0m, 0m), (0m, 9m, 0m), (0m, 9m, h), (0m, 4.5m, h + 3.2m), (0m, 0m, h)], w))
+    |> move(left + i * (w + 500mm), back + 3m)
+end
+assemble(reading: block("Reading house", bays, rows, storeys, 4.2m, 0),
+  hall: block("Garden hall", hall_bays, 2, 1, 4.8m, hall_bays - 1) |> move(west, 0m),
+  square: paving(left, -13.5m, width, back + 26.5m, stone),
+  garden: part(kind: :geographic_element, role: :terrain, material: grass,
+    body: box(-left - 1m, back - 17m, 30mm)) |> move(left, 17m),
+  street: paving(left, -20.5m, width, 7m, road), walk: paving(left, -23m, width, 2.5m, stone),
+  dashes: layout.grid(floor_count(width / 6m), 1, 6m, 0m, part(kind: :civil_element, role: :marking,
+    material: stone, body: box(2.4m, 120mm, 5mm))) |> move(left + 2m, -17m),
+  avenue: layout.row(tree(7.5m, leaf), (left + 7m, -12.2m), (left + width - 5m, -12.2m), spacing: 14m),
+  maples: layout.row(tree(5.2m, leaf), (west + 5m, -6m), (bays * 6m - 6m, -6m), n: 5),
+  houses: repeat(neighbours, house))

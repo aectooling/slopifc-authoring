@@ -212,7 +212,7 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,1m,0m),(0m,1m,12mm)], 1m))", "panel: point 4 is 12 mm off the plane of points 1 to 3" },
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,0m,1m)], 1m,edges: :plumb))", "panel: a vertical face cannot have plumb edges" },
         .{ part ++ "sweep(rectangle(1m,1m),line((0m,0m,0m),(1m,0m,0m))))", "sweep: a rectangle needs x: to orient it" },
-        .{ part ++ "sweep(rectangle(1m,1m),polyline([(0m,0m,0m),(1m,0m,0m)])))", "sweep: only circle and chs can follow a polyline" },
+        .{ part ++ "sweep(rectangle(1m,1m),polyline([(0m,0m,0m),(1m,0m,0m)])))", "sweep: a rectangle needs x: to orient it" },
         .{ "rail = l -> part(\"Rail\",kind: :member,body: box(1m,1m,l))\nassemble(left: rail(4.2m),right: rail(1960mm))", "part \"Rail\": left (4200 mm) and right (1960 mm) differ. Drop the code or use two." },
         .{ "assemble(front: " ++ wall ++ ") |> move(0m,0m,300mm)", "front: Ground fixes this wall's height, but the move around it lifts it 300 mm" },
         .{ "assemble(west: wall((0m,0m),(0m,4m),300mm,from: ground,to: roofs.gable(plan,top,45deg,overhang: 0m)))", "west: the roof stops 150 mm short of the wall's outer face" },
@@ -780,4 +780,84 @@ test "warehouse: portal grid, sheet pitch, eaves and dock openings follow the pa
         try std.testing.expectApproxEqAbs(span / 2, point[1], 1e-8);
         try std.testing.expectApproxEqAbs(eaves + span / 2 * @tan(angle) + 0.425 / @cos(angle), point[2], 1e-8);
     }
+}
+
+test "warehouse names the cap and pitch before constructing an inverted bearing" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "examples/warehouse.slopifc";
+    const source = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
+    const edited = try std.mem.replaceOwned(u8, a, source, "pitch = 6deg", "pitch = -6deg");
+    var d: eval.Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &d, &.{.{ .path = entry, .source = edited }}));
+    try std.testing.expect(std.mem.find(u8, d.message, "Column cap: a negative pitch") != null);
+}
+
+test "right-handed turns precede translation and leave anchored products upright" {
+    const box = "part(kind: :plate, body: box(2m, 4m, 3m, centred: true))";
+    try measure(box ++ " |> place((1m,2m,3m), turn:90deg, about: :x)", 24, .{ 0, -1, 1 }, .{ 2, 2, 5 });
+    try measure(box ++ " |> place(turn:90deg, about: (0,2,0))", 24, .{ 0, -2, -1 }, .{ 3, 2, 1 });
+    try refuse(box ++ " |> place(on:ground) |> place(turn:15deg, about: :x)", "tilts");
+    try refuse(box ++ " |> place(on:ground, turn:15deg, about: :y)", "tilt");
+    try refuse(box ++ " |> place(turn:15deg, about:(0,0,0))", "nonzero");
+}
+
+test "every IFC4 kind exports its occurrence and mapped type or decomposed parent" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var src = std.Io.Writer.Allocating.init(a);
+    const w = &src.writer;
+    try w.writeAll("p = part(kind: :plate, body: box(1m,1m,1m))\nassemble(");
+    for (@import("kinds.zig").table) |k| {
+        const role = std.mem.sliceTo(k.roles, ' ');
+        const word = if (role.len > 0) role else "custom";
+        if (k.accepts(false)) try w.print("item_{s}: part(kind: :{s}, role: :{s}, body: box(1m,1m,1m)),", .{ k.name, k.name, word });
+        if (k.accepts(true)) try w.print("parent_{s}: assemble(child:p) |> aggregate(:{s},role: :{s}),", .{ k.name, k.name, word });
+    }
+    try w.writeAll(")");
+    const m = try assembly.resolve(a, try evaluate(a, src.written()));
+    const model = try components.emit(a, m, "Kinds", "Kinds");
+    defer model.close();
+    for (@import("kinds.zig").table) |k| {
+        errdefer std.debug.print("{s}\n", .{k.name});
+        try std.testing.expect((try model.ofType(k.class)).len > 0);
+        if (k.accepts(false)) try std.testing.expect((try model.ofType(try std.mem.concat(a, u8, &.{ k.class, "Type" }))).len > 0);
+    }
+}
+
+test "layout uses global stations, outgoing tangents and unique corners" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var d: eval.Diagnostic = .{};
+    const entry = "layout.slopifc";
+    const source =
+        \\import "std:layout" as l
+        \\import "std:windows" as win
+        \\p = part(kind: :column, body: box(1m,1m,1m,centred:true))
+        \\assemble(
+        \\  path: l.along([(0m,0m,0m),(3m,0m,0m),(3m,1m,0m),(3m,1m,2m)],2m,
+        \\    (q,d) -> p |> place(frame(q,z:d,x:(1,1,1)))),
+        \\  posts: l.posts(p,4m,2m),
+        \\  row: l.row(p,(0m,0m),(3m,0m),spacing:2m),
+        \\  grid: l.grid(2,3,1m,2m,p),
+        \\  arc: l.around(p,4,radius:2m),
+        \\  samples: l.catalogue([("a",p),("b",p),("c",p)],p,columns:2),
+        \\  bars: win.screen(1m,1m,columns:2,rows:3,pane:0mm),
+        \\  pane: win.screen(1m,1m))
+    ;
+    const raw = eval.evaluateWithOverlays(a, io, entry, &d, &.{.{ .path = entry, .source = source }}) catch |err| {
+        std.debug.print("{s}:{d}: {s}\n", .{ d.file, d.line, d.message });
+        return err;
+    };
+    const m = try assembly.resolve(a, raw);
+    try std.testing.expectEqual(4 + 6 + 3 + 6 + 4 + 6 + 11 + 5, m.products.items.len);
+    try std.testing.expectEqualDeep(f.V{ 3, 1, 0 }, (try product(m, "path/2/0")).pose.origin);
+    try std.testing.expectEqualDeep(f.Z, (try product(m, "path/2/0")).pose.z);
+    try std.testing.expectEqualDeep(f.V{ 3, 1, 2 }, (try product(m, "path/2/1")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 0, 9, 0 }, (try product(m, "samples/c/sample")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 1.5, 0, 0 }, (try product(m, "row/1")).pose.origin);
+    try std.testing.expectEqualDeep(f.V{ 0, 2, 0 }, (try product(m, "arc/1")).pose.origin);
 }

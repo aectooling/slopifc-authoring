@@ -1,0 +1,4 @@
+# volume: 0.06 tol 1e-6 = 2*(0.3*0.2/2)*1
+half = [(0m, 0m), (300mm, 0m), (0m, 200mm)]
+tri = pts -> part(kind: :member, body: extrude(profile(ring(pts)), 1m))
+assemble(right: tri(half), left: tri(half |> map((x, y) -> (-x, y))))

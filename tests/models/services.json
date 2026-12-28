@@ -1,0 +1,44 @@
+{
+  "air": [
+    ["rows = 4", "rows = 3"],
+    ["stations = 3", "stations = 4"],
+    ["ceiling = 2.8m", "ceiling = 2.55m"],
+    ["rise = 4.2m", "rise = 4.7m"]
+  ],
+  "power": [
+    ["floors = 6", "floors = 3"],
+    ["bays = 9", "bays = 11"],
+    ["strings = 7", "strings = 4"],
+    ["rise = 3.9m", "rise = 4.3m"]
+  ],
+  "sprinklers": [
+    ["bays = 17", "bays = 9"],
+    ["spans = 2", "spans = 1"],
+    ["pitch = 3.43deg", "pitch = 7deg"],
+    ["tiers = 5", "tiers = 6"]
+  ],
+  "refinery": [
+    ["bays = 17", "bays = 20"],
+    ["trays = 38", "trays = 30"],
+    ["diameter = 2.1m", "diameter = 2.4m"],
+    ["landings = 5", "landings = 4"]
+  ],
+  "water": [
+    ["daily = 12000", "daily = 7500"],
+    ["streams = 2", "streams = 3"],
+    ["cells = 6", "cells = 4"],
+    ["bridge_angle = 0deg", "bridge_angle = 45deg"]
+  ],
+  "servers": [
+    ["pods = 8", "pods = 7"],
+    ["racks = 20", "racks = 24"],
+    ["rows = 2", "rows = 1"],
+    ["crossing = 3m", "crossing = 4.5m"]
+  ],
+  "surgery": [
+    ["theatre = 6.67m", "theatre = 7.3m"],
+    ["corridor = 3.33m", "corridor = 2.95m"],
+    ["lights = 32deg", "lights = 80deg"],
+    ["scanner = 0deg", "scanner = -30deg"]
+  ]
+}

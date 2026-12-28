@@ -1,0 +1,44 @@
+{
+  "stays": [
+    ["span = 300m", "span = 240m"],
+    ["back = 144m", "back = 165m"],
+    ["height = 97m", "height = 112m"],
+    ["stays = 11", "stays = 7"]
+  ],
+  "motorway": [
+    ["lanes = 2", "lanes = 3"],
+    ["bend = 18deg", "bend = 12deg"],
+    ["radius = 1200m", "radius = 900m"],
+    ["shoulder = 3.3m", "shoulder = 4.2m"]
+  ],
+  "railway": [
+    ["platform = 64m", "platform = 90m"],
+    ["spans = 2", "spans = 3"],
+    ["gauge = 1435mm", "gauge = 1000mm"],
+    ["sleepers = 600mm", "sleepers = 500mm"]
+  ],
+  "viaduct": [
+    ["spans = 7", "spans = 5"],
+    ["span = 32m", "span = 36m"],
+    ["radius = 650m", "radius = 510m"],
+    ["girders = 5", "girders = 6"]
+  ],
+  "tunnel": [
+    ["rings = 14", "rings = 20"],
+    ["spacing = 14m", "spacing = 11m"],
+    ["pitch = 1.5m", "pitch = 1.25m"],
+    ["lining = 300mm", "lining = 400mm"]
+  ],
+  "dam": [
+    ["gates = 3", "gates = 4"],
+    ["height = 122m", "height = 108m"],
+    ["radius = 220m", "radius = 250m"],
+    ["lifts = 40", "lifts = 32"]
+  ],
+  "arch": [
+    ["spans = 3", "spans = 4"],
+    ["skew = 55deg", "skew = 72deg"],
+    ["rise = 2.75m", "rise = 2.2m"],
+    ["stones = 47", "stones = 39"]
+  ]
+}

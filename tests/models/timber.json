@@ -1,0 +1,45 @@
+{
+  "pagoda": [
+    ["storeys = 5", "storeys = 3"],
+    ["storeys = 5", "storeys = 6"],
+    ["pitch = 22deg", "pitch = 16deg"],
+    ["lift = 360mm", "lift = 520mm"]
+  ],
+  "timber": [
+    ["bays = 6", "bays = 5"],
+    ["module = 910mm", "module = 1m"],
+    ["pitch = 26.565deg", "pitch = 21deg"],
+    ["eaves = 900mm", "eaves = 1.1m"]
+  ],
+  "machiya": [
+    ["bays = 6", "bays = 5"],
+    ["width = 5.1m", "width = 5.65m"],
+    ["pitch = 24.23deg", "pitch = 19deg"],
+    ["slats = 44", "slats = 55"]
+  ],
+  "renovation": [
+    ["finished = true", "finished = false"],
+    ["section = true", "section = false"],
+    ["pitch = 30.96deg", "pitch = 26deg"],
+    ["width = 7.94m", "width = 8.6m"],
+    ["depth = 13.95m", "depth = 13.2m"]
+  ],
+  "modular": [
+    ["tower = 6", "tower = 4"],
+    ["bar = 4", "bar = 5"],
+    ["module = 3.4m", "module = 3.2m"],
+    ["height = 3m", "height = 3.25m"]
+  ],
+  "interior": [
+    ["bays = 6", "bays = 5"],
+    ["shelves = 8", "shelves = 9"],
+    ["drawer = 330mm", "drawer = 0mm"],
+    ["risers = 15", "risers = 17"]
+  ],
+  "fallingwater": [
+    ["projection = 6", "projection = 3"],
+    ["east = 62.79", "east = 68"],
+    ["panes = 10", "panes = 8"],
+    ["course = 165mm", "course = 125mm"]
+  ]
+}

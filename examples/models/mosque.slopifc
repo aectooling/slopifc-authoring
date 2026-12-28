@@ -1,0 +1,149 @@
+# Mosque. Four tiled iwans face a court before a bulbous double dome, after the Safavid mosques of Isfahan.
+import "std:layout" as layout
+import "std:solids" as solids
+
+bay = 4.5m
+side_bays = 4
+front_bays = 2
+gate = 20.5m
+span = 10.8m
+dome = 21.4m
+minaret = 35m
+star = 600mm
+
+brick = material("Brick", appearance: rgb(204, 168, 122))
+lapis = material("Lapis tile", appearance: rgb(28, 52, 116))
+cream = material("White tile", appearance: rgb(235, 229, 211))
+turquoise = material("Turquoise tile", appearance: rgb(48, 144, 152))
+stone = material("Limestone", appearance: rgb(196, 189, 170))
+gold = material("Gilded copper", appearance: rgb(209, 158, 61))
+water = material("Water", appearance: rgb(150, 190, 200))
+ground = level("Ground", 0m)
+upper = level("Upper galleries", bay)
+roof = level("Roofs", 2 * bay)
+
+# An arch with four centres: a tight haunch up to 40 degrees, then a flat arc to the crown at 68.
+# `line_at` gives the point where its normal rises by `a`. Below zero it turns back into a bulb.
+low = (0.4 - 1.6 * cos(40deg), -1.6 * sin(40deg))
+line_at = (span, a, inset: 0m) -> do
+  h = span / 2
+  r = if(a > 40deg, 2.2, 0.6) * h - inset
+  (max(0m, if(a > 40deg, low.x, 0.4) * h + r * cos(a)), if(a > 40deg, low.y, 0) * h + r * sin(a))
+end
+half_arch = (span, inset: 0m, from: 0deg) -> (0 .. 18)
+  |> map(i -> line_at(span, if(i < 10, lerp(from, 40deg, i / 9), lerp(40deg, 67.96deg, i / 9 - 1)), inset: inset))
+arch = (span, spring, foot) -> do
+  right = half_arch(span) |> map((x, z) -> (x, z + spring))
+  [(span / 2, foot)] <> right <> ((1 .. 18) |> map(i -> (-right[18 - i].x, right[18 - i].y))) <> [(-span / 2, foot)]
+end
+gateway = (span, spring, s) -> opening(profile(ring(arch(span, spring, 0m)))) |> at(s)
+upright = frame((0m, 0m, 0m), z: (0, -1, 0), x: :x)
+plate = (width, foot, top, span, spring, depth) -> extrude(profile(ring(arch(span, spring, foot) <>
+    [(-width / 2, foot), (-width / 2, top), (width / 2, top), (width / 2, foot)])), depth) |> place(upright)
+# White stars on lapis, left out where the arch is.
+star_of = r -> profile(ring((0 .. 15) |> map(i -> (r * (1 - 0.4 * mod(i, 2)) * cos(i * 22.5deg),
+  r * (1 - 0.4 * mod(i, 2)) * sin(i * 22.5deg)))))
+tile = (finish, body) -> part(kind: :covering, role: :cladding, material: finish, body: body)
+tiles = (width, foot, top, span, spring) -> do
+  n = floor_count(width / star)
+  m = floor_count((top - foot) / star)
+  open = (x, z) -> if(z < spring, abs(x) < (span + star) / 2,
+    abs((abs(x) - low.x * span / 2, z - spring - low.y * span / 2)) < 1.1 * span + star / 2)
+  stars = (0 .. n * m - 1)
+    |> map(k -> ((mod(k, n) + 0.5 - n / 2) * width / n, foot + (floor_count(k / n) + 0.5) * (top - foot) / m))
+    |> filter((x, z) -> not open(x, z)) |> map((x, z) -> extrude(star_of(0.45 * star), 45mm) |> place(upright) |> move(x, 0m, z))
+  assemble(ground: tile(lapis, plate(width, foot, top, span, spring, 30mm)), stars: tile(cream, stars))
+end
+bricks = (a, b, thick, from, to) -> wall(a, b, thick, from: from, to: to, material: brick)
+
+# An iwan looks toward -Y: a tall screen, a pointed vault behind it and a door at the back.
+iwan = (half, top, span, spring, cover, screen, depth, door) -> do
+  across = (y, thick, h, hole) -> bricks((-half, y), (half, y), thick, ground, ground + h) |> host(hole)
+  assemble(
+    screen: across(screen / 2, screen, top, {arch: gateway(span, spring, half)}),
+    tiles: tiles(2 * half - 300mm, 1m, top - 300mm, span, spring),
+    vault: part(kind: :slab, role: :vault, material: brick, body: plate(2 * half, 0m, cover, span + 1.2m, spring, depth))
+      |> move(0m, screen + depth),
+    back: across(screen + depth + 500mm, 1m, cover, if(door > 0m, {arch: gateway(door, 0.45 * spring, half)}, {})))
+end
+# Two storeys of tiled niches with rooms behind. `before` and `after` are plain ends at the corners.
+wing = (bays, before, after) -> do
+  length = before + bays * bay + after
+  run = (y, thick, from, to) -> bricks((0m, y), (length, y), thick, from, to)
+  middle = i -> before + (i + 0.5) * bay
+  tier = (from, to) -> assemble(front: run(450mm, 900mm, from, to) |> host(repeat(bays, i -> gateway(3m, 2.2m, middle(i)))),
+    piers: repeat(bays + 1, i -> bricks((before + i * bay, 900mm), (before + i * bay, bay + 450mm), 900mm, from, to)),
+    rear: run(bay + 675mm, 450mm, from, to),
+    tiles: repeat(bays, i -> tiles(bay, 900mm, bay, 3m, 2.2m) |> place((middle(i), 0m, 0m), on: from)))
+  deck = top -> slab(rect(length, 2 * bay + 450mm), 350mm, top: top, material: brick)
+  assemble(ground: tier(ground, upper - 350mm), upper: tier(upper, roof - 350mm),
+    ends: repeat(2, i -> bricks((225mm + i * (length - 450mm), 0m), (225mm + i * (length - 450mm), 2 * bay), 450mm, ground, roof - 350mm)),
+    wall: run(2 * bay + 225mm, 450mm, ground, roof - 350mm), gallery: deck(upper), roof: deck(roof),
+    parapet: run(225mm, 450mm, roof, roof + 900mm), outer: run(2 * bay + 225mm, 450mm, roof, roof + 900mm))
+end
+# Two brick shells stand on one square room. Rings of stars shrink as the tiled one closes.
+bulb = -22.8deg
+base = line_at(dome, bulb)
+shell = (finish, width, outer, inner, from) -> do
+  within = half_arch(width, inset: inner, from: from)
+  part(kind: :slab, role: :shell, material: finish, body: revolve(profile(ring(
+    half_arch(width, inset: outer, from: from) <> ((0 .. 18) |> map(i -> within[18 - i]))))))
+end
+gore = gores -> do
+  size = a -> 6.2832 * line_at(dome, a).x / gores
+  next = a -> a + size(a) / (0.3 * dome) * 57.3deg
+  rows = scan(0 .. 26, bulb + 9deg, (a, i) -> if(next(a) > 40deg, lerp(max(a, 40deg), next(a), 0.6 / 2.2), next(a)))
+  tile(cream, rows |> map(a -> do
+    p = line_at(dome, a, inset: -30mm)
+    extrude(star_of(0.48 * size(a)), 20mm) |> place(frame((p.x, 0m, p.y), z: (cos(a), 0, sin(a)), x: :y))
+  end))
+end
+hall = room -> do
+  half = dome / 2 - 1.4m
+  square = solids.circle_at(room, 0m, sides: 32) |> map(p -> p * (room / 2 / max(abs(p.x), abs(p.y))))
+  corners = box(dome, dome, 6.2m, centred: true) |> subtract(loft([solids.circle_at(room, 6.2m, sides: 32), square]))
+  drum = revolve(profile(rect(1m, 6m) |> move(base.x - 1m, 0m))) |> subtract((0 .. 15) |> map(i ->
+      box(2m, 900mm, 2.4m, centred: true) |> move(base.x - 500mm, 0m, 2m) |> place(turn: i * 22.5deg)))
+  outer = assemble(brick: shell(brick, dome, 0m, 700mm, bulb), glaze: shell(lapis, dome, -30mm, 0m, bulb),
+    stars: layout.around(gore(48), 48), tip: part(kind: :member, role: :finial, material: gold, body: solids.cone(700mm, 0m, 2.8m)) |> move(0m, 0m, dome * 0.5))
+  assemble(
+    walls: rect(2 * half, 2 * half) |> move(-half, -half) |> walls(2.8m, from: ground, to: roof, material: brick)
+      |> host(south: {door: gateway(5m, 4m, half)}, east: {door: gateway(3m, 2.2m, half)}, west: {door: gateway(3m, 2.2m, half)}),
+    corners: part(kind: :slab, role: :squinch, material: brick, body: corners) |> place((0m, 0m, 0m), on: roof),
+    dome: assemble(inner: shell(brick, room, -600mm, 0m, 0deg), drum: part(kind: :slab, role: :drum, material: brick, body: drum),
+      outer: outer |> move(0m, 0m, 6m - base.y)) |> aggregate(:roof, role: :dome_roof) |> place((0m, 0m, 6.2m), on: roof))
+end
+tower = h -> do
+  band = i -> tile(if(mod(i, 2) == 0, turquoise, lapis), sweep(rectangle(280mm, 60mm), polyline((0 .. 96)
+      |> map(j -> layout.polar(1.6m, i * 60deg + j * 15deg, lerp(gate, h - 3.2m, j / 96)))), x: :z))
+  assemble(bands: repeat(6, band), cap: shell(turquoise, 3.4m, 0m, 1.6m, 0deg) |> move(0m, 0m, h),
+    shaft: part(kind: :column, role: :minaret, material: brick, body: revolve(profile(ring([(0m, 0m), (1.75m, 0m),
+      (1.6m, gate), (1.6m, h - 2.8m), (2.15m, h - 2.2m), (2.15m, h - 1.2m), (2m, h - 1.2m), (2m, h - 2.1m), (0m, h - 2.1m)])))),
+    posts: layout.around(part(kind: :column, material: gold, body: extrude(circle(140mm), 2.1m)), 8, radius: 1.33m) |> move(0m, 0m, h - 2.1m))
+end
+# Each side of the court is an iwan between two wings. The long sides take the corners.
+half = span / 2 + 5.15m
+side = 6.55m
+east = half + front_bays * bay
+north = side + side_bays * bay
+far = 2 * bay + 450mm
+front = (gate, start, bays, corner, distance, turn) -> assemble(iwan: gate,
+  left: wing(bays, corner, 0m) |> move(-start - bays * bay - corner, 0m), right: wing(bays, 0m, corner) |> move(start, 0m))
+  |> move(0m, distance) |> place(turn: turn)
+octagon = (w, d, c, h) -> extrude(profile(ring([(w - c, -d), (w, c - d), (w, d - c), (w - c, d), (c - w, d), (-w, d - c), (-w, c - d), (c - w, -d)])), h)
+flank = (half, door) -> iwan(half, 0.66 * gate, 2 * half - 5.3m, 5.6m, 11m, 1.45m, far - 2.45m, door)
+annex = rect(east + far - half - 450mm, dome - 450mm) |> move(half + 225mm, north + far + 225mm)
+assemble(
+  qibla: front(iwan(half, gate, span, 9m, gate - 2.1m, 2.45m, 6m, 5m), half, front_bays, 0m, north, 0deg),
+  sides: repeat(2, i -> front(flank(side, 0m), side, side_bays, far, east, 90deg - i * 180deg)),
+  entry: front(flank(half - bay, 3m), half - bay, front_bays + 1, 0m, north, 180deg),
+  hall: hall(dome - 5.4m) |> move(0m, north + 9.45m + dome / 2),
+  towers: layout.row(tower(minaret - 2.2m), (-0.8 * half, north + 6m, 0m), (0.8 * half, north + 6m, 0m), n: 2),
+  winter: repeat(2, i -> assemble(roof: slab(annex, 350mm, top: upper, material: brick),
+    walls: annex |> walls(450mm, from: ground, to: upper + 900mm, material: brick)) |> move(-i * (east + far + half), 0m)),
+  porch: assemble(gate: iwan(4m, 11m, 4.4m, 4.5m, 7.7m, 1m, 2m, 2m), room: part(kind: :slab, role: :vestibule, material: brick,
+    body: octagon(5m, 5m, 2.93m, 7.7m) |> subtract([octagon(4m, 4m, 2.34m, 7.2m), box(2m, 11m, 2.8m, centred: true)])) |> move(0m, 9m))
+    |> place((east - 7m, -north - far - 11m, 0m), turn: -45deg),
+  floor: slab(rect(2 * (east + far), 2 * (north + far) + dome) |> move(-east - far, -north - far), 300mm, top: ground, material: stone),
+  basin: part(kind: :slab, role: :basin, material: stone, body: octagon(4.35m, 8.35m, 1.65m, 300mm) |> subtract(octagon(4m, 8m, 1.5m, 300mm))),
+  water: part(kind: :building_element_proxy, role: :water, material: water, body: octagon(4m, 8m, 1.5m, 200mm)))

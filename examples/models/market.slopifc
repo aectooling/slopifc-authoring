@@ -1,0 +1,116 @@
+# Inside out. A stepped media house puts circulation and services on show, after Richard Rogers and Renzo Piano.
+storeys = 7
+bays = 12
+bay = 12.8m
+rise = 7.2m
+span = 48m
+panels = 15
+
+steel = material("Ivory steel", appearance: rgb(226, 224, 216))
+glass = material("Laminated glass", appearance: rgb(138, 168, 177, opacity: 0.34))
+red = material("Red oxide", appearance: rgb(174, 66, 45))
+air = material("Painted duct", appearance: rgb(108, 153, 179))
+water = material("Green enamel", appearance: rgb(32, 94, 90))
+power = material("Ochre aluminium", appearance: rgb(211, 151, 49))
+deck = material("Concrete", appearance: rgb(181, 176, 165))
+half = span / 2
+post = half + 1.6m
+tie = post + 6.4m
+top = storeys * rise
+shift = n -> floor_count(n / 2)
+lines = bays + shift(storeys - 1)
+pipe = (a, b, size, finish, role) -> part(kind: :member, role: role, material: finish,
+  body: sweep(circle(size), line(a, b)))
+bar = (a, b, size) -> pipe(a, b, size, steel, :brace)
+both = piece -> assemble(east: piece, west: piece |> place(turn: 180deg))
+
+# A Warren truss and two lever arms at every bearing line.
+x = i -> (i / panels - 0.5) * span
+upper = i -> (x(i), 0m, -450mm)
+lower = i -> (x(i), 0m, -2.45m)
+arm = assemble(
+  lever: part(kind: :beam, role: :beam, material: steel, body: panel([
+    (half, 240mm, -2.7m), (post, 240mm, -2.9m), (tie, 240mm, -400mm),
+    (tie, 240mm, 0m), (post, 240mm, -1.8m), (half, 240mm, -2.2m)], 480mm)),
+  link: bar(upper(panels), lower(panels), 240mm))
+truss = assemble(
+  head: bar(upper(0), upper(panels), 360mm),
+  foot: bar(lower(0), lower(panels), 310mm),
+  web: repeat(panels, i -> assemble(
+    left: bar(upper(i), lower(i + 0.5), 168mm),
+    right: bar(lower(i + 0.5), upper(i + 1), 168mm))),
+  ends: both(arm)) |> aggregate(:assembly, role: :truss)
+frame_line = i -> do
+  height = min(storeys, 2 * (i + 1)) * rise
+  both(assemble(
+    column: part(kind: :column, role: :column, material: steel, body: extrude(circle(850mm), height)) |> move(post, 0m),
+    stay: bar((tie, 0m, 0m), (tie, 0m, height), 180mm)))
+end
+
+# The floor at a setback covers the union of the plans above and below.
+over = bay / 4
+depth = bays * bay + 2 * over
+clear = rise - 250mm
+screen = (length, n) -> assemble(
+  glass: part(kind: :plate, role: :curtain_panel, material: glass, body: box(length, 30mm, clear)),
+  posts: repeat(n + 1, i -> part(kind: :member, role: :mullion, material: steel,
+    body: box(80mm, 100mm, clear)) |> move((length - 80mm) * i / n, -100mm)))
+  |> aggregate(:curtain_wall)
+end_wall = screen(span, 30)
+side = screen(depth, bays * 6)
+floor = n -> do
+  start = shift(n) * bay - over
+  extra = shift(min(n + 1, storeys - 1)) - shift(n)
+  length = depth + extra * bay
+  service = (dx, dz, size, finish, role) -> pipe((post + dx, 0m, dz), (post + dx, depth, dz), size, finish, role)
+  assemble(
+    south: end_wall |> move(-half, 0m),
+    north: end_wall |> place((half, depth, 0m), turn: 180deg),
+    east: side |> place((half, 0m, 0m), turn: 90deg),
+    west: side |> place((-half, depth, 0m), turn: -90deg),
+    racks: repeat(bays + 1, i -> do
+      y = over + i * bay
+      assemble(shelf: bar((post, y, 1.15m), (tie, y, 1.15m), 250mm),
+        lower: bar((post, y, 2m), (post + 2.3m, y, 2m), 170mm),
+        upper: bar((post, y, 3.35m), (post + 2.3m, y, 3.35m), 170mm))
+    end),
+    supply: service(1.8m, 2.4m, 630mm, air, :duct),
+    return_air: service(1.8m, 3.75m, 630mm, air, :duct),
+    main: service(4.8m, 1.4m, 250mm, water, :pipe),
+    cable: service(3.9m, 1.7m, 220mm, power, :conduit),
+    trusses: repeat(bays + extra + 1, i -> truss |> move(0m, over + i * bay, rise)),
+    slab: part(kind: :slab, role: if(n == storeys - 1, :roof, :floor), material: deck,
+      body: box(span + 2m, length, 250mm)) |> move(-half - 1m, 0m, clear))
+    |> place((0m, start, 0m), on: level("Gallery " <> text(n + 1), n * rise))
+end
+
+# The red flights reverse on the terraces. Two ducts bend onto the roof at each plant bay.
+flight = i -> do
+  hand = if(mod(i, 2) == 0, 1, -1)
+  run = half * 0.65
+  lift = min(2, storeys - 1 - i * 2) * rise
+  path = z -> line((hand * run, 0m, z), (-hand * run, 0m, lift + z))
+  assemble(
+    belt: part(kind: :stair_flight, role: :straight, material: red,
+      body: sweep(rectangle(2.8m, 900mm), path(550mm), x: :y)),
+    hood: part(kind: :covering, role: :cladding, material: glass,
+      body: sweep(chs(3.8m, wall: 36mm), path(1.9m))),
+    landing: part(kind: :slab, role: :landing, material: deck,
+      body: box(5m, 4m, 300mm)) |> move(-hand * run - 2.5m, -2m, lift - 300mm))
+    |> move(0m, i * bay - over - 2m, i * 2 * rise)
+end
+riser = part(kind: :member, role: :duct, material: air,
+  body: sweep(circle(1.65m), polyline([(tie + 2.2m, 0m, 0m), (tie + 2.2m, 0m, top + 2.4m),
+    (half - 6m, 0m, top + 2.4m), (half - 6m, 0m, top)])))
+assemble(
+  ground: part(kind: :slab, role: :base_slab, material: deck, body: box(2 * tie + 8m, lines * bay + 4 * over, 400mm))
+    |> move(-tie - 4m, -3 * over, -400mm),
+  cranes: repeat(2, i -> assemble(
+    mast: pipe((0m, 0m, 0m), (0m, 0m, 8m), 600mm, power, :post),
+    jib: part(kind: :beam, role: :beam, material: power, body: box(25m, 1m, 900mm)) |> move(-6m, -500mm, 8m))
+      |> move(half - 2m, (shift(storeys - 1) + bays * (0.2 + 0.6 * i)) * bay, top)),
+  frames: repeat(lines + 1, i -> frame_line(i) |> move(0m, i * bay)),
+  floors: repeat(storeys, floor),
+  escalators: repeat(ceil_count((storeys - 1) / 2), flight),
+  risers: repeat(3, i -> assemble(inlet: riser, outlet: riser |> move(0m, 3m))
+      |> move(0m, (shift(storeys - 1) + 0.25 + i * (bays - shift(storeys - 1) - 1) / 2) * bay)))

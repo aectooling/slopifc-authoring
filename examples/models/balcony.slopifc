@@ -1,0 +1,105 @@
+# Balconies. Six ways to leave the wall, from Ostia to Studio Gang's Aqua Tower.
+import "std:windows" as win
+import "std:stairs" as stairs
+
+width = 2.9m
+guard = 1m
+lattice = 60mm
+gallery_depth = 2.29m
+storey = 2.95m
+wave = 420mm
+
+stone = material("Limestone", appearance: rgb(218, 202, 170))
+brick = material("Red brick", appearance: rgb(161, 95, 72))
+wood = material("Walnut", appearance: rgb(115, 73, 44))
+iron = material("Iron", appearance: rgb(59, 59, 55))
+lime = material("Limewash", appearance: rgb(242, 238, 223))
+cast = material("Concrete", appearance: rgb(188, 185, 174))
+glass = material("Plate glass", appearance: rgb(166, 198, 205, opacity: 0.46))
+base = level("Plinth", 0m)
+half = width / 2
+deck = (w, d, z, t, finish) -> part(kind: :slab, role: :floor, material: finish,
+  body: box(w, d, t)) |> move(-w / 2, -d, z - t)
+house = (z, finish, span: 1.1m, height: 2.15m) -> wall((-half, 160mm), (half, 160mm), 320mm,
+  from: base, to: base + z + 2.5m, material: finish)
+  |> host({door: win.window(span, height, sill: z, panes: 2, material: iron, glass: glass) |> at(half)})
+sides = (x, f) -> assemble(left: f(-x), right: f(x))
+brackets = (d, z, finish, span: width) -> repeat(4, i -> part(kind: :member, role: :corbel, material: finish,
+  body: panel([(0m, -d, z), (0m, -d, z - 120mm), (0m, 0m, z - 450mm), (0m, 0m, z)], 160mm))
+    |> move((i / 3 - 0.5) * (span - 350mm) - 80mm, 0m))
+ostia = assemble(wall: house(1.63m, brick), corbels: brackets(900mm, 1.4m, stone),
+  floor: deck(width * 0.7, 900mm, 1.63m, 230mm, brick) |> move(-width * 0.15, 0m),
+  parapet: part(kind: :railing, role: :guardrail, material: brick,
+    body: box(width / 3, 170mm, 950mm)) |> move(-half, -900mm, 1.63m),
+  coping: deck(width / 3, 200mm, 2.64m, 60mm, stone) |> move(-width / 3, -715mm))
+
+# Three screens enclose the projecting room of Bayt al-Suhaymi.
+screen = w -> do
+  n = ceil_count(w / lattice)
+  rows = ceil_count(1.8m / lattice)
+  bars = (0 .. n) |> map(i -> box(16mm, 22mm, 1.8m) |> move(i * (w - 16mm) / n, 0m))
+  rails = (0 .. rows) |> map(i -> box(w, 22mm, 15mm) |> move(0m, 22mm, i * 1.785m / rows))
+  part(kind: :railing, role: :balustrade, material: wood, body: bars <> rails)
+end
+cairo = assemble(wall: house(1.38m, stone, span: 2m, height: 1.8m),
+  supports: brackets(750mm, 1.26m, wood, span: 2.3m), sill: deck(2.3m, 750mm, 1.38m, 120mm, wood),
+  front: screen(2.2m) |> move(-1.1m, -750mm, 1.38m),
+  ends: sides(1.1m, x -> screen(706mm) |> place((x, -706mm, 1.38m), turn: 90deg)),
+  canopy: deck(2.4m, 920mm, 3.28m, 100mm, wood))
+
+# The Pontalba gallery stands on iron posts. Copenhagen hangs from ties.
+rail = (d, spacing) -> do
+  x = half - 60mm
+  n = ceil_count(2 * x / spacing)
+  m = ceil_count((d - 100mm) / spacing)
+  end_row = a -> (0 .. m - 1) |> map(i -> (a, -50mm - (d - 100mm) * i / m, 0m))
+  front = (0 .. n) |> map(i -> (-x + 2 * x * i / n, 50mm - d, 0m))
+  back = (1 .. m) |> map(i -> (x, 50mm - d + (d - 100mm) * i / m, 0m))
+  stairs.railing(end_row(-x) <> front <> back, height: guard, material: iron)
+end
+gallery = assemble(wall: house(2.25m, brick), boards: deck(width, gallery_depth, 2.25m, 150mm, wood),
+  posts: sides(half - 90mm, x -> part(kind: :column, role: :column, material: iron,
+    body: extrude(circle(100mm), 2.1m)) |> move(x, 100mm - gallery_depth)),
+  guard: rail(gallery_depth, 95mm) |> move(0m, 0m, 2.25m))
+hung = assemble(wall: house(1.4m, brick), floor: deck(width, 1.3m, 1.4m, 140mm, cast),
+  rods: sides(half - 155mm, x -> part(kind: :member, role: :tiebar, material: iron,
+    body: sweep(circle(32mm), line((x, -1.12m, 1.4m), (x, 0m, 3.54m))))),
+  guard: rail(1.3m, 140mm) |> move(0m, 0m, 1.4m))
+
+# The Prellerhaus has horizontal bars instead of balusters.
+dessau = assemble(wall: house(1.4m, lime), slab: deck(width, 1.15m, 1.4m, 150mm, cast),
+  uprights: sides(half - 60mm, x -> part(kind: :member, role: :post, material: iron,
+    body: extrude(circle(34mm), guard)) |> move(x, -1.09m, 1.4m)),
+  rails: repeat(4, i -> part(kind: :railing, role: :guardrail, material: iron,
+    body: sweep(circle(38mm), polyline([(-half + 60mm, 0m, 0m), (-half + 60mm, -1.09m, 0m),
+      (half - 60mm, -1.09m, 0m), (half - 60mm, 0m, 0m)]))) |> move(0m, 0m, 1.4m + guard * (i + 1) / 4)))
+
+# Trace the slab and its guard from the same cosine.
+edge = (depth, rate, phase, inset) -> (0 .. 32) |> map(i -> do
+  x = width * (i / 32 - 0.5)
+  (x, inset - depth - wave * cos(rate * (x / 1m) + phase))
+end)
+curve = (points, z) -> part(kind: :slab, role: :floor, material: cast,
+  body: ring(points <> [(half, 700mm), (-half, 700mm)]) |> profile() |> extrude(229mm))
+  |> move(0m, 0m, z - 229mm)
+aqua = assemble(lower: curve(edge(1.26m, 62deg, -40deg, 0m), 1.13m),
+  upper: curve(edge(1.1m, 75deg, 70deg, 0m), 1.13m + storey),
+  posts: sides(half - 300mm, x -> part(kind: :column, role: :column, material: cast,
+    body: [extrude(circle(300mm), 901mm), extrude(circle(300mm), storey - 229mm) |> move(0m, 0m, 1.13m)])
+      |> move(x, 420mm)),
+  mullions: repeat(4, i -> part(kind: :member, role: :mullion, material: iron,
+    body: box(45mm, 60mm, storey - 229mm)) |> move(-half + i * (width - 45mm) / 3, 30mm, 1.13m)),
+  glazing: part(kind: :plate, role: :curtain_panel, material: glass,
+    body: box(width, 30mm, storey - 229mm)) |> move(-half, 0m, 1.13m),
+  rail: stairs.railing(edge(1.26m, 62deg, -40deg, 80mm) |> map((x, y) -> (x, y, 1.13m)), height: guard))
+
+depth = gallery_depth + 1.51m
+show = (piece, number, col, row, offset) -> assemble(
+  plinth: deck(width + 300mm, depth, 0m, 150mm, lime) |> move(0m, depth),
+  balcony: piece |> aggregate(:assembly, role: :balcony)
+    |> properties("Elements_Specimen", {Number: number}) |> move(0m, offset))
+  |> move(col * (width + 1.1m), row * (depth + 4.2m))
+assemble(ostia: show(ostia, 1, 0, 0, 2.17m), cairo: show(cairo, 2, 1, 0, 2.03m),
+  pontalba: show(gallery, 5, 2, 0, gallery_depth + 600mm),
+  dessau: show(dessau, 7, 0, 1, 1.83m), copenhagen: show(hung, 13, 1, 1, 2.21m),
+  chicago: show(aqua, 14, 2, 1, 2.35m))

@@ -1,0 +1,108 @@
+# 1 Queen's Road Central. Five tiers of trusses suspend stepped offices over the square, after Foster Associates and Ove Arup.
+rise = 3.9m
+span = 33.6m
+bay = 16.2m
+summit = 41
+lights = 24
+
+silver = material("Aluminium casing", appearance: rgb(204, 207, 205))
+steel = material("Mast steel", appearance: rgb(166, 173, 175))
+glass = material("Grey glass", appearance: rgb(73, 100, 112, opacity: 0.75))
+dark = material("Anodised fascia", appearance: rgb(78, 84, 88))
+floor = material("Concrete", appearance: rgb(170, 165, 154))
+half = span / 2
+outer = half + 4.8m
+end_x = outer + 10.8m
+width = span - 1.8m
+plaza = 3 * rise
+twin = piece -> assemble(right: piece, left: piece |> place(turn: 180deg))
+beam = (a, b, size) -> part(kind: :beam, role: :beam, material: silver,
+  body: sweep(rectangle(700mm, size), line(a, b), x: :y))
+
+# Each mast is four separate columns, tied together at every floor.
+mast = top -> do
+  tube = part(kind: :column, role: :column, material: silver, body: extrude(circle(1.55m), top * rise))
+  pair = x -> assemble(front: tube |> move(x, -2.55m), back: tube |> move(x, 2.55m))
+  rung = part(kind: :beam, role: :beam, material: silver, body: box(4.8m, 680mm, 520mm))
+  twin(assemble(inner: pair(half), outer: pair(outer),
+    ties: repeat(top, i -> assemble(
+      front: rung |> move(half, -2.89m), rear: rung |> move(half, 2.21m),
+      cross: part(kind: :beam, role: :beam, material: steel, body: box(700mm, 5.1m, 520mm))
+        |> move(outer - 350mm, -2.55m)) |> move(0m, 0m, (i + 1) * rise - 520mm))))
+end
+
+# Two booms reach down to the central hanger. The short outer arms carry the service towers.
+truss = (first, n) -> do
+  z = n * rise
+  high = z + 2 * rise - 750mm
+  low = z - 600mm
+  hanger = x -> part(kind: :member, role: :suspender, material: silver,
+    body: extrude(circle(480mm), low - first * rise + 600mm)) |> move(x, 0m, first * rise - 600mm)
+  half_frame = assemble(
+    inner: beam((0m, 0m, low), (half, 0m, high), 1.15m),
+    outer: beam((outer, 0m, high), (end_x, 0m, low), 1.15m),
+    cap: beam((half, 0m, high), (outer, 0m, high), 950mm),
+    rod: hanger(end_x))
+  assemble(sides: twin(half_frame), middle: hanger(0m),
+    chord: beam((-end_x, 0m, low), (end_x, 0m, low), 1.25m)) |> aggregate(:assembly, role: :truss)
+end
+line_of_masts = top -> do
+  pair = piece -> assemble(front: piece |> move(0m, -2.55m), back: piece |> move(0m, 2.55m))
+  assemble(posts: mast(top + 2), first: pair(truss(3, 11)), second: pair(truss(13, 20)),
+    third: pair(truss(22, 28)), fourth: if(top >= 35, pair(truss(30, 35)), {}),
+    last: if(top == summit, pair(truss(37, summit)), {}))
+end
+
+# At the top of each group, the glass rises two floors to the next deck.
+face = (length, height, panes) -> assemble(
+  glass: part(kind: :plate, role: :curtain_panel, material: glass, body: box(length, 40mm, height)),
+  bars: part(kind: :member, role: :mullion, material: steel,
+    body: (0 .. panes) |> map(i -> box(90mm, 130mm, height) |> move((length - 90mm) * i / panes, -130mm))),
+  fascia: part(kind: :covering, role: :cladding, material: dark,
+    body: box(length, 220mm, 650mm)) |> move(0m, -180mm, -650mm),
+  shade: part(kind: :plate, role: :sheet, material: silver, body: box(length, 620mm, 120mm))
+    |> move(0m, -800mm, -120mm)) |> aggregate(:curtain_wall)
+zone = (first, last) -> repeat(last - first + 1, i -> do
+  n = first + i
+  north = if(n > 35, 0.5, 1.5) * bay + 1.3m
+  south = -if(n > 28, 0.5, 1.5) * bay - 1.3m
+  length = north - south
+  height = if(n == last or n == 3, 2, 1) * rise
+  plan = rect(width, length) |> move(-width / 2, south)
+  datum = level("L" <> text(n), n * rise)
+  deck = slab(plan, 650mm, top: datum, material: floor)
+  void = ring([(-12m, -6m), (12m, -6m), (12m, 6m), (-12m, 6m)])
+  front = face(width, height - 650mm, lights)
+  side = face(length, height - 650mm, ceil_count(length / 1.5m))
+  pod = part(kind: :covering, role: :cladding, material: silver,
+    body: box(8m, bay - 7m, height - 650mm))
+  arm = (x, y, length) -> part(kind: :beam, role: :beam, material: silver,
+    body: box(500mm, length, 450mm)) |> move(x - 250mm, y, -620mm)
+  wing = y -> assemble(
+    front: arm(end_x, y - bay / 2 - 2.55m, 2.55m), rear: arm(end_x, y + bay / 2, 2.55m),
+    pod: pod |> move(outer + 1m, y - bay / 2 + 3.5m),
+    bridge: part(kind: :slab, role: :floor, material: floor,
+      body: box(end_x - width / 2 + 250mm, bay, 650mm)) |> move(width / 2, y - bay / 2, -650mm))
+  wings = y -> assemble(east: wing(y), west: wing(-y) |> place(turn: 180deg))
+  terrace = y -> slab(rect(width, bay) |> move(-width / 2, y - bay / 2), 650mm,
+    top: datum + height, material: silver)
+  if(n == 4, {}, assemble(
+    front_tie: arm(0m, south - 1.25m, 1.25m), back_tie: arm(0m, north, 1.25m),
+    deck: if(n <= 11, deck |> cut({atrium: void}), deck),
+    front: front |> move(-width / 2, south), back: front |> place((width / 2, north, 0m), turn: 180deg),
+    east: side |> place((width / 2, south, 0m), turn: 90deg),
+    west: side |> place((-width / 2, north, 0m), turn: -90deg),
+    centre: wings(0m), south: if(n <= 28, wings(-bay), {}), north: if(n <= 35, wings(bay), {}),
+    south_roof: if(n == 28, terrace(-bay - 1.3m), {}),
+    north_roof: if(n == 35, terrace(bay + 1.3m), {}),
+    roof: if(n == summit, slab(plan, 650mm, top: datum + height, material: silver), {}))
+      |> place(on: datum))
+end)
+assemble(
+  north: line_of_masts(35) |> move(0m, 1.5 * bay), south: line_of_masts(28) |> move(0m, -1.5 * bay),
+  centre: twin(line_of_masts(summit) |> move(0m, bay / 2)),
+  atrium: zone(3, 11), lower: zone(13, 20), middle: zone(22, 28), upper: zone(30, 35), crown: zone(37, summit),
+  escalators: twin(part(kind: :stair_flight, role: :straight, material: steel,
+    body: sweep(rectangle(3m, 1.1m), line((-11m, -2m, 0m), (12m, -2m, plaza)), x: :y))),
+  square: part(kind: :slab, role: :base_slab, material: floor, body: box(2 * end_x + 10m, 3 * bay + 14m, 400mm))
+    |> move(-end_x - 5m, -1.5 * bay - 7m, -400mm))

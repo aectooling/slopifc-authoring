@@ -1,0 +1,2 @@
+# error: sweep: a rectangle needs x: to orient it
+part(kind: :beam, body: sweep(rectangle(100mm, 200mm), polyline([(0m, 0m, 0m), (3m, 0m, 0m)])))

@@ -1,0 +1,130 @@
+# Windows. Six openings include St Nicholas at Barfreston, De Lakenhal, the Dessau Bauhaus and V. Kann Rasmussen’s roof light.
+import "std:windows" as win
+import "std:layout" as layout
+logs = 10
+spokes = 8
+shutters = 68deg
+pivot = 26deg
+slope = 45deg
+blades = 11
+tilt = 35deg
+
+ground = level("Gallery", 0m)
+lime = material("Lime plaster", appearance: rgb(232, 226, 211))
+stone = material("Ashlar", appearance: rgb(199, 181, 149))
+brick = material("Dark brick", appearance: rgb(137, 66, 50))
+tile = material("Clay tile", appearance: rgb(181, 93, 67))
+oak = material("Oak", appearance: rgb(136, 90, 56))
+pine = material("Pine", appearance: rgb(197, 148, 100))
+green = material("Painted pine", appearance: rgb(68, 89, 78))
+steel = material("Steel", appearance: rgb(57, 65, 66))
+glass = material("Glass", appearance: rgb(161, 198, 205, opacity: 0.46))
+
+pair = (piece, x, z) -> repeat(2, i -> piece |> move(i * x, 0m, i * z))
+bar = (mat, w, d, h, x, y, z) -> part(kind: :member, role: :member, material: mat,
+  body: box(w, d, h)) |> move(x, y, z)
+pane = (w, h) -> part(kind: :plate, role: :sheet, material: glass,
+  body: box(w, 8mm, h)) |> move(0m, -4mm)
+light = (mat, w, h, b) -> win.screen(w, h, bar: b, depth: 40mm, material: mat, glass: glass, pane: 8mm)
+surround = (light, mat, width, height, depth) ->
+  wall((-width / 2, 0m), (width / 2, 0m), depth, from: ground, to: ground + height, material: mat)
+  |> host({light: light |> at(width / 2)})
+
+# A sliding board closes the gap in two courses of the log wall.
+log = w -> part(kind: :member, role: :log, material: pine,
+  body: sweep(circle(200mm), line((0m, 0m, 100mm), (w, 0m, 100mm))))
+eye = assemble(
+  jambs: pair(bar(oak, 220mm, 240mm, logs * 200mm + 90mm, -1m, -120mm, 0m), 1780mm, 0m),
+  courses: repeat(logs, i -> if(i == 5 or i == 6, pair(log(570mm), 990mm, 0m), log(1560mm))
+      |> move(-780mm, 0m, i * 200mm)),
+  shutter: assemble(rails: pair(bar(oak, 1.1m, 45mm, 50mm, -340mm, 100mm, 900mm), 0m, 500mm),
+    board: bar(pine, 500mm, 26mm, 450mm, 60mm, 100mm, 950mm)) |> aggregate(:window, role: :single_panel))
+
+# Draw the round stone tracery in elevation. It fills a round hole in the ashlar.
+hoop = (diameter, width, depth) -> part(kind: :member, role: :tracery, material: lime,
+  body: extrude(chs(diameter, wall: width), depth))
+polar = (r, a) -> (r * cos(a), r * sin(a))
+round = r -> ring((0 .. 71) |> map(i -> polar(r, i * 5deg)))
+half = 180deg / spokes
+petal = i -> do
+  axis = (2 * i + 1) * half
+  radius = 550mm * sin(half) - 36mm
+  crown = (0 .. 12) |> map(j -> do
+    a = axis - 90deg + j * 15deg
+    polar(520mm, axis) + polar(radius, a)
+  end)
+  ring([polar(154mm, axis - half / 2)] <> crown <> [polar(154mm, axis + half / 2)])
+end
+tracery = profile(round(840mm), holes: [round(55mm)] <> ((0 .. spokes - 1) |> map(petal)))
+leads = part(kind: :member, role: :glazing_bar, material: steel, body: (-6 .. 6) |> map(i -> do
+  r = i * 0.14
+  span = 835mm * sqrt(1 - r * r)
+  box(9mm, 2 * span, 6mm) |> move(835mm * r - 4.5mm, -span, 198mm)
+end))
+wheel = assemble(
+  rim: hoop(2m, 160mm, 620mm),
+  glass: part(kind: :plate, role: :sheet, material: glass, body: extrude(circle(1680mm), 8mm)) |> move(0m, 0m, 190mm),
+  hub: hoop(300mm, 95mm, 45mm) |> move(0m, 0m, 330mm),
+  vertical: leads, horizontal: leads |> place((0m, 0m, 6mm), turn: 90deg),
+  rays: part(kind: :member, role: :tracery, material: lime, body: extrude(tracery, 120mm)) |> move(0m, 0m, 210mm))
+  |> aggregate(:window, role: :wheel)
+  |> place((1m, 300mm, 1m), turn: 90deg, about: :x)
+
+# The upper lights stay shut when the lower shutters swing out.
+shutter = assemble(
+  boards: repeat(5, i -> bar(green, 158mm, 35mm, 1210mm, 160mm * i, 0m, 0m)),
+  straps: pair(bar(steel, 710mm, 8mm, 45mm, 0m, -8mm, 160mm), 0m, 845mm))
+cross = assemble(
+  post: bar(oak, 95mm, 155mm, 2455mm, 790mm, -155mm, 0m),
+  head: bar(oak, 1675mm, 70mm, 95mm, 0m, -225mm, 1210mm),
+  upper: pair(light(oak, 790mm, 1245mm, 48mm), 885mm, 0m) |> move(0m, -95mm, 1210mm),
+  leads: repeat(2, i -> assemble(
+    vertical: repeat(4, j -> bar(steel, 12mm, 8mm, 1149mm, 180mm + 139mm * j, -107mm, 1258mm)),
+    horizontal: repeat(7, j -> bar(steel, 694mm, 8mm, 12mm, 48mm, -115mm, 1395mm + 142mm * j)))
+      |> move(i * 885mm, 0m)),
+  lower: light(oak, 790mm, 1210mm, 48mm) |> move(0m, -95mm),
+  left: shutter |> place((0m, -205mm, 0m), turn: -shutters),
+  right: shutter |> place((1675mm, -205mm, 0m), turn: 180deg + shutters))
+  |> aggregate(:window, role: :cross_window)
+
+# The middle row pivots about a shared horizontal axis.
+tilted = (piece, angle, z) -> piece |> place((0m, 0m, z), turn: -angle, about: :x)
+steel_window = assemble(
+  columns: repeat(4, i -> bar(steel, 30mm, 60mm, 1.8m, i * 590mm, -30mm, 0m)),
+  bays: repeat(3, i -> assemble(
+    fixed: pair(light(steel, 560mm, 600mm, 20mm), 0m, 1.2m),
+    pivot: light(steel, 560mm, 596mm, 24mm) |> move(0m, 0m, -298mm) |> tilted(pivot, 900mm))
+      |> move(30mm + i * 590mm, 0m))) |> aggregate(:window, role: :triple_panel_vertical)
+
+# Draw the roof upright, then tip it back onto the knee wall.
+roof_tile = part(kind: :covering, role: :roofing, material: tile, body: box(198mm, 28mm, 307mm))
+roof = assemble(
+  rafters: pair(bar(pine, 100mm, 140mm, 1860mm, 300mm, 0m, 0m), 1100mm, 0m),
+  rails: pair(bar(pine, 1m, 140mm, 100mm, 400mm, 0m, 210mm), 0m, 1240mm),
+  battens: repeat(6, j -> if(j == 0 or j == 5,
+    bar(oak, 1.8m, 35mm, 50mm, 0m, -35mm, 130mm), pair(bar(oak, 400mm, 35mm, 50mm, 0m, -35mm, 130mm), 1400mm, 0m))
+      |> move(0m, 0m, j * 310mm)),
+  tiles: repeat(6, j -> repeat(9, i -> if(j == 0 or j == 5 or i < 2 or i > 6,
+    roof_tile |> move(i * 200mm, -63mm, j * 310mm), {}))),
+  light: light(steel, 1m, 1240mm, 70mm) |> move(400mm, 0m, 310mm) |> aggregate(:window, role: :single_panel))
+run = 1860mm * cos(slope)
+attic = assemble(
+  wall: wall((-900mm, -run / 2), (900mm, -run / 2), 240mm, from: ground, to: ground + 375mm, material: brick),
+  roof: roof |> place((-900mm, -run / 2 - 140mm * sin(slope), 375mm + 140mm * cos(slope)), turn: slope - 90deg, about: :x))
+
+pitch = 1400mm / blades
+louvre = assemble(
+  posts: pair(bar(steel, 30mm, 70mm, 1.4m, 0m, -35mm, 0m), 970mm, 0m),
+  edges: repeat(blades, i -> bar(steel, 940mm, 8mm, 5mm, 30mm, -4mm, 1mm - pitch / 2)
+      |> tilted(tilt, (i + 0.5) * pitch)),
+  slats: repeat(blades, i -> pane(940mm, pitch - 7mm) |> move(30mm, 0m, 6mm - pitch / 2)
+      |> tilted(tilt, (i + 0.5) * pitch)),
+  hood: bar(steel, 1.2m, 360mm, 35mm, -100mm, -460mm, 1440mm)) |> aggregate(:window, role: :louvre)
+
+base = slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime) |> move(-1.2m, -800mm)
+floor = slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime) |> move(-1.8m, -1.4m)
+merge({floor: floor}, layout.catalogue([
+  ("eye", eye), ("wheel", surround(opening(circle(2m), sill: 400mm, fill: wheel), stone, 2.2m, 2.8m, 600mm)),
+  ("cross", surround(opening(1675mm, 2455mm, sill: 330mm, fill: cross), brick, 2.3m, 3m, 330mm) |> move(0m, 200mm)),
+  ("bauhaus", surround(opening(1.8m, 1.8m, sill: 525mm, fill: steel_window), lime, 2.1m, 2.7m, 280mm)),
+  ("roof", attic), ("louvre", surround(opening(1m, 1.4m, sill: 750mm, fill: louvre), lime, 2m, 2.55m, 200mm))], base))

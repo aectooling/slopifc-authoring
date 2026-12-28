@@ -1,0 +1,115 @@
+# Kyoto machiya. A shop and tatami rooms line the passage from a latticed street front to a walled garden.
+import "std:roofs" as roofs
+import "std:windows" as win
+import "std:stairs" as stairs
+
+width = 5.1m
+bays = 6
+bay = 1.99m
+pitch = 24.23deg
+slats = 44
+passage = 2.114m
+eave = 4.5m
+
+wood = material("古材 栂", appearance: rgb(77, 55, 40))
+lattice = material("紅殻格子", appearance: rgb(99, 53, 40))
+clay = material("土壁", appearance: rgb(180, 154, 119))
+paper = material("障子", appearance: rgb(226, 219, 196))
+tile = material("瓦", appearance: rgb(88, 95, 103))
+stone = material("石", appearance: rgb(154, 148, 138))
+straw = material("畳", appearance: rgb(189, 176, 127))
+moss = material("苔", appearance: rgb(115, 129, 79))
+ground = level("土間", 0m)
+loft = level("厨子二階", 2.975m)
+length = bays * bay
+shop = width - passage
+ridge = length / 2
+peak = eave + ridge * tan(pitch)
+plan = rect(width, length)
+cover = roofs.gable(rect(width, length + 1.5m) |> move(0m, -750mm),
+  ground + eave - 750mm * tan(pitch), pitch, overhang: 150mm, thickness: 120mm, material: tile)
+bar = (x, y, z, w, d, h) -> part(kind: :member, role: :stud, material: wood, body: box(w, d, h)) |> move(x, y, z)
+
+# Narrow bars across the street openings. Keep the upper floor over the shop only.
+screen = (w, n, s, h) -> win.window(w, h, panes: n, bar: 27mm, sill: s, material: lattice, glass: paper)
+front = {
+  shop: screen(shop - 180mm, slats, 390mm, 1.98m) |> at(shop / 2),
+  door: win.door(920mm, 2.32m, material: wood, role: :sliding_to_left) |> at(shop + 525mm),
+  grille: screen(passage - 1.21m, 14, 50mm, 2.3m) |> at(width - (passage - 1m) / 2),
+  left: screen(shop - 750mm, 20, 3.14m, 920mm) |> at(shop / 2),
+  right: screen(passage - 950mm, 10, 3.14m, 920mm) |> at(shop + passage / 2)}
+shell = walls(plan, 60mm, from: ground, to: cover, material: clay)
+  |> host(south: front, north: {garden: win.door(1m, 2.2m, material: wood) |> at(passage / 2),
+    room: screen(shop - 300mm, 6, 430mm, 1.9m) |> at(width - shop / 2)})
+awning = roofs.shed(rect(width + 240mm, 990mm) |> move(-120mm, -1.02m), ground + 2.45m,
+  19deg, overhang: 0m, thickness: 100mm, material: tile)
+bench = part(kind: :furniture, role: :chair, material: lattice, body: [box(1.9m, 360mm, 55mm) |> move(0m, 0m, 350mm),
+  box(65mm, 65mm, 350mm), box(65mm, 65mm, 350mm) |> move(1.835m, 0m)]) |> move(550mm, -430mm)
+posts = repeat(bays + 1, i -> do
+  y = i * bay
+  h = peak - (abs(y - ridge) + 60mm) * tan(pitch)
+  side = part(kind: :column, role: :column, material: wood, body: extrude(rectangle(120mm, 120mm), h))
+  assemble(west: side |> move(-90mm, y), east: side |> move(width + 90mm, y),
+    middle: side |> move(shop, y), tie: part(kind: :beam, role: :beam, material: wood,
+      body: box(width, 120mm, 160mm)) |> move(0m, y - 60mm, 2.685m))
+end)
+
+# Smoke leaves through a small, slatted hood on the ridge.
+vent = rect(850mm, 620mm) |> move(shop + 450mm, ridge - 310mm)
+hood = assemble(sides: walls(vent, 55mm, from: ground + peak - 310mm * tan(pitch), to: ground + peak + 550mm, material: wood)
+    |> host(south: {vent: opening(660mm, 240mm, sill: 350mm) |> at(425mm)}),
+  lid: roofs.gable(vent, ground + peak + 550mm, pitch, overhang: 130mm, thickness: 85mm, material: tile))
+rows = ceil_count((ridge + 900mm) / 240mm)
+courses = repeat(rows, i -> do
+  y = (i + 0.5) * (ridge + 900mm) / rows
+  part(kind: :covering, role: :roofing, material: tile, body: box(width + 300mm, 38mm, 28mm))
+    |> move(-150mm, ridge - y, peak - y * tan(pitch) + 120mm / cos(pitch))
+end)
+rolls = ceil_count(width / 240mm)
+tiles = assemble(rows: courses, rolls: repeat(rolls, i -> do
+  x = (i + 0.5) * width / rolls
+  z = peak + 120mm / cos(pitch)
+  part(kind: :covering, role: :roofing, material: tile,
+    body: sweep(circle(54mm), line((x, -900mm, z - (ridge + 900mm) * tan(pitch)), (x, ridge, z))))
+end))
+roof = assemble(cover: cover, front: tiles, back: tiles |> place((width, length, 0m), turn: 180deg),
+  ridge: part(kind: :covering, role: :roofing, material: tile,
+    body: sweep(circle(240mm), line((-150mm, ridge, peak + 180mm), (width + 150mm, ridge, peak + 180mm)))))
+  |> cut({vent: vent})
+
+# The stair climbs along the passage. The boards below stop at its edge.
+rooms = assemble(
+  earth: slab(rect(width + 300mm, length + 2.9m) |> move(-150mm, -1.9m), 90mm, top: ground, material: stone),
+  boards: slab(rect(shop, length - 60mm) |> move(30mm, 30mm), 380mm, top: ground + 380mm, material: wood),
+  mats: repeat(bays, j -> repeat(3, i -> part(kind: :covering, role: :flooring, material: straw,
+    body: box(shop / 3 - 5mm, bay - 65mm, 50mm)) |> move(30mm + shop / 3 * i, j * bay + 30mm, 380mm))),
+  dividers: repeat(bays - 1, i -> wall((30mm, 0m), (shop - 60mm, 0m), 45mm, from: ground + 430mm, to: ground + 2.685m, material: clay)
+      |> host({screen: screen(shop - 300mm, 4, 0m, 1.9m) |> at(shop / 2)}) |> move(0m, bay * (i + 1))),
+  loft: slab(rect(width - 60mm, 2 * bay - 30mm) |> move(30mm, 30mm), 130mm, top: loft, material: wood),
+  stair: stairs.straight(ground, loft, width: 780mm, going: 190mm, material: wood)
+    |> place((width - 180mm, 2 * bay + 16 * 190mm, 0m), turn: 180deg))
+
+store = rect(width - 1.3m, 4m)
+lid = roofs.gable(store, ground + 4.3m, pitch, overhang: 300mm, thickness: 150mm, material: tile)
+granary = assemble(roof: lid, walls: walls(store, 180mm, from: ground, to: lid, material: paper)
+    |> host(south: {entry: win.door(1.4m, 2.1m, material: wood) |> at(store.width / 2)},
+      north: {light: screen(750mm, 5, 3m, 750mm) |> at(store.width / 2)}),
+  floor: slab(rect(store.width - 180mm, 3.82m) |> move(90mm, 90mm), 150mm, top: ground + 2.45m, material: wood))
+bath = rect(2.18m, 2.2m)
+shed = roofs.shed(bath, ground + 2.25m, 10deg, overhang: 160mm, thickness: 95mm, material: tile)
+garden = assemble(
+  wall: wall((width, 1m), (width, 7.4m), 90mm, from: ground, to: ground + 1.65m, material: clay),
+  walk: slab(rect(1.15m, 4.5m), 400mm, top: ground + 400mm, material: wood),
+  porch: roofs.shed(rect(1.25m, 3.2m) |> move(0m, 1m), ground + 2.45m, 4deg, overhang: 80mm, thickness: 90mm, material: tile),
+  posts: repeat(2, i -> repeat(2, j -> bar(i * 1.15m, 1m + j * 3.1m, 400mm, 90mm, 90mm,
+    2.05m + j * 3.1m * tan(4deg)))),
+  lawn: slab(rect(width + 300mm, 10.8m) |> move(-150mm, 1m), 90mm, top: ground, material: moss),
+  bath: assemble(roof: shed, walls: walls(bath, 90mm, from: ground, to: shed, material: clay)
+      |> host(east: {entry: win.door(800mm, 2m, material: wood) |> at(1m)})) |> move(0m, 4.6m),
+  store: granary |> move(970mm, 7.6m),
+  path: repeat(10, i -> part(kind: :covering, role: :paving, material: stone, body: extrude(circle(430mm), 60mm))
+      |> move(width - 1m - i * 140mm, 1.4m + i * 630mm)))
+assemble(shell: shell, frame: posts, roof: roof, hood: hood, shade: awning, bench: bench, rooms: rooms,
+  bars: repeat(4, i -> bar(80mm, -74mm, 700mm + i * 480mm, shop - 160mm, 44mm, 35mm)),
+  west: bar(-140mm, 0m, 2.685m, 110mm, length, 225mm), east: bar(width + 30mm, 0m, 2.685m, 110mm, length, 225mm),
+  garden: garden |> move(0m, length))

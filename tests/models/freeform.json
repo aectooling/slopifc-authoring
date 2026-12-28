@@ -1,0 +1,44 @@
+{
+  "gridshell": [
+    ["bays = 35", "bays = 28"],
+    ["rows = 24", "rows = 28"],
+    ["rise = 9.6m", "rise = 7m"],
+    ["lift = 2.7m", "lift = 3.3m"]
+  ],
+  "sphere": [
+    ["courses = 9", "courses = 7"],
+    ["rib_angle = 7.2deg", "rib_angle = 6deg"],
+    ["steps = 24", "steps = 28"],
+    ["terrace = 12.4m", "terrace = 10m"]
+  ],
+  "wing": [
+    ["ribs = 60", "ribs = 48"],
+    ["fins = 36", "fins = 42"],
+    ["opening = 64deg", "opening = 28deg"],
+    ["longest = 32m", "longest = 36m"]
+  ],
+  "loop": [
+    ["modules = 6", "modules = 9"],
+    ["width = 160m", "width = 172m"],
+    ["lean = 6deg", "lean = 4deg"],
+    ["bridge = 161m", "bridge = 148m"]
+  ],
+  "museum": [
+    ["bays = 14", "bays = 16"],
+    ["panels = 22", "panels = 18"],
+    ["width = 46m", "width = 50m"],
+    ["wave = 2.4m", "wave = 1.5m"]
+  ],
+  "cave": [
+    ["pinch = 0.6", "pinch = 0.48"],
+    ["height = 32m", "height = 36m"],
+    ["lights = 12", "lights = 9"],
+    ["flare = 4m", "flare = 5m"]
+  ],
+  "fold": [
+    ["bays = 64", "bays = 48"],
+    ["summit = 16m", "summit = 21m"],
+    ["overhang = 24m", "overhang = 19m"],
+    ["terrace = 7m", "terrace = 9m"]
+  ]
+}

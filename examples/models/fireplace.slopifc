@@ -1,0 +1,111 @@
+# Fireplaces. Six hearths trace the path of heat from Skara Brae to a floor loop.
+import "std:profiles" as sections
+import "std:solids" as solids
+
+courses = 17
+stack = 1.8m
+pit = 1m
+ceiling = 2.6m
+loops = 8  # Even number of passes to return to the pump.
+
+lime = material("Plaster", appearance: rgb(238, 231, 216))
+stone = material("Flagstone", appearance: rgb(163, 151, 127))
+clay = material("Brick", appearance: rgb(160, 87, 63))
+wood = material("Oak", appearance: rgb(108, 72, 44))
+straw = material("Rush", appearance: rgb(195, 165, 104))
+iron = material("Blackened iron", appearance: rgb(53, 51, 48))
+copper = material("Copper", appearance: rgb(169, 99, 62))
+slab_at = (w, d, h, z, finish) -> part(kind: :slab, role: :floor, material: finish,
+  body: extrude(rectangle(w, d), h)) |> move(0m, 0m, z)
+block = (w, d, h, finish) -> part(kind: :member, role: :block, material: finish,
+  body: extrude(rectangle(w, d), h))
+tube = (d, h, z) -> part(kind: :chimney, role: :flue, material: iron,
+  body: extrude(chs(d, wall: 10mm), h)) |> move(0m, 0m, z)
+logs = repeat(3, i -> part(kind: :member, role: :log, material: wood,
+  body: sweep(circle(88mm), line((-235mm, 0m, 44mm), (235mm, 0m, 44mm)))) |> move(0m, (i - 1) * 95mm))
+fire = finish -> part(kind: :slab, role: :hearth, material: finish,
+  body: extrude(sections.rhs(pit, pit, wall: 90mm), 150mm))
+
+# The surviving corner of an Orkney house and its stone dresser.
+orkney = assemble(floor: slab_at(2.75m, 2.6m, 150mm, 0m, straw) |> move(175mm, -300mm),
+  walls: repeat(20, i -> assemble(
+    back: block(3.5m, 650mm, 100mm, stone) |> move(-200mm, 1.325m),
+    end_wall: block(750mm, 2m, 100mm, stone) |> move(-1.575m, 0m)) |> move(0m, 0m, i * 100mm)),
+  curb: fire(stone) |> move(250mm, -350mm, 150mm), fuel: logs |> move(250mm, -350mm, 150mm),
+  dresser: repeat(2, i -> assemble(leg: block(70mm, 400mm, 550mm, stone) |> move(-450mm, 0m),
+    shelf: slab_at(1.1m, 400mm, 60mm, 550mm, stone),
+    side: block(70mm, 400mm, 550mm, stone) |> move(450mm, 0m)) |> move(100mm, 790mm, 150mm + i * 610mm)))
+
+# A hollow brick hood narrows to the flue: up the outside, down the inside and round to the start.
+hood = (w, d, throat, n) -> do
+  at = (inset, t) -> solids.rectangle_at(w + (throat - w) * t - inset, d + (throat - d) * t - inset, t * n * 75mm)
+  part(kind: :chimney, role: :smoke_chamber, material: clay,
+    body: loft([at(0mm, 0), at(0mm, 1), at(360mm, 1), at(360mm, 0), at(0mm, 0)]))
+end
+flue = w -> part(kind: :chimney, role: :flue, material: clay,
+  body: extrude(sections.rhs(w, w, wall: 150mm), stack))
+kent = assemble(hearth: slab_at(2.6m, 1.9m, 100mm, 0m, clay),
+  jambs: repeat(2, i -> block(340mm, 1.23m, 1.65m, clay) |> move((i - 0.5) * 2.26m, 335mm, 100mm)),
+  back: block(1.92m, 330mm, 1.65m, clay) |> move(0m, 785mm, 100mm),
+  fuel: logs |> move(0m, 0m, 100mm), beam: block(2.6m, 270mm, 230mm, wood) |> move(0m, -145mm, 1.75m),
+  lintel: block(1.92m, 330mm, 230mm, clay) |> move(0m, 785mm, 1.75m),
+  returns: repeat(2, i -> block(340mm, 960mm, 230mm, clay) |> move((i - 0.5) * 2.26m, 470mm, 1.75m)),
+  gather: hood(2.6m, 1.23m, 880mm, courses) |> move(0m, 335mm, 1.98m),
+  stack: flue(880mm) |> move(0m, 335mm, 1.98m + courses * 75mm))
+
+# Irori. The kettle hangs from the beam over a square pit.
+irori = assemble(posts: repeat(2, i -> part(kind: :column, role: :column, material: wood,
+  body: box(180mm, 180mm, ceiling)) |> move((i - 0.5) * 2.8m - 90mm, -690mm)),
+  beam: block(3.3m, 180mm, 220mm, wood) |> move(0m, -600mm, ceiling),
+  floor: slab_at(3.2m, 1.5m, 600mm, 0m, straw) |> move(0m, 750mm),
+  pit: fire(wood) |> move(0m, -pit / 2, 450mm),
+  bed: slab_at(pit, pit, 450mm, 0m, stone) |> move(0m, -pit / 2),
+  fuel: logs |> move(0m, -pit / 2, 450mm),
+  hook: part(kind: :member, role: :hanger, material: iron, body: extrude(circle(25mm), ceiling - 900mm))
+    |> move(0m, -600mm, 900mm),
+  kettle: part(kind: :furniture, role: :kettle, material: iron, body: extrude(circle(330mm), 200mm))
+    |> move(0m, -600mm, 700mm))
+
+# Count Rumford's shallow box has a 340 mm back and two splayed cheeks.
+rumford = assemble(base: slab_at(1.55m, 1.23m, 490mm, 0m, stone), fuel: logs |> move(0m, 0m, 490mm),
+  cheeks: part(kind: :chimney, role: :firebox, material: clay, body: profile(ring([
+    (-730mm, -165mm), (-500mm, -165mm), (-170mm, 165mm), (170mm, 165mm), (500mm, -165mm),
+    (730mm, -165mm), (730mm, 495mm), (-730mm, 495mm)])) |> extrude(975mm)) |> move(0m, 0m, 490mm),
+  mantel: block(1.65m, 200mm, 200mm, lime) |> move(0m, -165mm, 1.465m),
+  gather: hood(1.46m, 530mm, 640mm, 6) |> move(0m, 230mm, 1.465m),
+  chimney: flue(640mm) |> move(0m, 165mm, 1.915m))
+
+# Dominique Imbert's Gyrofocus. Turn each radial section, the lid and its lip by half a turn.
+turn = (points, angle: 360deg) -> revolve(profile(ring(points)), angle: angle)
+bowl = turn([(5mm, 362mm), (385mm, 420mm), (610mm, 620mm), (625mm, 620mm), (390mm, 410mm), (5mm, 350mm)])
+lid = turn([(510mm, 760mm), (125mm, 948mm), (125mm, 960mm), (520mm, 770mm), (625mm, 620mm), (610mm, 620mm)],
+  angle: 180deg)
+lip = turn([(125mm, 948mm), (125mm, 960mm), (520mm, 770mm), (500mm, 770mm)], angle: 180deg)
+focus = assemble(floor: slab_at(3.4m, 2.85m, 60mm, 0m, stone),
+  hood: part(kind: :chimney, role: :firebox, material: iron,
+    body: [bowl, lid, lip |> place(turn: 180deg)]),
+  flue: tube(250mm, ceiling - 285mm, 960mm),
+  roof: part(kind: :slab, role: :roof, material: straw, body: extrude(profile(ring([
+    (-1.5m, -675mm), (1.5m, -675mm), (1.5m, 675mm), (-1.5m, 675mm)]), holes: [circle(250mm)]), 225mm))
+    |> move(0m, 0m, ceiling))
+
+# Expose the return bends above the screed.
+pitch = 2.6m / loops
+pump = assemble(floor: slab_at(3.6m, 3m, 290mm, 0m, stone),
+  wall: block(300mm, 3m, 2.27m, lime) |> move(-350mm, 0m, 320mm),
+  sill: block(300mm, 2.1m, 30mm, lime) |> move(-350mm, 0m, 290mm),
+  unit: block(820mm, 1m, 950mm, lime) |> move(-1.1m, 0m, 290mm),
+  fan: part(kind: :plate, role: :grille, material: iron, body: sweep(circle(590mm),
+    line((-1.1m, -520mm, 790mm), (-1.1m, -500mm, 790mm)))),
+  feeds: repeat(2, i -> part(kind: :member, role: :heating_pipe, material: copper,
+    body: sweep(circle(24mm), polyline([(-690mm, (i - 0.5) * 200mm, 600mm), (-600mm, (i - 0.5) * 200mm, 600mm), (-600mm, (i - 0.5) * 200mm, 302mm),
+      (-600mm, (i - 0.5) * (2.6m - pitch), 302mm), (0m, (i - 0.5) * (2.6m - pitch), 302mm)])))),
+  pipe: part(kind: :member, role: :heating_pipe, material: copper, body: sweep(circle(24mm),
+    polyline((0 .. 2 * loops - 1) |> map(i -> (if(mod(i, 4) == 0 or mod(i, 4) == 3, 0m, 1.6m),
+      (ceil_count((i + 1) / 2) - 0.5) * pitch - 1.3m, 302mm))))))
+
+show = (piece, number, x, y) -> assemble(plinth: slab_at(4m, 3.6m, 150mm, -150mm, lime),
+  hearth: piece |> aggregate(:assembly, role: :heating) |> properties("Elements_Specimen", {Number: number}))
+  |> move(x * 4.7m, y * 12.5m)
+assemble(orkney: show(orkney, 1, 0, 0), kent: show(kent, 4, 1, 0), irori: show(irori, 7, 2, 0),
+  rumford: show(rumford, 9, 0, 1), focus: show(focus, 12, 1, 1), pump: show(pump, 14, 2, 1))

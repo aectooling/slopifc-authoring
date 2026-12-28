@@ -1,0 +1,2 @@
+# volume: 0.0113097336 tol 0.03 = pi*(0.05^2-0.04^2)*4*1
+part(kind: :member, body: sweep(chs(100mm, wall: 10mm), polyline([(0m, 0m, 0m), (1m, 0m, 0m), (1m, 1m, 0m), (0m, 1m, 0m), (0m, 0m, 0m)])))

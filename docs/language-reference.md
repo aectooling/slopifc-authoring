@@ -29,12 +29,38 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 
 | Import | Exports and working example |
 |---|---|
+| `std:layout` | [Rows, grids, circles, path stations, posts, catalogues and members](../lib/std/layout.slopifc) |
+| `std:solids` | [Rings for lofts, tapers, cones, arches, domes, a thickened outline and a mirror](../lib/std/solids.slopifc), each a few lines over `loft` and `revolve` |
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
 | `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
 | `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
+
+### Repeating pieces and framing screens
+
+~~~slopifc
+import "std:layout" as layout
+import "std:windows" as win
+
+a = (0m, 0m, 0m)
+b = (4m, 0m, 0m)
+path = [a, b, b + (0m, 3m, 0m)]
+foot = part(kind: :footing, role: :pad_footing, body: box(300mm, 300mm, 100mm, centred: true))
+screen = win.screen(1.9m, 1m, columns: 4, rows: 2, bar: 35mm, pane: 0mm)
+assemble(
+  bases: layout.along(path, 1m, (p, d) -> foot |> place(frame(p, z: :z, x: d))),
+  posts: layout.row(layout.member(a, (0m, 0m, 1.2m), circle(70mm), "Steel", role: :post), a, b, n: 3),
+  screens: layout.row(screen, (50mm, 0m, 150mm), (2050mm, 0m, 150mm), n: 2))
+~~~
+
+- `row(piece, a, b)` includes both endpoints and divides the span evenly. Set `spacing:` for a maximum gap (default 1 m) or `n:` for an exact count. One copy goes at a. `grid(columns, rows, dx, dy, piece)` starts at the origin with keys column then row.
+- `polar(radius, angle, z)` returns an XYZ point. `around(piece, n, radius: 0m, start: 0deg)` turns each copy to face out along its local X.
+- `along(points, spacing, fn)` calls `fn(point, direction)` every spacing from the start, including the last point if reached exactly. Bends use the outgoing tangent. Keys are segment then local station. `posts(piece, width, depth, spacing: 2m)` divides each rectangle side evenly and places one post at each corner.
+- `catalogue([("oak", oak), ("steel", steel)], base)` places keyed samples on copies of a plinth. Set `columns:`, `dx:` and `dy:` to change the default three columns and 3 m by 9 m steps. Reordering the list preserves the sample keys.
+- `member(a, b, section, material)` sweeps between XYZ points. Choose `role:`, `kind:` and the direction `x:` across the section as needed.
+- `win.screen(width, height)` starts at the lower left in XZ, centred in depth. Choose `columns:`, `rows:`, `material:` and `bar:`. Rails default to the same width. Use `rail:` for another height. Set `glass:` for pane material, `pane:` for thickness (zero omits panes) and `pane_y:` for an offset from the centre.
 
 ### Editing stairs and roofs
 
@@ -66,11 +92,16 @@ Lengths take `mm` or `m` and angles take `deg`. Use bare numbers for scalars. Ad
 |---|---|
 | `sin cos tan(angle)`, `atan2(y, x)` | Scalars from angles and back. `atan2` takes two values of one dimension. |
 | `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
+| `lerp(a, b, t)` | Interpolate matching numbers or points at scalar fraction t. A midpoint uses 0.5. |
+| `abs(v)`, `direction(v)` | Vector length in the original units and unit vector as scalars. Zero has no direction. |
+| `count(list)`, `scan(list, initial, fn)` | List length and successive values of `fn(previous, item)`, starting with the initial value. |
 | `repeat(n, i -> x)` | Map with keys `"0"` … `"n-1"`. `i` counts from 0. `repeat(0, f)` is empty. |
 | `filter(collection, f)` | Keeps order and keys. |
 | `(a, b, c: 2m) -> …` | A parameter with a default. Pass defaults by name. |
 | `runs(range, f, every: n?)` | Unbroken stretches where `f` is true, as a map `text(first)` → `(first, last)`. |
 | `layers.thickness` | Readable, like any field. |
+
+Points add and subtract coordinate by coordinate. Use `p + (0m, 0m, 1m)` to lift a point and `(b - a) * 0.5` for half the displacement. Pairs and triples stay separate. Coordinates must all be lengths or all scalars. Multiply by a scalar on either side, divide lengths by a length to get scalars, or scale a direction by a length. Read coordinates with `.x`, `.y` and in 3D `.z`.
 
 ## Operators
 
@@ -78,7 +109,7 @@ Tightest first. Binary operators associate left unless marked once. Parentheses 
 
 | Operators | Meaning |
 |---|---|
-| Calls, qualified names | Apply a named function or read an export |
+| Calls, fields and indexing | Read `size(2).x` or `rows[i][j]` from left to right |
 | Unary `-` | Numeric negation |
 | `* /` then `+ -` | Arithmetic |
 | `<>` | Concatenate two text values or two lists of compatible element type. |
@@ -92,7 +123,9 @@ Tightest first. Binary operators associate left unless marked once. Parentheses 
 
 A pipe inserts the left value as the first argument, so `a |> f(b) |> g()` expands to `g(f(a, b))`. A function captures the bindings in scope at its definition. A `do` block returns its final expression. Required parameters come first and can be passed by position or name. Default arguments follow, accept overrides by name and may use earlier parameters. `if(test, yes, no)` evaluates only the chosen arm. The compiler checks compatible known dimensions in both arms.
 
-Use lists for order and maps for identity. `map` and `filter` keep the keys of maps. A range includes both endpoints. A callback can unpack a tuple by declaring one parameter per element.
+Use lists for order and maps for identity. List indices are integers from zero through `count(list) - 1`. Use `lookup(map, key)` for text keys. Ranges can start below zero, as in `-1..1`. Concatenation binds before the pipe, so `[a] <> (1..2) |> map(f)` maps the whole list. Write `[a] <> (1..2 |> map(f))` to transform only the range.
+
+`map` and `filter` keep the keys of maps. A range includes both endpoints. A callback can unpack a tuple by declaring one parameter per element.
 
 ~~~slopifc
 bays = runs(0..7, i -> i != 3)
@@ -107,30 +140,127 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 
 | Function | Meaning |
 |---|---|
-| `rectangle(w, d)`, `circle(d)`, `chs(d, wall:)` | Sections in XY, centred on the origin. |
-| `profile(ring, holes: [ring or circle]?)` | A section from a counterclockwise 2D `ring([points])`, where it is drawn. Holes lie strictly inside. |
+| `rectangle(w, d)`, `circle(d)`, `chs(d, wall:)` | Sections in XY, centred on the origin. `move(dx, dy)` shifts any section. |
+| `profile(ring, holes: [ring or circle]?)` | A section from a 2D `ring([points])`, where it is drawn. Holes are rings or circles, moved to their place, strictly inside and clear of each other. |
 | `extrude(section, length)` | Along +Z from the section. |
-| `box(w, d, h)` | One corner on the origin, filling +X +Y +Z. |
-| `line(a, b)`, `arc(a, through, b)`, `polyline([points])` | Paths through 3D points. |
-| `sweep(section, path, x:?)` | The section's origin follows the path, its Z along the path, its X toward `x:`. Round sections need no `x:`. On an arc `x:` is the normal of the arc's plane. A polyline takes round sections only; corners mitre. |
+| `box(w, d, h, centred: false)` | Fill +X +Y +Z. With `centred: true`, the centre of the bottom face is at the origin. |
+| `line(a, b)`, `arc(a, through, b)`, `polyline([points])`, `curve([points])` | Paths through 3D points. A polyline has corners, a curve passes smoothly through its points. Either is a closed loop when its last point repeats its first. |
+| `sweep(section, path, x:?)` | The section's origin follows the path, its Z along the path, its X toward `x:`. Round sections need no `x:`. On an arc `x:` is the normal of the arc's plane. See below. |
+| `revolve(section, angle: 360deg)` | Turns a section about its own Y axis. The solid has that axis on Z and starts in its XZ plane, turning counterclockwise seen from above. |
+| `loft(sections)` | A body through sections of 3D points. See below. |
+| `surface(rows, thickness)` | A curved skin through a grid of 3D points. See below. |
+| `subtract(solid, cuts)` | The solid without one solid or a list of them. See below. |
 | `panel(points, thickness, edges: :square)` | A flat plate through 3D points. See below. |
 | `frame(origin, z:, x:)` | Axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. |
 | `move(x, dx, dy, dz?)` | Shifts a plan, a solid or a component. |
-| `place(x, where?, turn:?, on:?)` | `where` is a point or a frame. `turn:` is about +Z, counterclockwise seen from above, applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+| `place(x, where?, turn:?, about:?, on:?)` | `where` is a point or a frame. `turn:` follows the right-hand rule about +Z by default. Set `about: :x`, `about: :y` or another direction to tilt before translating. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
 
-**Panel.** `points` are at least three 3D points in one plane, the first not repeated. They are one face. The panel grows by `thickness`, measured square to that face, toward the side from which the points run counterclockwise. A roof lists its underside counterclockwise seen from above and grows upward; a pane lists its inner face counterclockwise seen from outside. `:square` edges are square to the face. `:plumb` edges are vertical in the frame of the points, so sloping panels meet cleanly at ridges, hips and valleys.
+**Sweep.** On a polyline or a curve the section stands at every point square to the path there, its X toward `x:`, and the faces between two points are straight. A corner mitres: the section there lies in the plane that halves the corner, stretched so each leg keeps its size. On a path in one plane with `x:` square to that plane or in it, every leg is an exact prism. Any section follows any path; holes follow too.
+
+**Loft.** `sections` are two or more rings of 3D points with the same count of at least three. Point k of a ring joins point k of the next, by a flat face or, where the four points are not in one plane, by four triangles around their mean point. The first and the last ring are flat and closed by a face. A ring whose points coincide in one point or on one line needs no face, so a body may end in a tip or an edge; a single point may be written in place of such a ring. When the last ring repeats the first, the body is a closed loop. Rings may run either way round, all the same way.
+
+**Surface.** `rows` are two or more rows of 3D points with the same count of at least two. They are one face of the skin. It grows by `thickness` toward the side from which each row reads from left to right and the rows follow from bottom to top: rows listed from south to north, each from west to east, grow upward. Thickness is measured at each point along the mean normal of the faces around it. A cell of four points in one plane is one face, else four triangles around their mean point. Rows that end on their first point close the skin around; a last row that repeats the first closes it the other way; a row of one repeated point is a pole.
+
+**Subtract.** The cuts are solids in the frame the solid has at that point of the pipe: a move before `subtract` moves the solid alone, a move after it moves both. Cuts may touch or pass through faces. The compiler checks that each cut reaches the solid's box. It does not form the difference; the program that reads the file does.
+
+**Points that coincide** within 0.01 mm are one point. Faces without area vanish. What remains must be closed and enclose a volume.
+
+**Curves.** A curve is drawn with straight segments whose ends lie on it. A segment strays at most 2 mm from the curve and turns at most 22.5°: an arc of radius r and angle a takes ⌈a / min(22.5°, 2·acos(1 − 2 mm / r))⌉ segments. A full circle has 16 sides up to a diameter of 208 mm, 36 at 1 m and 112 at 10 m. The preview draws arcs, round sections and revolved solids by the same rule; the file keeps them exact. `curve` is a centripetal Catmull-Rom spline.
+
+**Panel.** `points` are at least three 3D points in one plane, the first not repeated. The plane is that of the first three points that are not in one line. They are one face. The panel grows by `thickness`, measured square to that face, toward the side from which the points run counterclockwise. A roof lists its underside counterclockwise seen from above and grows upward; a pane lists its inner face counterclockwise seen from outside. `:square` edges are square to the face. `:plumb` edges are vertical in the frame of the points, so sloping panels meet cleanly at ridges, hips and valleys.
+
+### Bodies from points
+
+`loft` joins rings point to point, `surface` grows a grid into a skin, and `sweep` carries any section along corners or a smooth curve. `std:solids` holds the rings and outlines that come up most.
+
+~~~slopifc
+import "std:solids" as solids
+
+steel = material("Steel", appearance: rgb(92, 104, 112))
+# A hopper narrows from a square mouth to a round spout: both rings have sixteen points.
+mouth = (0 .. 15) |> map(i -> do
+  side = floor_count(i / 4)
+  t = mod(i, 4) / 4
+  corners = [(-600mm, -600mm), (600mm, -600mm), (600mm, 600mm), (-600mm, 600mm), (-600mm, -600mm)]
+  p = lerp(corners[side], corners[side + 1], t)
+  (p.x, p.y, 900mm)
+end)
+spout = (0 .. 15) |> map(i -> (150mm * cos(i * 22.5deg - 135deg), 150mm * sin(i * 22.5deg - 135deg), 0m))
+# A fin turns a quarter on its way up.
+fin = (0 .. 24) |> map(i -> do
+  a = i * 90deg / 24
+  corner = (x, y) -> (x * cos(a) - y * sin(a), x * sin(a) + y * cos(a), i * 125mm)
+  [corner(-300mm, -40mm), corner(300mm, -40mm), corner(300mm, 40mm), corner(-300mm, 40mm)]
+end)
+# A shell sags between its corners. Rows run south to north, each west to east, so it grows upward.
+shell = (0 .. 12) |> map(j -> (0 .. 12) |> map(i -> do
+  x = i / 6 - 1
+  y = j / 6 - 1
+  (x * 3m, y * 3m, 2.4m + 600mm * (x * x - 1) * (y * y - 1))
+end))
+grip = (0 .. 8) |> map(i -> (1.2m * cos(i * 45deg), 1.2m * sin(i * 45deg), 900mm + i * 350mm))
+assemble(
+  hopper: part(kind: :member, role: :hopper, material: steel, body: loft([spout, mouth])),
+  column: part(kind: :column, material: "Concrete", body: solids.taper(600mm, 600mm, 300mm, 300mm, 3m)) |> move(3m, 0m),
+  spire: part(kind: :member, material: steel, body: solids.cone(800mm, 0m, 2.4m)) |> move(5m, 0m),
+  fin: part(kind: :member, material: steel, body: loft(fin)) |> move(7m, 0m),
+  roof: part(kind: :slab, role: :roof, material: "Concrete", body: surface(shell, 80mm)) |> move(3m, 6m),
+  handrail: part(kind: :railing, role: :handrail, material: "Oak",
+    body: sweep(rectangle(60mm, 40mm), curve(grip), x: :z)) |> move(9m, 0m),
+  kerb: part(kind: :member, role: :kerb, material: "Concrete", body: sweep(rectangle(150mm, 300mm),
+    polyline([(0m, 0m, 0m), (4m, 0m, 0m), (4m, 3m, 0m), (0m, 3m, 0m), (0m, 0m, 0m)]), x: :z)) |> move(11m, 0m))
+~~~
+
+A polyline or curve whose last point repeats its first is a closed loop, as the kerb is. On a path that leaves its plane, a leg whose two ends disagree about `x:` twists between them. Give such a leg its own sweep to keep it a prism.
+
+### Turned and cut solids
+
+`revolve` turns a section about its own Y axis. `subtract` takes solids out of a solid. A shaped opening takes one section in place of a width and a height.
+
+~~~slopifc
+import "std:solids" as solids
+
+oak = material("Oak", appearance: rgb(150, 110, 70))
+# Draw half the baluster with X as its radius and Y as its height.
+turned = profile(ring([(0mm, 0mm), (40mm, 0mm), (40mm, 60mm), (18mm, 120mm), (30mm, 420mm),
+  (16mm, 760mm), (36mm, 840mm), (36mm, 900mm), (0mm, 900mm)]))
+# A mortise, a recess that touches two faces and a bore through the whole beam.
+beam = box(2.4m, 140mm, 240mm) |> subtract([
+  box(120mm, 50mm, 150mm) |> move(600mm, 45mm, 90mm),
+  box(200mm, 140mm, 60mm) |> move(2.2m, 0m, 180mm),
+  sweep(circle(30mm), line((1.5m, -10mm, 120mm), (1.5m, 150mm, 120mm)))])
+plate = profile(ring([(0mm, 0mm), (300mm, 0mm), (300mm, 200mm), (0mm, 200mm)]),
+  holes: [circle(22mm) |> move(50mm, 50mm), circle(22mm) |> move(250mm, 50mm),
+    circle(22mm) |> move(50mm, 150mm), circle(22mm) |> move(250mm, 150mm)])
+ground = level("Ground", 0m)
+head = solids.arch(1m, 2.2m)
+leaf = part(kind: :plate, role: :leaf, material: oak,
+  body: extrude(profile(ring(head)), 44mm) |> place(frame((0m, 22mm, 0m), z: (0, -1, 0), x: :x)))
+  |> aggregate(:door)
+assemble(
+  baluster: part(kind: :member, role: :baluster, material: oak, body: revolve(turned)),
+  bowl: part(kind: :furniture, role: :bowl, material: oak, body: solids.dome(400mm, 12mm)
+    |> place(frame((1m, 0m, 200mm), z: (0, 0, -1), x: :x))),
+  beam: part(kind: :beam, material: oak, body: beam) |> move(0m, 1m),
+  plate: part(kind: :plate, material: "Steel", body: extrude(plate, 12mm)) |> move(0m, 2m),
+  front: wall((0m, 4m), (5m, 4m), 300mm, from: ground, to: ground + 3m, material: "Brick")
+    |> host({door: opening(profile(ring(head)), fill: leaf) |> at(1.5m),
+      eye: opening(circle(700mm), sill: 1.6m) |> at(3.6m)}))
+~~~
+
+The cuts stand in the frame the solid has where `subtract` is written, so the beam above moves with its mortise. The compiler checks only that each cut reaches the solid. Mirroring is not a word: mirror the points with `solids.mirror` or `map((x, y) -> (-x, y))`, since rings and lofts take either winding.
 
 ## Products
 
 The default identity namespace is the project name. Set `--identity` to keep it stable across project renames. An occurrence GlobalId depends on the namespace, key path and IFC class.
 
-`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks the class from one table: `member beam column plate slab covering railing furniture stair_flight chimney fastener` (IfcMember … IfcMechanicalFastener). A new class is a new row. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
+`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks a class from the [IFC4 table of kinds and roles](api-reference.md#ifc4-product-classes). `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED. IfcCivilElement has only ObjectType for a role.
 
 Parts are **equal** when kind, role, material and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
 
 `assemble` makes a **group**. A group only adds keys; wherever a component is expected a map of components is a group. Keys from `repeat` are positions: adding at the end keeps every id, adding at the start shifts them. Use named keys where position is not identity.
 
-`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
+`aggregate(group, kind, role:?)` turns a group into one parent product. Use it for stairs, roofs, curtain walls, assemblies, doors and windows. Ramps, transport elements and distribution equipment can be parts or parents. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
 
 `properties(component, "Pset_X", {Field: value})` attaches a set. Text, true or false, a number, a length and an angle are accepted. On a group it reaches every product in it; an aggregate counts as its parent alone, and doors and windows in a wall are not reached, so give them their own. A second call with the same set merges; a repeated field is an error.
 
@@ -142,7 +272,7 @@ Parts are **equal** when kind, role, material and body agree once the body's own
 
 `place(x, where?, on: level)`: z in `where` counts from the level, and everything in `x` belongs to its storey unless it names a level itself. An inner `on:` wins. A product's storey is the level of its own `from:` or `top:` (its `to:` if `from:` is a roof), else the nearest `on:` around it. With neither it is contained in the building.
 
-A level fixes height. A group that holds anything fixed to a level (`on:`, `from:`, `to:`, `top:`) can be moved and turned in plan, never lifted or tilted.
+Use `place(turn: 30deg, about: :x) |> place(on: ground)` to orient a free part before anchoring it. A level fixes height. A group that holds anything fixed to a level (`on:`, `from:`, `to:`, `top:`) can be moved and turned in plan, never lifted or tilted.
 
 ## Walls, floors, rooms
 
@@ -154,6 +284,7 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 | `walls(rect, …)` | Exactly `assemble(south:, east:, north:, west:) \|> join()`, each wall running counterclockwise, so the first layer is outside. Other plans are written as named walls. |
 | `join(group)` | Joins the walls in the group, at any depth. Everything else is left alone. |
 | `opening(width, height, sill: 0m, fill: component?)` | A rectangular hole through a wall. |
+| `opening(section, sill: 0m, fill: component?)` | A hole of any section, drawn with X along the wall and Y up. Where the section is drawn does not matter: its box takes the place of width and height. |
 | `at(opening, s)` | Puts the opening's centre `s` along the centreline from `a`; for `walls`, from the plan corner where that side starts. Joins do not move it. |
 | `host(wall, {key: opening})`, `host(group, wall_key: {…}, …)` | Adds openings by key. |
 | `slab(plan, thickness or layers, top:, material:?)` | A floor below `top:`. Layers are listed bottom to top. |
@@ -169,14 +300,18 @@ The roof is read as a value. Its own `place` and `move` apply, and the result is
 
 ## What is written
 
-IFC4. Nothing is written as a mesh.
+IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and the sweeps named below.
 
 | Source | IFC |
 |---|---|
 | `extrude`, `box`, straight `sweep` | IfcExtrudedAreaSolid of IfcRectangleProfileDef, IfcCircleProfileDef, IfcCircleHollowProfileDef, IfcArbitraryClosedProfileDef or IfcArbitraryProfileDefWithVoids |
 | `panel` | IfcExtrudedAreaSolid of the face polygon, square to the face, or vertical with depth `thickness / cos(tilt)` for `:plumb` |
 | `sweep` on an arc | IfcSweptDiskSolid for round sections, else IfcRevolvedAreaSolid |
-| `sweep` on a polyline | IfcSweptDiskSolidPolygonal |
+| `sweep` on a polyline or curve | IfcSweptDiskSolidPolygonal for round sections on an open path; else faces |
+| `revolve` | IfcRevolvedAreaSolid |
+| `loft`, `surface`, faces | IfcTriangulatedFaceSet when every face is a triangle, else IfcPolygonalFaceSet. Closed. Ends with holes are IfcIndexedPolygonalFaceWithVoids |
+| `subtract` | IfcBooleanResult DIFFERENCE, one for each cut, in a `CSG` representation |
+| `opening(section)` | IfcOpeningElement with the section extruded through the wall |
 | equal parts | one type, one IfcRepresentationMap, an IfcMappedItem and IfcLocalPlacement for each occurrence |
 | `wall` | IfcWall, IfcMaterialLayerSetUsage on AXIS2, an `Axis` line and a `Body` of one extrusion per layer over the joined outline |
 | trimmed `wall`, `space` | that extrusion in IfcBooleanClippingResult, one IfcPolygonalBoundedHalfSpace per roof panel |

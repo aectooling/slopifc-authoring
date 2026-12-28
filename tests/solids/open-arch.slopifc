@@ -1,0 +1,6 @@
+# volume: 3.08189824 tol 0.002 = 4*0.3*3 - (1*1.6 + pi*0.5^2/2)*0.3 + (1*1.6 + pi*0.5^2/2)*0.04
+n = 24
+arch = [(0m, 0m), (1m, 0m), (1m, 1.6m)] <> ((1 .. n - 1) |> map(i -> (0.5m + 0.5m * cos(i * 180deg / n), 1.6m + 0.5m * sin(i * 180deg / n)))) <> [(0m, 1.6m)]
+leaf = part(kind: :plate, body: extrude(profile(ring(arch)), 40mm) |> place(frame((0m, 20mm, 0m), z: (0, -1, 0), x: :x))) |> aggregate(:door)
+ground = level("Ground", 0m)
+wall((0m, 0m), (4m, 0m), 300mm, from: ground, to: ground + 3m) |> host({door: opening(profile(ring(arch)) |> move(7m, -3m), fill: leaf) |> at(1.5m)})

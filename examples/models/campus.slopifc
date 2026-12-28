@@ -1,0 +1,100 @@
+# Campus De Beemden. A glazed bridge joins the brick office to the parking deck behind a turned timber canteen.
+import "std:layout" as layout
+import "std:windows" as win
+
+storeys = 8
+rise = 3.6m
+turn = 30deg
+bridge = 12m
+spaces = 16
+
+brick = material("Brown brick", appearance: rgb(134, 81, 63))
+wood = material("Douglas fir", appearance: rgb(161, 122, 84))
+metal = material("Aluminium", appearance: rgb(75, 80, 82))
+glass = material("Glass", appearance: rgb(141, 178, 190, opacity: 0.55))
+stone = material("Concrete", appearance: rgb(180, 177, 170))
+cell = material("Silicon", appearance: rgb(36, 46, 69))
+tar = material("Asphalt", appearance: rgb(77, 78, 78))
+path = material("Clinker", appearance: rgb(166, 124, 100))
+lawn = material("Grass", appearance: rgb(142, 164, 101))
+lime = material("Lime", appearance: rgb(103, 130, 72))
+maple = material("Maple", appearance: rgb(159, 108, 67))
+tree = (h, leaves) -> do
+  r = h / 4
+  outline = (0 .. 8) |> map(i -> (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1)))
+  crown = sweep(profile(ring(outline)), arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)), x: :z)
+  assemble(trunk: part(kind: :geographic_element, role: :tree, material: wood, body: extrude(circle(h / 22), h * 0.45)),
+    crown: part(kind: :geographic_element, role: :tree, material: leaves,
+      body: [crown, crown |> place(turn: 180deg)]) |> move(0m, 0m, h * 0.72))
+end
+ground = level("Ground", 0m)
+deck = (w, d, t, mat, role) -> part(kind: :slab, role: role, material: mat, body: box(w, d, t))
+panels = (nx, ny) -> layout.grid(nx, ny, 1.1m, 1.8m, part(kind: :solar_device, role: :solar_panel,
+  material: cell, body: box(1.08m, 1.78m, 80mm)))
+plant = part(kind: :unitary_equipment, role: :airhandler, material: stone, body: box(5m, 3m, 1.6m))
+
+# Two windows per office module. The first floor opens onto the bridge.
+light = win.window(1.5m, 1.8m, material: metal, glass: glass)
+door = win.door(2m, 2.6m, material: metal, role: :double_door_single_swing)
+ends = entry -> repeat(5, j -> if(entry and j == 2, door, light) |> at([1.8m, 4.5m, 8.1m, 11.7m, 14.4m][j]))
+floor = i -> do
+  base = if(i == 0, ground, level("Office " <> text(i + 1), i * rise))
+  front = repeat(32, j -> if(i == 0 and j == 14, door, light) |> at((j + 0.5) * 2.025m))
+  assemble(walls: walls(rect(64.8m, 16.2m), 400mm, from: base, to: base + rise - 280mm, material: brick)
+      |> host(south: front, north: repeat(32, j -> light |> at((j + 0.5) * 2.025m)),
+        east: ends(i < 2), west: ends(i == 0)),
+    floor: deck(65.2m, 16.6m, 280mm, if(i == storeys - 1, tar, brick), if(i == storeys - 1, :roof, :floor))
+      |> place((-200mm, -200mm, rise - 280mm), on: base))
+end
+office = assemble(floors: repeat(storeys, floor),
+  roof: assemble(west: panels(24, 8), east: panels(24, 8) |> move(36m, 0m), air: plant |> move(28m, 9m))
+    |> move(1.2m, 900mm, storeys * rise))
+lights = n -> repeat(n, j -> win.window(2.4m, 2.7m, sill: 0m, panes: 2, material: wood, glass: glass) |> at(1.5m + j * 3m))
+canteen = assemble(
+  terrace: deck(30m, 20.4m, 100mm, stone, :floor) |> move(-3m, -3m),
+  walls: walls(rect(24m, 14.4m), 300mm, from: ground + 100mm, to: ground + 4.26m, material: wood)
+    |> host(south: lights(8), north: lights(5), west: lights(4), east: {entry: door |> at(7.2m)}),
+  roof: deck(24.8m, 15.2m, 240mm, metal, :roof) |> move(-400mm, -400mm, 4.26m),
+  panels: panels(10, 2) |> move(1m, 2m, 4.5m), air: plant |> move(16m, 10m, 4.5m))
+
+# The parking deck follows the far end of the link.
+link = assemble(
+  floor: deck(bridge, 2.8m, 350mm, stone, :floor) |> move(0m, -1.4m, -350mm),
+  glass: layout.row(win.screen(bridge, 2.6m, columns: 6, material: metal, glass: glass) |> aggregate(:curtain_wall),
+    (0m, -1.33m), (0m, 1.33m), n: 2),
+  roof: deck(bridge, 2.8m, 150mm, metal, :roof) |> move(0m, -1.4m, 2.6m),
+  legs: layout.grid(2, 2, bridge - 3m, 2.6m, part(kind: :column, role: :column, material: metal,
+    body: extrude(circle(324mm), rise - 450mm))) |> move(1.5m, -1.3m, 100mm - rise))
+stripe = part(kind: :civil_element, role: :marking, material: stone, body: box(90mm, 5m, 8mm))
+garage = assemble(
+  base: deck(17m, 32m, 100mm, tar, :base_slab),
+  legs: layout.grid(2, 5, 16.5m, 7.86m, part(kind: :column, role: :column, material: stone,
+    body: box(400mm, 400mm, rise - 400mm, centred: true))) |> move(250mm, 280mm, 100mm),
+  plant: walls(rect(15.6m, 7.2m), 200mm, from: ground + 100mm, to: ground + rise - 300mm, material: stone)
+    |> host(south: {gate: door |> at(8m)}) |> move(700mm, 24.4m),
+  top: deck(17m, 32m, 300mm, tar, :floor) |> move(0m, 0m, rise - 300mm),
+  lines: layout.grid(2, 12, 11.5m, 2.5m, stripe |> place(turn: -90deg)) |> move(250mm, 2m, rise),
+  piers: repeat(4, i -> part(kind: :column, role: :column, material: stone,
+    body: box(3m, 300mm, 100mm + (rise - 100mm) * ((7.7m + i * 8m) / 32m) - 220mm / cos(atan2(rise - 100mm, 32m))))
+      |> move(17.25m, 7.7m + i * 8m)),
+  ramp: part(kind: :ramp_flight, role: :straight, material: stone, body: panel([
+    (17m, 0m, 100mm), (20.5m, 0m, 100mm), (20.5m, 32m, rise), (17m, 32m, rise)], 220mm, edges: :plumb))
+    |> move(0m, 0m, -220mm / cos(atan2(rise - 100mm, 32m))))
+pave = (x, y, w, d, mat) -> part(kind: :civil_element, role: :paving, material: mat,
+  body: box(w, d, 100mm)) |> move(x, y)
+east = 95m + bridge
+site = assemble(
+  lawn: part(kind: :geographic_element, role: :terrain, material: lawn, body: box(150m, 100m, 400mm)) |> move(0m, 0m, -400mm),
+  road: pave(0m, 4m, 150m, 6m, tar), drive: pave(132m, 10m, 6m, 90m, tar),
+  parking: pave(88m, 10m, 40m, 5m, tar), lines: layout.row(stripe, (88m, 10m), (127.91m, 10m), n: spaces + 1)
+    |> move(0m, 0m, 100mm),
+  court: pave(30m, 50m, east - 30m, 9.8m, path), walk: pave(84m, 10m, 4m, 40m, path),
+  footpath: pave(95m, 59.8m, bridge, 24m, path), drive_in: pave(east, 38m, 132m - east, 10.1m, tar),
+  birches: layout.grid(3, 6, 8m, 6m, tree(6m, lime)) |> move(6m, 56m),
+  grove: layout.grid(6, 2, 6m, 12m, tree(6m, lime)) |> move(92m, 20m),
+  north: layout.grid(14, 1, 9m, 0m, tree(6m, lime)) |> move(8m, 97m),
+  south: layout.grid(13, 1, 11m, 0m, tree(6m, lime)) |> move(6m, 1.5m),
+  west: layout.grid(1, 4, 0m, 8m, tree(7m, maple)) |> move(26m, 16m),
+  east: layout.grid(1, 10, 0m, 8m, tree(7m, maple)) |> move(143m, 16m))
+assemble(site: site, office: office |> move(30m, 60m), canteen: canteen |> place((54m, 17.5m), turn: turn),
+  bridge: link |> move(95m, 68.1m, rise), garage: garage |> move(east, 48.1m))

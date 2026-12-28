@@ -1,0 +1,3 @@
+# error: opening head 3.3 m is 300 mm above the wall top 3 m
+ground = level("Ground", 0m)
+wall((0m, 0m), (4m, 0m), 300mm, from: ground, to: ground + 3m) |> host({eye: opening(circle(900mm), sill: 2.4m) |> at(2m)})

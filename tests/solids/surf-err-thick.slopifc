@@ -1,0 +1,4 @@
+# error: is too thick at point
+n = 12
+rows = (0 .. 3) |> map(j -> (0 .. n) |> map(i -> (-0.2m * cos(i * 180deg / n), j * 1m, -0.2m * sin(i * 180deg / n))))
+part(kind: :slab, body: surface(rows, 300mm))

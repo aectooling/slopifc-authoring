@@ -162,8 +162,8 @@ fn matches(v: Value, t: Text) bool {
     }
     return eq(@tagName(v), t);
 }
-pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs min max mod";
-pub const collection_helpers = "map merge lookup to_map repeat filter runs";
+pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs direction lerp min max mod";
+pub const collection_helpers = "map merge lookup to_map repeat filter runs scan";
 pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
@@ -176,7 +176,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
     .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
     .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
-    .{ "place", "component where? turn:? on:?", "Place at a point or frame, optionally on a level. Turn about +Z before translating." },
+    .{ "place", "component where? turn:? about:? on:?", "Place at a point or frame, optionally on a level. Turn about a direction (default +Z) before translating." },
     .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
     .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
     .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
@@ -186,20 +186,25 @@ pub const geometry_calls = [_]Primitive{
     .{ "space", "plan name from: to:", "Bound a room by a plan and two levels or roofs." },
     .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, or supply schedules by wall key." },
     .{ "at", "opening station", "Locate the opening centre along the wall from its start." },
-    .{ "opening", "width height sill:? fill:?", "Define an opening and an optional single product to fill it." },
+    .{ "opening", "width height? sill:? fill:?", "Define an opening by width and height, or by one section drawn with X along the wall and Y up, and an optional single product to fill it." },
     .{ "circle", "diameter", "Draw a circular section by diameter." },
     .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
-    .{ "profile", "outline holes:?", "Draw a section with a counterclockwise ring and optional ring or circle holes." },
+    .{ "profile", "outline holes:?", "Draw a section with a ring and optional ring or circle holes, each moved to its place." },
     .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame." },
     .{ "rectangle", "width depth", "Draw a centred rectangular section." },
-    .{ "ring", "points", "Close a simple counterclockwise polygon of 2D points." },
+    .{ "ring", "points", "Close a simple polygon of 2D points." },
     .{ "line", "start end", "Directed segment between two 3D points." },
     .{ "arc", "start through end", "Circular bend through three points in order." },
-    .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners." },
-    .{ "sweep", "section path x:?", "Sweep along a path. Round sections need no X direction. Use the plane normal on an arc." },
+    .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop." },
+    .{ "curve", "points", "Pass smoothly through 3D points. Repeat the first point to close the loop." },
+    .{ "sweep", "section path x:?", "Sweep any section along a line, arc, polyline or curve. Round sections need no X direction. Use the plane normal on an arc." },
+    .{ "revolve", "section angle:?", "Turn a section about its own Y axis, which becomes the solid's Z. A full turn unless an angle is given." },
+    .{ "loft", "sections", "Join rings of 3D points with equal counts, point to point. The first and last are flat ends, or one point." },
+    .{ "surface", "rows thickness", "Grow a grid of 3D points into a skin. Rows from south to north, each from west to east, grow upward." },
+    .{ "subtract", "solid cuts", "Take one solid or a list of solids out of a solid." },
     .{ "extrude", "section length", "Extrude a section along positive Z." },
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
-    .{ "box", "width depth height", "Fill positive X, Y and Z from the origin." },
+    .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
 };
 pub fn geometryCall(name: Text) ?Text {
     for (geometry_calls) |entry| if (eq(name, entry[0])) return entry[1];
@@ -382,6 +387,11 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         return result;
     }
     try checkGeometry(a, msg, name, args.len, kwargs);
+    if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
+        return fail(a, msg, "place: about: needs turn: with an angle", .{});
+    if (eq(name, "box")) if (get(kwargs, "centred")) |v| {
+        if (v != .boolean) return fail(a, msg, "box: centred: expects true or false", .{});
+    };
     if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
         const move = eq(name, "move");
         if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});

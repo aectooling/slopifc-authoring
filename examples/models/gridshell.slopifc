@@ -1,0 +1,66 @@
+# Garden gridshell. Four layers of larch rise at two entrances, after the Multihalle in Mannheim.
+bays = 35
+rows = 24
+length = 60m
+width = 38m
+rise = 9.6m
+lift = 2.7m
+glass_bays = 19
+
+larch = material("Larch", appearance: rgb(185, 138, 89))
+glass = material("Laminated glass", appearance: rgb(151, 184, 190, opacity: 0.29))
+cloth = material("Canvas", appearance: rgb(242, 238, 225, opacity: 0.79))
+stone = material("Limestone", appearance: rgb(210, 202, 187))
+
+# Each side bows between two corners. The arches fade away towards the crown.
+bow = t -> 4 * t * (1 - t)
+mouth = t -> do
+  a = max(0, 1 - t * t)
+  lift * a * a
+end
+east = (u, v) -> length * ((u - 0.5) * (52.7 - 5.2 * v) + 0.85 - 0.1 * v + (8.9 * u - 5.3) * bow(v)) / 60
+north = (u, v) -> width * (-16.6 - 2 * u + (31.2 + 0.6 * u) * v + (3.4 + 1.3 * v) * bow(u)) / 38
+height = (u, v) -> do
+  south = mouth((u - 0.44) / 0.26) * (1 - v) * (1 - v)
+  side = mouth((v - 0.5) / 0.36) * u * u
+  arch = bow(u) * bow(v)
+  900mm + 400mm * (bow(u) + bow(v) - arch) + rise * arch * (1.45 - 0.45 * arch) + south + side
+end
+node = (i, j, dz: 0mm) -> (east(i / bays, j / rows), north(i / bays, j / rows), height(i / bays, j / rows) + dz)
+
+# One product per bent lath. Alternate directions at each crossing.
+lath = (n, point) -> part(kind: :member, role: :rafter, material: larch,
+  body: sweep(rectangle(50mm, 80mm), polyline((0 .. n) |> map(point)), x: :z))
+layer = k -> assemble(
+  across: repeat(rows + 1, j -> lath(bays, i -> node(i, j, dz: k * 102mm))),
+  along: repeat(bays + 1, i -> lath(rows, j -> node(i, j, dz: k * 102mm + 51mm))))
+# One skin of canvas and one of glass, each through the nodes above the laths.
+skin = (from, to, thickness, finish) -> part(kind: :slab, role: :roof, material: finish,
+  body: surface((0 .. rows) |> map(j -> (from .. to) |> map(i -> node(i, j, dz: 184mm))), thickness))
+
+# Walk once around the rim to set out the floor, screens and deep edge beam.
+rim = k -> if(k <= bays, (k, 0),
+  if(k <= bays + rows, (bays, k - bays),
+    if(k <= 2 * bays + rows, (2 * bays + rows - k, rows), (0, 2 * (bays + rows) - k))))
+count = 2 * (bays + rows)
+foot = (i, j) -> (east(i / bays, j / rows), north(i / bays, j / rows), 0m)
+edge = k -> do
+  ends = [rim(k), rim(k + 1)]
+  back = [rim(k + 1), rim(k)]
+  entry = k == ceil_count(0.44 * bays) or k == bays + ceil_count(rows / 2)
+  top = ends |> map((i, j) -> node(i, j, dz: -425mm))
+  post = (i, j) -> sweep(circle(70mm), line(foot(i, j), node(i, j, dz: -425mm)))
+  assemble(
+    beam: part(kind: :beam, role: :beam, material: larch, body: panel(
+      top <> (back |> map((i, j) -> node(i, j, dz: -25mm))), 200mm)),
+    post: part(kind: :column, role: :column, material: larch, body: [rim(k)] |> map(post)),
+    screen: if(entry, {}, part(kind: :plate, role: :curtain_panel, material: glass, body: panel(
+      (ends |> map(foot)) <> (back |> map((i, j) -> node(i, j, dz: -425mm))), 14mm))))
+end
+outline = (0 .. count - 1) |> map(rim) |> map((i, j) -> (east(i / bays, j / rows), north(i / bays, j / rows)))
+assemble(
+  floor: slab(ring(outline), 180mm, top: level("Garden", 0m), material: stone),
+  sides: repeat(count, edge) |> aggregate(:curtain_wall),
+  roof: assemble(laths: repeat(2, layer), canvas: skin(0, bays - glass_bays, 2mm, cloth),
+    glazing: skin(bays - glass_bays, bays, 16mm, glass))
+    |> aggregate(:roof, role: :freeform))

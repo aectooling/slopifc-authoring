@@ -1,0 +1,2 @@
+# volume: 0.197392088 tol 0.02 = 2*pi*1*pi*0.1^2
+part(kind: :member, body: revolve(circle(200mm) |> move(1m, 0m)))

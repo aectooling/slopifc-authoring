@@ -1,0 +1,2 @@
+# error: sweep: the mitre between points 2 and 3 needs more than
+part(kind: :beam, body: sweep(rectangle(400mm, 200mm), polyline([(0m, 0m, 0m), (3m, 0m, 0m), (3m, 0.1m, 0m), (0m, 0.1m, 0m)]), x: :z))

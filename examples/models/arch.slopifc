@@ -1,0 +1,144 @@
+# Hollin Weir Bridge. Two tracks cross the river on three skew sandstone arches.
+spans = 3
+span = 11m  # Clear span measured square to the river.
+rise = 2.75m
+skew = 55deg
+width = 9.04m
+pier = 2.2m
+thick = 750mm
+stones = 47
+
+sand = material("Buff sandstone", appearance: rgb(186, 165, 132))
+honey = material("Brown sandstone", appearance: rgb(161, 139, 108))
+ashlar = material("Coursed sandstone", appearance: rgb(171, 155, 131))
+grey = material("Gritstone", appearance: rgb(136, 127, 111))
+oak = material("Oak", appearance: rgb(105, 78, 52))
+iron = material("Wrought iron", appearance: rgb(69, 65, 60))
+stone = material("Ballast", appearance: rgb(122, 113, 100))
+grass = material("Grass", appearance: rgb(119, 131, 89))
+water = material("River", appearance: rgb(114, 144, 151))
+pitch = span + pier
+half = span / 2
+radius = rise / 2 + half * (half / rise) / 2
+outer = radius + thick
+angle = atan2(half, radius - rise)
+spring = 2m
+axis = spring + rise - radius
+deck = spring + rise + thick + 150mm
+cot = cos(skew) / sin(skew)
+along = x -> x / sin(skew)
+block = (w, d, h) -> extrude(rectangle(w, d), h)
+pair = item -> assemble(front: item, back: item |> place(turn: 180deg))
+
+# Draw the elevation on one bank. Local Z points down the barrel, along the river.
+# The plumb edges then carry each stone to the opposite face on the skew.
+river = frame((cot * width / 2, width / 2, 0m), z: (-cos(skew), -sin(skew), 0), x: (sin(skew), -cos(skew), 0))
+face = (x, z) -> (x, z, -x * cot)
+masonry = (points, mat, role) -> part(kind: :member, role: role, material: mat,
+  body: panel(points, width, edges: :plumb)) |> place(river)
+at_angle = (r, a) -> face(r * sin(a), axis + r * cos(a))
+step = 2 * angle / stones
+wedge = i -> do
+  a = i * step - angle
+  b = a + step
+  masonry([at_angle(radius, a), at_angle(radius, b), at_angle(outer, b), at_angle(outer, a)],
+    if(mod(i, 3) == 1, honey, sand), :arch_segment)
+end
+
+# Courses run in from each pier. Scribe the last block in a row to the back of the arch.
+foot = outer * sin(angle)
+start = axis + outer * cos(angle)
+springer = masonry([face(-pitch / 2, spring), face(-half, spring), face(-foot, start), face(-pitch / 2, start)], grey, :springer)
+rows = 8
+course = (deck - start) / rows
+# Intersect each horizontal bed with the chords of the outer ring.
+height = a -> axis + outer * cos(a)
+crown = height(mod(stones, 2) * step / 2)
+crossing = z -> do
+  h = (z - axis) / outer
+  a = -atan2(sqrt(1 - h * h), h)
+  b = floor_count(max(0, (a + angle) / step)) * step - angle
+  t = (z - height(b)) / (height(b + step) - height(b))
+  -outer * (sin(b) + t * (sin(b + step) - sin(b)))
+end
+reach = z -> if(z >= crown, 0m, crossing(z))
+wall = j -> do
+  z = start + j * course
+  top = z + course
+  a = -reach(z)
+  b = -reach(top)
+  n = floor_count((pitch / 2 + a - 350mm) / 780mm)
+  length = (pitch / 2 + a) / (n + 1)
+  x = a - length
+  joints = (1 .. floor_count(stones / 2)) |> map(i -> i * step - angle)
+  edge = joints |> filter(t -> height(t) > z + 0.01mm and height(t) < top - 0.01mm) |> map(t -> at_angle(outer, t))
+  centre = if(top > crown and z < crown and mod(stones, 2) == 1, [face(0m, crown)], [])
+  assemble(
+    blocks: repeat(n, i -> do
+      u = i * length - pitch / 2
+      masonry([face(u, z), face(u + length, z), face(u + length, top), face(u, top)],
+        if(mod(i + j, 3) == 1, grey, ashlar), :stone)
+    end),
+    last: masonry([face(x, z), face(a, z)] <> edge <> centre <> [face(b, top), face(x, top)], ashlar, :stone))
+end
+arch = assemble(ring: repeat(stones, wedge), fill: pair(assemble(foot: springer, courses: repeat(rows, wall))))
+  |> aggregate(:assembly, role: :arch)
+
+# Pointed cutwaters project beyond the two faces of each pier.
+corner = (u, y) -> (along(u) + y * cot, y)
+p = pier / 2
+w = width / 2
+plan = ring([corner(-p, -w), corner(0m, -w - p), corner(p, -w),
+  corner(p, w), corner(0m, w + p), corner(-p, w)])
+support = repeat(5, j -> part(kind: :column, role: :pier, material: if(mod(j, 2) == 0, grey, ashlar),
+  body: extrude(profile(plan), spring / 5)) |> move(0m, 0m, j * spring / 5))
+end_x = pitch * spans / 2
+stop = end_x + 3m
+abutment = masonry([face(end_x - p, 0m), face(stop, 0m), face(stop, deck), face(end_x, deck),
+  face(end_x, spring), face(end_x - p, spring)], grey, :abutment)
+extent = 2 * (along(w) + (stop + 9m) * cot + 6m)
+bank = part(kind: :slab, role: :bank, material: grass, body: block(17m, extent, 2.05m))
+  |> move(stop + 8.5m, 0m, -1m) |> place(turn: skew - 90deg)
+wing = masonry([face(stop, 1.05m), face(stop + 9m, 1.05m), face(stop + 9m, deck), face(stop, deck)], grass, :approach)
+
+# Wing walls follow the river, dropping to the grass on either side of the tracks.
+wing_wall = y -> part(kind: :member, role: :wing_wall, material: ashlar,
+  body: panel([(0m, 0m, 1.05m), (0m, 7m, 1.05m), (0m, 7m, 1.7m), (0m, 0m, deck)], 600mm))
+  |> move(if(y > 0m, 0m, -600mm), 0m)
+  |> place((along(stop) + y * cot, y, 0m), turn: if(y > 0m, skew - 90deg, skew + 90deg))
+run = 2 * along(stop)
+post = part(kind: :column, role: :post, material: ashlar, body: block(800mm, 550mm, 1.65m))
+guard = assemble(
+  sill: part(kind: :beam, role: :string_course, material: grey, body: block(run, 600mm, 250mm)),
+  wall: repeat(3, j -> repeat(18 * spans, i -> do
+    d = (run - 1.6m) / (18 * spans)
+    part(kind: :railing, role: :parapet, material: if(mod(i + j, 4) == 0, honey, ashlar),
+      body: block(d, 400mm, 400mm)) |> move((i + 0.5 - 9 * spans) * d, 0m, j * 400mm + 250mm)
+  end)),
+  cap: part(kind: :railing, role: :coping, material: sand, body: block(run - 1.6m, 520mm, 250mm)) |> move(0m, 0m, 1.45m),
+  pillars: repeat(2, i -> post |> move((2 * i - 1) * (run / 2 - 400mm), 0m, 250mm)))
+  |> move((w - 200mm) * cot, w - 200mm, deck)
+
+refuge = assemble(
+  corbels: repeat(3, j -> part(kind: :beam, role: :corbel, material: grey,
+    body: block(300mm, 420mm, 400mm)) |> move((j - 1) * 650mm, 210mm, -400mm)),
+  ledge: part(kind: :slab, role: :landing, material: ashlar, body: block(2m, 500mm, 250mm)) |> move(0m, 350mm),
+  back: part(kind: :railing, role: :parapet, material: ashlar, body: block(2m, 400mm, 1.2m)) |> move(0m, 200mm, 250mm),
+  cap: part(kind: :railing, role: :coping, material: sand, body: block(2m, 400mm, 250mm)) |> move(0m, 260mm, 1.45m))
+length = run + 2 * along(9m) - 7.5m * cot
+ties = ceil_count(length / 760mm)
+track = assemble(
+  ties: repeat(ties, i -> part(kind: :beam, role: :sleeper, material: oak, body: block(254mm, 2.59m, 127mm))
+      |> move((i + 0.5) * (length / ties) - length / 2, 0m)),
+  rails: repeat(2, i -> part(kind: :beam, role: :rail, material: iron, body: block(length, 66mm, 190mm))
+      |> move(0m, (2 * i - 1) * 750.5mm, 127mm))) |> move(0m, 1.7m, deck + 300mm)
+assemble(
+  spans: repeat(spans, i -> arch |> move(along((i + 0.5 - spans / 2) * pitch), 0m)),
+  piers: repeat(spans - 1, i -> support |> move(along((i + 1 - spans / 2) * pitch), 0m)),
+  wings: pair(assemble(north: wing_wall(w), south: wing_wall(-w))),
+  refuges: pair(repeat(spans - 1, i -> refuge |> place((along((i + 1 - spans / 2) * pitch) + w * cot, w, deck)))),
+  ends: pair(abutment), walls: pair(guard), banks: pair(bank), approaches: pair(wing),
+  ballast: part(kind: :slab, role: :ballast, material: stone, body: block(length, 7.5m, 300mm)) |> move(0m, 0m, deck),
+  tracks: pair(track),
+  water: part(kind: :slab, role: :water, material: water, body: block(2 * stop, extent, 1m))
+    |> place(turn: skew - 90deg) |> move(0m, 0m, -1m))

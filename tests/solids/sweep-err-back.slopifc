@@ -1,0 +1,2 @@
+# error: sweep: the path turns back at point 2
+part(kind: :beam, body: sweep(rectangle(100mm, 200mm), polyline([(0m, 0m, 0m), (3m, 0m, 0m), (0m, 0.01m, 0m)]), x: :z))

@@ -1,0 +1,149 @@
+# Glasshouse. A palm house of bent iron and curved glass: one curve makes the nave, the aisles, the wings and their half domes.
+import "std:layout" as layout
+import "std:solids" as solids
+import "std:stairs" as stairs
+
+half = 7.6m
+bay = 3.8m
+nave_bays = 10
+wing_bays = 6
+dome_bays = 6
+panes = 16
+palm = 13m
+
+iron = material("White iron", appearance: rgb(226, 228, 222))
+glass = material("Crown glass", appearance: rgb(176, 208, 200, opacity: 0.22))
+stone = material("Limestone", appearance: rgb(158, 157, 152))
+flags = material("Flagstone", appearance: rgb(213, 203, 180))
+soil = material("Soil", appearance: rgb(88, 64, 50))
+grass = material("Lawn", appearance: rgb(116, 142, 88))
+hedge = material("Yew", appearance: rgb(42, 74, 44))
+frond = material("Palm leaf", appearance: rgb(58, 100, 60))
+bark = material("Palm trunk", appearance: rgb(122, 98, 76))
+brick = material("Brick", appearance: rgb(156, 84, 62))
+ground = level("Floor", 0m)
+upper = level("Gallery", half)
+piece = (kind, role, finish, body) -> part(kind: kind, role: role, material: finish, body: body)
+
+# The curve of the glass in radius and height: a tight arc from the sill, then a flat one to the lantern.
+# The nave repeats it above an upright on the gallery, which is as high as a wing is half wide.
+k = half / 7.6m
+bend = a -> if(a > 40deg, (k * (9m * cos(a) - 464mm), 900mm + k * (9m * sin(a) - 2.571m)), (k * (2.6m + 5m * cos(a)), 900mm + k * 5m * sin(a)))
+low = (0 .. 11) |> map(i -> bend(if(i < 5, i * 10deg, 40deg + (i - 4) * 41.28deg / 7)))
+rise = half + 2.8m
+high = [(half, half), (half, half + 1.9m)] <> (low |> map((r, z) -> (r, z + rise)))
+eye = low[11].x
+crown = low[11].y
+# A bay stands on radius X and runs along Y, or turns about Z. `path` puts a radius, a share of the bay and a height in place.
+straight = (r, t, z) -> (r, t * bay, z)
+round = (r, t, z) -> layout.polar(r, t * 180deg / dome_bays, z)
+tangent = (path, t) -> direction(path(1m, t + 0.001, 0m) - path(1m, t - 0.001, 0m))
+bent = (points, path, t, section) -> sweep(section, polyline(points |> map((r, z) -> path(r, t, z))), x: tangent(path, t))
+rib = (points, path) -> piece(:member, :rafter, iron, bent(points, path, 0, rectangle(70mm, 230mm) |> move(0mm, 150mm)))
+glazing = (points, path) -> do
+  n = count(points) - 1
+  assemble(rib: rib(points, path), glass: piece(:plate, :curtain_panel, glass, surface(points |> map((r, z) -> (0 .. 6) |> map(j -> path(r, j / 6, z))), 6mm)),
+    bars: piece(:member, :glazing_bar, iron, (1 .. panes - 1)
+        |> map(j -> bent((0 .. n - 3 * mod(j, 2)) |> map(i -> points[i]), path, j / panes, rectangle(14mm, 48mm)))),
+    purlins: piece(:member, :purlin, iron, [2, 4, 6, 8, n] |> map(i ->
+        sweep(circle(70mm), polyline((0 .. 6) |> map(j -> path(points[i].x - 60mm, j / 6, points[i].y)))))))
+end
+# The wall below the glass, from a section swept over the bay.
+plinth = path -> piece(:member, :plinth, stone, loft((0 .. 6) |> map(j ->
+    [(half - 150mm, -150mm), (half + 350mm, -150mm), (half + 350mm, 880mm), (half - 150mm, 880mm)]
+    |> map((r, z) -> path(r, j / 6, z)))))
+chain = (n, points, wall) -> assemble(
+  bays: repeat(n, i -> assemble(glazing: glazing(points, straight), plinth: if(wall, plinth(straight), {})) |> move(0m, i * bay)),
+  last: rib(points, straight) |> move(0m, n * bay))
+# A lantern along the crown lets the heat out: a kerb, upright lights and a small glass roof with a ridge.
+lantern = length -> do
+  n = ceil_count(length / 1.9m)
+  long = (kind, role, w, h, x, z) -> piece(kind, role, if(w < 20mm, glass, iron), box(w, length, h)) |> move(x - w / 2, 0m, z)
+  assemble(
+    sides: repeat(2, i -> assemble(kerb: long(:beam, :kerb, 120mm, 280mm, eye * (2 * i - 1), -60mm),
+      light: long(:plate, :curtain_panel, 10mm, 480mm, eye * (2 * i - 1), 220mm), head: long(:beam, :eaves, 120mm, 80mm, eye * (2 * i - 1), 700mm))),
+    frames: repeat(n + 1, i -> piece(:member, :mullion, iron, sweep(rectangle(50mm, 50mm), polyline(
+      [(-eye, 0m, 200mm), (-eye, 0m, 760mm), (0m, 0m, 1.1m), (eye, 0m, 760mm), (eye, 0m, 200mm)]), x: :y)) |> move(0m, i * length / n)),
+    roof: piece(:slab, :roof, glass, surface([0m, length] |> map(y -> [(-eye, y, 780mm), (0m, y, 1.12m), (eye, y, 780mm)]), 10mm)),
+    ridge: long(:member, :ridge, 100mm, 90mm, 0m, 1.12m)) |> move(0m, 0m, crown)
+end
+cap = piece(:slab, :roof, iron, revolve(profile(ring([(0m, 700mm), (eye - 80mm, 700mm), (eye - 80mm, -60mm),
+  (eye + 60mm, -60mm), (eye + 60mm, 780mm), (0m, 1.2m)])), angle: 180deg)) |> move(0m, 0m, crown)
+nave = nave_bays * bay
+start = nave / 2 + 40mm
+wing = wing_bays * bay
+side = assemble(nave: chain(nave_bays, high, false), aisle: chain(nave_bays, low, true) |> move(half, 0m),
+  gutter: piece(:slab, :gutter, iron, box(eye + 100mm, nave, 80mm)) |> move(half - 100mm, 0m, crown),
+  girder: piece(:beam, :girder, iron, box(200mm, nave, 350mm)) |> move(half - 100mm, 0m, half - 350mm),
+  columns: layout.row(piece(:column, :column, iron, solids.cone(230mm, 180mm, half - 350mm)),
+    (half, 0m, 0m), (half, nave, 0m), n: nave_bays + 1),
+  walk: piece(:slab, :gallery, iron, box(1.4m, nave, 60mm)) |> move(half - 1.5m, 0m, half - 60mm),
+  rail: stairs.railing((0 .. 2 * nave_bays) |> map(i -> (half - 1.45m, i * bay / 2, half)), material: iron))
+  |> move(0m, -nave / 2)
+# Upright glass closes the nave above each wing, and the aisles beside it.
+both = points -> points <> ((1 .. count(points)) |> map(i -> (-points[count(points) - i].x, points[count(points) - i].y)))
+upright = (kind, role, finish, points) -> piece(kind, role, finish, panel(points |> map((y, z) -> (0m, y, z)), 12mm))
+bars = (points, foot, from, to) -> do
+  n = ceil_count((to - from) / 475mm)
+  piece(:member, :mullion, iron, (1 .. n - 1) |> map(i -> do
+    y = lerp(from, to, i / n)
+    j = max(1, count(filter(points, (r, z) -> r > abs(y))))
+    top = if(abs(y) <= eye, points[count(points) - 1].y, lerp(points[j - 1].y, points[j].y,
+      (points[j - 1].x - abs(y)) / (points[j - 1].x - points[j].x)))
+    box(50mm, 40mm, top - foot - 40mm) |> move(0m, y - 20mm, foot)
+  end))
+end
+aisle_end = hand -> assemble(bars: bars(low, 900mm, min(0m, hand * half), max(0m, hand * half)),
+  glass: upright(:plate, :curtain_panel, glass, low <> [(0m, crown), (0m, 900mm)] |> map((y, z) -> (hand * y, z))),
+  plinth: piece(:member, :plinth, stone, box(500mm, half, 1.03m, centred: true)) |> move(0m, hand * half / 2, -150mm),
+  door: piece(:plate, :leaf, iron, box(80mm, 1.5m, 2.5m, centred: true)) |> aggregate(:door) |> move(290mm, hand * 3m),
+  step: piece(:slab, :landing, stone, box(1.2m, 2.5m, 120mm, centred: true)) |> move(850mm, hand * 3m, -120mm))
+  |> move(0m, hand * half)
+last = assemble(glass: upright(:plate, :curtain_panel, glass, both(high)), bars: bars(high, half, -half, half),
+  spandrel: upright(:plate, :sheet, iron, both(low) <> [(-half, half), (half, half)]),
+  south: aisle_end(-1), north: aisle_end(1))
+# Palms arch over raised beds. Each leaf is a folded skin that climbs, then droops.
+palm_of = (height, reach, leaves) -> do
+  leaf = piece(:geographic_element, :leaf, frond, surface((0 .. 6) |> map(i -> do
+    s = i / 6
+    w = reach * (0.02 + 0.08 * sin(s * 170deg))
+    [(-w, 0.6), (0m, 1), (w, 0.6)] |> map((y, keel) -> (150mm + reach * s, y, reach * (0.75 * s - s * s) + w * keel))
+  end), 12mm))
+  assemble(trunk: piece(:geographic_element, :trunk, bark, solids.cone(500mm, 280mm, height)),
+    crown: layout.around(leaf, leaves) |> move(0m, 0m, height - 100mm),
+    heart: layout.around(leaf |> place(turn: -35deg, about: :y), ceil_count(leaves / 2), start: 15deg) |> move(0m, 0m, height))
+end
+low_palm = palm_of(0.3 * palm, 2.1m, 13)
+# Beds run in strips beside the paths. A strip in a wing ends in a quarter circle under the half dome.
+bed = points -> assemble(
+  kerb: piece(:member, :kerb, flags, sweep(rectangle(150mm, 200mm), polyline(points <> [points[0]]), x: (0, 0, 1))),
+  soil: piece(:geographic_element, :soil, soil, panel(points, 60mm)))
+strip = (y0, y1, hand) -> bed([(1.5m, y0, 0m), (nave / 2 - 2m, y0, 0m), (nave / 2 - 2m, y1, 0m), (1.5m, y1, 0m)] |> map(p -> (p.x, hand * p.y, 0m)))
+ends = hand -> bed([(start + 2m, hand * 1.2m, 0m)] <> ((0 .. 8) |> map(i -> do
+  a = lerp(atan2(1.2m, half - 1.6m), 90deg, i / 8)
+  (start + wing + (half - 1.6m) * cos(a), hand * (half - 1.6m) * sin(a), 0m)
+end)) <> [(start + 2m, hand * (half - 1.6m), 0m)])
+# One half of the house. The other is the same, turned about the middle.
+sheet = chain(wing_bays, low, true)
+half_house = assemble(side: side |> place(turn: -90deg), gable: last |> move(nave / 2, 0m),
+  south: sheet |> place((start, 0m, 0m), turn: -90deg), north: sheet |> place((start + wing, 0m, 0m), turn: 90deg),
+  dome: assemble(bays: repeat(dome_bays, i -> assemble(glazing: glazing(low, round), plinth: plinth(round)) |> place(turn: i * 180deg / dome_bays)),
+    cap: cap) |> place((start + wing, 0m, 0m), turn: -90deg), lantern: lantern(wing) |> place((start, 0m, 0m), turn: -90deg),
+  beds: repeat(2, i -> assemble(nave: strip(1.2m, half - 2.6m, 1 - 2 * i), aisle: strip(half + 700mm, 2 * half - 1.6m, 1 - 2 * i),
+    wing: ends(1 - 2 * i))),
+  palms: repeat(2, i -> assemble(tall: layout.row(palm_of(palm, 3.2m, 15), (4m, 0m, 0m), (nave / 2 - 5m, 0m, 0m), n: 2) |> move(0m, 3m - 6m * i),
+    aisle: layout.row(low_palm, (4m, 0m, 0m), (nave / 2 - 4m, 0m, 0m), n: 3) |> move(0m, (half + 3.2m) * (1 - 2 * i)),
+    wing: layout.row(low_palm, (start + 3m, 0m, 0m), (start + wing + 1.5m, 0m, 0m), n: 4) |> move(0m, 3.3m - 6.6m * i))),
+  stair: stairs.spiral(ground, upper, step: 25.7deg, material: iron, rail: iron) |> move(nave / 4, half - 2.6m))
+# The lawn, a gravel walk around the plinth, clipped yews in round beds and the boiler's chimney.
+walk = d -> extrude(profile(ring([(nave / 2 + d, -2 * half - d), (nave / 2 + d, -half - d)] <>
+    ((0 .. 16) |> map(i -> (start + wing + (half + d) * cos(i * 11.25deg - 90deg), (half + d) * sin(i * 11.25deg - 90deg)))) <>
+    [(nave / 2 + d, half + d), (nave / 2 + d, 2 * half + d), (0m, 2 * half + d), (0m, -2 * half - d)])), 150mm)
+yew = assemble(bed: piece(:geographic_element, :hedge, hedge, extrude(chs(5.4m, wall: 600mm), 600mm)),
+  cone: piece(:geographic_element, :shrub, hedge, solids.cone(2.6m, 200mm, 4m)))
+chimney = part(kind: :chimney, material: brick, body: [box(1.6m, 1.6m, 14.2m, centred: true), box(2m, 2m, 900mm, centred: true) |> move(0m, 0m, 14.2m)])
+assemble(halves: repeat(2, i -> assemble(house: half_house,
+  gravel: piece(:covering, :flooring, flags, walk(3.4m)) |> move(0m, 0m, -200mm),
+  yews: layout.grid(2, 2, wing, 4 * half + 8m, yew) |> move(nave / 2 + 8m, -2 * half - 4m, -200mm)) |> place(turn: i * 180deg)),
+  lantern: lantern(nave) |> place((-nave / 2, 0m, rise), turn: -90deg), chimney: chimney |> move(-6m, 2 * half + 5m, -200mm),
+  lawn: piece(:geographic_element, :terrain, grass, box(nave + 2 * wing + 2 * half + 24m, 4 * half + 24m, 300mm, centred: true)) |> move(0m, 0m, -500mm))
