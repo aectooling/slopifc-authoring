@@ -140,14 +140,21 @@ export function drawDimensions(
         }
         path.moveTo(a.x + out.x * off, a.y + out.y * off);
         path.lineTo(b.x + out.x * off, b.y + out.y * off);
+        ctx.save();
+        // The line stops at its number, which is see-through.
+        const around = new Path2D();
+        around.rect(0, 0, w, h);
+        const high = label.offsetHeight;
+        around.rect(at.x - width / 2, at.y - high / 2, width, high);
+        ctx.clip(around, "evenodd");
         ctx.globalAlpha = d.pending ? 0.35 : 1;
         ctx.lineWidth = 3;
-        ctx.strokeStyle = "#ffffffb0";
+        ctx.strokeStyle = "#ffffff50";
         ctx.stroke(path);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = "#111";
+        ctx.strokeStyle = "#11111190";
         ctx.stroke(path);
-        ctx.globalAlpha = 1;
+        ctx.restore();
       }
       taken.push({ x: at.x, y: at.y, width });
       label.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
