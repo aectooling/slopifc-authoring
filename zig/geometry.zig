@@ -30,6 +30,7 @@ pub const Diagnostic = struct {
         const reason: Text = switch (err) {
             error.ExpectedNamedLevel => "use a named level such as level(\"Ground\", 0m)",
             error.ConflictingLevel => "each level name needs one consistent elevation",
+            error.CurveLimit => "the curve exceeds the precision available for a vertical cut",
             error.ConflictingMaterialDefinition => "a material name must have one consistent definition throughout the assembly",
             error.ConflictingLayerSetDefinition => "reuse the same ordered materials and thicknesses for a layer set name",
             error.MaterialWithLayerSet => "Remove the material argument when using layers. Each layer already specifies its material",
@@ -37,7 +38,6 @@ pub const Diagnostic = struct {
             error.ExpectedPositiveMaterialProperty => "material density, conductivity, specific heat, modulus and strength must be positive",
             error.ExpectedMaterial, error.ExpectedMaterialText => "use a material definition or a nonempty material name",
             error.InvalidProfileWinding, error.DegenerateProfile, error.SelfIntersectingProfile => "use a simple ring of at least three distinct points, without repeating the first",
-            error.CurveLimit => "the curve exceeds the precision available for a vertical cut",
             error.InvalidPath => "use a path with distinct endpoints and no reversals",
             error.InvalidWallLength => "use two distinct wall endpoints",
             error.CollapsedTube => "the tube wall leaves no hollow section. Reduce its thickness",
@@ -45,6 +45,8 @@ pub const Diagnostic = struct {
             error.ExpectedLength => "supply a dimension in length units",
             error.ExpectedPositiveLength, error.InvalidLayerThickness => "supply a length greater than 0.01 mm",
             error.ExpectedPoint => "supply a point with the required number of length coordinates",
+            error.ExpectedSection => "a section is a rectangle, circle, chs or profile. Write profile(ring([...])) for an outline",
+            error.ExpectedList => if (is(v, "subtract")) "cut with a solid or a list of solids" else if (is(v, "loft")) "supply a list of sections, each a list of 3D points" else if (is(v, "surface")) "supply a list of rows, each a list of 3D points" else "a polyline or curve takes a list of 3D points",
             error.ExpectedSymbol => "use a symbol such as :member",
             error.ExpectedText => "use nonempty text",
             error.ExpectedPlanShift => "a plan, ring or section moves in its own plane. Give dx and dy, or a pair of lengths",
@@ -97,7 +99,7 @@ pub fn outline(a: Alloc, input: Value) !Ring {
 /// A list, or the values of a map in their order.
 pub fn items(a: Alloc, v: Value) ![]const Value {
     if (v == .list) return v.list;
-    if (v != .map) return error.ExpectedPoint;
+    if (v != .map) return error.ExpectedList;
     const out = try a.alloc(Value, v.map.len);
     for (out, v.map) |*o, entry| o.* = entry.value;
     return out;
@@ -205,10 +207,10 @@ pub const Section = struct {
             if (d - 2 * t <= eps) return error.CollapsedTube;
             return .{ .kind = if (t > 0) .chs else .circle, .width = d, .depth = d, .wall = t, .at = by };
         }
-        if (!is(v, "profile")) return error.InvalidProfileWinding;
+        if (!is(v, "profile")) return error.ExpectedSection;
         const outer = try outline(a, try arg(v, "0"));
         const raw = field(v, "holes") orelse Value{ .list = &.{} };
-        if (raw != .list) return error.InvalidProfileWinding;
+        if (raw != .list) return bad(a, note, "holes: takes a list of rings or circles", .{});
         const holes = try a.alloc(Hole, raw.list.len);
         for (holes, raw.list, 1..) |*hole, item, i| {
             var at = Point{ 0, 0 };
@@ -219,6 +221,7 @@ pub const Section = struct {
                 if (plan.edgeDistance(outer, at) <= r + eps) return bad(a, note, "hole {d} touches the outer ring", .{i});
                 hole.* = .{ .circle = .{ .radius = r, .at = at } };
             } else {
+                if (!is(h, "ring") and !is(h, "rect")) return bad(a, note, "hole {d} is a {s}. Holes are rings or circles", .{ i, if (h == .record) h.record.name else @tagName(h) });
                 const base = try outline(a, h);
                 const ring = try a.alloc(Point, base.len);
                 for (ring, base) |*q, b| q.* = plan.along(b, at, 1);
@@ -248,12 +251,6 @@ pub const Section = struct {
         return error.InvalidHole;
     }
 };
-fn mitre(axis: V, adjacent: V) !V {
-    const tangent = try f.unit(adjacent);
-    const scale = 1 + f.dot(axis, tangent);
-    if (scale <= 1e-10) return error.InvalidPath;
-    return f.mul(f.add(axis, tangent), 1 / scale);
-}
 pub const Solid = struct {
     section: Section = .{},
     pose: Frame = .{},
@@ -428,35 +425,21 @@ pub const Solid = struct {
                 for (source, 1..) |*n, i| n.* = i;
                 way.source = source;
             }
-            if (disk and !closed) return tube(d, route, path, section, way);
             var b = mesh.Builder{ .a = a, .name = "sweep" };
-            _ = b.sweep(try section.rings(a), way, ref) catch |err| return if (err == error.InvalidMesh) d.fail(route, path, "{s}", .{b.note}) else err;
-            return shell(&b);
+            const tube = disk and !closed;
+            const length = (if (tube) b.tube(way, section.width / 2) else b.sweep(try section.rings(a), way, ref)) catch |err| return if (err == error.InvalidMesh) d.fail(route, path, "{s}", .{b.note}) else err;
+            return if (tube) polygonal(a, section, way.points, length) else shell(&b);
         }
         if (!is(route, "line")) return d.fail(v, path, "sweep: choose a line, arc, polyline or curve", .{});
         const start = try f.point(try arg(route, "0"));
         const delta = f.sub(try f.point(try arg(route, "1")), start);
         const l = f.norm(delta);
         if (l <= eps) return error.InvalidPath;
-        return .{ .section = section, .depth = l, .pose = try Frame.basis(start, delta, ref orelse if (@abs(delta[0]) < 0.9 * l) f.X else f.Y) };
+        return .{ .section = section, .depth = l, .pose = Frame.basis(start, delta, ref orelse if (@abs(delta[0]) < 0.9 * l) f.X else f.Y) catch return d.fail(route, path, "sweep: the path runs along x: at point 1. Choose another x:", .{}) };
     }
     /// A round section along an open path of straight segments is an exact swept disk.
-    fn tube(d: *Diagnostic, route: Value, path: Path, section: Section, way: mesh.Path) !Solid {
-        const pts = try d.a.dupe(V, way.points);
-        var length: f64 = 0;
-        for (pts[1..], 1..) |p, i| {
-            const delta = f.sub(p, pts[i - 1]);
-            const l = f.norm(delta);
-            const axis = try f.unit(delta);
-            // Both end planes have unit projection along the segment. Their
-            // difference gives the maximum loss of length per unit radius.
-            const start = if (i == 1) axis else try mitre(axis, f.sub(pts[i - 1], pts[i - 2]));
-            const end = if (i + 1 == pts.len) axis else try mitre(axis, f.sub(pts[i + 1], p));
-            const needed = section.width / 2 * f.norm(f.sub(end, start));
-            const from = way.source[i - 1];
-            if (l <= needed + eps) return d.fail(route, path, "sweep: the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ from, if (way.source[i] == from) from + 1 else way.source[i], mm(needed), mm(l) });
-            length += l;
-        }
+    fn polygonal(a: Alloc, section: Section, line: []const V, length: f64) !Solid {
+        const pts = try a.dupe(V, line);
         const axis = try f.unit(f.sub(pts[1], pts[0]));
         var x: V = if (@abs(axis[0]) < 0.9) f.X else f.Y;
         for (pts[2..]) |p| {

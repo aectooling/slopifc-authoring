@@ -27,6 +27,14 @@ for (const [name, library, call] of [
 }
 assert.equal(products.find(p => p.name === "ground/study").caller, null);
 
+// A shape the geometry library leaves out is named, with the line that made it.
+const far = join(root, "examples/far.slopifc");
+const holed = `assemble(near: part(kind: :beam, body: box(1m, 1m, 1m)),
+  far: part(kind: :slab, body: extrude(profile(ring([(40000m, 0m), (40007m, 0m), (40007m, 6m), (40000m, 6m)]),
+    holes: [circle(1m) |> move(40003m, 3m)]), 200mm)))`;
+assert.throws(() => execFileSync(compiler, ["preview", far], { input: JSON.stringify([{ path: far, source: holed }]),
+  windowsHide: true, stdio: "pipe" }), e => /:2:8: the preview cannot draw far\. A build still/.test(e.stderr));
+
 const edits = {
   pitch: ["25deg", "35deg", "50deg"],
   depth: ["8m", "10m"],

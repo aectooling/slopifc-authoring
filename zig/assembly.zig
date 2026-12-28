@@ -460,7 +460,7 @@ pub const Assembly = struct {
         if ((try arg(win, "0")) == .record) {
             if (field(win, "1") != null) return m.diag.fail(win, path, "opening: a section brings its own height. Drop the second argument", .{});
             var note: Text = "";
-            const drawn = g.Section.parse(m.a, try arg(win, "0"), &note) catch |err| return if (err == error.InvalidHole) m.diag.fail(win, path, "profile: {s}", .{note}) else err;
+            const drawn = g.Section.parse(m.a, try arg(win, "0"), &note) catch |err| return if (err == error.InvalidHole) m.diag.fail(win, path, "profile: {s}", .{note}) else m.diag.explain(win, path, err);
             if (drawn.holes.len > 0 or drawn.wall > 0) return m.diag.fail(win, path, "opening: use a section without holes", .{});
             const corner = drawn.box();
             section = try drawn.shift(m.a, .{ -corner[0][0], -corner[0][1] });

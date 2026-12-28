@@ -69,8 +69,8 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
     if (one(name, "sin cos tan")) return .angle;
-    if (eq(name, "place") and eq(key, "turn")) return .angle;
-    if (eq(name, "extrude") and index == 1) return .length;
+    if ((eq(name, "place") and eq(key, "turn")) or (eq(name, "revolve") and eq(key, "angle"))) return .angle;
+    if (one(name, "extrude surface") and index == 1) return .length;
     if (eq(name, "move") and index > 0) return .length;
     // The first argument of an opening is a width or a section.
     if (eq(name, "opening") and ((key.len == 0 and index == 1) or eq(key, "sill"))) return .length;
@@ -259,9 +259,9 @@ pub const Check = struct {
         }
         if (one(name, "merge to_map")) return named("map");
         if (eq(name, "frame")) return named("frame");
-        if (one(name, "sweep extrude box panel")) return named("solid");
+        if (one(name, "sweep extrude box panel loft surface revolve subtract")) return named("solid");
         if (one(name, "rectangle chs circle profile")) return named("profile");
-        if (one(name, "line arc path")) return named("path");
+        if (one(name, "line arc polyline curve path")) return named("path");
         if (one(name, "move place") and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");

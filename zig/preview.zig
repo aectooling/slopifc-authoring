@@ -36,7 +36,7 @@ fn at(sp: Span, i: usize) u32 {
     return slice(u32, sp)[i];
 }
 
-pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @import("coordinates.zig").Data) !void {
+pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eval.Diagnostic, project: @import("coordinates.zig").Data) !void {
     if (c.slopifc_geometry_abi_version() != 2) return error.GeometryABI;
     var file: ?*c.SlopIfcFile = null;
     if (c.slopifc_native_open_bytes(bytes.ptr, bytes.len, &file) != 0) return error.InvalidIfc;
@@ -60,13 +60,13 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @
     defer c.slopifc_geometry_close(geometry);
     const d = c.slopifc_geometry_descriptor(geometry);
     if (d == null or d.*.descriptor_size != 512 or d.*.vertex_stride != 6) return error.GeometryABI;
-    if (d.*.products_left_out > 0 or d.*.instance_count == 0) return error.IncompleteScene;
     var model = try ifc.Model.openBytes(a, bytes);
     defer model.close();
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     // Mesh entity indices address the prefix. Append unmeshed authored
     // products (parents, openings and spaces) without disturbing that order.
     var ids: std.ArrayList(u64) = .empty;
+    var missing: std.ArrayList(Text) = .empty;
     try ids.appendSlice(a, slice(u64, d.*.entity_express_ids));
     {
         var rendered: std.AutoHashMapUnmanaged(u64, void) = .empty;
@@ -74,8 +74,21 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @
         for (try model.ofType("IfcProduct")) |id| {
             if (rendered.contains(id)) continue;
             const name = model.get(.text, id, "Name") catch continue;
-            if (sources.products.contains(name)) try ids.append(a, id);
+            const span = sources.products.get(name) orelse continue;
+            try ids.append(a, id);
+            // Openings and spaces have a shape that the scene never holds.
+            if (d.*.products_left_out == 0) continue;
+            const class = canonicalClass(try model.typeName(id));
+            if (std.mem.eql(u8, class, "IfcOpeningElement") or std.mem.eql(u8, class, "IfcSpace")) continue;
+            if ((model.get(.ref, id, "Representation") catch 0) == 0) continue;
+            if (missing.items.len == 0) diag.locate(a, span);
+            try missing.append(a, name);
         }
+    }
+    if (d.*.products_left_out > 0 or d.*.instance_count == 0) {
+        const shown = missing.items[0..@min(5, missing.items.len)];
+        diag.message = if (d.*.products_left_out == 0) "the model has nothing to draw" else try std.fmt.allocPrint(a, "the preview cannot draw {s}{s}. A build still writes the whole model. A shape with a hole can be lost far from the origin: move the model closer to it.", .{ if (shown.len == 0) "every product" else try std.mem.join(a, ", ", shown), if (missing.items.len > shown.len) " and others" else "" });
+        return error.IncompleteScene;
     }
     const products = try a.alloc(Product, ids.items.len);
     for (products, ids.items) |*p, id| {

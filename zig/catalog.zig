@@ -261,7 +261,7 @@ pub fn entries(a: Allocator) ![]const Entry {
     for (values.signatures) |sig| {
         try result.append(a, try native(a, sig.name, sig.required, sig.optional, summary(sig.name)));
     }
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout", "std:solids" }) |module| {
+    inline for (@import("library.zig").modules) |module| {
         var diag = parser.Diagnostic{};
         const tree = try parser.parse(a, @embedFile(module), true, &diag);
         for (tree.children) |node| {

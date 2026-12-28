@@ -3,9 +3,9 @@
 const std = @import("std");
 
 fn embedLibraries(b: *std.Build, module: *std.Build.Module) void {
-    inline for (.{ "profiles", "windows", "fittings", "materials", "roofs", "stairs", "layout", "solids" }) |name| {
-        module.addAnonymousImport("std:" ++ name, .{
-            .root_source_file = b.path("lib/std/" ++ name ++ ".slopifc"),
+    inline for (@import("zig/library.zig").modules) |name| {
+        module.addAnonymousImport(name, .{
+            .root_source_file = b.path("lib/std/" ++ name["std:".len..] ++ ".slopifc"),
         });
     }
 }

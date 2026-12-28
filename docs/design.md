@@ -133,6 +133,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `revolve` | IfcRevolvedAreaSolid |
 | `loft`, `surface`, faces | IfcTriangulatedFaceSet when every face is a triangle, else IfcPolygonalFaceSet. Closed. Ends with holes are IfcIndexedPolygonalFaceWithVoids |
 | `subtract` | IfcBooleanResult DIFFERENCE, one for each cut, in a `CSG` representation |
+| a body of several kinds | `SolidModel`, or `SurfaceOrSolidModel` when one has faces. A difference stands in an IfcCsgSolid there |
 | `opening(section)` | IfcOpeningElement with the section extruded through the wall |
 | equal parts | one type, one IfcRepresentationMap, an IfcMappedItem and IfcLocalPlacement for each occurrence |
 | `wall` | IfcWall, IfcMaterialLayerSetUsage on AXIS2, an `Axis` line and a `Body` of one extrusion per layer over the joined outline |
@@ -158,7 +159,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Loft sections differ | `loft: section 3 has 5 points, section 1 has 4` |
 | Loft end not flat | `loft: point 2 of section 1 is 6 mm off the plane of that end. The first and last sections are flat.` |
 | Loft end crosses itself | `loft: section 1 crosses itself or has no area` |
-| Loft section reversed | `loft: section 4 runs the other way round than section 3` |
+| Loft section reversed or turned | `loft: section 4 runs the other way round than section 3, or turns more than 90° from it. List both the same way round, or add a section between` |
 | Nothing enclosed | `loft: the sections enclose no volume` |
 | Surface rows differ | `surface: row 2 has 5 points, row 1 has 6` |
 | Skin too thick | `surface: 300 mm is too thick at point 4 of row 3. The skin curves tighter than that.` |
