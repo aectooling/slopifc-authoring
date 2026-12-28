@@ -77,13 +77,18 @@ pub fn cell(a: Alloc, shape: Ring, outline: Ring, holes: []const Ring) ![]const 
         whole[0] = .{ .outer = try first(a, shape), .holes = &.{} };
         return whole;
     }
+    var kept: std.ArrayList(Ring) = .empty;
+    for (cells.pieces.items) |c| if (within(outline, holes, plan.centre(c))) try kept.append(a, c);
+    return unite(a, kept.items, snap);
+}
+/// The outlines of cells that share their edges corner to corner.
+pub fn unite(a: Alloc, cells: []const Ring, tol: f64) ![]const Piece {
     var points: std.ArrayList(Point) = .empty;
     var edges: std.ArrayList(Edge) = .empty;
-    for (cells.pieces.items) |c| {
-        if (!within(outline, holes, plan.centre(c))) continue;
+    for (cells) |c| {
         const ids = try a.alloc(usize, c.len);
         for (ids, c) |*id, p| id.* = for (points.items, 0..) |q, i| {
-            if (plan.len(plan.sub(p, q)) <= snap) break i;
+            if (plan.len(plan.sub(p, q)) <= tol) break i;
         } else blk: {
             try points.append(a, p);
             break :blk points.items.len - 1;

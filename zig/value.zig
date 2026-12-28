@@ -195,6 +195,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "ring", "points", "Close a simple polygon of 2D points." },
     .{ "offset", "outline by", "Move every edge of a rect or ring out by a distance, or in by a negative one. A rect stays a rect." },
     .{ "clip", "piece outline holes:?", "Keep what lies inside an outline and outside its holes. A rect or ring gives a list of sections, a pair of points a list of pairs." },
+    .{ "slopes", "outline pitch overhang:?", "Raise a plane from every edge of a rect or ring and cut each where it meets the others. Give one pitch or a list with one for each edge, 90deg for a gable. Returns a key, the pitch and the 3D points of each face." },
     .{ "line", "start end", "Directed segment between two 3D points." },
     .{ "arc", "start through end", "Circular bend through three points in order." },
     .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop." },
@@ -482,6 +483,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     }
     if (eq(name, "clip")) return clip(a, args[0], args[1], get(kwargs, "holes"), msg);
     if (eq(name, "offset")) return offset(a, args[0], args[1], msg);
+    if (eq(name, "slopes")) return slopes(a, args[0], args[1], get(kwargs, "overhang"), msg);
     const keys = [_]Text{ "0", "1", "2", "3" };
     for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
     const result = Value{ .record = .{ .name = name, .fields = fields } };
@@ -562,6 +564,47 @@ fn clip(a: Allocator, piece: Value, outline: Value, holes: ?Value, msg: *Text) !
         o.* = .{ .record = .{ .name = "profile", .fields = try a.dupe(Field, &.{ .{ .name = "0", .value = try ringOf(a, p.outer) }, .{ .name = "holes", .value = .{ .list = inner } } }) } };
     }
     return .{ .list = out };
+}
+
+fn slopes(a: Allocator, outline: Value, pitch: Value, overhang: ?Value, msg: *Text) !Value {
+    const s = @import("slopes.zig");
+    const ring = try corners(a, "slopes", outline, msg);
+    const edges = try a.alloc(s.Edge, ring.len);
+    const out = overhang orelse Value{ .length = 0 };
+    for ([_]Value{ pitch, out }, [_]Text{ "pitch", "overhang" }) |v, what| if (v == .list and v.list.len != ring.len)
+        return fail(a, msg, "slopes: the list has {d} {s} values and the outline {d} edges. Give one for each edge, in the order of the corners", .{ v.list.len, what, ring.len });
+    for (edges, 0..) |*edge, i| {
+        const p = if (pitch == .list) pitch.list[i] else pitch;
+        const o = if (out == .list) out.list[i] else out;
+        if (p != .angle or p.angle < 0.5 or p.angle > 90)
+            return fail(a, msg, "slopes: a pitch is an angle from 0.5deg to 90deg. 90deg is a gable", .{});
+        if (o != .length or o.length < 0) return fail(a, msg, "slopes: overhang: is a length, at least 0, or a list with one for each edge", .{});
+        edge.* = .{ .run = if (p.angle > 90 - 1e-6) 0 else 1 / @tan(std.math.degreesToRadians(p.angle)), .out = o.length };
+    }
+    const faces = s.faces(a, ring, edges) catch |err| return switch (err) {
+        error.OutOfMemory => err,
+        error.NoSlope => fail(a, msg, "slopes: every edge is a gable. Give at least one a pitch below 90deg", .{}),
+        error.Overhang => fail(a, msg, "slopes: with this overhang the eaves meet each other. Make it smaller", .{}),
+        error.InLine => fail(a, msg, "slopes: two neighbouring edges lie in one line. Give them the same pitch and overhang", .{}),
+        error.Open => fail(a, msg, "slopes: part of the outline is left between gables. Give one of its edges a slope", .{}),
+        else => fail(a, msg, "slopes: two edges meet at an angle too fine to draw. Move a corner a little", .{}),
+    };
+    const sides = [_]Text{ "south", "east", "north", "west" };
+    const result = try a.alloc(Value, faces.len);
+    for (result, faces, 0..) |*r, face, i| {
+        // Keys as walls gives them. A second piece over one edge has -2.
+        var again: usize = 1;
+        for (faces[0..i]) |f| again += @intFromBool(f.edge == face.edge);
+        const key = if (@import("coordinates.zig").is(outline, "rect")) sides[face.edge] else try std.fmt.allocPrint(a, "{d}", .{face.edge});
+        const points = try a.alloc(Value, face.points.len);
+        for (points, face.points) |*q, p| q.* = .{ .tuple = try a.dupe(Value, &.{ .{ .length = p[0] }, .{ .length = p[1] }, .{ .length = p[2] } }) };
+        r.* = .{ .tuple = try a.dupe(Value, &.{
+            .{ .text = if (again == 1) key else try std.fmt.allocPrint(a, "{s}-{d}", .{ key, again }) },
+            if (pitch == .list) pitch.list[face.edge] else pitch,
+            .{ .list = points },
+        }) };
+    }
+    return .{ .list = result };
 }
 
 /// Append to a named set by copying only the maps on the modified path.

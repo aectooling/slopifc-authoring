@@ -982,6 +982,33 @@ test "a cell and a line are cut to an outline with holes" {
     try std.testing.expectEqual(3, read.tuple[1].length);
 }
 
+test "slopes rise from every edge of an outline" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const l = "l = ring([(0m,0m),(10m,0m),(10m,4m),(4m,4m),(4m,9m),(0m,9m)])\n";
+    for ([_]struct { Text, []const Text, f64 }{
+        // The key of each face and the height of the ridge.
+        .{ "slopes(rect(10m,6m), 45deg)", &.{ "south", "east", "north", "west" }, 3 },
+        .{ "slopes(rect(10m,6m), [45deg,90deg,45deg,90deg], overhang: 1m)", &.{ "south", "north" }, 3 },
+        .{ "slopes(rect(10m,6m), [45deg,90deg,90deg,90deg])", &.{"south"}, 6 },
+        .{ l ++ "slopes(l, 45deg)", &.{ "0", "1", "2", "3", "4", "5" }, 2 },
+        .{ l ++ "slopes(l, [45deg,90deg,45deg,45deg,90deg,45deg], overhang: 500mm)", &.{ "0", "2", "3", "5" }, 2 },
+        // The wall beside a bay is one line, and so is the roof above it.
+        .{ "slopes(ring([(0m,0m),(4m,0m),(4m,-2m),(6m,-2m),(6m,0m),(10m,0m),(10m,6m),(0m,6m)]), 45deg)", &.{ "0", "1", "2", "3", "5", "6", "7" }, 3 },
+        .{ "slopes(ring([(0m,0m),(5m,0m),(10m,0m),(10m,6m),(0m,6m)]), 45deg)", &.{ "0", "2", "3", "4" }, 3 },
+    }) |case| {
+        const got = (try evaluate(a, case[0])).list;
+        try std.testing.expectEqual(case[1].len, got.len);
+        var top: f64 = 0;
+        for (got, case[1]) |face, key| {
+            try std.testing.expectEqualStrings(key, face.tuple[0].text);
+            for (face.tuple[2].list) |p| top = @max(top, p.tuple[2].length);
+        }
+        try std.testing.expectApproxEqAbs(case[2], top, 1e-6);
+    }
+}
+
 const fill_test =
     \\import "std:fill" as fill
     \\import "std:layout" as layout
@@ -1103,6 +1130,12 @@ test "wrong shifts and frames name the argument" {
         .{ "clip(rect(1m,1m), circle(1m))", "clip: give a rect or a ring" },
         .{ "clip(rect(1m,1m), rect(1m,1m), holes: rect(1m,1m))", "clip: holes: takes a list" },
         .{ "clip(((0m,0m),(0m,0m)), rect(1m,1m))", "clip: a line needs two distinct points" },
+        .{ "slopes(circle(1m), 45deg)", "slopes: give a rect or a ring" },
+        .{ "slopes(rect(2m,1m), 95deg)", "slopes: a pitch is an angle from 0.5deg to 90deg" },
+        .{ "slopes(rect(2m,1m), [45deg, 45deg])", "slopes: the list has 2 pitch values and the outline 4 edges" },
+        .{ "slopes(rect(2m,1m), 90deg)", "slopes: every edge is a gable" },
+        .{ "slopes(rect(2m,1m), 45deg, overhang: -100mm)", "slopes: overhang: is a length, at least 0" },
+        .{ "slopes(ring([(0m,0m),(5m,0m),(10m,0m),(10m,6m),(0m,6m)]), [45deg,30deg,45deg,45deg,45deg])", "neighbouring edges lie in one line" },
         .{ "circle(1m).points", "unknown member" },
         .{ "circle(1m) |> offset(100mm)", "offset: give a rect or a ring" },
         .{ "ring([(0m,0m),(1m,1m),(1m,0m),(0m,1m)]) |> offset(100mm)", "offset: use a simple ring" },

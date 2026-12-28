@@ -686,6 +686,7 @@ const Engine = struct {
             return self.fail(n, msg);
         };
         if (target == .builtin and eq(target.builtin, "clip")) try self.charge(n, 200);
+        if (target == .builtin and eq(target.builtin, "slopes")) try self.charge(n, 1000);
         var result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
             if (msg.len == 0) return err;
             if (target == .builtin and eq(target.builtin, "level") and n.children.len > 0) {

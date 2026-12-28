@@ -1,0 +1,51 @@
+# A farmhouse with a wing. The roof is worked out from the outline and one pitch for each edge.
+# Lower the pitch of the ends and the gables turn into hips. Move a corner and the ridges and valleys follow.
+import "std:roofs" as roofs
+import "std:windows" as win
+
+pitch = 42deg in 15deg .. 60deg
+ends = 90deg in 35deg .. 90deg
+overhang = 500mm in 0mm .. 900mm
+long = 16m in 15m .. 24m
+wing = 6m in 5m .. 7m
+reach = 4.5m in 2m .. 8m
+thick = 360mm in 200mm .. 450mm
+
+render = material("Lime render", appearance: rgb(234, 227, 210))
+clay = material("Clay tile", appearance: rgb(160, 86, 62))
+pine = material("Pine", appearance: rgb(196, 160, 112))
+stone = material("Stone", appearance: rgb(170, 165, 154))
+
+ground = level("Ground", 0m)
+eaves = ground + 2.8m
+
+# The outer face of the walls, counterclockwise from the south-west corner.
+corners = [(0m, 0m), (2m, 0m), (2m, -reach), (2m + wing, -reach), (2m + wing, 0m), (long, 0m), (long, 7m), (0m, 7m)]
+outline = ring(corners)
+gable = ends == 90deg
+# A steeper slope takes a shorter overhang, so that all eaves are at one height.
+verge = if(gable, 250mm, overhang * tan(pitch) / tan(ends))
+roof = outline |> roofs.over(eaves, [pitch, pitch, ends, pitch, pitch, ends, pitch, ends],
+  overhang: [overhang, overhang, verge, overhang, overhang, verge, overhang, verge], material: clay)
+
+middle = outline |> offset(-thick / 2)
+light = win.window(1.2m, 1.3m, panes: 2, material: pine)
+loft = win.window(1m, 1.1m, sill: 3.2m, panes: 2, material: pine)
+# A gable gets a window in its middle where the roof leaves room for it.
+in_gable = (low, half) -> low |> merge(if(gable and half > (1.6m / tan(pitch) + 600mm), {loft: loft |> at(half - thick / 2)}, {}))
+bay = long - wing - 2m
+# One entry for each wall, in the order of the corners.
+openings = [{}, {},
+  {a: light |> at(wing / 2 - 1.3m), b: light |> at(wing / 2 + 1m)} |> in_gable(wing / 2),
+  {},
+  {door: win.door(1.1m, 2.2m, material: pine) |> at(1.4m), a: light |> at(bay / 2 + 300mm), b: light |> at(bay - 1.2m)},
+  {light: light |> at(3.3m)} |> in_gable(3.5m),
+  repeat(4, i -> light |> at((i + 0.5) * long / 4)),
+  {light: light |> at(3.3m)} |> in_gable(3.5m)]
+side = i -> wall(middle.points[i], middle.points[mod(i + 1, count(corners))], thick, from: ground, to: roof, material: render)
+  |> host(openings[i])
+
+assemble(
+  base: slab(outline |> offset(80mm), 400mm, top: ground, material: stone),
+  walls: repeat(count(corners), side) |> join(),
+  roof: roof)
