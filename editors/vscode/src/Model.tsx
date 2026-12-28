@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { cutHeight, toSurvey, type XYZ } from "./datums";
+import type { Product, Scene } from "./scene";
+import { Viewport } from "./Viewport";
+import "./viewer.css";
+
+// The view of one model, without a word about where it comes from. The VS Code
+// preview and the web playground both mount it.
+export type Props = {
+  scene?: Scene;
+  model: string; // a new model is framed afresh
+  stale: boolean; // the text no longer builds, this is the last model that did
+  message?: string;
+  selected: string[];
+  pick: (product?: Product) => void;
+  rendered?: (camera: number[]) => void;
+};
+const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
+
+function Model(props: Props) {
+  const { scene, model, stale, message, selected, pick, rendered } = props;
+  const [fit, setFit] = useState(0);
+  const [grids, setGrids] = useState(false);
+  const [survey, setSurvey] = useState(false);
+  const [level, setLevel] = useState<string>();
+  const [point, setPoint] = useState<XYZ>();
+  useEffect(() => () => scene?.dispose(), [scene]);
+  useEffect(() => setLevel(undefined), [model]);
+  useEffect(() => setPoint(undefined), [scene]);
+  const levels = [...(scene?.coordinates?.levels ?? [])].sort(
+    (a, b) => b.elevation - a.elevation,
+  );
+  const map = scene?.coordinates?.survey;
+  const mapped = survey && map ? map : undefined;
+  const product = scene?.products.find((p) => p.guid === selected[0]);
+  const cut = scene && cutHeight(levels, level, scene.bounds.max.z);
+  const row = (name: string | undefined, text: string, height: string) => (
+    <button
+      key={text}
+      aria-pressed={name === level}
+      onClick={() => setLevel(name)}
+    >
+      {text}
+      <i>{height}</i>
+    </button>
+  );
+  return (
+    <div className={stale ? "viewer stale" : "viewer"}>
+      {scene && (
+        <Viewport
+          scene={scene}
+          model={model}
+          fit={fit}
+          cut={cut}
+          selected={selected}
+          guides={{ grids, survey }}
+          pick={(guid, hit) => {
+            setPoint(hit);
+            pick(scene.products.find((p) => p.guid === guid));
+          }}
+          rendered={rendered}
+        />
+      )}
+      {message && <div role="alert">{message}</div>}
+      {scene && (
+        <div className="tools">
+          {product && (
+            <span>
+              <b>{product.name.replace(/^objects\//, "") || product.kind}</b>
+              {product.name && product.kind}
+              {product.width != null &&
+                product.height != null &&
+                ` ${Math.round(product.width * 1000)} × ${Math.round(product.height * 1000)}`}
+              {mapped && point && (
+                <i>
+                  {toSurvey(point, mapped)
+                    .map((v, i) => "ENH"[i] + " " + v.toFixed(3))
+                    .join("  ")}
+                </i>
+              )}
+            </span>
+          )}
+          <button onClick={() => setFit(fit + 1)}>Fit</button>
+          {!!scene.coordinates?.grids.length && (
+            <button aria-pressed={grids} onClick={() => setGrids(!grids)}>
+              Grid
+            </button>
+          )}
+          {map && (
+            <button
+              aria-pressed={survey}
+              title={[
+                map.crs,
+                map.grid_bearing.toFixed(2) + "° from grid north",
+                map.vertical_datum,
+                map.checks.length + " control checks",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              onClick={() => setSurvey(!survey)}
+            >
+              Survey
+            </button>
+          )}
+          {!!scene.fallbacks && (
+            <span>{scene.fallbacks} openings are approximate</span>
+          )}
+        </div>
+      )}
+      {levels.length > 0 && (
+        <div className="levels">
+          {row(undefined, "Whole model", "")}
+          {levels.map((l) =>
+            row(
+              l.name,
+              l.name,
+              metres(
+                mapped ? toSurvey([0, 0, l.elevation], mapped)[2] : l.elevation,
+              ),
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function mount(element: HTMLElement, props: Props) {
+  const root = createRoot(element);
+  const show = (next: Partial<Props>) => {
+    props = { ...props, ...next };
+    root.render(<Model {...props} />);
+  };
+  show({});
+  return show;
+}

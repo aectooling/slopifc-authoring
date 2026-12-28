@@ -1,24 +1,25 @@
 # Local slopifc playground
 
-Open [the playground](http://127.0.0.1:42741/) in T3 Code Preview or a browser on the same Windows machine. It uses CodeMirror for source editing, the Zig language server for hover and completion, and the VS Code extension's native worker and Three.js viewer for live IFC geometry. T3 hosts the web app in a browser tab. Its own file editor stays separate.
-
-## Try it
-
-- In Alder Lane, edit `storey_height` in `lib/datums.slopifc`. At 3.1 m the loft reaches 6.2 m. Try `3.1deg` to see a diagnostic. Reset file restores that document.
-- Hover over `level` or press Ctrl+Space to ask the local language server for help. Each request opens a short-lived server with the current document overlays.
-- Orbit and inspect a product. Follow its source link to the corresponding file or assembly. Try the survey frame, sloped profiles and curved sweep in the example menu.
-- Changes stay in the tab while switching examples. Reloading clears them. Export IFC downloads the current model using the same unsaved source. The page cannot write to the project. To save source and use the full LSP features, use VS Code.
-
-## Run from the repository root
-
-Use Node 22+ on Windows x64. Install the local VSIX for 0.6.0 or build the extension in `editors/vscode`. The playground checks the installed 0.6.0 extension first and otherwise uses the development build. Dependencies are local to this directory.
+Edit a `.slopifc` model in the browser and see it change. Everything runs on this machine and works offline.
 
 ```powershell
+zig build -Dsdk=out/zig-sdk
+npm ci --prefix editors/vscode
 npm ci --prefix editors/web
-npm test --prefix editors/web
-npm start --prefix editors/web
+npm start --prefix editors/web -- C:/work/models
 ```
 
-After the first setup only the final command is needed. Keep the terminal open while using it. Ctrl+C stops the foreground server. Set `SLOPIFC_PORT` to choose a different port. It listens on IPv4 loopback only. No cloud or external site is needed at runtime. The server takes a temporary copy of the sample sources at startup. Restart it to pick up changes to those files. The Alder Lane grid is generated from the same helper as the standalone demo.
+The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one there are only the examples and nothing can be saved. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
-The web editor is limited to these examples. It does not load arbitrary workspace paths, sync VS Code buffers, or install a T3 editor extension.
+- **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens.
+- **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor.
+- **Errors** appear under the line you edited. The last model that worked stays in grey, and *Go back to it* undoes the edit.
+- **Levels** cut the model at that height. Click an object to go to its line. The object that the cursor's line makes is highlighted.
+- **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
+- Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as *not on disk*, and saving makes it again.
+
+A project is any `.slopifc` file that ends in an expression, such as `assemble(...)`. Its title and description are the first comment of the file: `# Garden frame. Two posts and a beam.`
+
+The server listens on 127.0.0.1 only, answers only its own page, and reads and writes `.slopifc` files only inside the opened folder. Set `SLOPIFC_PORT` for a port other than 42741. It uses the compiler in `zig-out/bin`, or else the one in `editors/vscode/dist`. The viewer is the one of the VS Code extension. Host Grotesk and Fragment Mono are included under the [SIL Open Font License](fonts/).
+
+Run the tests with `npm test --prefix editors/web`.

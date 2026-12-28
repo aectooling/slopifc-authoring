@@ -1,149 +1,95 @@
-* {
-  box-sizing: border-box;
-}
-body {
-  padding: 0;
-  margin: 0;
-  color: var(--vscode-foreground);
-  font: var(--vscode-font-size) var(--vscode-font-family);
-}
-main {
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-header,
-footer {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 12px;
-  flex-wrap: wrap;
-}
-header {
-  border-bottom: 1px solid var(--vscode-panel-border);
-}
-header strong {
-  letter-spacing: 0.1em;
-}
-small,
-footer,
-code {
-  color: var(--vscode-descriptionForeground);
-  font-size: 12px;
-}
-footer {
-  border-top: 1px solid var(--vscode-panel-border);
-}
-section {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  background: radial-gradient(ellipse at center, #8495ab26, transparent 80%);
-}
-button {
-  background: var(--vscode-button-secondaryBackground);
-  color: var(--vscode-button-secondaryForeground);
-  border: 1px solid var(--vscode-contrastBorder, transparent);
-  border-radius: 4px;
-  padding: 5px 10px;
-  cursor: pointer;
-  font: inherit;
-}
-button:hover {
-  background: var(--vscode-button-secondaryHoverBackground);
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-header button {
-  margin-left: auto;
-}
-.live::before,
-.waiting::before,
-.warning::before {
-  content: "";
-  display: inline-block;
-  height: 8px;
-  width: 8px;
-  border-radius: 50%;
-  background: #24b794;
-  margin-right: 6px;
-}
-.waiting::before {
-  background: var(--vscode-descriptionForeground);
-}
-.warning::before {
-  background: #e39236;
-}
-[role="alert"] {
-  padding: 10px 12px;
-  border-left: 3px solid #e39236;
-  background: #e3923618;
-  overflow-wrap: anywhere;
-  max-height: 25vh;
-  overflow: auto;
-}
-.guides {
+.viewer {
   position: absolute;
   inset: 0;
-  pointer-events: none;
+  overflow: hidden;
+  background: #fff;
+  color: #111;
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+.viewer canvas {
+  position: absolute;
+  inset: 0;
+}
+.viewer .guides {
   width: 100%;
   height: 100%;
+  pointer-events: none;
 }
-.datum-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px 12px;
+.viewer.stale canvas {
+  filter: grayscale(1) opacity(0.55);
 }
-.datum-tools button {
-  font-size: 12px;
-  padding: 3px 8px;
+.viewer button {
+  font: inherit;
+  color: #6b6b6b;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
 }
-.datum-tools [aria-pressed="true"] {
-  color: var(--vscode-button-foreground, white);
-  background: var(--vscode-button-background, #126459);
+.viewer button:hover {
+  color: #111;
 }
-.spot {
-  margin-top: 6px;
-  line-height: 1.5;
+.viewer button:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: 2px;
 }
-aside {
+.viewer i {
+  font: 12.5px/19px var(--mono, var(--vscode-editor-font-family, monospace));
+}
+.viewer [role="alert"] {
   position: absolute;
-  left: 14px;
-  bottom: 58px;
-  max-width: calc(100% - 28px);
-  background: var(--vscode-editorWidget-background);
-  border: 1px solid var(--vscode-widget-border, #8886);
-  box-shadow: 0 6px 16px #0002;
-  padding: 14px;
-  border-radius: 6px;
-  line-height: 1.7;
+  inset: 0 0 auto;
+  max-height: 40%;
+  overflow: auto;
+  padding: 10px 14px;
+  background: #111;
+  color: #fff;
   overflow-wrap: anywhere;
 }
-aside strong {
-  display: block;
-  margin-right: 28px;
+.viewer .tools,
+.viewer .levels {
+  position: absolute;
+  bottom: 24px;
+  background: #fff;
 }
-aside i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 5px;
-  border: 1px solid #8886;
+.viewer .tools {
+  left: 24px;
+  max-width: 60%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 10px 14px;
+  color: #6b6b6b;
 }
-aside button {
-  margin-top: 8px;
-  line-height: 1.2;
+.viewer .tools b {
+  color: #111;
+  font-weight: 600;
+  margin-right: 10px;
 }
-.close {
-  float: right;
-  padding: 0 5px;
-  margin: 0;
-  font-size: 16px;
-  background: none;
-  color: inherit;
+.viewer .tools i {
+  margin-left: 10px;
+  white-space: pre;
+}
+.viewer .tools [aria-pressed="true"] {
+  color: #111;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.viewer .levels {
+  right: 24px;
+  max-height: calc(100% - 96px);
+  overflow: auto;
+  display: grid;
+  padding: 8px 0;
+}
+.viewer .levels button {
+  display: flex;
+  justify-content: space-between;
+  gap: 36px;
+  padding: 5px 14px;
+}
+.viewer .levels [aria-pressed="true"] {
+  background: #111;
+  color: #fff;
 }

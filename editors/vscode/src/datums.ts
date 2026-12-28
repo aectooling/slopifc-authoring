@@ -24,7 +24,23 @@ export interface Coordinates {
     checks: { name: string; residual: XYZ }[];
   };
 }
-export type Guides = { grids: boolean; levels: boolean; survey: boolean };
+export type Guides = { grids: boolean; survey: boolean };
+
+// Cut 1.2 m above a level, as a plan does. Where less than twice that is left
+// below the next level or the top of the model, cut halfway.
+export function cutHeight(
+  levels: Coordinates["levels"],
+  name: string | undefined,
+  top: number,
+) {
+  const level = levels.find((l) => l.name === name);
+  if (!level) return;
+  const above = levels
+    .map((l) => l.elevation)
+    .filter((z) => z > level.elevation);
+  const room = Math.min(top, ...above) - level.elevation;
+  return level.elevation + Math.min(1.2, Math.max(0, room) / 2);
+}
 export function toSurvey(
   [x, y, z]: XYZ,
   s: NonNullable<Coordinates["survey"]>,
@@ -38,6 +54,7 @@ export function toSurvey(
   ];
 }
 
+const ink = "#111";
 // The canvas sits outside the picking scene. Redraw only on demand with the
 // same camera as the IFC geometry, including when the viewport is resized.
 export function drawGuides(
@@ -62,7 +79,7 @@ export function drawGuides(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const data = scene.coordinates;
-  if (!data || (!flags.grids && !flags.levels)) return;
+  if (!data || !flags.grids) return;
   camera.updateMatrixWorld();
   const project = (x: number, y: number, z: number) => {
     const p = new THREE.Vector3(x, y, z).project(camera);
@@ -77,7 +94,6 @@ export function drawGuides(
     a: ReturnType<typeof project>,
     b: ReturnType<typeof project>,
     label: string,
-    tint: string,
   ) => {
     if (!a.visible || !b.visible) return;
     ctx.beginPath();
@@ -88,9 +104,9 @@ export function drawGuides(
     ctx.strokeStyle = "#ffffff99";
     ctx.stroke();
     ctx.lineWidth = 1.2;
-    ctx.strokeStyle = tint;
+    ctx.strokeStyle = ink;
     ctx.stroke();
-    ctx.font = "600 12px system-ui";
+    ctx.font = "600 12px " + getComputedStyle(canvas).fontFamily;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const width = Math.max(23, ctx.measureText(label).width + 14);
@@ -108,7 +124,7 @@ export function drawGuides(
       )
         continue;
       boxes.push({ x, y, width });
-      ctx.fillStyle = tint;
+      ctx.fillStyle = ink;
       ctx.beginPath();
       ctx.roundRect(x - width / 2, y - 11, width, 22, 11);
       ctx.fill();
@@ -117,45 +133,24 @@ export function drawGuides(
       break;
     }
   };
-  if (flags.grids)
-    for (const g of data.grids) {
-      const { x, y, extension: e, elevation: z } = g;
-      const [u, v] = g.x_axis;
-      const planar = (x: number, y: number) =>
-        project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
-      const tag = (a: Axis) =>
-        data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
-      for (const a of x)
-        line(
-          planar(a.offset, y[0].offset - e),
-          planar(a.offset, y[y.length - 1].offset + e),
-          tag(a),
-          "#11615f",
-        );
-      for (const a of y)
-        line(
-          planar(x[0].offset - e, a.offset),
-          planar(x[x.length - 1].offset + e, a.offset),
-          tag(a),
-          "#11615f",
-        );
-    }
-  if (flags.levels) {
-    const { min, max } = scene.bounds;
-    const span = max.x - min.x;
-    for (const l of data.levels) {
-      const mapped = flags.survey && data.survey;
-      const height = mapped
-        ? toSurvey([0, 0, l.elevation], mapped)[2]
-        : l.elevation;
-      const label =
-        l.name + " · " + (mapped ? "H " : "Z ") + height.toFixed(3) + " m";
+  for (const g of data.grids) {
+    const { x, y, extension: e, elevation: z } = g;
+    const [u, v] = g.x_axis;
+    const planar = (x: number, y: number) =>
+      project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
+    const tag = (a: Axis) =>
+      data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
+    for (const a of x)
       line(
-        project(min.x - 0.08 * span, max.y, l.elevation),
-        project(max.x + 0.08 * span, max.y, l.elevation),
-        label,
-        "#81421d",
+        planar(a.offset, y[0].offset - e),
+        planar(a.offset, y[y.length - 1].offset + e),
+        tag(a),
       );
-    }
+    for (const a of y)
+      line(
+        planar(x[0].offset - e, a.offset),
+        planar(x[x.length - 1].offset + e, a.offset),
+        tag(a),
+      );
   }
 }

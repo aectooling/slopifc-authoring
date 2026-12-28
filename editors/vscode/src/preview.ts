@@ -155,7 +155,7 @@ export function registerPreview(
           (!uri.fsPath.endsWith(".slopifc") || !inside(entry, uri.fsPath)))
       )
         return;
-      send({ type: "pending", revision: refresh.schedule() });
+      refresh.schedule();
     }
     const subscriptions = [
       workspace.onDidChangeTextDocument((e) => {

@@ -1,117 +1,153 @@
 import {
   EditorView,
-  lineNumbers,
   highlightActiveLine,
-  keymap,
   hoverTooltip,
+  keymap,
 } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import {
-  StreamLanguage,
   HighlightStyle,
-  syntaxHighlighting,
+  StreamLanguage,
   bracketMatching,
+  syntaxHighlighting,
 } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import {
+  defaultKeymap,
   history,
   historyKeymap,
-  defaultKeymap,
   indentWithTab,
 } from "@codemirror/commands";
 import {
   autocompletion,
-  completionKeymap,
   closeBrackets,
   closeBracketsKeymap,
+  completionKeymap,
 } from "@codemirror/autocomplete";
+import { dropDraft, keepDraft, merge } from "./drafts.js";
+import { change, errorBlock, numberBefore, setError } from "./errors.js";
+import { numbers } from "./numbers.js";
+import { mount } from "../vscode/src/Model";
+import { decode } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
-const picker = $("#sample"),
-  files = $("#file"),
-  frame = $("#view"),
-  reset = $("#reset"),
-  download = $("#download");
+const element = (tag, props = {}, ...children) => {
+  const dom = Object.assign(document.createElement(tag), props);
+  dom.append(...children);
+  return dom;
+};
+const short = (file) => file.replace(/^.*\/|\.slopifc$/g, "");
+
+async function request(action, body = {}) {
+  const response = await fetch("/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folder, ...body }),
+  }).catch(() => {
+    throw Error("The playground has stopped. Start it again in the terminal.");
+  });
+  if (response.headers.get("Content-Type") !== "application/json")
+    return response.arrayBuffer();
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(Error(result.message), result);
+  return result;
+}
+
+// ---- Projects ----
+// from: "examples", "folder" or "new". was, stamps, sources: see drafts.js.
+// good: the text of the last model that built. states: one editor state per
+// file, so each keeps its own undo history.
+const projects = new Map();
+let folder, // the user's folder, null without one
+  current, // the project in the editor
+  shown, // the project to view
+  drawn, // the project whose model is in the view
+  editor;
+const idOf = ({ from, entry }) => ({ from, entry });
+const keyOf = ({ from, entry }) => from + "/" + entry;
+const isDirty = (p) =>
+  Object.keys(p.sources).some((f) => p.sources[f] !== p.was[f]);
+
+const draftKey = (p) =>
+  "slopifc " + (p.from === "folder" ? folder + "/" + p.entry : keyOf(p));
+function keep(p) {
+  try {
+    keepDraft(localStorage, draftKey(p), p);
+  } catch {
+    note("The browser has no room left for unsaved text. Save your work.");
+  }
+}
+async function load(id) {
+  const key = keyOf(id);
+  let p = projects.get(key);
+  const draft = p ? null : localStorage.getItem(draftKey(id));
+  const drafts = JSON.parse(draft ?? "{}");
+  const found = await request("open", {
+    project: idOf(id),
+    also: Object.keys(p?.sources ?? drafts),
+  });
+  const { entry, title } = found;
+  p ??= {
+    ...idOf(id),
+    draft,
+    active: entry,
+    was: {},
+    stamps: {},
+    sources: {},
+    states: {},
+  };
+  merge(p, drafts, found);
+  // Undo leads from the draft back to the text it started from.
+  for (const [file, { text, was }] of Object.entries(drafts)) {
+    const start = was ?? text;
+    p.states[file] = stateOf(start).update({
+      changes: change(start, text),
+    }).state;
+  }
+  p.file = entry;
+  p.title = title;
+  projects.set(key, p);
+  return p;
+}
+
+// ---- Editor ----
 const language = StreamLanguage.define({
   token(s) {
     if (s.eatSpace()) return null;
     if (s.match(/#.*/)) return "comment";
     if (s.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
-    if (s.match(/[0-9]+(?:\.[0-9]+)?[a-zA-Z]*/)) return "number";
-    if (s.match(/(?:import|as|if|then|else|true|false)\b/)) return "keyword";
-    if (s.match(/[a-zA-Z_]\w*(?=\()/)) return "typeName";
-    if (s.match(/[a-zA-Z_]\w*/)) return "variableName";
+    if (s.match(/(?:import|as|if|then|else|do|end|and|or|not|true|false)\b/))
+      return "keyword";
+    if (s.match(/\w+/)) return null;
     s.next();
     return null;
   },
 });
 const colors = HighlightStyle.define([
-  { tag: tags.comment, color: "#8eacbc" },
-  { tag: tags.keyword, color: "#ddaafb" },
-  { tag: tags.string, color: "#f3ca8c" },
-  { tag: tags.number, color: "#80edd6" },
-  { tag: tags.typeName, color: "#88cafa" },
+  { tag: tags.comment, color: "var(--soft)" },
+  { tag: [tags.keyword, tags.string], color: "var(--mid)" },
 ]);
-const theme = EditorView.theme(
-  {
-    "&": { backgroundColor: "#101d27", color: "#e1eaf1" },
-    ".cm-gutters": {
-      backgroundColor: "#101d27",
-      color: "#688395",
-      border: "none",
-      minWidth: "35px",
-    },
-    ".cm-activeLine": { backgroundColor: "#192f3e" },
-    ".cm-cursor": { borderLeftColor: "#8cf2cf" },
-    ".cm-content": { caretColor: "#8cf2cf" },
-    ".cm-content ::selection, .cm-content::selection": {
-      backgroundColor: "#355c71",
-    },
-  },
-  { dark: true },
-);
-let catalog,
-  project,
-  sources,
-  active,
-  id,
-  editor,
-  controller,
-  timer,
-  revision = 0,
-  ready = false,
-  products = [];
-const drafts = new Map();
-async function request(method, details = {}, signal) {
-  const response = await fetch("/" + method, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ sample: id, file: active, sources, ...details }),
-    signal,
-  });
-  if (!response.ok) throw Error(await response.text());
-  return response;
-}
-async function languageAt(method, state, pos) {
-  const line = state.doc.lineAt(pos);
+async function ask(method, state, pos) {
+  const p = current,
+    file = p.active,
+    line = state.doc.lineAt(pos);
   const position = { line: line.number - 1, character: pos - line.from };
-  const v = revision,
-    file = active;
   try {
-    const result = await (await request(method, { position })).json();
-    if (v === revision && file === active) return result;
+    const answer = await request("ask", {
+      project: idOf(p),
+      sources: { ...p.sources, [file]: state.doc.toString() },
+      question: { method, file, position },
+    });
+    if (p === current && file === p.active && editor.state.doc.eq(state.doc))
+      return answer;
   } catch {}
   return null;
 }
 async function complete(context) {
   const prefix = context.matchBefore(/\w*/);
-  if (
-    !context.explicit &&
-    !prefix.text &&
-    context.state.sliceDoc(context.pos - 1, context.pos) !== "."
-  )
-    return null;
-  const data = await languageAt("completion", context.state, context.pos);
+  const before = context.state.sliceDoc(context.pos - 1, context.pos);
+  if (!context.explicit && !prefix.text && before !== ".") return null;
+  const data = await ask("completion", context.state, context.pos);
   if (!data || context.aborted) return null;
   return {
     from: prefix.from,
@@ -127,185 +163,657 @@ async function complete(context) {
 const hover = hoverTooltip(
   async (view, pos) => {
     const word = view.state.wordAt(pos);
-    if (!word) return null;
-    const result = await languageAt("hover", view.state, pos);
-    const value = result?.contents?.value ?? result?.contents;
+    if (!word || /^\d/.test(view.state.sliceDoc(word.from, word.to)))
+      return null;
+    const answer = await ask("hover", view.state, pos);
+    const value = answer?.contents?.value ?? answer?.contents;
     if (typeof value !== "string") return null;
+    const textContent = value
+      .replaceAll(/^`{3}\w*\n?/gm, "")
+      .replaceAll("`", "");
     return {
       pos: word.from,
       end: word.to,
       above: true,
-      create() {
-        const dom = document.createElement("div");
-        dom.className = "doc";
-        dom.textContent = value
-          .replaceAll(/^\x60{3}\w*\n?/gm, "")
-          .replaceAll("\x60", "");
-        return { dom };
-      },
+      create: () => ({
+        dom: element("div", { className: "doc", textContent }),
+      }),
     };
   },
   { hoverTime: 450 },
 );
-function state(text) {
-  return EditorState.create({
-    doc: text,
-    extensions: [
-      lineNumbers(),
-      history(),
-      highlightActiveLine(),
-      language,
-      theme,
-      syntaxHighlighting(colors),
-      bracketMatching(),
-      closeBrackets(),
-      EditorView.lineWrapping,
-      hover,
-      autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
-      keymap.of([
-        ...completionKeymap,
-        ...closeBracketsKeymap,
-        ...defaultKeymap,
-        ...historyKeymap,
-        indentWithTab,
-      ]),
-      EditorView.contentAttributes.of({
-        "aria-label": "slopifc source",
-        spellcheck: "false",
-      }),
-      EditorView.updateListener.of((update) => {
-        if (!update.docChanged) return;
-        sources[active] = update.state.doc.toString();
-        dirty();
-        schedule();
-      }),
-    ],
+const extensions = [
+  history(),
+  highlightActiveLine(),
+  language,
+  syntaxHighlighting(colors),
+  bracketMatching(),
+  closeBrackets(),
+  EditorView.lineWrapping,
+  hover,
+  errorBlock,
+  numbers,
+  autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
+  keymap.of([
+    ...completionKeymap,
+    ...closeBracketsKeymap,
+    ...defaultKeymap,
+    ...historyKeymap,
+    indentWithTab,
+  ]),
+  EditorView.contentAttributes.of({
+    "aria-label": "slopifc source",
+    spellcheck: "false",
+  }),
+  EditorView.updateListener.of((update) => {
+    if (update.docChanged) edited(update);
+    else if (update.selectionSet) highlight();
+    if (update.docChanged || update.selectionSet) askSignature();
+  }),
+];
+const stateOf = (doc) => EditorState.create({ doc, extensions });
+
+function edited(update) {
+  const p = current;
+  update.changes.iterChanges((a, b, from, to) => {
+    p.edited = { file: p.active, at: to };
   });
+  if (!update.transactions.some((tr) => tr.isUserEvent("drag")))
+    p.typedAt = Date.now();
+  p.sources[p.active] = update.state.doc.toString();
+  keep(p);
+  heading();
+  build();
 }
-function dirty() {
-  reset.disabled = sources[active] === project.sources[active];
-  for (const option of files.options)
-    option.textContent =
-      option.value +
-      (sources[option.value] === project.sources[option.value] ? "" : " •");
-}
-function openFile(name, line, column) {
-  active = files.value = name;
-  if (!editor)
-    editor = new EditorView({
-      state: state(sources[name]),
-      parent: $("#editor"),
-    });
-  else editor.setState(state(sources[name]));
-  editor.scrollDOM.scrollTop = 0;
-  dirty();
+function openFile(file, line, column = 1) {
+  const p = current;
+  p.active = file;
+  p.states[file] ??= stateOf(p.sources[file]);
+  if (!editor) editor = new EditorView({ parent: $("#editor") });
+  editor.setState(p.states[file]);
   if (line) {
     const l = editor.state.doc.line(Math.min(line, editor.state.doc.lines));
-    const anchor =
-      l.from +
-      Array.from(l.text)
-        .slice(0, column - 1)
-        .join("").length;
+    // The compiler counts characters, the editor UTF-16 units.
+    const before = Array.from(l.text)
+      .slice(0, column - 1)
+      .join("");
+    const anchor = l.from + before.length;
     editor.dispatch({
       selection: { anchor },
       effects: EditorView.scrollIntoView(anchor, { y: "center" }),
     });
-    editor.focus();
-  }
+  } else editor.scrollDOM.scrollTop = 0;
+  heading();
+  showError();
+  highlight();
+  askSignature();
+  editor.focus();
+  const at = keyOf(p) + (file === p.file ? "" : "," + file);
+  window.history.replaceState(null, "", "#" + encodeURI(at));
 }
-function post(type, values = {}) {
-  frame.contentWindow.postMessage(
-    { type, revision, ...values },
-    location.origin,
-  );
+const leaveFile = () => {
+  if (current?.states[current.active])
+    current.states[current.active] = editor.state;
+};
+function goTo(file, line, column) {
+  leaveFile();
+  openFile(file, line, column);
 }
-function schedule(delay = 220) {
-  controller?.abort();
-  clearTimeout(timer);
-  const current = ++revision;
-  if (!ready) return;
-  post("pending");
-  timer = setTimeout(async () => {
-    const start = performance.now();
-    controller = new AbortController();
+function edit(p) {
+  leaveFile();
+  if (shown !== p) p.failure = null;
+  current = shown = p;
+  note();
+  openFile(p.active);
+  build();
+}
+
+// ---- Build ----
+// One build at a time, always of the newest text.
+let revision = 0,
+  building = false;
+async function build() {
+  revision++;
+  if (building) return;
+  building = true;
+  let done;
+  while (done !== revision) {
+    done = revision;
+    const p = shown,
+      sources = { ...p.sources };
     try {
-      const bytes = await (
-        await request("preview", {}, controller.signal)
-      ).arrayBuffer();
-      if (current !== revision) return;
-      const end = 4 + new DataView(bytes).getUint32(0, true);
-      products = JSON.parse(
-        new TextDecoder().decode(new Uint8Array(bytes, 4, end - 4)),
-      ).products;
-      post("scene", { data: bytes });
-      $("#status").textContent =
-        "Built in " +
-        Math.round(performance.now() - start) +
-        " ms · Ctrl+Space for suggestions";
+      const bytes = await request("preview", { project: idOf(p), sources });
+      p.good = sources;
+      p.failure = null;
+      if (p === shown) draw(p, bytes);
     } catch (e) {
-      if (current !== revision) return;
-      post("error", { message: e.message });
-      $("#status").textContent =
-        "Fix the highlighted build error to refresh the model.";
+      if (p === shown && p !== drawn) clearView();
+      p.failure = {
+        ...located(e.message),
+        since: p.failure?.since ?? Date.now(),
+      };
+      if (p === shown) showError();
     }
-  }, delay);
-}
-function choose() {
-  ready = false;
-  products = [];
-  id = picker.value;
-  project = catalog[id];
-  if (!drafts.has(id)) drafts.set(id, { ...project.sources });
-  sources = drafts.get(id);
-  files.replaceChildren(...Object.keys(sources).map((n) => new Option(n, n)));
-  $("#hint").textContent = project.hint;
-  openFile(project.focus);
-  schedule();
-  frame.src = "/view.html?sample=" + id;
-}
-window.addEventListener("message", (e) => {
-  if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
-  const m = e.data;
-  if (m.type === "ready") {
-    ready = true;
-    schedule(0);
   }
-  if (m.type === "source" && m.revision === revision) {
-    const p = products.find((p) => p.guid === m.guid)?.source;
-    if (p && Object.hasOwn(sources, p.path)) openFile(p.path, p.line, p.column);
+  building = false;
+}
+function located(text) {
+  const m = text.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
+  if (!m) return { message: text };
+  const [, file, line, column, message] = m;
+  return {
+    message,
+    file: file.replaceAll("\\", "/"),
+    line: +line,
+    column: +column,
+  };
+}
+let errorTimer;
+// Wait for a pause, so that a half-typed number is not an error.
+function showError() {
+  clearTimeout(errorTimer);
+  const p = shown;
+  if (p.failure) {
+    const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
+    if (wait > 0) return (errorTimer = setTimeout(showError, wait));
+    if (p === drawn) show({ stale: true });
+    if (menu) about(p.failure.message);
   }
-});
-picker.onchange = choose;
-files.onchange = () => openFile(files.value);
-reset.onclick = () =>
-  editor.dispatch({
-    changes: {
-      from: 0,
-      to: editor.state.doc.length,
-      insert: project.sources[active],
-    },
-  });
-download.onclick = async () => {
-  const name = id;
-  download.disabled = true;
+  if (p === current)
+    editor.dispatch({ effects: setError.of(p.failure ? errorHere(p) : null) });
+}
+function errorHere({ failure, active, sources, good, edited }) {
+  const { message, file, line, column } = failure;
+  const { doc } = editor.state;
+  const start = (n) => doc.line(Math.min(n, doc.lines)).from;
+  // The compiler reports 1:1 when it does not know the place.
+  const found = file in sources &&
+    (line > 1 || column > 1) && [file, line, column];
+  const edit = edited && [
+    edited.file,
+    sources[edited.file].slice(0, edited.at).split("\n").length,
+  ];
+  let at = 0,
+    above = false,
+    target;
+  if (edited?.file === active) {
+    at = Math.min(edited.at, doc.length);
+    if (found && (file !== active || line !== edit[1])) target = found;
+  } else if (found && file === active) {
+    at = start(line);
+    target = edit;
+  } else {
+    above = true;
+    target = found || edit;
+  }
+  return {
+    at,
+    above,
+    message,
+    place: target && `${short(target[0])}, line ${target[1]}`,
+    go: () => goTo(...target),
+    seen: drawn === current,
+    shown:
+      good && edited && numberBefore(good[edited.file], sources[edited.file]),
+    back: good && goBack,
+  };
+}
+function goBack() {
+  const { good, sources, states, active } = current;
+  for (const file of Object.keys(good)) {
+    if (good[file] === sources[file]) continue;
+    const changes = change(sources[file], good[file]);
+    if (file === active) editor.dispatch({ changes });
+    else {
+      states[file] = (states[file] ?? stateOf(sources[file])).update({
+        changes,
+      }).state;
+      sources[file] = good[file];
+    }
+  }
+  keep(current);
+  heading();
+  build();
+}
+
+// ---- Save ----
+function note(...content) {
+  const at = $("#note");
+  at.replaceChildren(...content);
+  at.hidden = !content.length;
+}
+const link = (textContent, onclick) =>
+  element("button", { textContent, onclick });
+function heading() {
+  const p = current;
+  const several = Object.keys(p.sources).length > 1;
+  $("#project").textContent = p.title;
+  $("#file").textContent = short(p.active);
+  $("#file").hidden = $("#slash").hidden = !several;
+  $("#save").textContent =
+    p.from === "new"
+      ? "Save"
+      : !isDirty(p)
+        ? ""
+        : p.from === "folder"
+          ? "Save"
+          : "Save copy";
+}
+let saving = Promise.resolve();
+const save = (p = current) => (saving = saving.then(() => saveNow(p)));
+async function saveNow(p) {
+  note();
+  if (p.from !== "folder")
+    return folder
+      ? askName(p)
+      : note(
+          "Start the playground with your folder to save in it.",
+          element("div", {
+            textContent: "npm start --prefix editors/web -- C:/work/models",
+          }),
+        );
+  const files = {};
+  for (const [file, text] of Object.entries(p.sources))
+    if (text !== p.was[file]) files[file] = { text, stamp: p.stamps[file] };
+  if (!Object.keys(files).length) return;
   try {
-    const a = document.createElement("a");
-    const url = URL.createObjectURL(await (await request("export")).blob());
-    a.href = url;
-    a.download = name + ".ifc";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    const { stamps } = await request("save", { project: idOf(p), files });
+    for (const file of Object.keys(files)) p.was[file] = files[file].text;
+    Object.assign(p.stamps, stamps);
+    keep(p);
+    heading();
   } catch (e) {
-    window.alert(e.message);
-  } finally {
-    download.disabled = false;
+    if (!("disk" in e)) return note(e.message);
+    const mine = link("Overwrite it", () => {
+      p.was[e.file] = e.disk;
+      p.stamps[e.file] = e.stamp;
+      keep(p);
+      save(p);
+    });
+    const theirs = link("Use the one on disk", () => {
+      if (p !== current) return note();
+      note();
+      p.was[e.file] = e.disk;
+      p.stamps[e.file] = e.stamp;
+      keep(p);
+      goTo(e.file);
+      editor.dispatch({ changes: change(p.sources[e.file], e.disk) });
+    });
+    note(
+      e.message,
+      element("div", {}, mine, ...(e.disk === null ? [] : [" ", theirs])),
+    );
+  }
+}
+function askName(p) {
+  const files = Object.keys(p.sources);
+  const parts = p.entry.replace(/\.slopifc$/, "").split("/");
+  const name =
+    p.from === "new"
+      ? "untitled"
+      : files.length > 1
+        ? (parts.at(-2) ?? parts[0])
+        : parts.at(-1);
+  const input = element("input", {
+    value: name,
+    spellcheck: false,
+    ariaLabel: "Name",
+  });
+  const problem = element("div");
+  const form = element(
+    "form",
+    {},
+    "Save in " + folder + " as ",
+    input,
+    link("Save"),
+    problem,
+  );
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const sources = { ...p.sources };
+    try {
+      const copy = await request("save", {
+        project: idOf(p),
+        name: input.value.trim(),
+        files: sources,
+      });
+      adopt(p, copy, sources);
+      note();
+    } catch (e) {
+      problem.textContent = e.message;
+      input.select();
+    }
+  };
+  form.onkeydown = (e) => {
+    if (e.key !== "Escape") return;
+    note();
+    editor.focus();
+  };
+  note(form);
+  input.select();
+}
+// The copy takes over the text and its undo history. The example is as it was.
+function adopt(p, { entry, title, stamps }, saved) {
+  projects.delete(keyOf(p));
+  dropDraft(localStorage, draftKey(p), p);
+  leaveFile();
+  if (p.from === "new") p.title = title;
+  p.from = "folder";
+  p.entry = entry;
+  p.was = saved;
+  p.stamps = stamps;
+  const file = entry.split("/").at(-1),
+    old = p.file;
+  if (file !== old) {
+    for (const part of [p.was, p.stamps, p.sources, p.states, p.good ?? {}]) {
+      if (!(old in part)) continue;
+      part[file] = part[old];
+      delete part[old];
+    }
+    if (p.active === old) p.active = file;
+    if (p.edited?.file === old) p.edited.file = file;
+    p.file = file;
+  }
+  projects.set(keyOf(p), p);
+  keep(p);
+  openFile(p.active);
+  build();
+}
+addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
+  e.preventDefault();
+  if (current && !menu) save();
+});
+$("#save").onclick = () => save();
+
+$("#export").onclick = async () => {
+  const p = shown;
+  try {
+    const bytes = await request("export", {
+      project: idOf(p),
+      sources: p.sources,
+    });
+    const href = URL.createObjectURL(new Blob([bytes]));
+    element("a", { href, download: short(p.entry) + ".ifc" }).click();
+    setTimeout(() => URL.revokeObjectURL(href), 30000);
+  } catch (e) {
+    note(located(e.message).message);
   }
 };
-async function start() {
-  catalog = await (await fetch("/samples")).json();
-  picker.replaceChildren(
-    ...Object.entries(catalog).map(([key, p]) => new Option(p.title, key)),
+// ---- View ----
+const show = mount($("#model"), {
+  model: "",
+  stale: false,
+  selected: [],
+  pick(product) {
+    show({ selected: product ? [product.guid] : [] });
+    const p = current;
+    if (menu || !product?.exact) return;
+    const { path, line, column } = product.source ?? {};
+    if (!isBuilt(p, path)) return;
+    goTo(path, line, column);
+    highlight(product.guid);
+  },
+});
+// Places from the compiler hold only for the text it has seen.
+const isBuilt = (p, file) =>
+  p === shown && file in p.sources && p.good?.[file] === p.sources[file];
+// Show what the line at the cursor makes. While an edit is being built, what is
+// highlighted stays.
+function highlight(first) {
+  const p = current;
+  if (!p || menu || !isBuilt(p, p.active)) return;
+  const { head } = editor.state.selection.main;
+  const line = editor.state.doc.lineAt(head);
+  const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
+  const here = p.products.filter(
+    ({ exact, source }) =>
+      exact && source?.path === p.active && source.line === line.number,
   );
-  choose();
+  // With several on one line, take the last that starts before the cursor.
+  const starts = here.map((x) => x.source.column).sort((a, b) => a - b);
+  const start = starts.findLast((c) => c <= column) ?? starts[0];
+  const guids = here
+    .filter((x) => x.source.column === start)
+    .map((x) => x.guid);
+  show({ selected: guids.sort((a, b) => (b === first) - (a === first)) });
 }
-start().catch((e) => ($("#status").textContent = e.message));
+
+// The footer names the parameters of the call at the cursor.
+let signature = [],
+  signatureTimer,
+  overNumber = false;
+function askSignature() {
+  clearTimeout(signatureTimer);
+  signatureTimer = setTimeout(async () => {
+    const { state } = editor;
+    const help = await ask("signatureHelp", state, state.selection.main.head);
+    if (
+      !editor.state.doc.eq(state.doc) ||
+      !editor.state.selection.eq(state.selection)
+    )
+      return;
+    const found = help?.signatures?.[help.activeSignature ?? 0];
+    signature = found
+      ? withActive(found, help.activeParameter ?? found.activeParameter)
+      : [];
+    foot();
+  }, 120);
+}
+function withActive({ label, parameters = [] }, active) {
+  let from = label.indexOf("(") + 1;
+  for (const [i, { label: name }] of parameters.entries()) {
+    const at = label.indexOf(name, from);
+    if (at < 0) break;
+    from = at + name.length;
+    if (i === active)
+      return [
+        label.slice(0, at),
+        element("b", { textContent: name }),
+        label.slice(from),
+      ];
+  }
+  return [label];
+}
+function foot() {
+  const content = menu
+    ? [menu.hint]
+    : overNumber || document.body.classList.contains("dragging")
+      ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
+      : signature;
+  $("#foot").replaceChildren(...content);
+}
+$("#editor").addEventListener("pointerover", (e) => {
+  overNumber = !!e.target.closest(".num");
+  foot();
+});
+$("#editor").addEventListener("pointerleave", () => {
+  overNumber = false;
+  foot();
+});
+function draw(p, bytes) {
+  const scene = decode(bytes);
+  p.products = scene.products;
+  drawn = p;
+  show({ scene, model: keyOf(p), stale: false });
+  if (p !== current || menu) show({ selected: [] });
+  highlight();
+  showError();
+}
+// Another project's model must not stand in for one that does not build.
+function clearView() {
+  drawn = undefined;
+  show({ scene: undefined, stale: false, selected: [] });
+}
+
+// ---- Open ----
+// One list for projects and for the files of a project. `look` runs on the row
+// the keyboard or the mouse is at, `pick` on the one that is opened.
+let menu;
+function openMenu({ title, groups, at, look, pick, close }) {
+  const rows = [];
+  const list = $("#list");
+  list.replaceChildren(
+    ...groups.flatMap(({ label, items }) => [
+      ...(label ? [element("h2", { textContent: label })] : []),
+      ...items.map((item) => {
+        const row = element(
+          "button",
+          { role: "option", tabIndex: -1 },
+          element("span", { textContent: item.title }),
+        );
+        if (item.path) row.append(element("small", { textContent: item.path }));
+        const index = rows.push({ ...item, row }) - 1;
+        row.onclick = () => pick(item);
+        // Scrolling under a still mouse is not a choice.
+        row.onpointermove = (e) => (e.movementX || e.movementY) && go(index);
+        return row;
+      }),
+    ]),
+  );
+  function go(index) {
+    if (index === menu.index || !rows[index]) return;
+    rows[menu.index]?.row.setAttribute("aria-selected", "false");
+    menu.index = index;
+    const { row, ...item } = rows[index];
+    row.setAttribute("aria-selected", "true");
+    row.scrollIntoView({ block: "nearest" });
+    look?.(item);
+  }
+  const hint = (look ? "↑ ↓ look" : "↑ ↓ move") + "  ·  Enter open";
+  menu = { hint, close, go, open: () => pick(rows[menu.index]) };
+  note();
+  $("#title").textContent = title;
+  foot();
+  document.body.classList.add("choosing");
+  list.focus();
+  go(
+    Math.max(
+      0,
+      rows.findIndex((r) => r.key === at),
+    ),
+  );
+}
+function closeMenu() {
+  menu = null;
+  foot();
+  document.body.classList.remove("choosing");
+  about("");
+}
+addEventListener("keydown", (e) => {
+  if (!menu) return;
+  const move = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[
+    e.key
+  ];
+  if (move)
+    menu.go(
+      Math.min(
+        Math.max(0, menu.index + move),
+        $("#list").querySelectorAll("button").length - 1,
+      ),
+    );
+  else if (e.key === "Enter") menu.open();
+  else if (e.key === "Escape") menu.close();
+  else return;
+  e.preventDefault();
+});
+const about = (text) => ($("#about").textContent = text);
+
+async function openProjects(found) {
+  found ??= await request("list");
+  const items = (from, list) =>
+    list.map(({ entry, title, about }) => {
+      const p = { from, entry };
+      const path = entry.replace(/\.slopifc$/, "");
+      const unsaved = localStorage.getItem(draftKey(p)) ? "unsaved · " : "";
+      // The examples are grouped by folder. That first folder says little here.
+      const shown = from === "examples" ? path.replace(/^[^/]+\//, "") : path;
+      return { ...p, key: keyOf(p), title, about, path: unsaved + shown };
+    });
+  // The fullest example comes first.
+  const examples = found.examples.sort((a, b) => b.files - a.files);
+  const blank = { from: "new", entry: "untitled.slopifc" };
+  const unsaved = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
+  const first = { key: keyOf(blank), title: "New", about: "", path: unsaved };
+  const groups = [
+    { items: [{ ...blank, ...first }] },
+    ...(folder
+      ? [{ label: folder, items: items("folder", found.projects) }]
+      : []),
+    { label: "Examples", items: items("examples", examples) },
+  ];
+  let latest;
+  openMenu({
+    title: "Open",
+    groups,
+    at: current ? keyOf(current) : groups.at(-1).items[0]?.key,
+    async look(item) {
+      latest = item;
+      const p = await load(item).catch((e) => about(e.message));
+      if (!p || latest !== item || !menu) return;
+      about(item.about);
+      shown = p;
+      build();
+    },
+    async pick(item) {
+      latest = null;
+      try {
+        const p = await load(item);
+        closeMenu();
+        edit(p);
+      } catch (e) {
+        about(e.message);
+      }
+    },
+    close() {
+      if (!current) return menu.open();
+      latest = null;
+      closeMenu();
+      edit(current);
+    },
+  });
+}
+function openFiles() {
+  const close = () => {
+    closeMenu();
+    editor.focus();
+  };
+  openMenu({
+    title: current.title,
+    groups: [
+      {
+        items: Object.keys(current.sources).map((key) => ({
+          key,
+          title: short(key),
+          path:
+            current.stamps[key] === null
+              ? "not on disk"
+              : key.includes("/")
+                ? key.replace(/\/[^/]*$/, "")
+                : "",
+        })),
+      },
+    ],
+    at: current.active,
+    pick({ key }) {
+      closeMenu();
+      goTo(key);
+    },
+    close,
+  });
+}
+$("#project").onclick = () => openProjects().catch((e) => note(e.message));
+$("#file").onclick = openFiles;
+$("#close").onclick = () => menu.close();
+
+async function start() {
+  const [key, file] = decodeURI(location.hash.slice(1)).split(",");
+  const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
+  const found = await request("list");
+  folder = found.folder;
+  const p = from && (await load({ from, entry }).catch(() => null));
+  if (!p) return openProjects(found);
+  if (file in p.sources) p.active = file;
+  edit(p);
+}
+start().catch((e) => note(e.message));
