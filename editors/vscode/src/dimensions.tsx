@@ -64,6 +64,7 @@ export function drawDimensions(
       (t) =>
         Math.abs(t.x - x) < (t.width + width) / 2 + 4 && Math.abs(t.y - y) < 20,
     );
+  const colour = getComputedStyle(canvas).getPropertyValue("--dim");
   ctx.setLineDash([]);
   ctx.lineCap = "butt";
   const corners = outline?.map(flat);
@@ -76,7 +77,7 @@ export function drawDimensions(
         box.lineTo(corners[n | bit]!.x, corners[n | bit]!.y);
       }
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "#11111180";
+    ctx.strokeStyle = colour;
     ctx.stroke(box);
   }
   dimensions
@@ -152,7 +153,7 @@ export function drawDimensions(
         ctx.strokeStyle = "#ffffff50";
         ctx.stroke(path);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = "#11111190";
+        ctx.strokeStyle = colour;
         ctx.stroke(path);
         ctx.restore();
       }

@@ -1,4 +1,5 @@
 .viewer {
+  --dim: #a35c08c0; /* the amber of the numbers in the text, for a light ground */
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -170,7 +171,7 @@
 }
 .viewer .dim:hover,
 .viewer .dim:focus-visible {
-  background: #111111b8;
+  background: #96550ae6;
   color: #fff;
   outline: none;
 }
@@ -189,7 +190,7 @@
   box-sizing: content-box;
   width: 8ch;
   border: 0;
-  outline: 1px solid #11111190;
+  outline: 1px solid var(--dim);
   text-align: center;
 }
 .viewer input.dim[aria-invalid="true"] {
