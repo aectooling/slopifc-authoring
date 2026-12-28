@@ -1,4 +1,5 @@
 //! SDK-free language server. A request sees one complete, immutable generation.
+//! `main` serves it over stdio, web.zig as WebAssembly inside the playground.
 const std = @import("std");
 const editor = @import("editor.zig");
 const diagnose = @import("diagnose.zig");
@@ -30,7 +31,7 @@ fn coord(obj: Json, key: Text) !usize {
 fn json(a: Allocator, value: anytype) !Text {
     return std.json.Stringify.valueAlloc(a, value, .{});
 }
-fn send(io: std.Io, body: Text) !void {
+fn write(io: std.Io, body: Text) !void {
     var buf: [80]u8 = undefined;
     const header = try std.fmt.bufPrint(&buf, "Content-Length: {d}\r\n\r\n", .{body.len});
     try std.Io.File.stdout().writeStreamingAll(io, header);
@@ -82,12 +83,8 @@ fn byUri(docs: []const Document, uri: Text) ?usize {
     for (docs, 0..) |doc, i| if (eq(doc.uri, uri)) return i;
     return null;
 }
-fn publish(a: Allocator, io: std.Io, uri: Text, version: ?i64, findings: []const diagnose.Finding) !void {
-    const msg = .{ .jsonrpc = "2.0", .method = "textDocument/publishDiagnostics", .params = .{ .uri = uri, .version = version, .diagnostics = findings } };
-    try send(io, try std.json.Stringify.valueAlloc(a, msg, .{ .emit_null_optional_fields = false }));
-}
 
-const Server = struct {
+pub const Server = struct {
     io: std.Io,
     gpa: Allocator,
     snapshot: Arena,
@@ -102,6 +99,13 @@ const Server = struct {
     docs: []const Document = &.{},
     initialized: bool = false,
     shutdown: bool = false,
+    /// What to send after the last message, in the arena given to `receive`.
+    sent: std.ArrayList(Text) = .empty,
+
+    fn publish(s: *Server, a: Allocator, uri: Text, version: ?i64, findings: []const diagnose.Finding) !void {
+        const msg = .{ .jsonrpc = "2.0", .method = "textDocument/publishDiagnostics", .params = .{ .uri = uri, .version = version, .diagnostics = findings } };
+        try s.sent.append(a, try std.json.Stringify.valueAlloc(a, msg, .{ .emit_null_optional_fields = false }));
+    }
 
     fn changed(s: *Server, tmp: Allocator, method: Text, params: Json) !void {
         const obj = get(params, "textDocument");
@@ -167,8 +171,8 @@ const Server = struct {
         const checked = try a.alloc(diagnose.Checked, docs.len);
         const findings = try diagnose.incremental(a, s.io, docs, s.checked, checked, &s.evaluated);
 
-        for (s.docs) |prev| if (byUri(docs, prev.uri) == null) try publish(tmp, s.io, prev.uri, null, &.{});
-        for (docs, findings) |doc, list| try publish(tmp, s.io, doc.uri, doc.version, list);
+        for (s.docs) |prev| if (byUri(docs, prev.uri) == null) try s.publish(tmp, prev.uri, null, &.{});
+        for (docs, findings) |doc, list| try s.publish(tmp, doc.uri, doc.version, list);
         s.snapshot.deinit();
         s.snapshot = arena;
         adopted = true;
@@ -266,16 +270,33 @@ const Server = struct {
                 else => -32603,
             };
             const message: Text = if (err == error.InvalidRename) "Cannot safely rename this symbol. Check for name collisions, identity keys or an incomplete project." else @errorName(err);
-            try send(s.io, try json(a, .{ .jsonrpc = "2.0", .id = id, .@"error" = .{ .code = code, .message = message } }));
+            try s.sent.append(a, try json(a, .{ .jsonrpc = "2.0", .id = id, .@"error" = .{ .code = code, .message = message } }));
             return true;
         };
-        try send(s.io, try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{s}}}", .{ try json(a, id), result }));
+        try s.sent.append(a, try std.fmt.allocPrint(a, "{{\"jsonrpc\":\"2.0\",\"id\":{s},\"result\":{s}}}", .{ try json(a, id), result }));
         return true;
+    }
+
+    pub fn init(io: std.Io, gpa: Allocator, permanent: Allocator) !Server {
+        return .{ .io = io, .gpa = gpa, .cache = .{ .gpa = gpa }, .snapshot = Arena.init(gpa), .entries = try catalog.entries(permanent) };
+    }
+
+    /// Take one JSON-RPC message and fill `sent`. False after `exit`.
+    pub fn receive(s: *Server, a: Allocator, body: Text) !bool {
+        s.sent = .empty;
+        const message = std.json.parseFromSliceLeaky(Json, a, body, .{}) catch {
+            try s.sent.append(a, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}");
+            return true;
+        };
+        return s.handle(a, message) catch |err| {
+            std.log.warn("language server: {s}", .{@errorName(err)});
+            return true;
+        };
     }
 };
 
 pub fn main(init: std.process.Init) !u8 {
-    var server = Server{ .io = init.io, .gpa = init.gpa, .cache = .{ .gpa = init.gpa }, .snapshot = Arena.init(init.gpa), .entries = try catalog.entries(init.arena.allocator()) };
+    var server = try Server.init(init.io, init.gpa, init.arena.allocator());
     defer server.snapshot.deinit();
     defer server.cache.sweep(true);
     defer if (server.boundary) |dir| init.gpa.free(dir);
@@ -290,14 +311,8 @@ pub fn main(init: std.process.Init) !u8 {
         defer arena.deinit();
         const a = arena.allocator();
         const frame = try read(a, &stdin.interface) orelse break;
-        const message = std.json.parseFromSliceLeaky(Json, a, frame, .{}) catch {
-            try send(init.io, "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}");
-            continue;
-        };
-        const keep = server.handle(a, message) catch |err| {
-            std.log.warn("language server: {s}", .{@errorName(err)});
-            continue;
-        };
+        const keep = try server.receive(a, frame);
+        for (server.sent.items) |body| try write(init.io, body);
         if (!keep) break;
     }
     return if (server.shutdown) 0 else 1;
@@ -319,4 +334,5 @@ test {
     _ = catalog;
     _ = formatter;
     _ = @import("analysis.zig");
+    _ = @import("colors.zig");
 }

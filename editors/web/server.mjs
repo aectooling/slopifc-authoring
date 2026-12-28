@@ -10,7 +10,7 @@ import {
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import {
   inside,
@@ -25,16 +25,15 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync.native(resolve(here, "../.."));
 const suffix = process.platform === "win32" ? ".exe" : "";
-const tools = [join(root, "zig-out/bin"), join(here, "../vscode/dist")].find(
-  (d) => existsSync(join(d, "slopifc-lsp" + suffix)),
-);
+const tools = join(root, "zig-out/bin");
 const chosen =
   process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
 function stopWith(message) {
   console.error(message);
   process.exit(1);
 }
-if (!tools) stopWith("Build the compiler first: zig build -Dsdk=PATH");
+if (!existsSync(join(tools, "slopifc-lsp.wasm")))
+  stopWith("Build the compiler first: zig build -Dsdk=PATH");
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
 
@@ -118,67 +117,6 @@ function native(command, args, stdin, signal) {
     proc.stdin.on("error", () => {});
     proc.stdin.end(stdin);
   });
-}
-// One short-lived language server per question keeps browser tabs independent.
-async function ask(base, entry, overlays, { method, file, position }, signal) {
-  if (!["completion", "hover", "signatureHelp"].includes(method))
-    throw new Refused("Unknown request");
-  const uri = (path) => pathToFileURL(path).href;
-  const path = await locate(base, file),
-    active = overlays.find((o) => o.path === path);
-  if (
-    !active ||
-    ![position?.line, position?.character].every(
-      (n) => Number.isInteger(n) && n >= 0 && n <= 1 << 20,
-    )
-  )
-    throw new Refused("Invalid cursor");
-  let input = "";
-  const send = (method, params, id) => {
-    const body = JSON.stringify({ jsonrpc: "2.0", method, params, id });
-    input += `Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
-  };
-  send(
-    "initialize",
-    { processId: process.pid, rootUri: uri(base), capabilities: {} },
-    1,
-  );
-  send("initialized", {});
-  for (const { path, source } of overlays)
-    if (
-      path === entry ||
-      path === active.path ||
-      source !== (await readFile(path, "utf8").catch(() => null))
-    )
-      send("textDocument/didOpen", {
-        textDocument: {
-          uri: uri(path),
-          languageId: "slopifc",
-          version: 1,
-          text: source,
-        },
-      });
-  send(
-    "textDocument/" + method,
-    { textDocument: { uri: uri(active.path) }, position },
-    2,
-  );
-  send("shutdown", null, 3);
-  send("exit", null);
-  const bytes = await native("slopifc-lsp", [], input, signal);
-  for (let at = 0; at < bytes.length; ) {
-    const end = bytes.indexOf("\r\n\r\n", at);
-    if (end < 0) break;
-    at =
-      end +
-      4 +
-      Number(
-        bytes.toString("ascii", at, end).match(/Content-Length:\s*(\d+)/i)?.[1],
-      );
-    const reply = JSON.parse(bytes.toString("utf8", end + 4, at));
-    if (reply.id === 2) return reply.result ?? null;
-  }
-  throw new Refused("No language server reply.", 422);
 }
 async function build(base, entry, overlays, signal) {
   const scene = await native(
@@ -264,8 +202,8 @@ const actions = {
     return inTurn(() => saveCopy(folder, name, entry, files, examples));
   },
 };
-for (const route of ["/preview", "/ask", "/export"])
-  actions[route] = async ({ project, sources, question }, signal) => {
+for (const route of ["/preview", "/export"])
+  actions[route] = async ({ project, sources }, signal) => {
     const entry = await entryOf(project),
       base = dirname(entry);
     const overlays = [];
@@ -276,8 +214,6 @@ for (const route of ["/preview", "/ask", "/export"])
       overlays.push({ path, source });
     }
     try {
-      if (route === "/ask")
-        return await ask(base, entry, overlays, question, signal);
       return await (route === "/preview"
         ? build(base, entry, overlays, signal)
         : ifc(entry, overlays, signal));
@@ -296,12 +232,16 @@ const mime = {
   js: "text/javascript",
   ico: "image/x-icon",
   woff2: "font/woff2",
+  wasm: "application/wasm",
 };
 const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
 const page = (name, data, path = "/" + name) =>
   pages.set(path, [mime[name.split(".").at(-1)], data]);
 for (const { path, contents } of buildSync({
-  entryPoints: { app: join(here, "client.js") },
+  entryPoints: {
+    app: join(here, "client.js"),
+    worker: join(here, "worker.js"),
+  },
   outdir: here,
   bundle: true,
   write: false,
@@ -316,6 +256,7 @@ for (const font of [
   "fragment-mono-latin-400-normal.woff2",
 ])
   page(font, readFileSync(join(here, "fonts", font)));
+page("language.wasm", readFileSync(join(tools, "slopifc-lsp.wasm")));
 page("style.css", readFileSync(join(here, "style.css")));
 page("index.html", readFileSync(join(here, "index.html")), "/");
 
@@ -330,7 +271,7 @@ const server = createServer(async (req, res) => {
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy":
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'",
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'",
     });
     res.end(data);
   };

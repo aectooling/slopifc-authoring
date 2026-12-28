@@ -1,0 +1,75 @@
+//! Syntax colours from the editor's own tokens, for a view without a grammar.
+const std = @import("std");
+const analysis = @import("analysis.zig");
+const Allocator = std.mem.Allocator;
+const Token = analysis.Token;
+
+/// The playground names these in the same order, see language.js.
+pub const Kind = enum(u32) { comment, string, symbol, keyword, operator, call, label };
+/// Half-open, in UTF-16 units as the browser counts them.
+pub const Span = extern struct { start: u32, end: u32, kind: Kind };
+
+fn classify(tokens: []const Token, i: usize) ?Kind {
+    const t = tokens[i];
+    const next = tokens[@min(i + 1, tokens.len - 1)];
+    const before: ?Token = if (i > 0) tokens[i - 1] else null;
+    switch (t.tag) {
+        .string => return .string,
+        .word => {
+            if (analysis.isKeyword(t.value)) return .keyword;
+            if (t.is("->") or t.is("|>")) return .operator;
+            if (t.is(":") and next.tag == .id and next.start == t.end and !(before != null and before.?.end == t.start)) return .symbol;
+            return null;
+        },
+        .id => {
+            if (before) |b| {
+                if (b.is(":") and b.end == t.start and classify(tokens, i - 1) == .symbol) return .symbol;
+                // The limits of a number, as in x = 0m in -1m .. 1m.
+                if (t.is("in") and b.tag == .number) return .keyword;
+            }
+            if (next.is("(") and next.start == t.end) return .call;
+            return if (next.is(":")) .label else null;
+        },
+        else => return null,
+    }
+}
+
+pub fn spans(a: Allocator, source: []const u8) ![]const Span {
+    const tokens = try analysis.tokenize(a, source);
+    var result: std.ArrayList(Span) = .empty;
+    var byte: usize = 0;
+    var unit: u32 = 0;
+    const count = struct {
+        fn to(text: []const u8, at: *usize, n: *u32, end: usize) u32 {
+            for (text[at.*..end]) |b| {
+                if (b & 0xc0 != 0x80) n.* += if (b >= 0xf0) @as(u32, 2) else 1;
+            }
+            at.* = end;
+            return n.*;
+        }
+    }.to;
+    for (tokens, 0..) |t, i| {
+        // The tokens leave comments out. Between two of them is nothing else.
+        const from = if (i > 0) tokens[i - 1].end else 0;
+        if (std.mem.findScalar(u8, source[from..t.start], '#')) |n| {
+            const start = count(source, &byte, &unit, from + n);
+            try result.append(a, .{ .start = start, .end = count(source, &byte, &unit, t.start), .kind = .comment });
+        }
+        const kind = classify(tokens, i) orelse continue;
+        const start = count(source, &byte, &unit, t.start);
+        try result.append(a, .{ .start = start, .end = count(source, &byte, &unit, t.end), .kind = kind });
+    }
+    return result.items;
+}
+
+test "colours follow the tokens and count UTF-16 units" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const source = "x = 2 in 1 .. 4 # \u{1f3e0} \"a\"\nin = part(\"\u{1f3e0} #\", kind: :wall) |> f(then)\nend";
+    const units = try std.unicode.utf8ToUtf16LeAlloc(a, source);
+    var out: std.ArrayList(u8) = .empty;
+    for (try spans(a, source)) |s|
+        try out.appendSlice(a, try std.fmt.allocPrint(a, "{t} {s}\n", .{ s.kind, try std.unicode.utf16LeToUtf8Alloc(a, units[s.start..s.end]) }));
+    try std.testing.expectEqualStrings("keyword in\ncomment # \u{1f3e0} \"a\"\ncall part\nstring \"\u{1f3e0} #\"\nlabel kind\nsymbol :\nsymbol wall\noperator |>\ncall f\nkeyword end\n", out.items);
+}

@@ -15,16 +15,19 @@ The first three commands are needed once. Open the address that the last one pri
 - **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor.
 - **Sliders** shows the same numbers as sliders, and `true` and `false` as switches. It takes the lines at the left margin that are only a number, such as `width = 11m`. Moving one changes the number in the text, so undo, save and errors work as in **Code**. A comment after the number is shown beside its name.
 - **Limits** are written after the number: `storeys = 20 in 4 .. 40`. Without them a slider goes from half the number to twice the number. Let go at one end and it moves on from there.
-- **Errors** appear under the line you edited, with links to your line that failed and to the library line behind it. The last model that worked stays in grey, and *Go back to it* undoes the edit.
-- **Levels** cut the model at that height. In **Code**, click an object to go to its line. For one made by a library that is your call, and the library line is a link beside *Fit*. The object that the cursor's line makes is highlighted.
+- **Code** is checked as you type, by the same language server as in VS Code. It completes names and units, explains the name under the mouse and shows the arguments of a call below the text. A wavy line marks what is wrong. A name that nothing uses is faded.
+- **Names**: F12 or Ctrl+click leads to where one is made, also in a library. There, or with Shift+F12, you get a list of the places that use it. F2 renames it in every file of the project. If another project in your folder uses it too, you are told first.
+- **Format** with Shift+Alt+F. Saving formats the files you edited, in a step of its own that Ctrl+Z takes back. It changes only spaces, and leaves text that does not parse as it is. Ctrl+/ makes a line a comment.
+- **Errors** appear under the line you edited, with links to your line that failed and to the library line behind it. The last model that worked stays in grey, and _Go back to it_ undoes the edit.
+- **Levels** cut the model at that height. In **Code**, click an object to go to its line. For one made by a library that is your call, and the library line is a link beside _Fit_. The object that the cursor's line makes is highlighted.
 - **Stages**, shown when a model has them, opens a slider over what stands after each construction stage, from before the works to the end. An opening in a wall shows from the start, since each product has one shape.
 - **Flow** appears when you click something that is connected with `feed`. It darkens everything that feeds it and everything it feeds, with arrows for the direction, and names its neighbours.
-- **Libraries** such as `std:roofs` can be read. Ctrl+click their import line, or click the file's name and pick one. *Save copy* puts the library in your project, where you can change it.
+- **Libraries** such as `std:roofs` can be read. Ctrl+click their name in an import line, or click the file's name and pick one. _Save copy_ puts the library in your project, where you can change it.
 - **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
-- Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as *not on disk*, and saving makes it again.
+- Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as _not on disk_, and saving makes it again.
 
 A project is any `.slopifc` file that ends in an expression, such as `assemble(...)`. Its title and description are the first comment of the file: `# Garden frame. Two posts and a beam.`
 
-The server listens on 127.0.0.1 only, answers only its own page, and reads and writes `.slopifc` files only inside the opened folder. Set `SLOPIFC_PORT` for a port other than 42741. It uses the compiler in `zig-out/bin`, or else the one in `editors/vscode/dist`. The viewer is the one of the VS Code extension. Host Grotesk and Fragment Mono are included under the [SIL Open Font License](fonts/).
+The server listens on 127.0.0.1 only, answers only its own page, and reads and writes `.slopifc` files only inside the opened folder. Set `SLOPIFC_PORT` for a port other than 42741. It uses the compiler in `zig-out/bin`. The language server runs in the page itself, as `slopifc-lsp.wasm` from the same folder. See [the editor guide](../../docs/editor-tooling.md#the-language-server-in-the-browser). The viewer is the one of the VS Code extension. Host Grotesk and Fragment Mono are included under the [SIL Open Font License](fonts/).
 
 Run the tests with `npm test --prefix editors/web`.

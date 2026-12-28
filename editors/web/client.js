@@ -5,18 +5,13 @@ import {
   keymap,
 } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
-import {
-  HighlightStyle,
-  StreamLanguage,
-  bracketMatching,
-  syntaxHighlighting,
-} from "@codemirror/language";
-import { tags } from "@lezer/highlight";
+import { bracketMatching } from "@codemirror/language";
 import {
   defaultKeymap,
   history,
   historyKeymap,
   indentWithTab,
+  isolateHistory,
   redo,
   undo,
 } from "@codemirror/commands";
@@ -35,9 +30,21 @@ import {
   numberBefore,
   setError,
 } from "./errors.js";
-import { importAt, useCopy } from "./library.js";
+import {
+  applied,
+  changesOf,
+  colours,
+  findingMarks,
+  languageServer,
+  messagesAt,
+  offsetOf,
+  respaced,
+  setFindings,
+} from "./language.js";
+import { useCopy } from "./library.js";
 import { numbers } from "./numbers.js";
 import { sliders } from "./sliders.js";
+import { wasm } from "./wasm.js";
 import { mount } from "../vscode/src/Model";
 import { decode, madeAt, placeOf } from "../vscode/src/scene";
 
@@ -74,7 +81,9 @@ let folder, // the user's folder, null without one
   current, // the project in the editor
   shown, // the project to view
   drawn, // the project whose model is in the view
-  editor;
+  editor,
+  text, // formats and colours text at once
+  server; // answers questions, see language.js
 const idOf = ({ from, entry }) => ({ from, entry });
 const keyOf = ({ from, entry }) => from + "/" + entry;
 const textOf = (p, file) => p.sources[file] ?? library[file];
@@ -102,6 +111,8 @@ async function load(id) {
   const { entry, start = entry, title } = found;
   p ??= {
     ...idOf(id),
+    id: projects.size + 1,
+    findings: {},
     draft,
     active: start,
     was: {},
@@ -124,76 +135,64 @@ async function load(id) {
 }
 
 // ---- Editor ----
-const language = StreamLanguage.define({
-  token(s) {
-    if (s.eatSpace()) return null;
-    if (s.match(/#.*/)) return "comment";
-    if (s.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
-    if (
-      s.match(
-        /(?:import|as|if|then|else|do|end|and|or|not|true|false|in(?=\s+-?\d))\b/,
-      )
-    )
-      return "keyword";
-    if (s.match(/\w+/)) return null;
-    if (s.match(/->|\|>/)) return "operator";
-    s.next();
-    return null;
-  },
-});
-const colors = HighlightStyle.define([
-  { tag: tags.comment, color: "var(--soft)" },
-  { tag: [tags.keyword, tags.string], color: "var(--mid)" },
-  { tag: tags.operator, whiteSpace: "nowrap" }, // no line break inside ->
-]);
-async function ask(method, state, pos) {
-  if (current.active in library) return null;
+const placeAt = (doc, pos) => {
+  const line = doc.lineAt(pos);
+  return { line: line.number - 1, character: pos - line.from };
+};
+// Nothing, if the text has changed since the question.
+async function ask(method, { doc }, pos, more) {
   const p = current,
-    file = p.active,
-    line = state.doc.lineAt(pos);
-  const position = { line: line.number - 1, character: pos - line.from };
-  try {
-    const answer = await request("ask", {
-      project: idOf(p),
-      sources: { ...p.sources, [file]: state.doc.toString() },
-      question: { method, file, position },
-    });
-    if (p === current && file === p.active && editor.state.doc.eq(state.doc))
-      return answer;
-  } catch {}
-  return null;
+    file = p.active;
+  const answer = await server.ask(
+    method,
+    {
+      id: p.id,
+      sources: { ...p.sources, [file]: doc.toString() },
+      file,
+      position: placeAt(doc, pos),
+    },
+    more,
+  );
+  return p === current && file === p.active && editor.state.doc.eq(doc)
+    ? answer
+    : null;
 }
 async function complete(context) {
   const prefix = context.matchBefore(/\w*/);
   const before = context.state.sliceDoc(context.pos - 1, context.pos);
   if (!context.explicit && !prefix.text && before !== ".") return null;
-  const data = await ask("completion", context.state, context.pos);
-  if (!data || context.aborted) return null;
+  const items = await ask("completion", context.state, context.pos).catch(
+    () => null,
+  );
+  if (!items || context.aborted) return null;
+  // A unit replaces the whole number, as in 210G to 210GPa.
+  const whole = items[0]?.textEdit?.range.start;
   return {
-    from: prefix.from,
-    options: (data.items ?? data).map((item) => ({
+    from: whole ? offsetOf(context.state.doc.toString(), whole) : prefix.from,
+    options: items.map((item) => ({
       label: item.label,
       detail: item.detail,
-      info: item.documentation?.value ?? item.documentation,
-      apply: item.insertText ?? item.label,
+      info: item.documentation,
+      apply: item.textEdit?.newText ?? item.insertText,
     })),
-    validFor: /^\w*$/,
+    validFor: whole ? undefined : /^\w*$/,
   };
 }
 const hover = hoverTooltip(
   async (view, pos) => {
     const word = view.state.wordAt(pos);
-    if (!word || /^\d/.test(view.state.sliceDoc(word.from, word.to)))
-      return null;
-    const answer = await ask("hover", view.state, pos);
-    const value = answer?.contents?.value ?? answer?.contents;
-    if (typeof value !== "string") return null;
-    const textContent = value
-      .replaceAll(/^`{3}\w*\n?/gm, "")
-      .replaceAll("`", "");
+    const messages = messagesAt(view.state, pos);
+    if (word && !/^\d/.test(view.state.sliceDoc(word.from, word.to))) {
+      const answer = await ask("hover", view.state, pos).catch(() => null);
+      // The path of a file starts with the folder that the server knows it by.
+      const known = /^\/\w+\/(?=.+\.slopifc$)/m;
+      if (answer) messages.push(answer.contents.value.replace(known, ""));
+    }
+    if (!messages.length) return null;
+    const textContent = messages.join("\n\n");
     return {
-      pos: word.from,
-      end: word.to,
+      pos: word?.from ?? pos,
+      end: word?.to ?? pos,
       above: true,
       create: () => ({
         dom: element("div", { className: "doc", textContent }),
@@ -202,16 +201,20 @@ const hover = hoverTooltip(
   },
   { hoverTime: 450 },
 );
-const reading = [
+const reading = () => [
   history(),
   highlightActiveLine(),
-  language,
-  syntaxHighlighting(colors),
+  colours(text),
+  findingMarks,
   bracketMatching(),
   EditorView.lineWrapping,
   hover,
   errorBlock,
   keymap.of([
+    { key: "F12", run: does(goToDefinition) },
+    { key: "Shift-F12", run: does(showUses) },
+    { key: "F2", run: does(rename) },
+    { key: "Shift-Alt-f", run: does(() => format(current)) },
     ...completionKeymap,
     ...closeBracketsKeymap,
     ...defaultKeymap,
@@ -224,10 +227,11 @@ const reading = [
   }),
   EditorView.domEventHandlers({
     mousedown(e, view) {
-      const file = (e.ctrlKey || e.metaKey) && importUnder(e, view);
-      if (!file) return false;
+      if (e.button !== 0 || !(e.ctrlKey || e.metaKey)) return false;
+      const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+      if (pos === null) return false;
       e.preventDefault();
-      goTo(file);
+      goToDefinition(pos);
       return true;
     },
   }),
@@ -237,31 +241,29 @@ const reading = [
     if (update.docChanged || update.selectionSet) askSignature();
   }),
 ];
+const does = (command) => () => {
+  command();
+  return true;
+};
 const writing = [
   closeBrackets(),
   numbers,
   autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
 ];
 const stateOf = (doc) =>
-  EditorState.create({ doc, extensions: [writing, reading] });
+  EditorState.create({ doc, extensions: [writing, reading()] });
 const fixedStateOf = (doc) =>
   EditorState.create({
     doc,
-    extensions: [reading, EditorState.readOnly.of(true)],
+    extensions: [reading(), EditorState.readOnly.of(true)],
   });
-// The file that the import under the mouse leads to, if it can be shown.
-function importUnder(e, view) {
-  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
-  if (pos === null) return;
-  const file = importAt(view.state.doc.lineAt(pos).text, current.active);
-  if (file && textOf(current, file) !== undefined) return file;
-}
 
 function edited(update) {
   const p = current;
-  update.changes.iterChanges((a, b, from, to) => {
-    p.edited = { file: p.active, at: to };
-  });
+  if (!update.transactions.some((tr) => tr.isUserEvent("format")))
+    update.changes.iterChanges((a, b, from, to) => {
+      p.edited = { file: p.active, at: to };
+    });
   if (!update.transactions.some((tr) => tr.isUserEvent("drag")))
     p.typedAt = Date.now();
   p.sources[p.active] = update.state.doc.toString();
@@ -293,6 +295,7 @@ function openFile(file, line, column = 1) {
   heading();
   look();
   showError();
+  showFindings();
   highlight();
   askSignature();
   editor.focus();
@@ -465,6 +468,144 @@ function rewrite({ sources, states }, file, text) {
   sources[file] = text;
 }
 
+// ---- Names ----
+const cursor = () => editor.state.selection.main.head;
+// The place of an answer, as goTo takes it.
+function placeOfRange({ uri, range: { start } }) {
+  const file = server.fileOf(uri);
+  const line = textOf(current, file)?.split("\n")[start.line];
+  if (line === undefined) return;
+  const column = Array.from(line.slice(0, start.character)).length + 1;
+  return { file, line: start.line + 1, column, text: line.trim() };
+}
+async function goToDefinition(pos = cursor()) {
+  const { state } = editor;
+  const answer = await ask("definition", state, pos).catch(() => null);
+  const place = answer && placeOfRange(answer);
+  if (!place) return;
+  // At the definition itself, the other way is of more use.
+  const { start, end } = answer.range;
+  const at = placeAt(state.doc, pos);
+  if (
+    place.file === current.active &&
+    at.line === start.line &&
+    at.character >= start.character &&
+    at.character <= end.character
+  )
+    return showUses(pos);
+  goTo(place.file, place.line, place.column);
+}
+async function showUses(pos = cursor()) {
+  const p = current,
+    word = editor.state.wordAt(pos);
+  const answer = await ask("references", editor.state, pos, {
+    context: { includeDeclaration: true },
+  }).catch(() => null);
+  if (!answer?.length || !word) return;
+  const places = answer.map(placeOfRange).filter(Boolean);
+  const keyOfPlace = ({ file, line }) => file + ":" + line;
+  const groups = Map.groupBy(places, (place) => place.file);
+  openMenu({
+    title: `${editor.state.sliceDoc(word.from, word.to)}, ${places.length} ${places.length === 1 ? "place" : "places"}`,
+    code: true,
+    groups: [...groups].map(([file, items]) => ({
+      label: groups.size > 1 ? short(file) : undefined,
+      items: items.map((place) => ({
+        ...place,
+        key: keyOfPlace(place),
+        title: place.text,
+        path: String(place.line),
+      })),
+    })),
+    at: keyOfPlace({
+      file: p.active,
+      line: editor.state.doc.lineAt(pos).number,
+    }),
+    pick({ file, line, column }) {
+      closeMenu();
+      goTo(file, line, column);
+    },
+    close: backToText,
+  });
+}
+async function rename() {
+  const p = current,
+    file = p.active,
+    { state } = editor,
+    pos = cursor();
+  const found = await ask("prepareRename", state, pos).catch(() => null);
+  if (!found) return note("This name cannot be changed here.");
+  // The other projects of the folder that use the file it comes from.
+  const folderOf = p.entry.replace(/[^/]*$/, "");
+  const users =
+    found.shared && p.from === "folder"
+      ? (await request("list")).projects.filter(
+          ({ entry, files }) =>
+            entry !== p.entry &&
+            files.includes(folderOf + server.fileOf(found.shared)),
+        )
+      : [];
+  const warning = users.length
+    ? `Also used by ${users.map((u) => u.title).join(", ")}, which stays as it is and would break.`
+    : "";
+  askText(
+    `Rename ${found.placeholder} to `,
+    found.placeholder,
+    "Rename",
+    async (newName) => {
+      if (p !== current || file !== p.active || !state.doc.eq(editor.state.doc))
+        throw Error("The text has changed. Try again.");
+      const answer = await ask("rename", state, pos, { newName });
+      if (!answer) throw Error("The text has changed. Try again.");
+      for (const { textDocument, edits } of answer.documentChanges) {
+        const file = server.fileOf(textDocument.uri);
+        const changes = changesOf(p.sources[file], edits);
+        if (file === p.active)
+          editor.dispatch({ changes, annotations: isolateHistory.of("full") });
+        else rewrite(p, file, applied(p.sources[file], changes));
+      }
+      keep(p);
+      heading();
+      build();
+      note();
+      editor.focus();
+    },
+    warning,
+  );
+}
+// Text that does not parse stays as it is.
+function format(p, files = [p.active]) {
+  for (const file of files) {
+    const old = p.sources[file];
+    const next = old && text.format(old);
+    if (!next || next === old) continue;
+    if (p === current && file === p.active)
+      editor.dispatch({
+        changes: respaced(old, next),
+        annotations: isolateHistory.of("full"),
+        userEvent: "format",
+      });
+    else rewrite(p, file, next);
+  }
+}
+function showFindings() {
+  clearTimeout(findingsTimer);
+  const p = current;
+  const list = p.findings[p.active] ?? [];
+  // A half-typed line is not wrong yet.
+  const wait = (p.typedAt ?? 0) + 500 - Date.now();
+  if (wait > 0 && list.some((f) => f.severity === 1))
+    return (findingsTimer = setTimeout(showFindings, wait));
+  if (list.text === editor.state.doc.toString())
+    editor.dispatch({ effects: setFindings.of(list) });
+}
+let findingsTimer;
+function receiveFindings(file, seen, list) {
+  if (!current) return;
+  current.findings[file] = Object.assign(list, { text: seen });
+  if (file === current.active) showFindings();
+}
+
 // ---- Save ----
 function note(...content) {
   const at = $("#note");
@@ -516,6 +657,10 @@ let saving = Promise.resolve();
 const save = (p = current) => (saving = saving.then(() => saveNow(p)));
 async function saveNow(p) {
   note();
+  format(
+    p,
+    Object.keys(p.sources).filter((f) => p.sources[f] !== p.was[f]),
+  );
   if (p.from !== "folder")
     return folder
       ? askName(p)
@@ -567,31 +712,30 @@ function askName(p) {
       : files.length > 1
         ? (parts.at(-2) ?? parts[0])
         : parts.at(-1);
+  askText("Save in " + folder + " as ", name, "Save", async (name) => {
+    const sources = { ...p.sources };
+    const copy = await request("save", {
+      project: idOf(p),
+      name,
+      files: sources,
+    });
+    adopt(p, copy, sources);
+    note();
+  });
+}
+// A question with one line for the answer. An error leaves it open.
+function askText(question, value, action, use, warning = "") {
   const input = element("input", {
-    value: name,
+    value,
     spellcheck: false,
     ariaLabel: "Name",
   });
-  const problem = element("div");
-  const form = element(
-    "form",
-    {},
-    "Save in " + folder + " as ",
-    input,
-    link("Save"),
-    problem,
-  );
+  const problem = element("div", { textContent: warning });
+  const form = element("form", {}, question, input, link(action), problem);
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const sources = { ...p.sources };
     try {
-      const copy = await request("save", {
-        project: idOf(p),
-        name: input.value.trim(),
-        files: sources,
-      });
-      adopt(p, copy, sources);
-      note();
+      await use(input.value.trim());
     } catch (e) {
       problem.textContent = e.message;
       input.select();
@@ -689,13 +833,18 @@ function highlight(first) {
 // The footer names the parameters of the call at the cursor.
 let signature = [],
   signatureTimer,
-  over = "", // "number" or "import" under the mouse
+  over = false, // a number is under the mouse
   hinted; // the row under the mouse
+// This is also how the server gets to see each edit.
 function askSignature() {
   clearTimeout(signatureTimer);
   signatureTimer = setTimeout(async () => {
     const { state } = editor;
-    const help = await ask("signatureHelp", state, state.selection.main.head);
+    const help = await ask(
+      "signatureHelp",
+      state,
+      state.selection.main.head,
+    ).catch(() => null);
     if (
       !editor.state.doc.eq(state.doc) ||
       !editor.state.selection.eq(state.selection)
@@ -728,25 +877,21 @@ function foot() {
     ? [menu.hint]
     : sliding
       ? [panel.hint(hinted)]
-      : over === "number" || document.body.classList.contains("dragging")
+      : over || document.body.classList.contains("dragging")
         ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
-        : over === "import"
-          ? ["Ctrl+click to open"]
+        : signature.length
+          ? signature
           : current?.active in library
             ? ["read-only  ·  Save copy to change it"]
-            : signature;
+            : ["F12 definition  ·  Shift+F12 uses  ·  F2 rename"];
   $("#foot").replaceChildren(...content);
 }
 $("#editor").addEventListener("pointerover", (e) => {
-  over = e.target.closest(".num")
-    ? "number"
-    : editor && importUnder(e, editor)
-      ? "import"
-      : "";
+  over = !!e.target.closest(".num");
   foot();
 });
 $("#editor").addEventListener("pointerleave", () => {
-  over = "";
+  over = false;
   foot();
 });
 function draw(p, bytes) {
@@ -768,9 +913,10 @@ function clearView() {
 // One list for projects and for the files of a project. `look` runs on the row
 // the keyboard or the mouse is at, `pick` on the one that is opened.
 let menu;
-function openMenu({ title, groups, at, look, pick, close }) {
+function openMenu({ title, groups, at, code, look, pick, close }) {
   const rows = [];
   const list = $("#list");
+  list.classList.toggle("code", !!code);
   list.replaceChildren(
     ...groups.flatMap(({ label, items }) => [
       ...(label ? [element("h2", { textContent: label })] : []),
@@ -849,7 +995,9 @@ async function openProjects(found) {
       return { ...p, key: keyOf(p), title, about, path: unsaved + shown };
     });
   // The fullest example comes first.
-  const examples = found.examples.sort((a, b) => b.files - a.files);
+  const examples = found.examples.sort(
+    (a, b) => b.files.length - a.files.length,
+  );
   const blank = { from: "new", entry: "untitled.slopifc" };
   const unsaved = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
   const first = { key: keyOf(blank), title: "New", about: "", path: unsaved };
@@ -891,11 +1039,11 @@ async function openProjects(found) {
     },
   });
 }
+const backToText = () => {
+  closeMenu();
+  editor.focus();
+};
 function openFiles() {
-  const close = () => {
-    closeMenu();
-    editor.focus();
-  };
   const libraries = librariesOf(current).map((key) => ({ key, title: key }));
   openMenu({
     title: current.title,
@@ -919,7 +1067,7 @@ function openFiles() {
       closeMenu();
       goTo(key);
     },
-    close,
+    close: backToText,
   });
 }
 $("#project").onclick = () => openProjects().catch((e) => note(e.message));
@@ -929,8 +1077,17 @@ $("#close").onclick = () => menu.close();
 async function start() {
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
   const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
-  const found = await request("list");
+  const [found, module] = await Promise.all([
+    request("list"),
+    WebAssembly.compileStreaming(fetch("/language.wasm")),
+  ]);
   ({ folder, library } = found);
+  text = wasm(module);
+  server = languageServer(() => {
+    const worker = new Worker("/worker.js");
+    worker.postMessage(module);
+    return worker;
+  }, receiveFindings);
   const p = from && (await load({ from, entry }).catch(() => null));
   if (!p) return openProjects(found);
   if (textOf(p, file) !== undefined) p.active = file;

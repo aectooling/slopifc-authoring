@@ -102,6 +102,23 @@ fn hitAt(docs: []const Document, current: usize, offset: usize) ?Hit {
     return null;
 }
 
+/// A name inside a bundled library, or its first line without a name. The
+/// VS Code extension and the playground show these read-only.
+fn library(a: Allocator, path: Text, name: ?Text) !?Text {
+    const source = @import("eval.zig").bundled(path) orelse return null;
+    var place = editor.Range{ .start = .{ .line = 0, .character = 0 }, .end = .{ .line = 0, .character = 0 } };
+    if (name) |wanted| {
+        const index = try analysis.analyze(a, source);
+        for (index.symbols) |decl| {
+            if (!decl.public or !eq(decl.name, wanted)) continue;
+            place = editor.range(source, decl.start, decl.end);
+            break;
+        } else return null;
+    }
+    const uri = try std.fmt.allocPrint(a, "slopifc-std:/{s}.slopifc", .{path["std:".len..]});
+    return try json(a, Location{ .uri = uri, .range = place });
+}
+
 fn symbolKind(kind: Text) u8 {
     if (eq(kind, "import")) return 2; // Module
     if (eq(kind, "function")) return 12;
@@ -246,8 +263,14 @@ pub fn respond(a: Allocator, method: Text, docs: []const Document, current: usiz
     if (eq(method, "textDocument/definition")) {
         for (docs[current].index.imports) |imp| {
             if (imp.path_start <= offset and offset < imp.path_end) {
-                const dest = editor.resolve(docs, docs[current], imp.alias) orelse return null;
+                const dest = editor.resolve(docs, docs[current], imp.alias) orelse return library(a, imp.path, null);
                 return try json(a, location(docs[dest], 0, 0));
+            }
+        }
+        for (docs[current].index.refs) |r| {
+            if (r.alias == null or offset < r.start or offset > r.end) continue;
+            for (docs[current].index.imports) |imp| {
+                if (eq(imp.alias, r.alias.?) and std.mem.startsWith(u8, imp.path, "std:")) return library(a, imp.path, r.name);
             }
         }
     }
@@ -265,7 +288,9 @@ pub fn respond(a: Allocator, method: Text, docs: []const Document, current: usiz
     }
     if (eq(method, "textDocument/prepareRename")) {
         if (!editable(docs, t)) return null;
-        return try json(a, .{ .range = editor.range(docs[current].source, hit.start, hit.end), .placeholder = decl.name });
+        // Projects that are not open can use a public name too.
+        const shared: ?Text = if (decl.public and docs[t.doc].library) docs[t.doc].uri else null;
+        return try json(a, .{ .range = editor.range(docs[current].source, hit.start, hit.end), .placeholder = decl.name, .shared = shared });
     }
     if (eq(method, "textDocument/rename")) {
         if (!editable(docs, t)) return error.InvalidRename;
@@ -379,6 +404,23 @@ test "aliases are file local and parameters still allow definition lookup" {
     const changes = edit.object.get("documentChanges").?.array.items;
     try std.testing.expectEqual(@as(usize, 1), changes.len);
     try std.testing.expectEqual(@as(usize, 2), changes[0].object.get("edits").?.array.items.len);
+}
+
+test "definitions lead into the bundled libraries" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "import \"std:roofs\" as roofs\nroof = roofs.gable\nodd = roofs.missing\n";
+    const docs = [_]Document{try sample(a, "house", src)};
+    for ([_]Text{ "std:roofs", "gable" }, 0..) |needle, i| {
+        const at = std.mem.find(u8, src, needle).? + 1;
+        const place = try parsed(a, (try respond(a, "textDocument/definition", &docs, 0, at, .null)).?);
+        try std.testing.expectEqualStrings("slopifc-std:/roofs.slopifc", place.object.get("uri").?.string);
+        const line = place.object.get("range").?.object.get("start").?.object.get("line").?.integer;
+        try std.testing.expect((line > 0) == (i == 1));
+    }
+    const missing = std.mem.find(u8, src, "missing").? + 1;
+    try std.testing.expect(try respond(a, "textDocument/definition", &docs, 0, missing, .null) == null);
 }
 
 test "renaming a captured binding cannot shadow a parameter" {
