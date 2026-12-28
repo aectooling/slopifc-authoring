@@ -17,6 +17,8 @@ import {
   history,
   historyKeymap,
   indentWithTab,
+  redo,
+  undo,
 } from "@codemirror/commands";
 import {
   autocompletion,
@@ -28,12 +30,14 @@ import { dropDraft, keepDraft, merge } from "./drafts.js";
 import {
   change,
   errorBlock,
+  errorBox,
   located,
   numberBefore,
   setError,
 } from "./errors.js";
 import { importAt, useCopy } from "./library.js";
 import { numbers } from "./numbers.js";
+import { sliders } from "./sliders.js";
 import { mount } from "../vscode/src/Model";
 import { decode, madeAt, placeOf } from "../vscode/src/scene";
 
@@ -125,7 +129,11 @@ const language = StreamLanguage.define({
     if (s.eatSpace()) return null;
     if (s.match(/#.*/)) return "comment";
     if (s.match(/"(?:[^"\\]|\\.)*"?/)) return "string";
-    if (s.match(/(?:import|as|if|then|else|do|end|and|or|not|true|false)\b/))
+    if (
+      s.match(
+        /(?:import|as|if|then|else|do|end|and|or|not|true|false|in(?=\s+-?\d))\b/,
+      )
+    )
       return "keyword";
     if (s.match(/\w+/)) return null;
     if (s.match(/->|\|>/)) return "operator";
@@ -259,11 +267,13 @@ function edited(update) {
   p.sources[p.active] = update.state.doc.toString();
   keep(p);
   heading();
+  look();
   build();
 }
 function openFile(file, line, column = 1) {
   const p = current;
   p.active = file;
+  if (line) coding = true;
   p.states[file] ??=
     file in library ? fixedStateOf(library[file]) : stateOf(p.sources[file]);
   if (!editor) editor = new EditorView({ parent: $("#editor") });
@@ -281,6 +291,7 @@ function openFile(file, line, column = 1) {
     });
   } else editor.scrollDOM.scrollTop = 0;
   heading();
+  look();
   showError();
   highlight();
   askSignature();
@@ -288,6 +299,54 @@ function openFile(file, line, column = 1) {
   const at = keyOf(p) + (file === p.file ? "" : "," + file);
   window.history.replaceState(null, "", "#" + encodeURI(at));
 }
+
+// ---- Sliders or code ----
+const panel = sliders($("#sliders"), () => editor);
+let coding = localStorage.getItem("slopifc view") === "code",
+  sliding = false; // the sliders are in view
+function look() {
+  const some = !(current.active in library) && panel.update(current.active) > 0;
+  $("#views").hidden = !some;
+  sliding = some && !coding;
+  $("#sliders").hidden = !sliding;
+  $("#editor").hidden = sliding;
+  $("#sliding").setAttribute("aria-pressed", sliding);
+  $("#coding").setAttribute("aria-pressed", !sliding);
+  foot();
+}
+function choose(code) {
+  coding = code;
+  localStorage.setItem("slopifc view", code ? "code" : "sliders");
+  look();
+  showError();
+  highlight();
+  if (!code) return;
+  // At the number that was changed last.
+  const { head } = editor.state.selection.main;
+  editor.dispatch({
+    effects: EditorView.scrollIntoView(head, { y: "center" }),
+  });
+  editor.focus();
+}
+$("#sliding").onclick = () => choose(false);
+$("#coding").onclick = () => choose(true);
+addEventListener("keydown", (e) => {
+  if (!sliding || menu || !(e.ctrlKey || e.metaKey) || e.target.closest("form"))
+    return;
+  const key = e.key.toLowerCase();
+  if (key !== "z" && key !== "y") return;
+  e.preventDefault();
+  (key === "y" || e.shiftKey ? redo : undo)(editor);
+});
+$("#sliders").addEventListener("pointerover", (e) => {
+  hinted = e.target.closest(".row");
+  foot();
+});
+$("#sliders").addEventListener("pointerleave", () => {
+  hinted = null;
+  foot();
+});
+
 const leaveFile = () => {
   if (current?.states[current.active])
     current.states[current.active] = editor.state;
@@ -345,8 +404,10 @@ function showError() {
     if (p === drawn) show({ stale: true });
     if (menu) about(p.failure.message);
   }
-  if (p === current)
-    editor.dispatch({ effects: setError.of(p.failure ? errorHere(p) : null) });
+  if (p !== current) return;
+  const error = p.failure ? errorHere(p) : null;
+  editor.dispatch({ effects: setError.of(error) });
+  panel.error(error && errorBox(error), error?.at);
 }
 function errorHere({ failure, active, sources, good, edited }) {
   const { message, place, library: behind } = failure;
@@ -599,7 +660,7 @@ const show = mount($("#model"), {
   selected: [],
   pick(product) {
     show({ selected: product ? [product.guid] : [] });
-    if (product) goToProduct(product, placeOf(product));
+    if (product && !sliding) goToProduct(product, placeOf(product));
   },
   library: (product) => goToProduct(product, product.source),
 });
@@ -617,7 +678,7 @@ const isBuilt = (p, file) =>
 // highlighted stays.
 function highlight(first) {
   const p = current;
-  if (!p || menu || !isBuilt(p, p.active)) return;
+  if (!p || menu || sliding || !isBuilt(p, p.active)) return;
   const { head } = editor.state.selection.main;
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
@@ -628,7 +689,8 @@ function highlight(first) {
 // The footer names the parameters of the call at the cursor.
 let signature = [],
   signatureTimer,
-  over = ""; // "number" or "import" under the mouse
+  over = "", // "number" or "import" under the mouse
+  hinted; // the row under the mouse
 function askSignature() {
   clearTimeout(signatureTimer);
   signatureTimer = setTimeout(async () => {
@@ -664,13 +726,15 @@ function withActive({ label, parameters = [] }, active) {
 function foot() {
   const content = menu
     ? [menu.hint]
-    : over === "number" || document.body.classList.contains("dragging")
-      ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
-      : over === "import"
-        ? ["Ctrl+click to open"]
-        : current?.active in library
-          ? ["read-only  ·  Save copy to change it"]
-          : signature;
+    : sliding
+      ? [panel.hint(hinted)]
+      : over === "number" || document.body.classList.contains("dragging")
+        ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
+        : over === "import"
+          ? ["Ctrl+click to open"]
+          : current?.active in library
+            ? ["read-only  ·  Save copy to change it"]
+            : signature;
   $("#foot").replaceChildren(...content);
 }
 $("#editor").addEventListener("pointerover", (e) => {

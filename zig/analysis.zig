@@ -316,6 +316,11 @@ const Scanner = struct {
                 i = last + 1;
                 continue;
             }
+            // The limits of a number, as in x = 20 in 4 .. 40.
+            if (t.is("in") and i > start and self.ts[i - 1].tag == .number) {
+                i += 1;
+                continue;
+            }
             if (t.tag == .id) {
                 const target = scope.get(t.value);
                 try self.refs.append(self.a, .{ .name = t.value, .start = t.start, .end = t.end, .target = target });
@@ -367,6 +372,14 @@ test "alias, member, symbol literal, escaped string, map labels and units" {
     try std.testing.expectEqualStrings("datum", index.refs[1].name);
     try std.testing.expectEqual(@as(usize, 1), index.refs[2].target.?);
     for (index.refs) |r| try std.testing.expectEqualStrings(src[r.start..r.end], r.name);
+}
+
+test "the limits of a number are not a name" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const index = try analyze(arena.allocator(), "storeys = 20 in 4 .. 40\nstoreys");
+    try std.testing.expectEqual(@as(usize, 0), index.diagnostics.len);
+    try std.testing.expectEqual(@as(usize, 1), index.refs.len);
 }
 
 test "sibling closures, nested do, lexical capture, public declarations and lint" {

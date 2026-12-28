@@ -21,6 +21,16 @@ This writes four columns with one type and one representation map. To move the w
 
 An entry contains imports, immutable bindings and a final model expression. A library contains imports and bindings. The import `import "./sizes.slopifc" as sizes` makes `sizes.width` available if the library defines `width`. Names beginning with `_` stay private. Relative imports resolve from their own file and must stay inside the entry directory. Absolute paths and import cycles are errors.
 
+### Limits for a number
+
+~~~slopifc
+storeys = 20 in 4 .. 40
+rise = 3.15m in 2.6m .. 4.5m
+assemble(tower: part(kind: :column, role: :column, material: "Concrete", body: box(6m, 6m, storeys * rise)))
+~~~
+
+A plain number at the top level of a file can have limits, both included. The [playground](../editors/web/README.md) uses them as the ends of a slider, and a number outside them is an error everywhere. Write the limits as plain numbers in the same unit. The binding itself is the number, so limits do not change the model. `in` stays free as a name.
+
 ### Records and bundled libraries
 
 A record declaration binds a constructor. Give each field a symbol naming its type. Constructors require each named argument exactly once. Access a field through a dot, including on an imported value such as `sections.R80.width`. A field is data. It does not run a method or allow access to arbitrary implementation attributes.

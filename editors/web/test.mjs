@@ -19,6 +19,7 @@ import { describe, isEntry, startOf } from "./projects.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { change, located, numberBefore } from "./errors.js";
 import { importAt, useCopy } from "./library.js";
+import { parameters, rangeOf, written } from "./parameters.js";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -127,6 +128,63 @@ test("an entry ends in an expression and a library does not", () => {
     describe("x = 1\n# later", "tall-frame.slopifc").title,
     "Tall frame",
   );
+});
+test("sliders and switches are the plain lines at the margin of a file", () => {
+  const text = `# storeys = 1
+storeys = 20 in 4 .. 40  # Including the podium.
+west=-1.85m
+skin = 7850kg/m3\r
+garage = true
+sum = 2 + 3
+wrong = 5m in 4 .. 40
+label = "x = 1"
+f = a -> do
+  inner = 5
+  inner
+end
+x == 3`;
+  const found = parameters(text);
+  assert.deepEqual(
+    found.map((p) => [p.name, text.slice(p.from, p.to), p.unit ?? p.on]),
+    [
+      ["storeys", "20", ""],
+      ["west", "-1.85", "m"],
+      ["skin", "7850", "kg/m3"],
+      ["garage", "true", true],
+    ],
+  );
+  assert.deepEqual(found[0].limits, { low: 4, high: 40 });
+  assert.equal(found[0].note, "Including the podium.");
+});
+test("a slider has a sensible range and writes a clean number", () => {
+  const range = (text) => {
+    const { low, high, step } = rangeOf(parameters("x = " + text)[0]);
+    return [low, high, step];
+  };
+  assert.deepEqual(range("20 in 4 .. 40"), [4, 40, 1]);
+  assert.deepEqual(range("20"), [10, 40, 1]);
+  assert.deepEqual(range("3.15m in 2.6m .. 4.5m"), [2.6, 4.5, 0.01]);
+  assert.deepEqual(range("11m"), [5, 22, 0.2]);
+  assert.deepEqual(range("317mm"), [140, 640, 1]);
+  assert.deepEqual(range("60deg"), [30, 90, 1]);
+  assert.deepEqual(range("-2m"), [-4, -1, 0.05]);
+  assert.deepEqual(range("0m"), [0, 1, 0.02]);
+  // Every number a slider can stop at is one it can write and read again.
+  for (const text of ["0.02", "3.15m", "7", "-1.85m", "250mm", "2.0", "0.0"]) {
+    const p = parameters("x = " + text)[0];
+    const r = rangeOf(p);
+    assert(r.low <= p.value && p.value <= r.high && r.low < r.high, text);
+    const steps = (p.value - r.low) / r.step;
+    assert(Math.abs(steps - Math.round(steps)) < 1e-6, text);
+    for (let v = r.low; v <= r.high; v += r.step) {
+      const again = parameters("x = " + written(v, r, p) + p.unit)[0];
+      assert(Math.abs(again.value - v) < 1e-9, text + " at " + v);
+      assert.equal(
+        again.decimals > 0,
+        p.unit ? again.decimals > 0 : p.decimals > 0,
+      );
+    }
+  }
 });
 test("unsaved text reaches the model, its errors and the exported IFC", async () => {
   const file = "lib/datums.slopifc";

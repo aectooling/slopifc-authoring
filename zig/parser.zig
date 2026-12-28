@@ -281,13 +281,58 @@ const Parser = struct {
         while (p.current().tag == .id and p.tokens[p.pos + 1].is("=")) {
             const t = p.current();
             p.pos += 2;
-            try forms.append(p.a, try p.node(t, .bind, t.value, &.{try p.expression(1)}));
+            const first = p.pos;
+            const value = try p.expression(1);
+            if (p.current().tag == .id and eq(p.current().value, "in")) try p.limits(t.value, first, value);
+            try forms.append(p.a, try p.node(t, .bind, t.value, &.{value}));
             try p.endLine();
         }
         if (!library) {
             try forms.append(p.a, try p.expression(1));
             if (p.current().tag == .eol) p.pos += 1;
         }
+    }
+
+    // `storeys = 20 in 4 .. 40`. The limits are checked here and then done with,
+    // so the binding is the plain number. `in` stays free as a name elsewhere.
+    fn limits(p: *Parser, name_text: Text, first: usize, value: *const Node) ParseError!void {
+        const word = p.current();
+        if (p.depth != 0) return p.diagnostic.fail(word, "Limits belong to a number at the top level of a file, not inside a do block");
+        const negative = value.kind == .unary and eq(value.value, "-") and value.children[0].kind == .number;
+        const start = p.tokens[first];
+        if ((value.kind != .number and !negative) or start.is("(")) return p.diagnostic.fail(word, "Only a plain number can have limits, as in storeys = 20 in 4 .. 40");
+        p.pos = first;
+        const n = try p.limit();
+        p.pos += 1; // in
+        const low = try p.limit();
+        try p.expect("..");
+        const high = try p.limit();
+        for ([_]Limit{ low, high }) |end| {
+            if (!eq(end.unit, n.unit)) return p.diagnostic.fail(end.at, if (n.unit.len == 0)
+                try std.fmt.allocPrint(p.a, "{s} has no unit, so its limits have none either", .{name_text})
+            else
+                try std.fmt.allocPrint(p.a, "Write the limits of {s} in {s}, like the number itself", .{ name_text, n.unit }));
+        }
+        if (low.value >= high.value) return p.diagnostic.fail(low.at, "The lower limit comes first, and the two must differ");
+        if (n.value < low.value or n.value > high.value) return p.diagnostic.fail(start, try std.fmt.allocPrint(p.a, "{s} is {s}, outside its limits {s} .. {s}", .{ name_text, n.text, low.text, high.text }));
+    }
+
+    const Limit = struct { at: Token, text: Text, value: f64, unit: Text };
+
+    fn limit(p: *Parser) ParseError!Limit {
+        const at = p.current();
+        const negative = p.accept("-");
+        const t = p.current();
+        if (t.tag != .number) return p.diagnostic.fail(t, "Expected a plain number as a limit, as in 4 .. 40");
+        p.pos += 1;
+        const split = @import("units.zig").suffixStart(t.value, 0);
+        const value = std.fmt.parseFloat(f64, t.value[0..split]) catch unreachable;
+        return .{
+            .at = at,
+            .text = p.source[at.start .. t.start + t.value.len],
+            .value = if (negative) -value else value,
+            .unit = t.value[split..],
+        };
     }
 
     // A colon after a parameter cannot occur in an ordinary tuple.
@@ -524,6 +569,32 @@ test "library bodies, CRLF, JSON escapes, operators and do blocks" {
     const condition = function_node.children[0].children[1].children[0];
     try std.testing.expectEqualStrings("not", condition.value);
     try std.testing.expectEqualStrings("<", condition.children[0].value);
+}
+
+test "a number at the top level can have limits" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const tree = try parse(a, "storeys = 20 in 4 .. 40 # floors\nwest = -2m in -3.5m .. -1m\nin = 4\nin + storeys", false, &diag);
+    try std.testing.expectEqualStrings("20", tree.children[0].children[0].value);
+    try std.testing.expectEqual(1, tree.children[1].children.len);
+    try std.testing.expectEqualStrings("in", tree.children[2].value);
+    for ([_][2]Text{
+        .{ "x = 50 in 4 .. 40", "x is 50, outside its limits 4 .. 40" },
+        .{ "x = -5m in -4m .. 4m", "x is -5m, outside its limits -4m .. 4m" },
+        .{ "x = 5m in 4 .. 40", "Write the limits of x in m, like the number itself" },
+        .{ "x = 5 in 4m .. 40m", "x has no unit, so its limits have none either" },
+        .{ "x = 5 in 40 .. 4", "The lower limit comes first, and the two must differ" },
+        .{ "x = 5 in 4", "Expected '..'" },
+        .{ "x = 5 in 4 .. y", "Expected a plain number as a limit, as in 4 .. 40" },
+        .{ "x = 2 + 3 in 4 .. 40", "Only a plain number can have limits, as in storeys = 20 in 4 .. 40" },
+        .{ "x = true in 4 .. 40", "Only a plain number can have limits, as in storeys = 20 in 4 .. 40" },
+        .{ "f = a -> do\n  x = 5 in 4 .. 40\n  x\nend", "Limits belong to a number at the top level of a file, not inside a do block" },
+    }) |case| {
+        try std.testing.expectError(error.Syntax, parse(a, case[0], true, &diag));
+        try std.testing.expectEqualStrings(case[1], diag.message);
+    }
 }
 
 test "diagnostics and parser limits" {

@@ -24,7 +24,7 @@
     },
     {
       "name": "keyword.control.slopifc",
-      "match": "\\b(?:import|as|if|do|end)\\b"
+      "match": "\\b(?:import|as|if|do|end|in(?=\\s+-?\\d))\\b"
     },
     {
       "name": "constant.language.boolean.slopifc",
