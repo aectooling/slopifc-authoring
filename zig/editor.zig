@@ -19,6 +19,8 @@ pub const Document = struct {
     complete: bool = true,
     entry: bool = false,
     tree: ?*const parser.Node = null,
+    /// The tree, or what can be read of an unfinished text.
+    hints: ?*const parser.Node = null,
     library: bool = true,
     revision: usize = 0,
     inferred: infer.Type = .{},
@@ -202,6 +204,40 @@ pub const Cache = struct {
         return t;
     }
 
+    fn importTypes(c: *Cache, a: Allocator, docs: []const Document, i: usize) ![]infer.Field {
+        const imports = docs[i].index.imports;
+        const types = try a.alloc(infer.Field, imports.len);
+        for (imports, docs[i].links.?, types) |imp, link, *f| {
+            f.* = .{ .name = imp.alias, .ty = if (link) |j| docs[j].inferred else .{} };
+            if (@import("eval.zig").bundled(imp.path)) |source| f.ty = try c.standardType(imp.path, source);
+        }
+        return types;
+    }
+
+    /// What each name in a document is, also as the files that use it know it.
+    pub fn looks(c: *Cache, a: Allocator, docs: []const Document, i: usize) !infer.Looks {
+        // The text of a library is known by its name, not by where it is shown.
+        const library = for (@import("library.zig").modules) |name| {
+            if (eq(@import("eval.zig").bundled(name).?, docs[i].source)) break name;
+        } else null;
+        var found = infer.Looks{ .file = library orelse docs[i].path };
+        for (docs, 0..) |doc, j| {
+            const uses = i == j or (if (library) |name| for (doc.index.imports) |imp| {
+                if (eq(imp.path, name)) break true;
+            } else false else reaches(docs, j, i, 0));
+            if (!uses) continue;
+            var check = infer.Check{ .a = a, .file = if (i == j) found.file else doc.path, .looks = &found, .steps = 300_000 };
+            if (doc.hints) |tree| _ = try check.module(tree, try c.importTypes(a, docs, j));
+        }
+        return found;
+    }
+    fn reaches(docs: []const Document, from: usize, to: usize, depth: usize) bool {
+        if (from == to) return true;
+        if (depth == 8) return false;
+        for (docs[from].links.?) |link| if (link) |next| if (reaches(docs, next, to, depth + 1)) return true;
+        return false;
+    }
+
     fn inferDoc(c: *Cache, docs: []Document, i: usize, visiting: *[128]bool) anyerror!void {
         const d = &docs[i];
         if (d.semantic != 0 or visiting[i]) return;
@@ -221,13 +257,7 @@ pub const Cache = struct {
             var arena = std.heap.ArenaAllocator.init(c.gpa);
             errdefer arena.deinit();
             const mem = arena.allocator();
-            const imports = try mem.alloc(infer.Field, links.len);
-            for (links, imports, d.index.imports) |link, *f, imp| {
-                f.* = .{ .name = imp.alias, .ty = if (link) |j| docs[j].inferred else .{} };
-                if (@import("eval.zig").bundled(imp.path)) |source| {
-                    f.ty = try c.standardType(imp.path, source);
-                }
-            }
+            const imports = try c.importTypes(mem, docs, i);
             var check = infer.Check{ .a = mem, .file = d.path };
             var tree = d.tree;
             if (tree == null) tree = try recover(mem, d.source);
@@ -239,11 +269,17 @@ pub const Cache = struct {
             c.next_type += 1;
             item.doc.semantic = c.next_type;
             item.doc.inferred = result;
+            item.doc.hints = tree;
             item.doc.issue = if (d.tree != null) check.issue else null;
         }
         d.inferred = item.doc.inferred;
+        d.hints = item.doc.hints;
         d.issue = item.doc.issue;
         d.semantic = item.doc.semantic;
+    }
+    pub fn inferAll(c: *Cache, docs: []Document) !void {
+        var visiting: [128]bool = @splat(false);
+        for (0..docs.len) |i| try c.inferDoc(docs, i, &visiting);
     }
     pub fn sweep(c: *Cache, all: bool) void {
         var i = c.items.items.len;
@@ -279,6 +315,7 @@ pub const Cache = struct {
         };
         doc.semantic = 0;
         doc.inferred = .{};
+        doc.hints = null;
         doc.issue = null;
         doc.uri = try a.dupe(u8, uri);
         doc.version = version;
@@ -461,8 +498,7 @@ pub fn workspace(a: Allocator, io: std.Io, opened: []const Document, cache: *Cac
             doc.entry = chosen;
         }
     }
-    var visiting: [128]bool = @splat(false);
-    for (0..ws.docs.items.len) |i| try cache.inferDoc(ws.docs.items, i, &visiting);
+    try cache.inferAll(ws.docs.items);
     return ws.docs.items;
 }
 

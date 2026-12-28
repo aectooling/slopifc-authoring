@@ -46,6 +46,8 @@ body {
   --soft: #979793;
   --line: #333;
   --track: #555;
+  --amber: #e2b475;
+  --amber-dim: #b18f61;
   --blue: #8fb0d3;
   --green: #a3b98c;
   --red: #c98b7c;
@@ -314,7 +316,7 @@ button:focus-visible {
 .cm-editor .cm-gutters {
   width: 56px;
   background: var(--paper);
-  color: #7d7d79;
+  color: #8c8c88;
   border: 0;
 }
 .cm-editor .cm-lineNumbers {
@@ -353,8 +355,42 @@ button:focus-visible {
 .t-symbol {
   color: var(--green);
 }
-.t-call {
+.t-number {
+  color: var(--amber);
+}
+.t-unit {
+  color: var(--amber-dim);
+}
+/* Names. What is written out has the clear colours, a name only a tint of what
+   it stands for. */
+.t-call,
+.n-function,
+.n-type {
   color: var(--blue);
+}
+.n-function.is-defaultLibrary {
+  color: #7f9ab8;
+}
+.n-namespace {
+  color: var(--mid);
+}
+.n-parameter {
+  font-style: italic;
+}
+.is-quantity {
+  color: #e6d8c3;
+}
+.is-shape {
+  color: #b5d3ce;
+}
+.is-product {
+  color: #e2c2b8;
+}
+.is-level {
+  color: #cdc3e4;
+}
+.is-material {
+  color: #d3d6ad;
 }
 .wrong {
   text-decoration: underline wavy var(--red) 1px;
@@ -362,23 +398,23 @@ button:focus-visible {
 }
 .unused,
 .unused * {
-  color: #868682;
+  color: #8c8c88;
 }
 .num {
-  text-decoration: underline #6a6a67 1px;
+  text-decoration: underline #6f5f48 1px;
   text-underline-offset: 4px;
   cursor: ew-resize;
   touch-action: none;
 }
 .num:hover {
-  text-decoration: underline var(--ink) 2px;
+  text-decoration: underline var(--amber) 2px;
 }
 .held,
 .held * {
   color: var(--paper);
 }
 .held {
-  background: var(--ink);
+  background: var(--amber);
   padding: 2px 5px;
   margin: 0 -5px;
 }
@@ -444,12 +480,15 @@ button:focus-visible {
   border-color: var(--red);
   margin: 4px 0 8px;
 }
+.room {
+  padding: 4px 0 8px 8px;
+}
 /* It stays in view while a long line scrolls sideways. */
-#editor .err {
+.room .err {
   position: sticky;
   left: 64px;
   width: calc(100cqw - 88px);
-  margin-left: 8px;
+  margin: 0;
 }
 #note {
   margin: 0 16px 16px;

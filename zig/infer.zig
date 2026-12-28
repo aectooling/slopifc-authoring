@@ -7,6 +7,29 @@ const eq = @import("value.zig").eq;
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 pub const Field = struct { name: Text, ty: Type };
+/// What a value is to an architect, for colours. Coarser than a type, and known
+/// where the type is not. A list or map is what its items are.
+pub const Look = enum {
+    unknown,
+    quantity,
+    shape,
+    product,
+    level,
+    material,
+    text,
+    function,
+
+    fn both(x: Look, y: Look) Look {
+        return if (x == .unknown or x == y) y else if (y == .unknown) x else .unknown;
+    }
+};
+/// Looks by the place of a name, one-based as in the syntax tree.
+pub const Looks = struct {
+    file: Text,
+    found: std.AutoHashMapUnmanaged([2]usize, Look) = .empty,
+    /// Functions tried with unknown arguments, for the ones nobody calls.
+    tried: std.AutoHashMapUnmanaged(*const Node, void) = .empty,
+};
 pub const Type = struct {
     name: Text = "",
     fields: []const Field = &.{},
@@ -14,6 +37,18 @@ pub const Type = struct {
     function: ?*const Closure = null,
     schema: ?*const Node = null,
     constructor: bool = false,
+    of: Look = .unknown,
+    pub fn look(t: Type) Look {
+        if (t.function != null or t.constructor) return .function;
+        if (t.of != .unknown) return t.of;
+        if (numeric(t.name)) return .quantity;
+        if (vector(t.name) or one(t.name, "solid profile path points2 frame")) return .shape;
+        if (one(t.name, "level grid survey_map control_mark")) return .level;
+        if (one(t.name, "material layers")) return .material;
+        if (one(t.name, "text symbol")) return .text;
+        if (eq(t.name, "project")) return .product;
+        return .unknown;
+    }
     pub fn get(t: Type, key: Text) Type {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
         if (vector(t.name) and (one(key, "x y") or (eq(key, "z") and one(t.name, "point3 vector3"))))
@@ -86,6 +121,39 @@ pub const Check = struct {
     issue: ?Issue = null,
     steps: usize = 100000,
     depth: usize = 0,
+    looks: ?*Looks = null,
+    fn note(c: *Check, line: usize, column: usize, look: Look) !void {
+        const looks = c.looks orelse return;
+        if (look == .unknown or !eq(c.file, looks.file)) return;
+        const slot = try looks.found.getOrPutValue(c.a, .{ line, column }, look);
+        // A name that is one thing here and another there has no colour.
+        if (slot.value_ptr.* != look) slot.value_ptr.* = .unknown;
+    }
+    fn path(c: *Check, n: *const Node, s: *const Scope) !void {
+        if (c.looks == null) return;
+        var parts = std.mem.splitScalar(u8, n.value, '.');
+        var value = s.lookup(parts.next().?);
+        try c.note(n.line, n.column, value.look());
+        for (n.member_columns) |column| {
+            value = value.get(parts.next() orelse return);
+            try c.note(n.line, column, value.look());
+        }
+    }
+    fn common(kids: []const Type) Look {
+        var look: Look = .unknown;
+        for (kids) |t| {
+            if (t.look() == .unknown) continue;
+            if (look != .unknown and look != t.look()) return .unknown;
+            look = t.look();
+        }
+        return look;
+    }
+    fn made(name: Text) Look {
+        if (one(name, "part aggregate assemble cut wall walls join slab space host opening at")) return .product;
+        if (one(name, "rect ring clip slopes")) return .shape;
+        if (eq(name, "rgb")) return .material;
+        return .unknown;
+    }
     fn fail(c: *Check, n: *const Node, comptime pattern: Text, args: anytype) !Type {
         if (c.issue == null) c.issue = .{ .node = n, .file = c.file, .message = try std.fmt.allocPrint(c.a, pattern, args) };
         return .{};
@@ -112,6 +180,7 @@ pub const Check = struct {
             }
             var t = try c.expr(child.children[0], s);
             if (t.constructor and t.name.len == 0) t.name = child.value;
+            try c.note(child.line, child.column, t.look());
             fields[count] = .{ .name = child.value, .ty = t };
             if (index) |idx| idx.slots.putAssumeCapacity(child.value, count);
             count += 1;
@@ -172,6 +241,20 @@ pub const Check = struct {
 
     fn call(c: *Check, n: *const Node, s: *const Scope, pipe: ?Type) anyerror!Type {
         if (n.kind != .call) return .{};
+        try c.path(n, s);
+        var t = try c.given(n, s, pipe);
+        if (t.of == .unknown and t.name.len == 0 and resolve(s, n.value).name.len == 0) t.of = made(n.value);
+        return t;
+    }
+    /// What map gives. Only for colours, since it would find new errors.
+    fn mapped(c: *Check, n: *const Node, args: []const Field) !Type {
+        const callback = args[args.len - 1].ty.function orelse return .{ .name = args[0].ty.name };
+        const inputs = try c.a.alloc(Field, callback.node.requiredParams());
+        const item = args[0].ty.look();
+        for (inputs) |*f| f.* = .{ .name = "", .ty = .{ .of = if (inputs.len > 1 and item == .shape) .quantity else if (inputs.len > 1) .unknown else item } };
+        return .{ .name = args[0].ty.name, .of = (try c.apply(n, callback, inputs)).look() };
+    }
+    fn given(c: *Check, n: *const Node, s: *const Scope, pipe: ?Type) anyerror!Type {
         const name = n.value;
         const callee = resolve(s, name);
         const args = try c.a.alloc(Field, n.children.len + @as(usize, @intFromBool(pipe != null)));
@@ -250,14 +333,18 @@ pub const Check = struct {
                     if (!filter and fnc.node.requiredParams() != 1) return c.fail(n, "{s} passes one integer to its callback", .{name});
                     const inputs = try c.a.alloc(Field, fnc.node.requiredParams());
                     for (inputs) |*f| f.* = .{ .name = "", .ty = if (filter) .{} else named("scalar") };
-                    const result = try c.apply(n, fnc, inputs);
-                    if (!eq(name, "repeat") and result.name.len > 0 and !eq(result.name, "bool"))
-                        return c.fail(n, "{s} predicate must return a boolean, got {s}", .{ name, result.name });
+                    const got = try c.apply(n, fnc, inputs);
+                    if (!eq(name, "repeat") and got.name.len > 0 and !eq(got.name, "bool"))
+                        return c.fail(n, "{s} predicate must return a boolean, got {s}", .{ name, got.name });
+                    if (eq(name, "repeat")) return .{ .name = "map", .of = got.look() };
                 }
             }
-            return if (one(name, "map filter")) input else named("map");
+            if (eq(name, "map") and c.looks != null) return c.mapped(n, args);
+            return if (eq(name, "filter")) input else named(if (eq(name, "map")) input.name else "map");
         }
+        if (eq(name, "merge") and args.len == 2) return .{ .name = "map", .of = args[0].ty.of.both(args[1].ty.of) };
         if (one(name, "merge to_map")) return named("map");
+        if (eq(name, "lookup") and args.len > 0) return .{ .of = args[0].ty.of };
         if (eq(name, "frame")) return named("frame");
         if (one(name, "sweep extrude box panel loft surface revolve subtract")) return named("solid");
         if (one(name, "rectangle chs circle profile")) return named("profile");
@@ -288,19 +375,31 @@ pub const Check = struct {
             .string => return named("text"),
             .boolean => return named("bool"),
             .symbol => return named("symbol"),
-            .name => return resolve(s, op),
-            .member => return (try c.expr(kids[0], s)).get(op),
+            .name => {
+                try c.path(n, s);
+                return resolve(s, op);
+            },
+            .member => {
+                const t = (try c.expr(kids[0], s)).get(op);
+                try c.note(n.line, n.column, t.look());
+                return t;
+            },
             .index => {
                 const list = try c.expr(kids[0], s);
                 const index = try c.expr(kids[1], s);
                 if (list.name.len > 0 and !one(list.name, "list points2")) return c.fail(n, "indexing expects a list, got {s}", .{list.name});
                 if (index.name.len > 0 and !eq(index.name, "scalar")) return c.fail(n, "list index must be an integer, got {s}", .{index.name});
-                return if (eq(list.name, "points2")) named("point2") else .{};
+                return if (eq(list.name, "points2")) named("point2") else .{ .of = list.of };
             },
             .block => return c.forms(n, s),
             .lambda => {
                 const fnc = try c.a.create(Closure);
                 fnc.* = .{ .file = c.file, .scope = s, .node = n };
+                if (c.looks) |looks| if (eq(c.file, looks.file) and !(try looks.tried.getOrPut(c.a, n)).found_existing) {
+                    const inputs = try c.a.alloc(Field, n.requiredParams());
+                    @memset(inputs, .{ .name = "", .ty = .{} });
+                    _ = try c.apply(n, fnc, inputs);
+                };
                 return .{ .name = "function", .function = fnc };
             },
             .call => return c.call(n, s, null),
@@ -314,9 +413,12 @@ pub const Check = struct {
                 if (condition.name.len != 0 and !eq(condition.name, "bool")) return c.fail(kids[0], "if expects bool, got {s}", .{condition.name});
                 const yes = try c.expr(kids[1], s);
                 const no = try c.expr(kids[2], s);
-                if (yes.name.len == 0 or no.name.len == 0) return .{};
+                if (yes.name.len == 0 or no.name.len == 0) return .{ .of = yes.look().both(no.look()) };
                 if (!eq(yes.name, no.name) or yes.schema != no.schema) return c.fail(kids[2], "if branches must agree: expected {s}, got {s}", .{ yes.name, no.name });
-                return if (yes.function == null) yes else .{};
+                if (yes.function != null) return .{};
+                var t = yes;
+                t.of = yes.of.both(no.of);
+                return t;
             },
             .binary => {
                 const l = try c.expr(kids[0], s);
@@ -328,14 +430,19 @@ pub const Check = struct {
                 const r = try c.expr(kids[1], s);
                 const x = l.name;
                 const y = r.name;
-                if (x.len == 0 or y.len == 0) return .{};
+                // A sum looks like its parts, whichever of them is known.
+                if (x.len == 0 or y.len == 0) return .{ .of = if (one(op, "+ - <>")) l.look().both(r.look()) else .unknown };
                 if (one(op, "and or")) {
                     if (!eq(x, "bool") or !eq(y, "bool")) return c.fail(n, "{s} expects bool operands, got {s} and {s}", .{ op, x, y });
                     return named("bool");
                 }
                 if (eq(x, "level") and eq(y, "level") and eq(op, "-")) return named("length");
                 if (eq(x, "level") and eq(y, "length") and one(op, "+ -")) return l;
-                if (eq(op, "<>") and eq(x, y)) return l;
+                if (eq(op, "<>") and eq(x, y)) {
+                    var t = l;
+                    t.of = l.of.both(r.of);
+                    return t;
+                }
                 if (vector(x) or vector(y)) {
                     if (eq(x, y) and one(op, "+ -")) return l;
                     if (vector(x) and eq(y, "scalar") and one(op, "* /")) return l;
@@ -353,7 +460,7 @@ pub const Check = struct {
                 if (eq(op, "/") and eq(x, y)) return named("scalar");
                 if (eq(x, y) and one(op, "+ -")) return l;
                 if (eq(x, y) and one(op, "== != < <= > >=")) return named("bool");
-                if (eq(op, "..")) return named("list");
+                if (eq(op, "..")) return .{ .name = "list", .of = .quantity };
                 return c.fail(n, "Incompatible dimensions: {s} {s} {s}. Use matching units or a scalar scale factor.", .{ x, op, y });
             },
             .tuple => {
@@ -373,8 +480,9 @@ pub const Check = struct {
                 return named("tuple");
             },
             .map, .list => {
-                for (kids) |k| _ = try c.expr(if (k.kind == .arg) k.children[0] else k, s);
-                return named(@tagName(n.kind));
+                const items = try c.a.alloc(Type, kids.len);
+                for (kids, items) |k, *t| t.* = try c.expr(if (k.kind == .arg) k.children[0] else k, s);
+                return .{ .name = @tagName(n.kind), .of = common(items) };
             },
             else => return .{},
         }

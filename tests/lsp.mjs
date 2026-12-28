@@ -379,6 +379,9 @@ try {
     capabilities: { workspace: { workspaceEdit: { documentChanges: true } }, general: { positionEncodings: ['utf-16'] } },
   });
   assert.equal(capabilities.textDocumentSync.change ?? capabilities.textDocumentSync, 1);
+  const { tokenModifiers } = capabilities.semanticTokensProvider.legend;
+  const extension = JSON.parse(readFileSync(resolve(root, 'editors/vscode/package.json'), 'utf8'));
+  assert.deepEqual(extension.contributes.semanticTokenModifiers.map(m => m.id), tokenModifiers.filter(m => !['declaration', 'defaultLibrary'].includes(m)));
   send('initialized', {});
   await projects();
   await alder();

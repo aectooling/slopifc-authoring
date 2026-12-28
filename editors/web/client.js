@@ -40,9 +40,11 @@ import {
   findingMarks,
   languageServer,
   messagesAt,
+  nameMarks,
   offsetOf,
   respaced,
   setFindings,
+  setNames,
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { numbers } from "./numbers.js";
@@ -145,16 +147,15 @@ const placeAt = (doc, pos) => {
 async function ask(method, { doc }, pos, more) {
   const p = current,
     file = p.active;
-  const answer = await server.ask(
-    method,
-    {
-      id: p.id,
-      sources: { ...p.sources, [file]: doc.toString() },
-      file,
-      position: placeAt(doc, pos),
-    },
-    more,
-  );
+  const at = {
+    id: p.id,
+    sources: { ...p.sources, [file]: doc.toString() },
+    file,
+    position: placeAt(doc, pos),
+  };
+  const answer = await (method === "names"
+    ? server.names(at)
+    : server.ask(method, at, more));
   return p === current && file === p.active && editor.state.doc.eq(doc)
     ? answer
     : null;
@@ -209,6 +210,7 @@ const reading = () => [
   lineNumbers(),
   highlightActiveLine(),
   highlightActiveLineGutter(),
+  nameMarks, // before the colours, which it overrides
   colours(text),
   findingMarks,
   bracketMatching(),
@@ -243,6 +245,7 @@ const reading = () => [
     if (update.docChanged) edited(update);
     else if (update.selectionSet) highlight();
     if (update.docChanged || update.selectionSet) askSignature();
+    if (update.docChanged) askNames();
   }),
 ];
 const does = (command) => () => {
@@ -302,6 +305,7 @@ function openFile(file, line, column = 1) {
   showFindings();
   highlight();
   askSignature();
+  askNames(0);
   editor.focus();
   const at = keyOf(p) + (file === p.file ? "" : "," + file);
   window.history.replaceState(null, "", "#" + encodeURI(at));
@@ -891,6 +895,14 @@ function askSignature() {
       : [];
     foot();
   }, 120);
+}
+let namesTimer;
+function askNames(wait = 120) {
+  clearTimeout(namesTimer);
+  namesTimer = setTimeout(async () => {
+    const names = await ask("names", editor.state, 0).catch(() => null);
+    if (names) editor.dispatch({ effects: setNames.of(names) });
+  }, wait);
 }
 function withActive({ label, parameters = [] }, active) {
   let from = label.indexOf("(") + 1;

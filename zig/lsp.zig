@@ -7,6 +7,7 @@ const assist = @import("assist.zig");
 const navigation = @import("navigation.zig");
 const formatter = @import("format.zig");
 const catalog = @import("catalog.zig");
+const naming = @import("names.zig");
 const eq = @import("value.zig").eq;
 const Allocator = std.mem.Allocator;
 const Text = []const u8;
@@ -75,6 +76,10 @@ fn initialize(a: Allocator) !Text {
             .renameProvider = .{ .prepareProvider = true },
             .documentSymbolProvider = true,
             .workspaceSymbolProvider = true,
+            .semanticTokensProvider = .{
+                .legend = .{ .tokenTypes = std.meta.fieldNames(naming.Type), .tokenModifiers = std.meta.fieldNames(naming.Modifier) },
+                .full = true,
+            },
         },
     });
 }
@@ -217,7 +222,7 @@ pub const Server = struct {
             return json(a, .{ .entry = current.selected, .entries = current.candidates, .parsed = s.reparsed, .inferred = s.retyped, .evaluated = s.evaluated });
         }
         if (eq(method, "workspace/symbol")) return try navigation.respond(a, method, s.docs, 0, 0, params) orelse "[]";
-        const supported = [_]Text{ "textDocument/formatting", "textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/documentSymbol", "textDocument/completion", "textDocument/signatureHelp", "textDocument/hover" };
+        const supported = [_]Text{ "textDocument/formatting", "textDocument/definition", "textDocument/references", "textDocument/prepareRename", "textDocument/rename", "textDocument/documentSymbol", "textDocument/completion", "textDocument/signatureHelp", "textDocument/hover", "textDocument/semanticTokens/full" };
         for (supported) |name| {
             if (eq(name, method)) break;
         } else return error.MethodNotFound;
@@ -238,6 +243,7 @@ pub const Server = struct {
             if (eq(doc.source, tidy)) return "[]";
             return json(a, .{.{ .range = editor.range(doc.source, 0, doc.source.len), .newText = tidy }});
         }
+        if (eq(method, "textDocument/semanticTokens/full")) return json(a, .{ .data = try naming.tokens(a, s.docs, i, &s.cache) });
         const pos = get(params, "position");
         const byte = if (eq(method, "textDocument/documentSymbol")) 0 else editor.offset(doc.source, .{ .line = try coord(pos, "line"), .character = try coord(pos, "character") });
         if (eq(method, "textDocument/completion") or eq(method, "textDocument/signatureHelp") or eq(method, "textDocument/hover"))
@@ -331,6 +337,7 @@ test {
     _ = diagnose;
     _ = assist;
     _ = navigation;
+    _ = naming;
     _ = catalog;
     _ = formatter;
     _ = @import("analysis.zig");

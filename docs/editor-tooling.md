@@ -75,6 +75,28 @@ assemble(
 
 Comments and texts are never broken, so a line can be longer than 80 characters. A file takes the line endings of its first line.
 
+## What the colours mean
+
+Two things colour the code. The words themselves give the first colours at once: comments, texts, symbols, keywords, labels, calls, numbers and their units. In VS Code that is the grammar, in the playground `colors`. Then the server says what each name is, as standard semantic tokens (`textDocument/semanticTokens/full`), from the same analysis that finds errors. Any client that knows semantic tokens can use them.
+
+| Part of the token | Values                                                               | Says                                  |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
+| type              | `namespace`, `function`, `type`, `parameter`, `variable`, `property` | what the name is to the language      |
+| modifier          | `declaration`, `defaultLibrary`, `library`                           | where it is made, or where it is from |
+| modifier          | `quantity`, `shape`, `product`, `level`, `material`, `text`          | what its value is, if that is known   |
+
+A name has the same colour wherever it is written in a file. If its value is unknown, or a parameter gets different things in different calls, it has no value modifier.
+
+In the playground, what is written out has the clear colours: numbers amber with a dimmer unit, texts and symbols green, functions blue, and those built into the language a quieter blue. A name has only a tint of its value: sand for a quantity, teal for a shape, rose for a product, lilac for a level, olive for a material. Parameters are italic.
+
+VS Code takes the colours of the types from your theme. To see the values too, add a rule to your settings:
+
+```json
+"editor.semanticTokenColorCustomizations": {
+  "rules": { "*.level:slopifc": "#cdc3e4", "*.material:slopifc": "#d3d6ad" }
+}
+```
+
 ## The language server in the browser
 
 `zig build tools` also makes `slopifc-lsp.wasm`, about 1.3 MB, for the [playground](../editors/web/README.md). It is the same server from the same sources. [web.zig](../zig/web.zig) replaces stdio with three functions and the file system with nothing at all: the page opens every file of the project as a document.

@@ -14,7 +14,11 @@ class Block extends WidgetType {
     return key(error) === key(this.error);
   }
   toDOM() {
-    return errorBox(this.error);
+    // The editor does not count a margin, so the box stands in a block with room.
+    const dom = document.createElement("div");
+    dom.className = "room";
+    dom.append(errorBox(this.error));
+    return dom;
   }
   ignoreEvent() {
     return true;

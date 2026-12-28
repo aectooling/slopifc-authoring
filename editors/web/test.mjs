@@ -434,13 +434,20 @@ test("formatting only changes the space between the characters", async () => {
   ]);
 });
 test("colours come from the tokens of the server", () => {
-  const text = '# 🏠 in\nx = 2 in 1 .. 3\ny = part("🏠", kind: :wall) |> f(x)';
+  const text =
+    '# 🏠 in\nx = 2m in 1m .. 3m\ny = part("🏠", kind: :wall) |> f(x)';
   const found = wasm(module)
     .colors(text)
     .map(({ from, to, kind }) => [kind, text.slice(from, to)]);
   assert.deepEqual(found, [
     ["comment", "# 🏠 in"],
+    ["number", "2"],
+    ["unit", "m"],
     ["keyword", "in"],
+    ["number", "1"],
+    ["unit", "m"],
+    ["number", "3"],
+    ["unit", "m"],
     ["call", "part"],
     ["string", '"🏠"'],
     ["label", "kind"],
@@ -451,6 +458,26 @@ test("colours come from the tokens of the server", () => {
   ]);
   assert.deepEqual(wasm(module).colors(""), []);
   assert.equal(offsetOf("a\nbc\nd", { line: 1, character: 1 }), 3);
+});
+test("a name is coloured by what it is, also in unfinished text", async () => {
+  const { files } = await open(alder);
+  const { names } = language();
+  const read = async (sources) =>
+    (await names({ id: 1, sources, file: walls })).map(
+      ({ from, to, class: name }) => [sources[walls].slice(from, to), name],
+    );
+  const found = await read(files);
+  const of = (list, name) => new Set(list.filter(([n]) => n === name).flat());
+  assert(of(found, "win").has("n-namespace"));
+  assert(of(found, "west").has("n-variable is-quantity"));
+  assert(of(found, "ground").has("n-variable is-level"));
+  assert(of(found, "glass").has("n-variable is-material"));
+  assert(of(found, "walls").has("n-function is-defaultLibrary"));
+  assert(of(found, "door").has("n-function is-library"));
+  assert(of(found, "near").has("n-variable is-product"));
+  const broken = files[walls].replace("near = passage(", "near = passage((");
+  const still = await read({ ...files, [walls]: broken });
+  assert(of(still, "west").has("n-variable is-quantity"));
 });
 test("a new model builds before it has a file", async () => {
   const { products } = await scene(fresh);
