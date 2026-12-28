@@ -27,7 +27,8 @@ import {
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
-import { parameters, rangeOf, written } from "./parameters.js";
+import { limitsFor, parameters } from "./parameters.js";
+import { nudged, typed } from "./typed.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
 
@@ -193,7 +194,7 @@ test("an entry ends in an expression and a library does not", () => {
     "Tall frame",
   );
 });
-test("sliders and switches are the plain lines at the margin of a file", () => {
+test("numbers and switches are the plain lines at the margin of a file", () => {
   const text = `# storeys = 1
 storeys = 20 in 4 .. 40  # Including the podium.
 west=-1.85m
@@ -217,38 +218,62 @@ x == 3`;
       ["garage", "true", true],
     ],
   );
-  assert.deepEqual(found[0].limits, { low: 4, high: 40 });
+  const { low, high } = found[0].limits;
+  assert.deepEqual([low, high], [4, 40]);
+  assert.deepEqual(
+    found.slice(0, 3).map((p) => text.slice(p.from, p.end)),
+    ["20 in 4 .. 40", "-1.85m", "7850kg/m3"],
+  );
   assert.equal(found[0].note, "Including the podium.");
 });
-test("a slider has a sensible range and writes a clean number", () => {
-  const range = (text) => {
-    const { low, high, step } = rangeOf(parameters("x = " + text)[0]);
-    return [low, high, step];
+test("a box takes a number as it is typed, another unit and a sum", () => {
+  const read = (now, text) => typed(text, parameters("x = " + now)[0]);
+  const reads = (now, cases) => {
+    for (const [text, digits] of Object.entries(cases))
+      assert.equal(read(now, text), digits, `${text} over ${now}`);
   };
-  assert.deepEqual(range("20 in 4 .. 40"), [4, 40, 1]);
-  assert.deepEqual(range("20"), [10, 40, 1]);
-  assert.deepEqual(range("3.15m in 2.6m .. 4.5m"), [2.6, 4.5, 0.01]);
-  assert.deepEqual(range("11m"), [5, 22, 0.2]);
-  assert.deepEqual(range("317mm"), [140, 640, 1]);
-  assert.deepEqual(range("60deg"), [30, 90, 1]);
-  assert.deepEqual(range("-2m"), [-4, -1, 0.05]);
-  assert.deepEqual(range("0m"), [0, 1, 0.02]);
-  // Every number a slider can stop at is one it can write and read again.
-  for (const text of ["0.02", "3.15m", "7", "-1.85m", "250mm", "2.0", "0.0"]) {
-    const p = parameters("x = " + text)[0];
-    const r = rangeOf(p);
-    assert(r.low <= p.value && p.value <= r.high && r.low < r.high, text);
-    const steps = (p.value - r.low) / r.step;
-    assert(Math.abs(steps - Math.round(steps)) < 1e-6, text);
-    for (let v = r.low; v <= r.high; v += r.step) {
-      const again = parameters("x = " + written(v, r, p) + p.unit)[0];
-      assert(Math.abs(again.value - v) < 1e-9, text + " at " + v);
-      assert.equal(
-        again.decimals > 0,
-        p.unit ? again.decimals > 0 : p.decimals > 0,
-      );
-    }
-  }
+  reads("2.7m", {
+    3: "3",
+    "2.70": "2.70",
+    ".5": "0.5",
+    "3,2": "3.2",
+    "2.8 m": "2.8",
+    "2800mm": "2.8",
+    "+100mm": "2.8",
+    "-100mm": "2.6",
+    "*2": "5.4",
+    "/2": "1.35",
+    "8/3": "2.667",
+    "(1 + 2) * 1.5m": "4.5",
+    "2 - -1": "3",
+  });
+  for (const text of ["", "abc", "2.7deg", "8/", "2m*2m", "8/2m", "1 2", "1/0"])
+    assert.equal(read("2.7m", text), null, text);
+  reads("300mm", { "0.35m": "350", "+5cm": "350", 250.5: "250.5" });
+  reads("35deg", { "40deg": "40", "+2.5": "37.5" });
+  // A minus takes away, unless the number may be negative itself.
+  reads("-2m", { "-3": "-3", "+1": "-1", "-0": "0" });
+  reads("1m in -4m .. 4m", { "-2": "-2" });
+  reads("2.0", { 3: "3.0", "/2": "1.0" });
+  reads("20", { 7: "7", "+1": "21" });
+});
+test("an arrow key moves the last decimal that is written", () => {
+  const up = (digits, count) => nudged({ digits, value: +digits }, count);
+  assert.equal(up("2.7", 1), "2.8");
+  assert.equal(up("2.70", 1), "2.71");
+  assert.equal(up("0.1", -1), "0.0");
+  assert.equal(up("8", 10), "18");
+});
+test("a number without limits has some to start from", () => {
+  const limits = (text) =>
+    Object.values(limitsFor(parameters("x = " + text)[0])).join(" ");
+  assert.equal(limits("20"), "10 40");
+  assert.equal(limits("11m"), "5 22");
+  assert.equal(limits("317mm"), "140 640");
+  assert.equal(limits("60deg"), "30 90");
+  assert.equal(limits("-2m"), "-4 -1");
+  assert.equal(limits("2.0"), "1.0 4.0");
+  assert.equal(limits("0m"), "0 10");
 });
 test("unsaved text reaches the model, its errors and the exported IFC", async () => {
   const file = "lib/datums.slopifc";

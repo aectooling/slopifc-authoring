@@ -31,7 +31,7 @@ rise = 3.15m in 2.6m .. 4.5m
 assemble(tower: part(kind: :column, role: :column, material: "Concrete", body: box(6m, 6m, storeys * rise)))
 ~~~
 
-A plain number at the top level of a file can have limits, both included. The [playground](../editors/web/README.md) uses them as the ends of a slider, and a number outside them is an error everywhere. Write the limits as plain numbers in the same unit. The binding itself is the number, so limits do not change the model. `in` stays free as a name.
+A plain number at the top level of a file can have limits, both included. The [playground](../editors/web/README.md) shows them beside the number, and a number outside them is an error everywhere. Write the limits as plain numbers in the same unit. The binding itself is the number, so limits do not change the model. `in` stays free as a name.
 
 ### Records and bundled libraries
 
