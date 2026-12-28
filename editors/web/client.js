@@ -1,8 +1,10 @@
 import {
   EditorView,
   highlightActiveLine,
+  highlightActiveLineGutter,
   hoverTooltip,
   keymap,
+  lineNumbers,
 } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { bracketMatching } from "@codemirror/language";
@@ -204,11 +206,12 @@ const hover = hoverTooltip(
 const reading = () => [
   EditorView.darkTheme.of(true),
   history(),
+  lineNumbers(),
   highlightActiveLine(),
+  highlightActiveLineGutter(),
   colours(text),
   findingMarks,
   bracketMatching(),
-  EditorView.lineWrapping,
   hover,
   errorBlock,
   keymap.of([
@@ -292,7 +295,7 @@ function openFile(file, line, column = 1) {
       selection: { anchor },
       effects: EditorView.scrollIntoView(anchor, { y: "center" }),
     });
-  } else editor.scrollDOM.scrollTop = 0;
+  } else editor.scrollDOM.scrollTo(0, 0);
   heading();
   look();
   showError();
@@ -350,6 +353,20 @@ $("#sliders").addEventListener("pointerleave", () => {
   hinted = null;
   foot();
 });
+
+// The line between the text and the model can be dragged.
+const splitAt = (x) => x && document.body.style.setProperty("--split", x);
+splitAt(localStorage.getItem("slopifc split"));
+$("#split").onpointerdown = (e) => {
+  e.target.setPointerCapture(e.pointerId);
+  e.preventDefault();
+};
+$("#split").onpointermove = (e) => {
+  if (!e.target.hasPointerCapture(e.pointerId)) return;
+  const x = (e.clientX / innerWidth) * 100 + "%";
+  splitAt(x);
+  localStorage.setItem("slopifc split", x);
+};
 
 const leaveFile = () => {
   if (current?.states[current.active])

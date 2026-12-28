@@ -30,7 +30,7 @@ body {
   color: var(--ink);
   font: 14px/1.4 var(--sans);
   display: grid;
-  grid-template-columns: 35% 1fr;
+  grid-template-columns: clamp(320px, var(--split, 45%), 80%) 1fr;
 }
 #left {
   display: flex;
@@ -176,6 +176,14 @@ body:not(.choosing) :is(#title, #close, #list, #about),
 }
 
 /* The model */
+#split {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
 #view {
   position: relative;
   min-width: 0;
@@ -285,6 +293,7 @@ button:focus-visible {
 #editor {
   flex: 1;
   min-height: 0;
+  container-type: inline-size;
 }
 .cm-editor {
   height: 100%;
@@ -296,13 +305,27 @@ button:focus-visible {
   font: 13.5px/1.75 var(--mono);
 }
 .cm-editor .cm-content {
-  padding: 8px 16px 80px;
+  padding: 8px 0 80px;
   caret-color: var(--ink);
 }
-/* Wrapped text hangs two characters in. */
 .cm-editor .cm-line {
-  padding: 0 8px 0 calc(8px + 2ch);
-  text-indent: -2ch;
+  padding: 0 24px 0 8px;
+}
+.cm-editor .cm-gutters {
+  width: 56px;
+  background: var(--paper);
+  color: #7d7d79;
+  border: 0;
+}
+.cm-editor .cm-lineNumbers {
+  width: 100%;
+}
+.cm-editor .cm-lineNumbers .cm-gutterElement {
+  padding: 0 16px 0 0;
+}
+.cm-editor .cm-activeLineGutter {
+  background: none;
+  color: var(--ink);
 }
 .cm-editor .cm-activeLine {
   background: #ffffff0a;
@@ -332,9 +355,6 @@ button:focus-visible {
 }
 .t-call {
   color: var(--blue);
-}
-.t-operator {
-  white-space: nowrap; /* no line break inside -> */
 }
 .wrong {
   text-decoration: underline wavy var(--red) 1px;
@@ -424,6 +444,13 @@ button:focus-visible {
   border-color: var(--red);
   margin: 4px 0 8px;
 }
+/* It stays in view while a long line scrolls sideways. */
+#editor .err {
+  position: sticky;
+  left: 64px;
+  width: calc(100cqw - 88px);
+  margin-left: 8px;
+}
 #note {
   margin: 0 16px 16px;
 }
@@ -454,5 +481,8 @@ button:focus-visible {
   }
   #left {
     order: 2;
+  }
+  #split {
+    display: none;
   }
 }
