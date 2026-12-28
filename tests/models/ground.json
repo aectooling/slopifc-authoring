@@ -14,5 +14,14 @@
     ["train = 40m", "train = 12m"],
     ["cars = 7", "cars = 4"],
     ["prop = 13m", "prop = 9m"]
+  ],
+  "hydro": [
+    ["units = 2", "units = 1"],
+    ["units = 2", "units = 3"],
+    ["bay = 13m", "bay = 16m"],
+    ["span = 18m", "span = 22m"],
+    ["inlet = 1.7m", "inlet = 1.4m"],
+    ["tail = 58m", "tail = 66m"],
+    ["cutaway = true", "cutaway = false"]
   ]
 }
