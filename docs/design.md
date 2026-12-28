@@ -52,9 +52,13 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 | `surface(rows, thickness)` | A curved skin through a grid of 3D points. See below. |
 | `subtract(solid, cuts)` | The solid without one solid or a list of them. See below. |
 | `panel(points, thickness, edges: :square)` | A flat plate through 3D points. See below. |
-| `frame(origin, z:, x:)` | Axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. |
-| `move(x, dx, dy, dz?)` | Shifts a plan, a solid or a component. |
-| `place(x, where?, turn:?, about:?, on:?)` | `where` is a point or a frame. `turn:` follows the right-hand rule about a direction (default +Z), applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+| `frame(origin, z:, x:)` | A plane, as axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. Read `plane.origin` as a point and `plane.x`, `plane.y`, `plane.z` as unit directions. |
+| `move(x, dx, dy, dz?)`, `move(x, v)` | Shifts a plan, a section, a solid, a component or a frame, by lengths or by one pair or triple of lengths. |
+| `place(x, where?, from:?, turn:?, about:?, on:?)` | `where` is a point or a frame. `from:` is the point or frame of `x` that lands there. `turn:` follows the right-hand rule about a direction (default +Z), applied before the shift. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+
+**Plane to plane.** `place(b, target, from: source)` carries `source`, a frame or a point in `b`'s own axes, onto `target`. A frame lands axis on axis, so the transform of `b` is target × inverse(source). With a point as target the order is: `source` goes to the origin (a frame with its axes on X, Y and Z), then `turn:` turns about the origin, then the shift to the point. Without a target, `source` stays on the origin. With `on:` the target counts from the level, as always.
+
+**Moving a plane.** `move` and `place` take a frame and give a frame, with the meaning they have for a component: `plane |> move(0m, 0m, 3m)` rises along the Z around it, not along its own. A frame belongs to no storey, so it takes no `on:`.
 
 **Sweep.** On a polyline or a curve the section stands at every point square to the path there, its X toward `x:`, and the faces between two points are straight. A corner mitres: the section there lies in the plane that halves the corner, stretched so each leg keeps its size. On a path in one plane with `x:` square to that plane or in it, every leg is an exact prism. Elsewhere a leg whose two ends disagree about X twists between them. Any section follows any path; holes follow too.
 
@@ -187,6 +191,10 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Cut misses | `subtract: cut 2 does not reach the solid` |
 | Hole outside | `profile: hole 2 is not inside the outer ring` / `touches the outer ring` / `overlaps hole 1` |
 | One code, two shapes | `part "Rail": straight/left/rail (4200 mm) and dogleg/left/rail (1960 mm) differ. Drop the code or use two.` |
+| Shift is not lengths | `move: give a pair or triple of lengths, or dx, dy and dz` |
+| Section lifted | `move: a plan, ring or section moves in its own plane. Give dx and dy, or a pair of lengths` |
+| `from:` is neither | `place: from: needs a point or a frame in the object's own axes` |
+| Frame on a level | `place: a frame belongs to no storey and takes no on:. Place the component on the level` |
 | Lift or tilt around a level | `garage/front: Ground fixes this wall's height, but the move around it lifts it 300 mm` |
 | Roof does not cover the wall | `walls/west: the roof stops 150 mm short of the wall's outer face` |
 | Top crosses the base | `dormer/left: the wall top is 40 mm below its base, 1.3 m along the wall` |

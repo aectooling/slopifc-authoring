@@ -173,6 +173,8 @@ const Query = struct {
         const bound = try self.lookup(null, key, self.offset) orelse return null;
         if (!eq(bound.kind, "binding")) return null;
         const t = self.doc.inferred.get(key);
+        if (eq(t.name, "frame"))
+            return .{ .kind = "record", .name = "frame", .signature = "frame(origin: point3, x: vector3, y: vector3, z: vector3)", .parameters = &.{ "origin", "x", "y", "z" }, .documentation = "A point and three unit directions." };
         if (t.get("x").name.len > 0 and t.schema == null) {
             const xyz: []const Text = if (t.get("z").name.len > 0) &.{ "x", "y", "z" } else &.{ "x", "y" };
             var fields: std.ArrayList(Text) = .empty;
@@ -665,6 +667,25 @@ test "assist: unit, layer field and run splitting suggestions" {
     const sig = try queryAtEnd(a, "textDocument/signatureHelp", "1..5 |> runs(i -> true, every: ");
     try std.testing.expect(std.mem.find(u8, sig, "runs(range, fn, every:?)") != null);
     try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
+}
+
+test "assist: placement knows from: and a shift in one piece" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const start = "box(1m,1m,1m) |> ";
+    for ([_][3]Text{
+        .{ "completion", "place((0m,0m,0m), fr", "\"label\":\"from:\"" },
+        .{ "hover", "place((0m,0m,0m), from: 1m", "place(component, where?, from:?, turn:?, about:?, on:?)" },
+        .{ "signatureHelp", "place((0m,0m,0m), from: ", "own axes that lands on where" },
+        .{ "signatureHelp", "move(", "whole shift as a pair or triple" },
+    }) |item| {
+        const method = try std.mem.concat(a, u8, &.{ "textDocument/", item[0] });
+        const source = try std.mem.concat(a, u8, &.{ start, item[1] });
+        const text = if (std.mem.eql(u8, item[0], "hover")) try queryAtEnd(a, method, start ++ "place") else try queryAtEnd(a, method, source);
+        errdefer std.debug.print("{s}\n", .{text});
+        try std.testing.expect(std.mem.find(u8, text, item[2]) != null);
+    }
 }
 
 test "assist: defaults retain nested expressions and named-only slots" {

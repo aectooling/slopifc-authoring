@@ -68,6 +68,9 @@ pub fn reason(err: anyerror) Text {
         error.ExpectedPoint => "E_FRAME: supply three lengths for a point.",
         error.DegenerateArc => "E_PATH: use three distinct non-collinear points for an arc.",
         error.UnsupportedArcReference => "E_CAPABILITY: choose X normal to the plane of the arc.",
+        error.ExpectedAngle => "turn: needs an angle and cannot be combined with a frame",
+        error.ExpectedFrame => "place at a point or a frame",
+        error.ExpectedSource => "from: needs a point or a frame in the object's own axes",
         error.ExpectedLength => "Use a length such as 1m or 30mm.",
         else => "Check the dimensions and directions of this geometry.",
     };
@@ -118,10 +121,14 @@ pub fn parse(v: Value) !Frame {
 fn rotate(v: V, axis: V, c: f64, s: f64) V {
     return add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1 - c)));
 }
-pub fn placement(v: Value) !Frame {
-    if (is(v, "move")) return translation(v);
+fn spot(v: Value) !Frame {
+    if (v == .tuple and v.tuple.len == 2) return .{ .origin = .{ try length(v.tuple[0]), try length(v.tuple[1]), 0 } };
+    return parse(v);
+}
+/// Where `place` puts the origin, or the plane given as `from:`.
+pub fn target(v: Value) !Frame {
     const where = val.field(v, "1") orelse val.field(v, "where");
-    var f = if (where) |p| if (p == .tuple and p.tuple.len == 2) Frame{ .origin = .{ try length(p.tuple[0]), try length(p.tuple[1]), 0 } } else try parse(p) else Frame{};
+    var f = if (where) |p| try spot(p) else Frame{};
     if (val.field(v, "turn")) |angle| {
         if (angle != .angle or (where != null and where.? != .tuple)) return error.ExpectedAngle;
         const axis = if (val.field(v, "about")) |raw| try vector(raw) else Z;
@@ -130,6 +137,32 @@ pub fn placement(v: Value) !Frame {
         f.z = if (std.meta.eql(axis, Z)) Z else rotate(Z, axis, @cos(a), @sin(a));
     }
     return f;
+}
+pub fn placement(v: Value) !Frame {
+    if (is(v, "move")) return translation(v);
+    const f = try target(v);
+    const source = spot(val.field(v, "from") orelse return f) catch return error.ExpectedSource;
+    return f.compose(source.inverse());
+}
+fn triple(a: std.mem.Allocator, v: V, comptime unitless: bool) !Value {
+    const out = try a.alloc(Value, 3);
+    for (out, v) |*o, n| o.* = if (unitless) .{ .scalar = n } else .{ .length = n };
+    return .{ .tuple = out };
+}
+/// `plane.origin` as a point, `plane.x`, `plane.y` and `plane.z` as unit directions.
+pub fn member(a: std.mem.Allocator, v: Value, key: Text) !Value {
+    const f = try parse(v);
+    if (eq(key, "origin")) return triple(a, f.origin, false);
+    return triple(a, if (eq(key, "x")) f.x else if (eq(key, "z")) f.z else cross(f.z, f.x), true);
+}
+/// The frame that a `move` or `place` of a frame gives.
+pub fn moved(a: std.mem.Allocator, v: Value) !Value {
+    const f = (try placement(v)).compose(try parse(try arg(v, "0")));
+    return .{ .record = .{ .name = "frame", .fields = try a.dupe(val.Field, &.{
+        .{ .name = "0", .value = try triple(a, f.origin, false) },
+        .{ .name = "z", .value = try triple(a, f.z, true) },
+        .{ .name = "x", .value = try triple(a, f.x, true) },
+    }) } };
 }
 const Bend = struct {
     pose: Frame = .{},

@@ -365,7 +365,7 @@ pub const Assembly = struct {
                 c.on = l;
             }
             c.pose = c.pose.compose(f.placement(v) catch |err| return m.diag.explain(v, path, err));
-            if (field(v, "on") != null and field(v, "turn") != null and f.norm(f.sub(c.pose.z, f.Z)) > 1e-10)
+            if (field(v, "on") != null and field(v, "turn") != null and f.norm(f.sub((try f.target(v)).z, f.Z)) > 1e-10)
                 return m.diag.fail(v, path, "{s} fixes this product's height. Its placement cannot tilt it", .{c.on.?.name});
             v = try arg(v, "0");
         }
@@ -521,7 +521,7 @@ pub const Assembly = struct {
         const x = kinds.medium(from.class).?;
         const y = kinds.medium(to.class).?;
         const noun = [_]Text{ "equipment", "duct", "pipe", "cable", "cable carrier" };
-        if (x != .any and y != .any and x != y) return m.diag.fail(v, path, "feed: {s} is a {s} and {s} is a {s}", .{ a, noun[@intFromEnum(x)], b, noun[@intFromEnum(y)] });
+        if (x != .any and y != .any and x != y) return m.diag.fail(v, path, "feed: {s} is a {s} and {s} is a {s}", .{ a, noun[@backingInt(x)], b, noun[@backingInt(y)] });
         if ((try m.linked.getOrPut(m.a, .{ from, to })).found_existing) return m.diag.fail(v, path, "feed: {s} already feeds {s}", .{ a, b });
         var p = g.Box{};
         var q = g.Box{};

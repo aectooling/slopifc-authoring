@@ -40,9 +40,11 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `part(code?, kind:, role:?, material:?, body:)` — Make a typed product from one solid or a list. Equal bodies share a representation map.
 - `aggregate(group, kind, role:?)` — Create one parent product for the group.
 - `cut(component, holes)` — Cut keyed rings vertically through overlapping products.
-- `place(component, where?, turn:?, about:?, on:?)` — Place at a point or frame, optionally on a level. Turn about a direction (default +Z) before translating.
+- `place(component, where?, from:?, turn:?, about:?, on:?)` — Place a component, solid or frame at a point or frame, optionally on a level. With from:, that point or plane of it lands there. Turn about a direction (default +Z) before translating.
+  - `from` — Point or frame in the object's own axes that lands on where.
   - `about` — Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.
-- `move(body, dx, dy, dz?)` — Translate a plan, solid or component.
+- `move(body, dx, dy?, dz?)` — Translate a plan, section, solid, component or frame by dx, dy and dz, or by one pair or triple of lengths.
+  - `dx` — Length along X, or the whole shift as a pair or triple of lengths.
 - `rect(width, depth)` — A footprint with fields x, y, width and depth.
 - `walls(footprint, thickness, from:, to:, material:?)` — Make four counterclockwise joined walls around a rectangle.
   - `thickness` — Positive length or a layers(...) definition.
@@ -59,7 +61,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `circle(diameter)` — Draw a circular section by diameter.
 - `chs(diameter, wall:)` — Define a circular hollow section by diameter and wall thickness.
 - `profile(outline, holes:?)` — Draw a section with a ring and optional ring or circle holes, each moved to its place.
-- `frame(origin, z:, x:)` — Project X perpendicular to Z to form a right-handed frame.
+- `frame(origin, z:, x:)` — Project X perpendicular to Z to form a right-handed frame. Read its origin and its unit directions x, y and z.
   - `z` — Direction as :x, :y, :z or a triple of scalars.
   - `x` — Direction as :x, :y, :z or a triple of scalars.
 - `rectangle(width, depth)` — Draw a centred rectangular section.

@@ -151,9 +151,38 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 | `surface(rows, thickness)` | A curved skin through a grid of 3D points. See below. |
 | `subtract(solid, cuts)` | The solid without one solid or a list of them. See below. |
 | `panel(points, thickness, edges: :square)` | A flat plate through 3D points. See below. |
-| `frame(origin, z:, x:)` | Axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. |
-| `move(x, dx, dy, dz?)` | Shifts a plan, a solid or a component. |
-| `place(x, where?, turn:?, about:?, on:?)` | `where` is a point or a frame. `turn:` follows the right-hand rule about +Z by default. Set `about: :x`, `about: :y` or another direction to tilt before translating. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+| `frame(origin, z:, x:)` | A plane, as axes at a point: Z as given, X is `x:` squared to Z, Y = Z × X. Read `plane.origin` as a point and `plane.x`, `plane.y`, `plane.z` as unit directions. |
+| `move(x, dx, dy, dz?)`, `move(x, v)` | Shifts a plan, a section, a solid, a component or a frame, by lengths or by one pair or triple of lengths. |
+| `place(x, where?, from:?, turn:?, about:?, on:?)` | `where` is a point or a frame. `from:` is the point or frame of `x` that lands there. `turn:` follows the right-hand rule about +Z by default. Set `about: :x`, `about: :y` or another direction to tilt before translating. Without a point it turns about the origin. A frame already specifies the rotation. Placements nest; the inner one applies first. |
+
+**Own axes and surrounding axes.** Every solid and component is drawn in its own axes. `move` and `place` put it into the axes of the group around it. Steps read from left to right, and each one acts in the axes of the group. Before a `place` the two sets of axes still coincide, so `move` before `place` moves along the object's own axes. After it they differ: `move` after `place` moves along the group's.
+
+~~~slopifc
+bar = part(kind: :beam, material: "Steel", body: box(2m, 100mm, 100mm))
+assemble(
+  # 1 m along the bar itself, which then points along the group's Y.
+  own: bar |> move(1m, 0m) |> place((0m, 0m, 0m), turn: 90deg),
+  # Turned first, then 1 m along the group's X.
+  group: bar |> place((0m, 0m, 0m), turn: 90deg) |> move(1m, 0m))
+~~~
+
+**Plane to plane.** `place(b, target, from: source)` carries `source`, a frame or a point in `b`'s own axes, onto `target`. A frame lands axis on axis, so the transform of `b` is target × inverse(source). With a point as target the order is: `source` goes to the origin (a frame with its axes on X, Y and Z), then `turn:` turns about the origin, then the shift to the point. Without a target, `source` stays on the origin. With `on:` the target counts from the level, as always.
+
+**Moving a plane.** `move` and `place` take a frame and give a frame, with the meaning they have for a component: `plane |> move(0m, 0m, 3m)` rises along the Z around it, not along its own. A frame belongs to no storey, so it takes no `on:`.
+
+~~~slopifc
+steel = "Steel"
+plate = part(kind: :plate, material: steel, body: box(200mm, 200mm, 10mm, centred: true))
+# The underside of the plate, facing out of it.
+under = frame((0m, 0m, 0m), z: (0, 0, -1), x: :x)
+wall = frame((0m, 0m, 1m), z: (0, -1, 0), x: :x)
+step = (0m, 0m, 3m)
+assemble(
+  # Face to face: the underside's Z runs against the wall's Z.
+  low: plate |> place(frame(wall.origin, z: -wall.z, x: wall.x), from: under),
+  high: plate |> place(wall |> move(step)),
+  corner: plate |> place((1m, 0m, 0m), from: (100mm, 100mm, 0m), turn: 30deg))
+~~~
 
 **Sweep.** On a polyline or a curve the section stands at every point square to the path there, its X toward `x:`, and the faces between two points are straight. A corner mitres: the section there lies in the plane that halves the corner, stretched so each leg keeps its size. On a path in one plane with `x:` square to that plane or in it, every leg is an exact prism. Any section follows any path; holes follow too.
 
