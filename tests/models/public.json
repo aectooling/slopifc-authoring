@@ -1,0 +1,58 @@
+{
+  "mosque": [
+    ["side_bays = 4", "side_bays = 6"],
+    ["front_bays = 2", "front_bays = 1"],
+    ["dome = 21.4m", "dome = 17m"],
+    ["span = 10.8m", "span = 12.4m"],
+    ["minaret = 35m", "minaret = 44m"],
+    ["star = 600mm", "star = 900mm"]
+  ],
+  "stadium": [
+    ["bays = 52", "bays = 64"],
+    ["bays = 52", "bays = 44"],
+    ["lower_rows = 20", "lower_rows = 26"],
+    ["upper_rows = 11", "upper_rows = 7"],
+    ["\nsight = 90mm", "\nsight = 120mm"],
+    ["long_axis = 136m", "long_axis = 150m"],
+    ["bulge = 900mm", "bulge = 1.6m"]
+  ],
+  "glasshouse": [
+    ["nave_bays = 10", "nave_bays = 14"],
+    ["wing_bays = 6", "wing_bays = 3"],
+    ["half = 7.6m", "half = 6.4m"],
+    ["half = 7.6m", "half = 9m"],
+    ["palm = 13m", "palm = 10m"],
+    ["dome_bays = 6", "dome_bays = 8"],
+    ["panes = 16", "panes = 10"]
+  ],
+  "pool": [
+    ["swim = 25m", "swim = 50m"],
+    ["lanes = 5", "lanes = 8"],
+    ["lanes = 5", "lanes = 4"],
+    ["deep = 3.8m", "deep = 5m"],
+    ["bay = 5m", "bay = 6m"],
+    ["rise = 800mm", "rise = 2m"],
+    ["eaves = 9m", "eaves = 8.4m"]
+  ],
+  "theatre": [
+    ["cutaway = true", "cutaway = false"],
+    ["\nrows = 18", "\nrows = 14"],
+    ["\nrows = 18", "\nrows = 19"],
+    ["balcony_rows = 9", "balcony_rows = 6"],
+    ["edge = 20deg", "edge = 24deg"],
+    ["sight = 45mm", "sight = 80mm"],
+    ["flown = 35", "flown = 47"],
+    ["opening_width = 14m", "opening_width = 16m"],
+    ["tower = 26m", "tower = 30m"]
+  ],
+  "cathedral": [
+    ["width = 12m", "width = 9m"],
+    ["width = 12m", "width = 14m"],
+    ["nave_bays = 7", "nave_bays = 4"],
+    ["choir_bays = 3", "choir_bays = 1"],
+    ["choir_bays = 3", "choir_bays = 5"],
+    ["pitch = 55deg", "pitch = 45deg"],
+    ["flyers = 2", "flyers = 1"],
+    ["point = 1.15", "point = 1.5"]
+  ]
+}
