@@ -1,0 +1,125 @@
+# Container quay. A crane unloads a ship at a wall of tubular king piles, with the fill left out to show the works.
+import "std:layout" as layout
+import "std:solids" as solids
+
+length = 240m  # Of the quay. King piles stand every 3 m.
+cope = 5m  # Above harbour zero, as all heights.
+bed = -13m  # Dredged sea bed.
+tide = 1.6m
+cranes = 1
+outreach = 42m  # Of the crane, from its front rail.
+ship = 208m
+beam = 29.8m
+tiers = 4  # Of containers, at most.
+gauge = 30.48m
+
+concrete = material("Concrete", appearance: rgb(189, 186, 178))
+rust = material("Sheet pile steel", appearance: rgb(112, 98, 88))
+paving = material("Block paving", appearance: rgb(162, 160, 156))
+sand = material("Sand", appearance: rgb(184, 170, 136))
+blue = material("Crane blue", appearance: rgb(62, 98, 136))
+navy = material("Hull navy", appearance: rgb(38, 46, 62))
+deck_red = material("Deck red", appearance: rgb(134, 66, 54))
+white = material("White paint", appearance: rgb(230, 229, 224))
+yellow = material("Safety yellow", appearance: rgb(212, 170, 52))
+black = material("Rubber and cast iron", appearance: rgb(44, 44, 46))
+rod = material("Tie rod steel", appearance: rgb(70, 74, 82))
+steel = material("Galvanised steel", appearance: rgb(158, 162, 164))
+paints = ["Blue", "Rust", "Green", "Grey", "Ochre"]
+tints = [rgb(84, 106, 134), rgb(150, 92, 74), rgb(88, 118, 98), rgb(166, 168, 166), rgb(188, 156, 98)]
+centred = (w, d, h) -> box(w, d, h, centred: true)
+dice = k -> mod(k * 7919 + 4711, 101)
+
+# Wall: king piles, bent sheet piles between them, a capping beam, and rods back to an anchor wall.
+bays = floor_count(length / 3m)
+every = (step, first, piece) -> repeat(max(1, floor_count((length - first) / step) + 1), i -> piece |> move(first + i * step, 0m))
+sheet_line = [(660mm, 0mm), (900mm, 0mm), (1.1m, 420mm), (1.4m, 420mm), (1.6m, 0mm), (1.9m, 0mm), (2.1m, 420mm), (2.34m, 420mm)]
+wall_works = assemble(
+  kings: repeat(bays + 1, i -> part(kind: :pile, role: :driven, material: rust, body: extrude(chs(1.42m, wall: 20mm), cope - 2.2m - bed + 8.6m))
+      |> move(i * 3m, 1.2m, bed - 8.6m)),
+  sheets: repeat(bays, i -> part(kind: :pile, role: :driven, material: rust, body: extrude(profile(ring(solids.band(sheet_line, 14mm))),
+    cope - 2.7m - bed + 4m)) |> move(i * 3m, 1m, bed - 4m)),
+  cap: part(kind: :beam, role: :capping_beam, material: concrete, body: box(length + 2m, 2.6m, 3m)) |> move(-1m, 0m, cope - 3m),
+  edge: part(kind: :member, role: :kerb, material: yellow, body: box(length + 2m, 200mm, 160mm)) |> move(-1m, -20mm, cope - 100mm),
+  rods: repeat(bays + 1, i -> layout.member((i * 3m, 1.2m, 1.2m), (i * 3m, 40m, 1.2m), circle(100mm), rod, role: :tie_rod)),
+  anchor: repeat(bays, i -> part(kind: :pile, role: :driven, material: rust, body: extrude(profile(ring(solids.band(
+    sheet_line |> map((x, y) -> ((x - 660mm) * 1.785, y)), 14mm))), 6m)) |> move(i * 3m, 40m, -3.6m)),
+  rail_beams: repeat(2, i -> part(kind: :beam, role: :rail_beam, material: concrete, body: box(length, 1.6m, 1.5m)) |> move(0m, 3.2m + i * gauge, cope - 1.57m)),
+  rail_piles: repeat(floor_count(length / 6m), i -> part(kind: :pile, role: :driven, material: concrete, body: extrude(circle(900mm), 25.4m))
+      |> move(3m + i * 6m, 4m + gauge, cope - 27m)))
+fender = assemble(
+  cone: part(kind: :discrete_accessory, role: :fender, material: black, body: solids.cone(1.6m, 1m, 1m)) |> place((0m, 0m, 0m), turn: 90deg, about: :x),
+  panel: part(kind: :plate, role: :fender_panel, material: navy, body: centred(2m, 300mm, 3.6m)) |> move(0m, -1.15m, -1.9m),
+  pads: repeat(2, i -> repeat(3, j -> part(kind: :plate, role: :fender_pad, material: white, body: centred(920mm, 40mm, 1.08m))
+      |> move((i - 0.5) * 960mm, -1.32m, -1.75m + j * 1.12m))))
+bollard = part(kind: :discrete_accessory, role: :bollard, material: black, body: revolve(profile(ring([(0mm, 0mm), (400mm, 0mm),
+  (400mm, 60mm), (200mm, 120mm), (180mm, 420mm), (330mm, 520mm), (300mm, 640mm), (0mm, 680mm)]))))
+ladder = part(kind: :railing, role: :ladder, material: yellow, body: [box(50mm, 60mm, 7m) |> move(-250mm, 0m), box(50mm, 60mm, 7m) |> move(200mm, 0m)] <>
+    ((0 .. 22) |> map(i -> box(450mm, 40mm, 40mm) |> move(-225mm, 0m, 200mm + i * 300mm))))
+mast = assemble(pole: part(kind: :column, role: :lighting_mast, material: steel, body: solids.cone(500mm, 200mm, 30m)),
+  lamps: part(kind: :light_fixture, role: :direction_source, material: steel, body: centred(3m, 600mm, 400mm)) |> move(0m, 0m, 30m))
+
+# Ship-to-shore crane, drawn from its front rail with the water toward -Y.
+bar = (a, b, w, h) -> layout.member(a, b, rectangle(w, h), blue)
+girder = 35.6m
+crane = assemble(
+  sides: repeat(2, s -> do
+    x = (2 * s - 1) * 9m
+    assemble(front: bar((x, 0m, 1.2m), (x, 0m, girder), 1.2m, 1.4m), rear: bar((x, gauge, 1.2m), (x, gauge, girder), 1.2m, 1.4m),
+      tie: bar((x, 0m, 14m), (x, gauge, 14m), 1m, 1.6m), brace: bar((x, 0m, 14.5m), (x, gauge, girder - 1m), 700mm, 700mm),
+      top: bar((x, -600mm, girder), (x, gauge + 600mm, girder), 1m, 1.6m),
+      frame: bar((x, 0m, girder), (x * 0.25, 3m, 58m), 800mm, 900mm), back: bar((x, gauge, girder), (x * 0.25, 3.8m, 58m), 500mm, 500mm),
+      boom: bar((x * 0.36, -outreach - 2m, girder), (x * 0.36, gauge + 17.5m, girder), 1m, 1.8m),
+      stays: repeat(3, i -> layout.member((x * 0.25, 3m, 58m), (x * 0.36, [-outreach * 0.95, -outreach * 0.5, gauge + 15m][i], girder + 900mm), circle(180mm), blue)),
+      wheels: repeat(2, i -> part(kind: :transport_element, role: :bogie, material: yellow, body: centred(7m, 1m, 1.2m)) |> move(x * 0.72, i * gauge, 0m)))
+  end),
+  sills: repeat(2, i -> bar((-9m, i * gauge, 2.4m), (9m, i * gauge, 2.4m), 1.6m, 1.2m)),
+  heads: repeat(2, i -> bar((-9m, i * gauge, girder), (9m, i * gauge, girder), 1.6m, 1.2m)),
+  crown: bar((-2.6m, 3m, 58m), (2.6m, 3m, 58m), 900mm, 900mm),
+  house: part(kind: :building_element_proxy, role: :machinery_house, material: white, body: centred(8m, 14m, 5m)) |> move(0m, gauge + 6m, girder + 900mm),
+  trolley: part(kind: :transport_element, role: :lifting_gear, material: yellow, body: centred(7m, 5m, 1.2m)) |> move(0m, -20m, girder + 900mm),
+  cabin: part(kind: :building_element_proxy, role: :operator_cabin, material: white, body: centred(2.4m, 3m, 2.6m)) |> move(0m, -15.5m, girder - 3.6m),
+  ropes: repeat(4, i -> layout.member((mod(i, 2) * 6m - 3m, -21m + floor_count(i / 2) * 2m, 25m), (mod(i, 2) * 6m - 3m, -21m + floor_count(i / 2) * 2m, girder + 900mm), circle(60mm), black)),
+  spreader: part(kind: :transport_element, role: :spreader, material: yellow, body: centred(12.2m, 2.4m, 500mm)) |> move(0m, -20m, 24.6m))
+  |> aggregate(:transport_element, role: :ship_to_shore_crane)
+
+# Forty-foot boxes stand in bays along x and rows along y. The dice pick colours and heights.
+crate = k -> part(kind: :transport_element, role: :container, material: material(paints[mod(dice(k), 5)], appearance: tints[mod(dice(k), 5)]),
+  body: box(12.192m, 2.438m, 2.896m))
+stack = (n, rows, seed, keep) -> repeat(n, i -> repeat(rows, j -> do
+  k = seed + i * 17 + j
+  repeat(if(keep(i, j), max(1, tiers - mod(dice(k), 3)), 0), t -> crate(k * 5 + t) |> move(i * 12.6m, j * 2.62m, t * 2.9m))
+end))
+across = floor_count((length - 6m) / 12.6m)
+yard = assemble(near: stack(across, 6, 300, (i, j) -> mod(i, 9) != 8) |> move(3.5m, 53.3m, cope),
+  far: stack(across, 5, 900, (i, j) -> mod(i, 9) != 3) |> move(3.5m, 75.4m, cope))
+
+# Hull sections from stern to bow: half-breadth and height as fractions of the half beam and the depth.
+depth = 16.6m
+frames = [(-0.5, [(0.35, 0.6), (0.75, 0.68), (0.9, 0.8), (0.95, 1)]), (-0.42, [(0.12, 0.2), (0.5, 0.4), (0.88, 0.62), (1, 1)]),
+  (-0.28, [(0.5, 0), (0.86, 0.1), (1, 0.35), (1, 1)]), (-0.15, [(0.85, 0), (0.98, 0.08), (1, 0.3), (1, 1)]),
+  (0.22, [(0.85, 0), (0.98, 0.08), (1, 0.3), (1, 1)]), (0.34, [(0.5, 0), (0.74, 0.1), (0.86, 0.4), (1, 1)]),
+  (0.43, [(0.14, 0), (0.32, 0.1), (0.48, 0.45), (0.8, 1)]), (0.48, [(0.04, 0.02), (0.1, 0.15), (0.17, 0.5), (0.4, 1)]),
+  (0.5, [(0, 0.1), (0, 0.3), (0, 0.6), (0, 1.04)])]
+section = (x, points) -> [0, 1, 2, 3, 7, 6, 5, 4] |> map(i -> do
+  p = points[mod(i, 4)]
+  (x * ship, if(i < 4, 1, -1) * p.x * beam / 2, p.y * depth)
+end)
+holds = floor_count(ship * 0.62 / 12.6m)
+wide = floor_count((beam - 1m) / 2.62m)
+vessel = assemble(
+  hull: part(kind: :plate, role: :shell_plating, material: navy, body: loft(frames |> map(section))),
+  hatches: part(kind: :slab, role: :hatch_covers, material: deck_red, body: box(holds * 12.6m, beam * 0.82, 1.6m)) |> move(-0.24 * ship, -beam * 0.41, depth),
+  cargo: stack(holds, wide, 2000, (i, j) -> i < holds - 2 or abs(j - (wide - 1) / 2) < wide * 0.33) |> move(-0.24 * ship, -wide * 1.31m, depth + 1.6m),
+  house: part(kind: :building_element_proxy, role: :deckhouse, material: white, body: [centred(11m, beam * 0.8, 19m), centred(8m, beam, 3m) |> move(0m, 0m, 19m)]) |> move(-0.3 * ship, 0m, depth),
+  funnel: part(kind: :member, role: :funnel, material: deck_red, body: centred(7m, 8m, 18m)) |> move(-0.38 * ship, 0m, depth))
+assemble(
+  wall: wall_works,
+  fittings: assemble(fenders: every(18m, 4.5m, fender |> move(0m, 0m, 3.35m)), bollards: every(24m, 7.5m, bollard |> move(0m, 750mm, cope)),
+    ladders: every(48m, 12m, ladder |> move(0m, -80mm, cope - 7m)), masts: every(60m, 28m, mast |> move(0m, 47m, cope))),
+  rails: repeat(2, i -> part(kind: :beam, role: :crane_rail, material: rod, body: box(length, 100mm, 95mm)) |> move(0m, 3.95m + i * gauge, cope)),
+  paving: part(kind: :slab, role: :paving, material: paving, body: box(length, 90m, 600mm)) |> move(0m, 5m, cope - 600mm - 70mm),
+  seabed: part(kind: :geographic_element, role: :sea_bed, material: sand, body: box(max(length, ship) + 20m, 70m, 1m)) |> move(length / 2 - max(length, ship) / 2 - 10m, -70m, bed - 1m),
+  cranes: repeat(cranes, i -> crane |> move(length * (i + 0.6) / (cranes + 0.2), 4m, cope + 100mm)),
+  ship: vessel |> move(length / 2, -1.5m - beam / 2, tide - 10.4m),
+  yard: yard)

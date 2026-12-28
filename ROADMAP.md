@@ -1,26 +1,36 @@
-# Authoring roadmap
+# Roadmap
 
-The links below give the original design discussions in the engine repository. They are background for this independent project. [The synthesis](https://github.com/aectooling/slopifc/issues/234) explains why many requests share a dependency graph.
+Wishes that were closed as not planned in the [slopifc](https://github.com/aectooling/slopifc) engine, sorted by what this language does with them. The engine edits a finished file. Here the program is the source: change a number, run it again, and everything written in terms of that number follows. Several wishes for tracking changes are solved by that alone.
 
-## 1. Identity and change reporting
+## Works today
 
-- Project-scoped keys, explicit field ownership, migrations and a safe way to publish an IFC and its sidecar as one generation. Compare incremental edits with replay from a known baseline.
-- Add a schema-aware [spatial tree](https://github.com/aectooling/slopifc/issues/263), then show gaps after [storey changes](https://github.com/aectooling/slopifc/issues/183) and lost [wall and room contacts](https://github.com/aectooling/slopifc/issues/220). Keep inferred contacts advisory. Only explicit ties should trigger regeneration.
+| Wish | How |
+|---|---|
+| [Walls and stairs follow the storey](https://github.com/aectooling/slopifc/issues/183) | `from:` and `to:` take a level |
+| [Wall tops follow the roof](https://github.com/aectooling/slopifc/issues/193) | `to:` takes the roof |
+| [A stair from two storeys](https://github.com/aectooling/slopifc/issues/181) | `std:stairs`: straight, dog-leg, spiral, helix |
+| [A railing along a line](https://github.com/aectooling/slopifc/issues/182) | `std:stairs.railing` through points in space |
+| [Solids from a surface and a thickness](https://github.com/aectooling/slopifc/issues/210) | `surface(rows, thickness)` |
 
-## 2. Envelope and interiors
+## Next, in this order
 
-- Anchor [wall layers](https://github.com/aectooling/slopifc/issues/192) to a reference face and retain [roof attachments](https://github.com/aectooling/slopifc/issues/193). Test world-space opening positions after thickness changes.
-- Share path geometry across [curved walls and junctions](https://github.com/aectooling/slopifc/issues/194), [lean and taper](https://github.com/aectooling/slopifc/issues/195) and [curtain walls](https://github.com/aectooling/slopifc/issues/198). Require deterministic intersections.
-- Separate [roof face layout](https://github.com/aectooling/slopifc/issues/207), [layer offsets](https://github.com/aectooling/slopifc/issues/208) and [outlet falls](https://github.com/aectooling/slopifc/issues/209). Verify footprint coverage and drainage paths.
-- Derive [finishes and skirting](https://github.com/aectooling/slopifc/issues/221) from a verified space loop and subtract door intervals once.
+Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
-## 3. Layout and access
+1. **Pipe and duct runs** ([233](https://github.com/aectooling/slopifc/issues/233)). Connections and systems are being added now. On top of them a `std:runs`: a line of points, a radius for the bends and a fall give straight pieces, bends, tees and joined ends. A leg too short for its bends is an error that names the corner. Try it on `air`, `sprinklers` and `refinery`.
+2. **Outlines from outlines** ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)). Move an outline in or out by a distance, so that slab, room, floor, ceiling and skirting come from the one the walls use.
+3. **Fill an outline** ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)). Cut lines and cells to an outline with holes. Tiles, ceilings, joists, rafters and paving are then short library functions.
+4. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
+5. **Roofs from any footprint** ([207](https://github.com/aectooling/slopifc/issues/207)), a pitch or a gable for each edge. Then falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
+6. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
+7. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
-- Preserve exceptions on surviving cells, add physical clearances and trimmers, then add turns, well outlines and [hosted rails](https://github.com/aectooling/slopifc/issues/182). Verify support and end elevations before generating IFC.
-- Start [pipe runs](https://github.com/aectooling/slopifc/issues/233) with joint diagnostics before grade, bend and tee rules.
+## A direction to decide
 
-## 4. Specialist tools
+**Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. Missing are limits for each number, sliders made from them, and edits by hand that survive a new run.
 
-- Validate [thickened surfaces](https://github.com/aectooling/slopifc/issues/210) and [tube coping](https://github.com/aectooling/slopifc/issues/284) on analytic fixtures with known section and volume.
-- Round-trip [structural model columns](https://github.com/aectooling/slopifc/issues/281) with explicit units, axes and load cases.
-- Test [section drawings](https://github.com/aectooling/slopifc/issues/262) against a slow visibility reference, including hidden edges that reappear behind an opening.
+## Left to the engine
+
+- [Section drawings](https://github.com/aectooling/slopifc/issues/262) need the finished meshes.
+- [Structural analysis tables](https://github.com/aectooling/slopifc/issues/281) are thousands of rows from another program.
+- [Tubes that end on tubes](https://github.com/aectooling/slopifc/issues/284): `subtract` cuts the end to shape. The flat pattern for the cutter does not belong here.
+- [Reading files with broken relationships](https://github.com/aectooling/slopifc/issues/166).
