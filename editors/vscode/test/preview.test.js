@@ -27,6 +27,7 @@ function load(name) {
   return mod.exports;
 }
 const { decode, madeAt, placeOf, stands } = load("scene"),
+  { arrowsOf, chainOf, linkedOf, withParts } = load("flow"),
   { Refresh, run } = load("worker");
 const worker = (entry, files = [], dest) =>
   run(exe, entry, files, new AbortController().signal, dest);
@@ -205,6 +206,46 @@ test("each construction stage shows what stands after it", async () => {
   assert.deepEqual(plain.stages, []);
   assert.ok(plain.products.every((p) => stands(p, 0)));
   plain.dispose();
+});
+test("a product leads to all that feeds it and all that it feeds", async () => {
+  const scene = decode(await worker(file("pipes")));
+  const { products, feeds } = scene;
+  const place = (name) => products.findIndex((p) => p.name === name);
+  const around = (name) => {
+    const start = linkedOf(products, feeds, products[place(name)].guid);
+    const { links, members } = chainOf(feeds, start);
+    return { links, names: [...members].map((i) => products[i].name) };
+  };
+  const duct = around("air/duct/legs/0");
+  for (const name of ["air/duct/tees/0", "air/duct/tees/1", "air/duct/tees/2"])
+    assert.ok(duct.names.includes(name), name);
+  // Nothing of the drain, and not the head on the branch it does not feed.
+  assert.ok(duct.names.every((name) => name.startsWith("air/")));
+  const heads = duct.names.filter(
+    (n) => products[place(n)].kind === "IfcAirTerminal",
+  );
+  assert.equal(heads.length, 2);
+  assert.equal(arrowsOf(scene, duct.links).length, duct.links.length);
+  for (const { joint } of arrowsOf(scene, duct.links))
+    assert.ok(scene.bounds.clone().expandByScalar(0.01).containsPoint(joint));
+  assert.equal(
+    linkedOf(products, feeds, products[place("floor")].guid),
+    undefined,
+  );
+  // A part stands for the whole it belongs to, and a loop ends.
+  const whole = [{ guid: "a" }, { guid: "b", parent: 0 }, { guid: "c" }];
+  const loop = [
+    [0, 2],
+    [2, 0],
+  ];
+  assert.equal(linkedOf(whole, loop, "b"), 0);
+  const { members } = chainOf(loop, 0);
+  assert.deepEqual([...members].sort(), [0, 2]);
+  assert.deepEqual(
+    withParts(whole, new Set([0])).map((p) => p.guid),
+    ["a", "b"],
+  );
+  scene.dispose();
 });
 test("a call to a library and the products it made lead to each other", async () => {
   const main = file("house");

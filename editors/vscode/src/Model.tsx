@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cutHeight, toSurvey, type XYZ } from "./datums";
+import { chainOf, linkedOf, arrowsOf, withParts, type Arrows } from "./flow";
 import { stands, type Product, type Scene } from "./scene";
 import { Viewport } from "./Viewport";
 import "./viewer.css";
@@ -17,12 +18,14 @@ export type Props = {
   library: (product: Product) => void; // show the library line that made it
   rendered?: (camera: number[]) => void;
 };
+const none: Arrows = [];
 const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
 
 function Model(props: Props) {
   const { scene, model, stale, message, selected, pick, library, rendered } =
     props;
   const [fit, setFit] = useState(0);
+  const [flow, setFlow] = useState(false);
   const [grids, setGrids] = useState(false);
   const [survey, setSurvey] = useState(false);
   const [level, setLevel] = useState<string>();
@@ -57,6 +60,37 @@ function Model(props: Props) {
   const product = scene?.products.find(
     (p) => p.guid === selected[0] && !hidden.has(p.guid),
   );
+  // What feeds the chosen product, and what it feeds.
+  const linked = useMemo(
+    () => scene && linkedOf(scene.products, scene.feeds, product?.guid),
+    [scene, product],
+  );
+  const chain = useMemo(() => {
+    if (!flow || !scene || linked === undefined) return;
+    const stand = (i: number) => !hidden.has(scene.products[i].guid);
+    const feeds = scene.feeds.filter((f) => f.every(stand));
+    const { links, members } = chainOf(feeds, linked);
+    return {
+      guids: new Set(withParts(scene.products, members).map((p) => p.guid)),
+      chosen: withParts(scene.products, new Set([linked])).map((p) => p.guid),
+      arrows: arrowsOf(scene, links),
+      from: feeds.filter((f) => f[1] === linked).map((f) => f[0]),
+      to: feeds.filter((f) => f[0] === linked).map((f) => f[1]),
+    };
+  }, [scene, flow, linked, hidden]);
+  const side = (label: string, ends: number[]) =>
+    ends.length > 0 && (
+      <span>
+        {label}{" "}
+        {ends.length > 1 ? (
+          ends.length + " products"
+        ) : (
+          <button onClick={() => pick(scene!.products[ends[0]])}>
+            {scene!.products[ends[0]].name}
+          </button>
+        )}
+      </span>
+    );
   const cut = scene && cutHeight(levels, level, scene.bounds.max.z);
   const row = (name: string | undefined, text: string, height: string) => (
     <button
@@ -77,7 +111,9 @@ function Model(props: Props) {
           fit={fit}
           cut={cut}
           hidden={hidden}
-          selected={product ? selected : []}
+          chain={chain?.guids}
+          selected={!product ? [] : chain ? chain.chosen : selected}
+          arrows={chain?.arrows ?? none}
           guides={{ grids, survey }}
           pick={(guid, hit) => {
             setPoint(hit);
@@ -137,6 +173,15 @@ function Model(props: Props) {
             </button>
           )}
           <button onClick={() => setFit(fit + 1)}>Fit</button>
+          {linked !== undefined && (
+            <button
+              aria-pressed={flow}
+              title="What feeds this, and what it feeds"
+              onClick={() => setFlow(!flow)}
+            >
+              Flow
+            </button>
+          )}
           {stages.length > 0 && (
             <button
               aria-pressed={last !== undefined}
@@ -168,6 +213,8 @@ function Model(props: Props) {
               Survey
             </button>
           )}
+          {chain && side("Fed by", chain.from)}
+          {chain && side("Feeds", chain.to)}
           {!!scene.fallbacks && (
             <span>{scene.fallbacks} openings are approximate</span>
           )}
