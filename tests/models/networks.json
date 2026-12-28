@@ -5,5 +5,12 @@
     ["hub = 125m", "hub = 148m"],
     ["yaw = 18deg", "yaw = -60deg"],
     ["hills = 9m", "hills = 20m"]
+  ],
+  "pylons": [
+    ["towers = 3", "towers = 2"],
+    ["span = 340m", "span = 420m"],
+    ["arm = 32m", "arm = 25m"],
+    ["reach = 15.5m", "reach = 12m"],
+    ["pull = 27000", "pull = 20000"]
   ]
 }
