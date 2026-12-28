@@ -3,7 +3,43 @@ const std = @import("std");
 const units = @import("units.zig");
 const Allocator = std.mem.Allocator;
 const Text = []const u8;
-pub const Field = struct { name: Text, value: Value };
+/// Large immutable maps and lexical scopes keep their order in the slice.
+/// A closure sees only the prefix that existed at its definition.
+pub const Index = struct {
+    slots: std.StringHashMapUnmanaged(usize) = .empty,
+
+    pub fn create(a: Allocator, count: usize) !?*Index {
+        if (count <= 16) return null;
+        const index = try a.create(Index);
+        index.* = .{};
+        try index.slots.ensureTotalCapacity(a, @intCast(count));
+        return index;
+    }
+
+    pub fn build(a: Allocator, fields: anytype) !?*Index {
+        const idx = try create(a, fields.len) orelse return null;
+        for (fields, 0..) |f, i| idx.slots.putAssumeCapacity(f.name, i);
+        return idx;
+    }
+
+    pub fn find(index: ?*const Index, fields: anytype, key: Text) ?usize {
+        if (index) |idx| {
+            const i = idx.slots.get(key) orelse return null;
+            return if (i < fields.len) i else null;
+        }
+        for (fields, 0..) |f, i| if (eq(f.name, key)) return i;
+        return null;
+    }
+};
+pub const Field = struct {
+    name: Text,
+    value: Value,
+    key_at: ?*const Span = null,
+
+    pub fn jsonStringify(f: Field, w: *std.json.Stringify) std.json.Stringify.Error!void {
+        return w.write(.{ .name = f.name, .value = f.value });
+    }
+};
 pub const Level = struct {
     name: Text,
     elevation: f64,
@@ -13,7 +49,27 @@ pub const Level = struct {
         return w.write(.{ .name = l.name, .elevation = l.elevation });
     }
 };
-pub const Record = struct { name: Text, fields: []const Field, schema: ?[]const Field = null };
+pub const Span = struct {
+    file: Text,
+    line: usize,
+    column: usize,
+    caller: ?*const Span = null,
+
+    pub fn primary(self: Span) Span {
+        return if (self.caller) |c| c.* else self;
+    }
+};
+pub const Record = struct {
+    name: Text,
+    fields: []const Field,
+    schema: ?[]const Field = null,
+    at: ?Span = null,
+
+    // Source coordinates belong to diagnostics and preview, never the plan.
+    pub fn jsonStringify(r: Record, w: *std.json.Stringify) std.json.Stringify.Error!void {
+        return w.write(.{ .name = r.name, .fields = r.fields, .schema = r.schema });
+    }
+};
 pub const Schema = struct { name: Text, fields: []const Field };
 pub const Value = union(enum) {
     text: Text,
@@ -37,6 +93,13 @@ pub const Value = union(enum) {
     schema: Schema,
 
     pub fn jsonStringify(self: Value, writer: *std.json.Stringify) std.json.Stringify.Error!void {
+        // A flat pipeline may produce a deep plan. Start a fresh JSON writer
+        // before the standard writer's 256-container stack fills up.
+        if (writer.indent_level >= 240) {
+            try writer.beginWriteRaw();
+            try std.json.Stringify.value(self, .{}, writer.writer);
+            return writer.endWriteRaw();
+        }
         try writer.beginObject();
         try writer.objectField(@tagName(self));
         switch (self) {
@@ -54,6 +117,18 @@ pub fn get(fields: []const Field, key: Text) ?Value {
     return null;
 }
 pub fn field(v: Value, key: Text) ?Value {
+    if (v == .record and v.record.schema == null and eq(v.record.name, "layers") and eq(key, "thickness")) {
+        const items = get(v.record.fields, "items") orelse return null;
+        if (items != .list or items.list.len == 0) return null;
+        var total: f64 = 0;
+        for (items.list) |item| {
+            const layer = @import("layers.zig").Layer.parse(item) catch return null;
+            const next = total + layer.thickness;
+            if (!std.math.isFinite(next) or next <= total) return null;
+            total = next;
+        }
+        return .{ .length = total };
+    }
     if (v == .record and v.record.schema == null and eq(v.record.name, "material")) {
         if (units.measurement(key)) |m| if (eq(key, m.name)) {
             const stored = get(v.record.fields, m.legacy) orelse return null;
@@ -87,13 +162,83 @@ fn matches(v: Value, t: Text) bool {
     }
     return eq(@tagName(v), t);
 }
-fn known(t: Text, options: Text) bool {
+pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs min max mod";
+pub const collection_helpers = "map merge lookup to_map repeat filter runs";
+pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
     return false;
 }
+// The editor and evaluator use the same call shapes. A trailing "?" marks
+// an optional argument, a colon a named one, and "..." an open set of keys.
+pub const Primitive = struct { Text, Text, Text };
+pub const geometry_calls = [_]Primitive{
+    .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
+    .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
+    .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
+    .{ "place", "component where? turn:? on:?", "Place at a point or frame, optionally on a level. Turn about +Z before translating." },
+    .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
+    .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
+    .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
+    .{ "wall", "start end thickness from: to: material:?", "Draw a wall centred on two points between levels or roofs. Layers run right to left." },
+    .{ "join", "group", "Join wall ends at corners and T junctions." },
+    .{ "slab", "plan thickness top: material:?", "Build a slab below the top level, with layers bottom to top." },
+    .{ "space", "plan name from: to:", "Bound a room by a plan and two levels or roofs." },
+    .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, or supply schedules by wall key." },
+    .{ "at", "opening station", "Locate the opening centre along the wall from its start." },
+    .{ "opening", "width height sill:? fill:?", "Define an opening and an optional single product to fill it." },
+    .{ "circle", "diameter", "Draw a circular section by diameter." },
+    .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
+    .{ "profile", "outline holes:?", "Draw a section with a counterclockwise ring and optional ring or circle holes." },
+    .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame." },
+    .{ "rectangle", "width depth", "Draw a centred rectangular section." },
+    .{ "ring", "points", "Close a simple counterclockwise polygon of 2D points." },
+    .{ "line", "start end", "Directed segment between two 3D points." },
+    .{ "arc", "start through end", "Circular bend through three points in order." },
+    .{ "polyline", "points", "Connect 3D points with straight segments and mitred corners." },
+    .{ "sweep", "section path x:?", "Sweep along a path. Round sections need no X direction. Use the plane normal on an arc." },
+    .{ "extrude", "section length", "Extrude a section along positive Z." },
+    .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
+    .{ "box", "width depth height", "Fill positive X, Y and Z from the origin." },
+};
+pub fn geometryCall(name: Text) ?Text {
+    for (geometry_calls) |entry| if (eq(name, entry[0])) return entry[1];
+    return null;
+}
+fn checkGeometry(a: Allocator, msg: *Text, name: Text, n: usize, kwargs: []const Field) !void {
+    const shape = geometryCall(name) orelse return fail(a, msg, "unknown function {s}", .{name});
+    var it = std.mem.tokenizeScalar(u8, shape, ' ');
+    var pos: usize = 0;
+    var named: usize = 0;
+    while (it.next()) |token| {
+        if (std.mem.endsWith(u8, token, "...")) break;
+        const optional = token[token.len - 1] == '?';
+        const slot = token[0 .. token.len - @intFromBool(optional)];
+        if (slot[slot.len - 1] == ':') {
+            const key = slot[0 .. slot.len - 1];
+            if (get(kwargs, key) != null) named += 1 else if (!optional) return fail(a, msg, "{s}: missing {s}:", .{ name, key });
+        } else {
+            if (n <= pos and !optional) return fail(a, msg, "{s}: missing {s}", .{ name, slot });
+            if (optional and get(kwargs, slot) != null and (eq(slot, "code") or eq(slot, "where"))) {
+                if (n > pos) return fail(a, msg, "{s}: duplicate {s}", .{ name, slot });
+                named += 1;
+            }
+            pos += 1;
+        }
+    }
+    if (n > pos) return fail(a, msg, "{s}: got {d} positional arguments, expected at most {d}", .{ name, n, pos });
+    if (named != kwargs.len and !eq(name, "host")) {
+        for (kwargs) |kw| {
+            var tokens = std.mem.tokenizeScalar(u8, shape, ' ');
+            while (tokens.next()) |token| {
+                if (eq(kw.name, std.mem.trimEnd(u8, token, ":?")) and std.mem.findScalar(u8, token, ':') != null) break;
+            } else return fail(a, msg, "{s}: unknown argument {s}. Use {s}({s})", .{ name, kw.name, name, shape });
+        }
+    }
+}
 const Signature = struct { name: Text, required: Text, optional: Text = "" };
 pub const signatures = [_]Signature{
+    .{ .name = "fail", .required = "message" },
     .{ .name = "grid", .required = "name x y", .optional = "extension elevation frame" },
     .{ .name = "to_survey", .required = "survey point" },
     .{ .name = "to_model", .required = "survey point" },
@@ -111,17 +256,23 @@ pub const signatures = [_]Signature{
     .{ .name = "rgb", .required = "red green blue", .optional = "opacity" },
     .{ .name = "layer", .required = "material thickness" },
     .{ .name = "layers", .required = "name items" },
-    .{ .name = "residential.plot", .required = "street frontage depth setback trees", .optional = "identity location" },
-    .{ .name = "residential.storey_plan", .required = "level partitions joins openings" },
-    .{ .name = "residential.gable", .required = "pitch tile dormer chimney" },
-    .{ .name = "residential.garage", .required = "width start finish floor pitch" },
-    .{ .name = "residential.straight_stair", .required = "risers going start well" },
-    .{ .name = "residential.detached", .required = "plot name size hall foundation ground first loft brick roof garage stair rooms furniture", .optional = "materials constructions" },
 };
 
 fn fail(a: Allocator, msg: *Text, comptime format: Text, args: anytype) error{InvalidArguments} {
     msg.* = std.fmt.allocPrint(a, format, args) catch "invalid arguments";
     return error.InvalidArguments;
+}
+
+pub fn emptyGroup(v: Value) bool {
+    var item = v;
+    while (item == .record and item.record.schema == null) {
+        if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
+        if (!known(item.record.name, "place move aggregate join properties")) break;
+        item = get(item.record.fields, if (eq(item.record.name, "properties")) "material" else "0") orelse break;
+    }
+    if (item != .map) return false;
+    for (item.map) |entry| if (!emptyGroup(entry.value)) return false;
+    return true;
 }
 
 pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const Field, msg: *Text) !Value {
@@ -143,7 +294,17 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         return .{ .schema = .{ .name = "", .fields = try a.dupe(Field, kwargs) } };
     }
     if (eq(name, "level") and args.len == 1 and kwargs.len == 0 and args[0] == .length) return .{ .level = .{ .name = "", .elevation = args[0].length } };
-    if (eq(name, "assemble") and args.len == 1 and args[0] == .map and kwargs.len == 0) return .{ .record = .{ .name = name, .fields = args[0].map } };
+    if (eq(name, "assemble")) {
+        const members = if (args.len == 0) kwargs else if (args.len == 1 and args[0] == .map and kwargs.len == 0) args[0].map else return fail(a, msg, "assemble needs named members or a keyed map. Pipe a list of (text, value) pairs through to_map().", .{});
+        const kept = try a.alloc(Field, members.len);
+        var count: usize = 0;
+        for (members) |m| {
+            if (emptyGroup(m.value)) continue;
+            kept[count] = m;
+            count += 1;
+        }
+        return .{ .record = .{ .name = name, .fields = kept[0..count] } };
+    }
     const fields = try a.alloc(Field, args.len + kwargs.len);
     @memcpy(fields[args.len..], kwargs);
     for (signatures) |sig| {
@@ -159,6 +320,12 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         }
         if (i < args.len) return fail(a, msg, "too many arguments for {s}", .{name});
         for (kwargs) |kw| if (!known(kw.name, sig.required) and !known(kw.name, sig.optional)) return fail(a, msg, "unknown {s}.{s}", .{ name, kw.name });
+        if (eq(name, "fail")) {
+            const message = get(fields, "message").?;
+            if (message != .text or std.mem.trim(u8, message.text, " \t\r\n").len == 0)
+                return fail(a, msg, "fail expects a nonempty text message", .{});
+            return fail(a, msg, "{s}", .{message.text});
+        }
         if (eq(name, "level")) {
             const key = get(fields, "name").?;
             const z = get(fields, "elevation").?;
@@ -181,7 +348,9 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
                 f.* = .{ .name = m.legacy, .value = .{ .scalar = si } };
             }
         }
-        const result = if (known(name, "physical thermal mechanical appearance properties"))
+        const target = get(fields, "material");
+        const product = eq(name, "properties") and (target.? == .map or (target.? == .record and target.?.record.schema == null and !eq(target.?.record.name, "material")));
+        const result = if (!product and known(name, "physical thermal mechanical appearance properties"))
             try materialStage(a, name, fields, msg)
         else
             Value{ .record = .{ .name = name, .fields = fields } };
@@ -204,21 +373,41 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
                     error.ExpectedPositiveMaterialProperty => "density, conductivity, specific heat, modulus and strength must be positive",
                     error.ReservedMaterialPropertySet => "choose a project property set name outside Pset_ and Slopifc_Mechanical",
                     error.InvalidMaterialProperties => "properties expects named sets of text, boolean or numeric values with supported units",
-                    else => @errorName(err),
+                    error.DuplicateMaterialProperty => "use unique property set and property names",
+                    else => "supply a valid material definition",
                 };
                 return fail(a, msg, "{s}: {s}", .{ name, reason });
             };
         }
         return result;
     }
-    if (!known(name, "assemble part host place at move window wall rect walls door floor roof circle chs rhs tee extrude frame plane rotate orient line arc path sweep rectangle ring regular_polygon hole profile")) return fail(a, msg, "unknown function {s}", .{name});
-    for (args, 0..) |v, i| fields[i] = .{ .name = try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
+    try checkGeometry(a, msg, name, args.len, kwargs);
+    if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
+        const move = eq(name, "move");
+        if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});
+        for (args[@intFromBool(move)..]) |n| if (n != .length) return fail(a, msg, "rect: expected lengths", .{});
+        const rect = try a.alloc(Field, 4);
+        if (move) {
+            @memcpy(rect, args[0].record.fields);
+            rect[0].value.length += args[1].length;
+            rect[1].value.length += args[2].length;
+        } else {
+            if (args[0].length <= 0 or args[1].length <= 0) return fail(a, msg, "rect: use positive dimensions", .{});
+            rect[0] = .{ .name = "x", .value = .{ .length = 0 } };
+            rect[1] = .{ .name = "y", .value = .{ .length = 0 } };
+            rect[2] = .{ .name = "width", .value = args[0] };
+            rect[3] = .{ .name = "depth", .value = args[1] };
+        }
+        return .{ .record = .{ .name = "rect", .fields = rect } };
+    }
+    const keys = [_]Text{ "0", "1", "2", "3" };
+    for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
     return .{ .record = .{ .name = name, .fields = fields } };
 }
 
 /// Append to a named set by copying only the maps on the modified path.
 /// The original set stays valid when a library value is used in several pipes.
-fn extendSet(a: Allocator, sets: []const Field, name: Value, fields: Value, msg: *Text) !Value {
+pub fn extendSet(a: Allocator, sets: []const Field, name: Value, fields: Value, msg: *Text) !Value {
     if (name != .text or fields != .map or fields.map.len == 0)
         return fail(a, msg, "properties expects a set name and a nonempty map", .{});
     for (sets, 0..) |set, i| {

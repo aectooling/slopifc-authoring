@@ -14,48 +14,61 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `ceil_count(scalar)` — Round a nonnegative scalar up to a whole number.
 - `floor_count(scalar)` — Round a nonnegative scalar down to a whole number.
 - `round_to(value, step)` — Round to a positive step with matching units. Ties go to the even multiple.
+- `sin(angle)` — Sine of an angle, exact at multiples of 90deg.
+- `cos(angle)` — Cosine of an angle, exact at multiples of 90deg.
+- `tan(angle)` — Tangent of an angle. Odd multiples of 90deg are undefined.
+- `atan2(y, x)` — Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate.
+- `sqrt(scalar)` — Square root of a nonnegative scalar.
+- `abs(value)` — Absolute value with the original units.
+- `min(a, b)` — Smaller of two numbers with matching dimensions.
+- `max(a, b)` — Larger of two numbers with matching dimensions.
+- `mod(a, b)` — Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor.
 - `text(value)` — Format an integer or a length in millimetres as text.
+- `repeat(n, fn)` — Call a function for each index from zero to n minus one, keyed by its decimal text. Zero gives an empty map.
+  - `n` — Nonnegative whole number of calls.
+- `filter(collection, fn)` — Keep list items or map entries whose values satisfy the predicate, preserving order and keys.
+- `runs(range, fn, every:?)` — Group consecutive integers satisfying a predicate into inclusive (first, last) pairs keyed by text(first).
+  - `every` — Split before every multiple of this positive integer.
 - `map(collection, fn)` — Transform each item of a list or each value of a map, preserving keys.
 - `merge(a, b)` — Join two maps. Duplicate keys are errors.
 - `lookup(map, key)` — Read a map by text key. A missing key is an error.
 - `to_map(list)` — Build a map from a list of (text, value) pairs with unique keys.
-- `assemble(members)` — Group a map of marked occurrences. Named members also work.
-- `part(code, kind:, role:?, material:, body:?, bodies:?, diameter:?, length:?)` — Define a reusable part. Pass a material name, a material(...) definition or a four-field material record. Supply a body, or named head and shank bodies with bolt dimensions.
-- `place(component, position, on:?)` — Place a component at a 3D point or in a local frame, optionally relative to a named storey.
-- `move(body, x, y, z?)` — Translate a frame, body or occurrence by two or three lengths.
-- `rect(width, depth)` — Start a rectangular footprint.
-- `walls(footprint, thickness, from:, to:, material:?)` — Raise perimeter walls between two levels. Use a thickness with optional material, or a layers(...) definition.
+- `assemble(members)` — Group a keyed map or named members. Empty groups vanish. The model must contain a product.
+- `part(code?, kind:, role:?, material:?, body:)` — Make a typed product from one solid or a list. Equal bodies share a representation map.
+- `aggregate(group, kind, role:?)` — Create one parent product for the group.
+- `cut(component, holes)` — Cut keyed rings vertically through overlapping products.
+- `place(component, where?, turn:?, on:?)` — Place at a point or frame, optionally on a level. Turn about +Z before translating.
+- `move(body, dx, dy, dz?)` — Translate a plan, solid or component.
+- `rect(width, depth)` — A footprint with fields x, y, width and depth.
+- `walls(footprint, thickness, from:, to:, material:?)` — Make four counterclockwise joined walls around a rectangle.
   - `thickness` — Positive length or a layers(...) definition.
   - `material` — Assign a single material only when thickness is a length.
-- `wall(start, end, thickness, height:?, from:?, to:?, material:?)` — Draw a straight wall with a height or top level and optional base level. Use a thickness with optional material, or a layers(...) definition.
+- `wall(start, end, thickness, from:, to:, material:?)` — Draw a wall centred on two points between levels or roofs. Layers run right to left.
   - `thickness` — Positive length or a layers(...) definition.
   - `material` — Assign a single material only when thickness is a length.
-- `host(wall, openings?, south:?, east:?, north:?, west:?)` — Attach a marked opening map to a wall, or use named side maps on a shell.
-- `at(opening, station)` — Locate the opening's leading edge along the wall from its start.
-- `window(width, height:?, sill:?, panes:?, frame_width:?, frame_depth:?)` — Define a window including its frame. Set the sill above the wall base.
-- `door(width, height:?, frame_width:?, frame_depth:?)` — Define a door opening at the wall base.
-- `floor(shell, thickness, material:?)` — Add a floor slab to a rectangular shell. Use a thickness with optional material, or a layers(...) definition.
-  - `thickness` — Positive length or a layers(...) definition.
-  - `material` — Assign a single material only when thickness is a length.
-- `roof(shell, kind, pitch:)` — Add a :hip roof with pitch strictly between 0deg and 90deg.
+- `join(group)` — Join wall ends at corners and T junctions.
+- `slab(plan, thickness, top:, material:?)` — Build a slab below the top level, with layers bottom to top.
+- `space(plan, name, from:, to:)` — Bound a room by a plan and two levels or roofs.
+- `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, or supply schedules by wall key.
+- `at(opening, station)` — Locate the opening centre along the wall from its start.
+- `opening(width, height, sill:?, fill:?)` — Define an opening and an optional single product to fill it.
 - `circle(diameter)` — Draw a circular section by diameter.
-- `chs(diameter, wall:)` — Define a circular hollow section by outside diameter and wall thickness.
-- `rhs(width, height, wall:)` — Define a rectangular hollow section by outside dimensions and wall thickness.
-- `tee(width, height, web:, flange:)` — Define a T section with web and flange thicknesses.
-- `regular_polygon(sides, across_flats:)` — Size a regular polygon by its distance across flats.
-- `hole(centre, diameter)` — Define a circular void at a section point.
-- `profile(outline, holes:?)` — Make a member section from a ring, or a hex nut from a polygon and bore.
+- `chs(diameter, wall:)` — Define a circular hollow section by diameter and wall thickness.
+- `profile(outline, holes:?)` — Draw a section with a counterclockwise ring and optional ring or circle holes.
 - `frame(origin, z:, x:)` — Project X perpendicular to Z to form a right-handed frame.
-- `plane(plane)` — Use :xy, :yz, :zx or three ordered 3D points.
-- `rotate(frame, axis:, angle:)` — Rotate axes about a parent direction at the frame origin.
-- `orient(body, frame)` — Transform a member solid in part coordinates.
-- `rectangle(width, height)` — Draw a centred rectangular section.
+  - `z` — Direction as :x, :y, :z or a triple of scalars.
+  - `x` — Direction as :x, :y, :z or a triple of scalars.
+- `rectangle(width, depth)` — Draw a centred rectangular section.
 - `ring(points)` — Close a simple counterclockwise polygon of 2D points.
 - `line(start, end)` — Directed segment between two 3D points.
 - `arc(start, through, end)` — Circular bend through three points in order.
-- `path(segments)` — Join forward collinear lines, or wrap one circular arc.
-- `sweep(section, path, x:)` — Sweep with fixed X. For bends use the plane normal.
-- `extrude(section, length, along:?)` — Sweep a section along local positive Z. Only :local_z is supported.
+- `polyline(points)` — Connect 3D points with straight segments and mitred corners.
+- `sweep(section, path, x:?)` — Sweep along a path. Round sections need no X direction. Use the plane normal on an arc.
+  - `x` — Direction as :x, :y, :z or a triple of scalars.
+- `extrude(section, length)` — Extrude a section along positive Z.
+- `panel(points, thickness, edges:?)` — Grow a flat face by its normal thickness, with :square or :plumb edges.
+- `box(width, depth, height)` — Fill positive X, Y and Z from the origin.
+- `fail(message)` — Stop evaluation with a nonempty text message. Use in an if branch to explain an invalid combination of parameters.
 - `grid(name, x, y, extension:?, elevation:?, frame:?)` — Name orthogonal axes with maps of lengths. Use axes.at(column, row, level) to locate a point.
 - `to_survey(survey, point)` — Convert model XYZ to survey easting, northing and height.
 - `to_model(survey, point)` — Convert surveyed easting, northing and height to local XYZ.
@@ -101,7 +114,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `colour` — Surface colour and optional opacity from rgb(...).
 - `properties(material, name, fields)` — Add a named property set or extend it with new keys. Duplicate keys are errors.
   - `material` — Input material, supplied automatically when piped.
-  - `name` — Project property set name. Pset_ names and Slopifc_Mechanical are reserved.
+  - `name` — Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.
   - `fields` — Nonempty map of new text, Boolean or numeric properties with optional units.
 - `material_name(material)` — Read the text name from a material reference or definition.
 - `rgb(red, green, blue, opacity:?)` — Use integer red, green and blue channels from 0 to 255. Opacity runs from 0 (transparent) to 1 (opaque, the default).
@@ -111,27 +124,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `opacity` — Opacity from 0 (transparent) to 1 (opaque).
 - `layer(material, thickness)` — Pair a material with a positive layer thickness.
   - `thickness` — Positive length of the layer.
-- `layers(name, items)` — Build a named stack of ordered layers. Its total thickness determines the wall or floor thickness.
+- `layers(name, items)` — Build a named stack of ordered layers. Read the total length with .thickness.
   - `items` — Nonempty ordered list of layer(...) values.
-
-## std:residential
-
-- `plot(street, frontage, depth, setback, trees, identity:?, location:?)` — Describe site dimensions, street, planting and optional project metadata.
-- `storey_plan(level, partitions, joins, openings)` — Collect partitions, joins and openings at one level.
-- `gable(pitch, tile, dormer, chimney)` — Specify a pitched roof with tile, dormer and chimney details.
-- `garage(width, start, finish, floor, pitch)` — Describe the garage extents, floor and roof pitch.
-- `straight_stair(risers, going, start, well)` — Specify risers, going, start position and stairwell.
-- `detached(plot, name, size, hall, foundation, ground, first, loft, brick, roof, garage, stair, rooms, furniture, materials:?, constructions:?)` — Combine site, storeys, roof, rooms and fittings into a detached house.
-  - `materials` — Map residential material roles to project material definitions.
-  - `constructions` — Map wall, floor and roof roles to ordered layer sets. Keep each role's total thickness.
-
-## std:schedules
-
-- `Placement(storey: :level, kind: :symbol, position: :point2, facing: :symbol)` — Construct a Placement record using all named fields.
-- `Tree(species: :symbol, position: :point2, scale: :scalar)` — Construct a Tree record using all named fields.
-- `Room(storey: :level, number: :text, title: :text, outline: :points2, heated: :bool, base: :length)` — Construct a Room record using all named fields.
-- `Opening(host: :text, kind: :symbol, centre: :length, sill: :length, hand: :symbol)` — Construct a Opening record using all named fields.
-- `Partition(mark: :text, title: :text, start: :point2, finish: :point2)` — Construct a Partition record using all named fields.
 
 ## std:profiles
 
@@ -142,6 +136,12 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `R100` — Stock RectTube with width 100mm, height 150mm, wall 5mm.
 - `C60` — Stock RoundTube with diameter 60mm, wall 3mm.
 - `T100` — Stock Tee with width 100mm, height 80mm, web 8mm, flange 10mm.
+- `rhs(width, height, wall)` — Public function from std:profiles.
+- `tee(width, height, web, flange)` — Public function from std:profiles.
+- `wide_flange(width, height, web, flange)` — Public function from std:profiles.
+- `channel(width, height, web, flange)` — Public function from std:profiles.
+- `angle(width, height, thickness)` — Public function from std:profiles.
+- `zed(width, height, web, flange)` — Public function from std:profiles.
 - `rectangular(spec)` — Build an RHS section from a RectTube specification.
 - `circular(spec)` — Build a CHS section from a RoundTube specification.
 - `flanged(spec)` — Build a T section from a Tee specification.
@@ -172,6 +172,18 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `WG` — Casement, 900mm × 900mm, 1 pane.
 - `WD` — Casement, 1000mm × 1000mm, 2 panes.
 - `catalog` — Stock casements keyed by window code.
+- `window(width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material: _frame, glass: _glass)` — Public function from std:windows.
+  - `sill` — Optional, pass by name. Default is 900mm.
+  - `panes` — Optional, pass by name. Default is 1.
+  - `bar` — Optional, pass by name. Default is 50mm.
+  - `depth` — Optional, pass by name. Default is 70mm.
+  - `material` — Optional, pass by name. Default is _frame.
+  - `glass` — Optional, pass by name. Default is _glass.
+- `door(width, height, bar: 50mm, depth: 80mm, material: _frame, role: :single_swing_left)` — Public function from std:windows.
+  - `bar` — Optional, pass by name. Default is 50mm.
+  - `depth` — Optional, pass by name. Default is 80mm.
+  - `material` — Optional, pass by name. Default is _frame.
+  - `role` — Optional, pass by name. Default is :single_swing_left.
 - `unit(spec, sill)` — Build a casement window at a given sill elevation.
 - `at_centre(spec, centre, sill)` — Place a casement by its centre station measured from the wall start.
 - `Station(code: :text, centre: :length, sill: :length)` — Construct a Station record using all named fields.
@@ -184,3 +196,84 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `concrete` — Demo concrete (illustrative values) with density 2400kg/m3, conductivity 1.8W/mK, specific_heat 900J/kgK.
 - `board` — Demo plasterboard (illustrative values) with density 800kg/m3, conductivity 0.25W/mK, specific_heat 1090J/kgK.
 - `insulated_wall(name, insulation)` — Build a demonstration wall with facing brick, mineral wool, concrete and plasterboard. Pass the insulation thickness as a length.
+
+## std:roofs
+
+- `flat(plan, from, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `shed(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `gable(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Build a gable roof with a ridge along X and plumb panel edges.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Slate".
+- `butterfly(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+- `hip(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Public function from std:roofs.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Slate".
+- `sawtooth(plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm, material: "Zinc", light: _north_light)` — Public function from std:roofs.
+  - `teeth` — Optional, pass by name. Default is 3.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+  - `light` — Optional, pass by name. Default is _north_light.
+- `folded_plate(plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm, material: "Zinc")` — Public function from std:roofs.
+  - `folds` — Optional, pass by name. Default is 4.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Zinc".
+
+## std:stairs
+
+- `flight(walk, risers, rise, width, going, tread: 45mm, material: _oak, role: :straight, segments: 1)` — Public function from std:stairs.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `role` — Optional, pass by name. Default is :straight.
+  - `segments` — Optional, pass by name. Default is 1.
+- `railing(feet, height: 900mm, material: _iron)` — Public function from std:stairs.
+  - `height` — Optional, pass by name. Default is 900mm.
+  - `material` — Optional, pass by name. Default is _iron.
+- `straight(from, to, width: 1m, going: 280mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `going` — Optional, pass by name. Default is 280mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `dogleg(from, to, width: 1m, going: 280mm, max_riser: 180mm, landing: width, well: 160mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `going` — Optional, pass by name. Default is 280mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `landing` — Optional, pass by name. Default is width.
+  - `well` — Optional, pass by name. Default is 160mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `spiral(from, to, width: 1m, step: 22.5deg, core: 90mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `step` — Optional, pass by name. Default is 22.5deg.
+  - `core` — Optional, pass by name. Default is 90mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.
+- `helix(from, to, width: 1m, step: 12deg, eye: 850mm, max_riser: 180mm, tread: 45mm, material: _oak, rail: _iron, rail_height: 900mm)` — Public function from std:stairs.
+  - `width` — Optional, pass by name. Default is 1m.
+  - `step` — Optional, pass by name. Default is 12deg.
+  - `eye` — Optional, pass by name. Default is 850mm.
+  - `max_riser` — Optional, pass by name. Default is 180mm.
+  - `tread` — Optional, pass by name. Default is 45mm.
+  - `material` — Optional, pass by name. Default is _oak.
+  - `rail` — Optional, pass by name. Default is _iron.
+  - `rail_height` — Optional, pass by name. Default is 900mm.

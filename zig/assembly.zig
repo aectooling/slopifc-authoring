@@ -1,506 +1,547 @@
-//! SDK-free assembly validation shared by the editor and native IFC writer.
+//! Resolve immutable DSL values into products before starting an IFC transaction.
 const std = @import("std");
-const values = @import("value.zig");
-const Value = values.Value;
-const eq = values.eq;
-const shell = @import("shell.zig");
-const materials_api = @import("material.zig");
-const layers_api = @import("layers.zig");
+const val = @import("value.zig");
+const Value = val.Value;
+const Field = val.Field;
+const field = val.field;
+const eq = val.eq;
+const coords = @import("coordinates.zig");
+const is = coords.is;
+const layers = @import("layers.zig");
+const Material = @import("material.zig").Material;
+const kinds = @import("kinds.zig");
+const roof = @import("roof.zig");
+const f = @import("frames.zig");
+const Frame = f.Frame;
+const arg = f.arg;
+const g = @import("geometry.zig");
+const Path = g.Path;
+const plan = @import("plan.zig");
+const eps = plan.eps;
+const Point = plan.Point;
+const Ring = plan.Ring;
 const Alloc = std.mem.Allocator;
 const Text = []const u8;
-const Path = []const Text;
-const XYZ = [3]f64;
 const List = std.ArrayList;
-pub fn child(a: Alloc, path: Path, key: Text) !Path {
-    if (key.len == 0 or path.len > 64) return error.InvalidComponentPath;
-    const result = try a.alloc(Text, path.len + 1);
-    @memcpy(result[0..path.len], path);
-    result[path.len] = key;
-    return result;
-}
-fn arg(v: Value, key: Text) !Value {
-    return values.field(v, key) orelse error.MissingComponentArgument;
-}
-fn is(v: Value, name: Text) bool {
-    return v == .record and v.record.schema == null and eq(v.record.name, name);
-}
-fn expect(v: Value, name: Text, n: usize) !void {
-    if (!is(v, name) or v.record.fields.len != n) return error.UnsupportedComponent;
-}
-fn metres(v: Value) !f64 {
-    if (v != .length or !std.math.isFinite(v.length)) return error.ExpectedLength;
-    return v.length;
-}
-fn dim(v: Value, key: Text) !f64 {
-    return metres(try arg(v, key));
-}
-fn size(v: Value, key: Text) !f64 {
-    const d = try dim(v, key);
-    if (d <= 0) return error.NonpositiveDimension;
-    return d;
-}
-fn label(v: Value, key: Text) !Text {
-    const x = try arg(v, key);
-    if (x != .text or x.text.len == 0) return error.ExpectedText;
-    return x.text;
-}
-fn symbol(v: Value, key: Text) !Text {
-    const x = try arg(v, key);
-    if (x != .symbol) return error.ExpectedSymbol;
-    return x.symbol;
-}
-fn number(v: Value, key: Text) !f64 {
-    const x = try arg(v, key);
-    if (x != .scalar or !std.math.isFinite(x.scalar)) return error.ExpectedNumber;
-    return x.scalar;
-}
-fn point(comptime n: usize, v: Value) ![n]f64 {
-    if (v != .tuple or v.tuple.len != n) return error.ExpectedPoint;
-    var p: [n]f64 = undefined;
-    for (&p, v.tuple) |*d, x| d.* = try metres(x);
-    return p;
-}
-
-const frames = @import("frames.zig");
-const Frame = frames.Frame;
-const XY = [2]f64;
-fn orient2(a: XY, b: XY, c: XY) f64 {
-    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-}
-fn polygon(a: Alloc, v: Value) ![]const XY {
-    try expect(v, "ring", 1);
-    const input = try arg(v, "0");
-    if (input != .list or input.list.len < 3 or input.list.len > 512) return error.InvalidProfile;
-    const pts = try a.alloc(XY, input.list.len);
-    for (pts, input.list) |*p, x| p.* = try point(2, x);
-    var area: f64 = 0;
-    for (pts, 0..) |p, i| {
-        const q = pts[(i + 1) % pts.len];
-        if (@abs(orient2(p, q, pts[(i + 2) % pts.len])) <= 1e-14) return error.DegenerateProfile;
-        area += orient2(pts[0], p, q);
-        for (i + 2..@max(i + 2, pts.len)) |j| {
-            if (i == 0 and j == pts.len - 1) continue;
-            const r = pts[j];
-            const s = pts[(j + 1) % pts.len];
-            if (@max(p[0], q[0]) < @min(r[0], s[0]) or @max(r[0], s[0]) < @min(p[0], q[0]) or @max(p[1], q[1]) < @min(r[1], s[1]) or @max(r[1], s[1]) < @min(p[1], q[1])) continue;
-            if (orient2(p, q, r) * orient2(p, q, s) <= 0 and orient2(r, s, p) * orient2(r, s, q) <= 0) return error.SelfIntersectingProfile;
-        }
+pub const Role = struct {
+    predefined: Text,
+    custom: ?Text = null,
+    fn init(k: kinds.Kind, v: Value) !Role {
+        const raw = if (field(v, "role") != null) try g.symbol(v, "role") else null;
+        const predefined = k.role(raw);
+        return .{ .predefined = predefined, .custom = if (eq(predefined, "USERDEFINED")) raw else null };
     }
-    if (area <= 0 or !std.math.isFinite(area)) return error.InvalidProfileWinding;
-    return pts;
-}
-const Role = enum { mullion, brace, post, rafter, member, bolt, washer, nut };
-fn isMember(role: Role) bool {
-    return role != .bolt and role != .washer and role != .nut;
-}
-pub const Part = struct {
+};
+pub const Definition = struct {
+    key: Text,
+    code: ?Text,
+    content: Text,
+    first: Path,
+    class: Text,
     role: Role,
-    code: Text,
-    material: materials_api.Material,
-    section: enum { rhs, chs, tee, circle, rectangle, polygon } = .rhs,
-    pose: Frame = .{},
-    radius: f64 = 0,
-    radians: f64 = 0,
-    outline: []const XY = &.{},
-
-    width: f64,
-    depth: f64,
-    height: f64,
-    extra: f64 = 0,
-    flange: f64 = 0,
-    pub fn member(p: Part) bool {
-        return isMember(p.role);
-    }
-    fn parse(a: Alloc, v: Value) !Part {
-        const code = try label(v, "0");
-        const material = try materials_api.Material.parse(try arg(v, "material"));
-        const kind = try symbol(v, "kind");
-        const explicit = values.field(v, "role") != null;
-        const role = if (explicit) std.meta.stringToEnum(Role, try symbol(v, "role")) orelse return error.UnknownPart else Role.member;
-        if (!eq(kind, if (isMember(role)) "member" else "fastener")) return error.InvalidPartKind;
-        try expect(v, "part", if (role == .bolt) 7 else if (explicit) 5 else 4);
-        var p = Part{ .code = code, .material = material, .role = role, .width = 0, .depth = 0, .height = 0 };
-        if (role == .bolt) {
-            const bodies = try arg(v, "bodies");
-            if (bodies != .map or bodies.map.len != 2) return error.ExpectedBoltHeadAndShank;
-            const shank = try arg(bodies, "shank");
-            const moved = try arg(bodies, "head");
-            try expect(moved, "move", 4);
-            const head = try arg(moved, "0");
-            try expect(shank, "extrude", 2);
-            try expect(head, "extrude", 2);
-            try expect(try arg(head, "0"), "circle", 1);
-            try expect(try arg(shank, "0"), "circle", 1);
-            p.width = try size(try arg(shank, "0"), "0");
-            p.height = try size(shank, "1");
-            p.depth = try size(try arg(head, "0"), "0");
-            p.extra = try size(head, "1");
-            if (try dim(moved, "1") != 0 or try dim(moved, "2") != 0 or try dim(moved, "3") != -p.extra or try dim(v, "diameter") != p.width or try dim(v, "length") != p.height) return error.InvalidBolt;
-            return p;
-        }
-        const extrusion = try arg(v, "body");
-        if (!isMember(role)) try expect(extrusion, "extrude", 2);
-        const solid = try frames.body(extrusion, 0);
-        p.height = solid.depth;
-        p.pose = solid.pose;
-        p.radius = solid.radius;
-        p.radians = solid.radians;
-        const profile = solid.profile;
-        switch (role) {
-            .mullion, .brace, .member, .rafter, .post => {
-                if (is(profile, "rectangle")) {
-                    try expect(profile, "rectangle", 2);
-                    p.section = .rectangle;
-                    p.width = try size(profile, "0");
-                    p.depth = try size(profile, "1");
-                } else if (is(profile, "circle")) {
-                    try expect(profile, "circle", 1);
-                    p.section = .circle;
-                    p.width = try size(profile, "0");
-                    p.depth = p.width;
-                } else if (is(profile, "profile")) {
-                    try expect(profile, "profile", 1);
-                    p.section = .polygon;
-                    p.outline = try polygon(a, try arg(profile, "0"));
-                } else if (is(profile, "chs")) {
-                    try expect(profile, "chs", 2);
-                    p.section = .chs;
-                    p.width = try size(profile, "0");
-                    p.extra = try size(profile, "wall");
-                    if (2 * p.extra >= p.width) return error.CollapsedTube;
-                } else if (is(profile, "tee")) {
-                    try expect(profile, "tee", 4);
-                    p.section = .tee;
-                    p.width = try size(profile, "0");
-                    p.depth = try size(profile, "1");
-                    p.extra = try size(profile, "web");
-                    p.flange = try size(profile, "flange");
-                    if (p.extra >= p.width or p.flange >= p.depth) return error.InvalidTee;
-                } else {
-                    try expect(profile, "rhs", 3);
-                    p.width = try size(profile, "0");
-                    p.depth = try size(profile, "1");
-                    p.extra = try size(profile, "wall");
-                    if (2 * p.extra >= @min(p.width, p.depth)) return error.CollapsedTube;
-                }
-            },
-            .washer => {
-                try expect(profile, "chs", 2);
-                p.width = try size(profile, "0");
-                p.depth = try size(profile, "wall");
-                if (2 * p.depth >= p.width) return error.CollapsedTube;
-            },
-            .nut => {
-                try expect(profile, "profile", 2);
-                const poly = try arg(profile, "0");
-                try expect(poly, "regular_polygon", 2);
-                const holes = try arg(profile, "holes");
-                if (try number(poly, "0") != 6 or holes != .list or holes.list.len != 1) return error.ExpectedHexNut;
-                const hole = holes.list[0];
-                try expect(hole, "hole", 2);
-                const centre = try point(2, try arg(hole, "0"));
-                p.width = try size(poly, "across_flats");
-                p.depth = try size(hole, "1");
-                if (centre[0] != 0 or centre[1] != 0 or p.depth >= p.width) return error.InvalidNutBore;
-            },
-            .bolt => unreachable,
-        }
-        if (p.radius != 0) {
-            if (@abs(p.radius) <= (if (p.section == .chs) p.width else p.depth) / 2) return error.FoldedSweep;
-            for (p.outline) |pt| if ((p.radius + pt[1]) * p.radius <= 0) return error.FoldedSweep;
-        }
-        return p;
-    }
-    fn same(p: Part, b: Part) bool {
-        return std.meta.eql(p.pose, b.pose) and p.radius == b.radius and p.radians == b.radians and std.mem.eql(u8, std.mem.sliceAsBytes(p.outline), std.mem.sliceAsBytes(b.outline)) and p.role == b.role and p.section == b.section and p.material.same(b.material) and
-            p.width == b.width and p.depth == b.depth and p.height == b.height and
-            p.extra == b.extra and p.flange == b.flange;
-    }
+    material: ?Material,
+    body: []const g.Solid,
 };
-
-const Light = struct { path: Path, station: f64, sill: f64, width: f64, height: f64, bar: f64, depth: f64, panes: usize, door: bool };
-pub const Wall = struct {
+pub const Host = struct {
+    section: layers.Section,
+    wall: ?plan.Wall = null,
+    ring: Ring = &.{},
+    from: roof.Limit = .{},
+    to: roof.Limit = .{},
+    height: f64 = 0,
+    lights: List(Light) = .empty,
+};
+pub const Opening = struct { host: *Product, width: f64 = 0, height: f64, depth: f64 = 0, ring: Ring = &.{} };
+pub const Product = struct {
     path: Path,
-    at: XYZ,
-    dx: f64,
-    dy: f64,
-    length: f64,
-    width: f64,
-    height: f64,
-    lights: []const Light,
-    mitre: bool = false,
-    storey: ?Text = null,
-    material: ?materials_api.Material = null,
-    layers: ?layers_api.Stack = null,
+    source: Value,
+    class: Text,
+    pose: Frame,
+    level: ?Text,
+    parent: ?*Product = null,
+    fill: ?*Product = null,
+    role: Role = .{ .predefined = "NOTDEFINED" },
+    definition: ?*Definition = null,
+    host: ?*Host = null,
+    opening: ?Opening = null,
+    sets: []const Field = &.{},
+    children: List(*Product) = .empty,
+    pub fn name(p: *const Product, a: Alloc) !Text {
+        return diagnostic.displayName(a, p.path);
+    }
 };
-const Occurrence = struct { path: Path, pose: Frame, storey: ?Text = null };
-pub const Definition = struct { part: Part, instances: List(Occurrence) = .empty };
+pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
+const Light = struct { field: Field, cuts: List(*Cut) = .empty };
+const Cut = struct {
+    v: Value,
+    path: Path,
+    pose: Frame,
+    targets: List(*Product) = .empty,
+
+    // Fills are resolved after joins. Remember which openings already existed
+    // at this call so a later host does not change an earlier cut.
+    fn include(cut: *Cut, a: Alloc, products: []const *Product) !void {
+        for (products) |p| {
+            if (p.host == null and p.definition == null) continue;
+            try cut.targets.append(a, p);
+            if (p.host) |h| for (h.lights.items) |*light| try light.cuts.append(a, cut);
+        }
+    }
+};
+const Context = struct {
+    pose: Frame = .{},
+    on: ?val.Level = null,
+    parent: ?*Product = null,
+    fill: ?*Product = null,
+    fn world(c: Context) Frame {
+        var pose = c.pose;
+        if (c.on) |l| pose.origin[2] += l.elevation;
+        return pose;
+    }
+};
+// Use the plan resolution for lengths, but preserve axis and angle precision.
+// Rounding a unit vector like a length could displace a long member by millimetres.
+fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) void {
+    const T = @TypeOf(x);
+    switch (@typeInfo(T)) {
+        .float => h.update(std.mem.asBytes(&@as(f64, @round(x / (if (angular) 1e-10 else eps)) + 0.0))),
+        .@"enum", .bool => h.update(std.mem.asBytes(&x)),
+        .pointer => {
+            h.update(std.mem.asBytes(&x.len));
+            if (std.meta.Elem(T) == u8) h.update(x) else for (x) |item| hash(h, item, angular);
+        },
+        .array => for (x) |item| hash(h, item, angular),
+        .optional => {
+            hash(h, x != null, angular);
+            if (x) |item| hash(h, item, angular);
+        },
+        .@"struct" => inline for (comptime std.meta.fieldNames(T)) |key| {
+            const unitless = comptime (T == Frame and !eq(key, "origin")) or
+                (T == g.Solid and (eq(key, "direction") or eq(key, "radians")));
+            hash(h, @field(x, key), unitless);
+        },
+        .@"union" => {
+            hash(h, std.meta.activeTag(x), angular);
+            switch (x) {
+                inline else => |item| hash(h, item, angular),
+            }
+        },
+        else => @compileError(@typeName(T)),
+    }
+}
 pub const Assembly = struct {
     a: Alloc,
-    walls: List(Wall) = .empty,
-    shells: List(shell.Shell) = .empty,
-    defs: List(Definition) = .empty,
-    catalog: layers_api.Catalog = .{},
-    remaining: usize = 10_000,
-    levels: List(values.Level) = .empty,
-    on: ?Text = null,
-    fn register(self: *Assembly, v: Value) !values.Level {
-        if (v != .level or v.level.name.len == 0 or !std.math.isFinite(v.level.elevation)) return error.ExpectedNamedLevel;
+    diag: *g.Diagnostic,
+    levels: List(val.Level) = .empty,
+    catalog: layers.Catalog = .{},
+    products: List(*Product) = .empty,
+    openings: std.StringHashMapUnmanaged(void) = .empty,
+    defs: std.StringHashMapUnmanaged(*Definition) = .empty,
+    joins: List(Join) = .empty,
+    cuts: List(*Cut) = .empty,
+    fn keyed(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
+        const key = try std.mem.concat(m.a, Text, &.{ path, &.{entry.name} });
+        var count: usize = path.len;
+        for (key) |part_key| {
+            count += try std.unicode.utf8CountCodepoints(part_key);
+            for (part_key) |ch| count += @intFromBool(ch == '/' or ch == '~');
+        }
+        if (entry.name.len != 0 and count <= 255) return key;
+        const err = if (entry.name.len == 0)
+            m.diag.fail(v, path, "a product key cannot be empty", .{})
+        else
+            m.diag.fail(v, path, "the product path has {d} characters. Shorten it to at most 255", .{count});
+        if (entry.key_at) |at| m.diag.out.locate(m.a, at.*);
+        return err;
+    }
+    fn openingPath(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
+        const key = try m.keyed(v, path, entry);
+        const name = try diagnostic.displayName(m.a, key);
+        if ((try m.openings.getOrPut(m.a, name)).found_existing) {
+            const err = m.diag.fail(v, key, "duplicate opening key. Give each cut or opening on this product a different key", .{});
+            if (entry.key_at) |at| m.diag.out.locate(m.a, at.*);
+            return err;
+        }
+        return key;
+    }
+    fn register(m: *Assembly, v: Value) !val.Level {
+        if (v != .level or v.level.name.len == 0) return error.ExpectedNamedLevel;
         const l = v.level;
         const z = l.base orelse l.elevation;
-        for (self.levels.items) |prev| if (eq(l.name, prev.name)) {
-            if (@abs(prev.elevation - z) > 1e-8) return error.ConflictingLevel;
+        for (m.levels.items) |prev| if (eq(l.name, prev.name)) {
+            if (@abs(z - prev.elevation) > eps) return error.ConflictingLevel;
             return l;
         };
-        if (self.levels.items.len >= 512) return error.ComponentLimit;
-        try self.levels.append(self.a, .{ .name = l.name, .elevation = z });
+        try m.levels.append(m.a, .{ .name = l.name, .elevation = z });
         return l;
     }
-
-    // One shared construction can expand into many separate solids per use.
-    fn chargeLayers(self: *Assembly, stack: ?layers_api.Stack, copies: usize) !void {
-        const count = (stack orelse return).items.len * copies;
-        if (count > self.remaining) return error.ComponentLimit;
-        self.remaining -= count;
+    fn constrain(m: *Assembly, v: Value, path: Path, c: Context, l: val.Level) !void {
+        const noun = if (is(v, "wall") or is(v, "walls")) "wall" else "product";
+        if (f.norm(f.sub(c.pose.z, f.Z)) > 1e-10) return m.diag.fail(v, path, "{s} fixes this {s}'s height, but the frame around it tilts it", .{ l.name, noun });
+        if (@abs(c.pose.origin[2]) > eps) return m.diag.fail(v, path, "{s} fixes this {s}'s height, but the move around it lifts it {d} mm", .{ l.name, noun, g.mm(c.pose.origin[2]) });
     }
-
-    fn addShell(self: *Assembly, v: Value, path: Path, at: XYZ) !void {
-        const block = try shell.Shell.parse(self.a, &self.catalog, v, path, at);
-        try self.chargeLayers(block.wall_layers, 4);
-        try self.chargeLayers(block.floor_layers, 1);
-        if (self.shells.items.len > 0) {
-            const previous = self.shells.items[0];
-            if (!values.eq(previous.lower.name, block.lower.name) or !values.eq(previous.upper.name, block.upper.name) or previous.lower.elevation != block.lower.elevation or previous.upper.elevation != block.upper.elevation) return error.InconsistentLevels;
-        }
-        if (block.lower.base != null or block.upper.base != null) return error.ExpectedNamedLevel;
-        _ = try self.register(.{ .level = block.lower });
-        _ = try self.register(.{ .level = block.upper });
-        try self.shells.append(self.a, block);
-        const walls_path = try child(self.a, path, "walls");
-        const w = block.width;
-        const d = block.depth;
-        const corners = [_][2]f64{ .{ 0, 0 }, .{ w, 0 }, .{ w, d }, .{ 0, d } };
-        const directions = [_][2]f64{ .{ 1, 0 }, .{ 0, 1 }, .{ -1, 0 }, .{ 0, -1 } };
-        for (shell.sides, 0..) |side, i| {
-            const length = if (i % 2 == 0) w else d;
-            const side_path = try child(self.a, walls_path, side);
-            const lights = try self.schedule(block.cuts[i], side_path, length, block.height(), block.thickness, block.thickness / 2);
-            try self.walls.append(self.a, .{
-                .path = side_path,
-                .at = .{ at[0] + corners[i][0], at[1] + corners[i][1], at[2] },
-                .dx = directions[i][0],
-                .dy = directions[i][1],
-                .length = length,
-                .width = block.thickness,
-                .height = block.height(),
-                .lights = lights,
-                .mitre = true,
-                .material = block.wall_material,
-                .layers = block.wall_layers,
-            });
-        }
+    fn add(m: *Assembly, v: Value, path: Path, c: Context, class: Text) !*Product {
+        if (m.products.items.len >= 1_000_000) return m.diag.fail(v, path, "the model exceeds 1000000 products", .{});
+        const p = try m.a.create(Product);
+        p.* = .{ .source = v, .path = path, .class = class, .pose = c.world(), .level = if (c.on) |l| l.name else null, .parent = c.parent, .fill = c.fill };
+        try m.products.append(m.a, p);
+        if (c.parent) |parent| try parent.children.append(m.a, p);
+        return p;
     }
-    fn schedule(self: *Assembly, entries: []const values.Field, path: Path, length: f64, height: f64, width: f64, inset: f64) ![]const Light {
-        if (entries.len > self.remaining) return error.ComponentLimit;
-        self.remaining -= entries.len;
-        const lights = try self.a.alloc(Light, entries.len);
-        for (entries, 0..) |entry, i| {
-            try expect(entry.value, "at", 2);
-            const station = try dim(entry.value, "1");
-            const win = try arg(entry.value, "0");
-            const door = is(win, "door");
-            if (!door and !is(win, "window")) return error.ExpectedDoorOrWindow;
-            for (win.record.fields) |f| {
-                if (eq(f.name, "0") or eq(f.name, "height") or eq(f.name, "frame_width") or eq(f.name, "frame_depth")) continue;
-                if (!door and (eq(f.name, "panes") or eq(f.name, "sill"))) continue;
-                return error.UnknownOpeningArgument;
-            }
-            const w = try size(win, "0");
-            const h = if (values.field(win, "height") != null) try size(win, "height") else if (door) @as(f64, 2.1) else @as(f64, 1.4);
-            const sill = if (values.field(win, "sill") != null) try dim(win, "sill") else if (door) @as(f64, 0) else @as(f64, 0.9);
-            const n = if (values.field(win, "panes") != null) try number(win, "panes") else @as(f64, 1);
-            const bar = if (values.field(win, "frame_width") != null) try size(win, "frame_width") else @min(0.05, w / (2 * (n + 1)), h / 4);
-            const frame = if (values.field(win, "frame_depth") != null) try size(win, "frame_depth") else @min(0.08, width);
-            if (n < 1 or n > 64 or @trunc(n) != n or bar * (n + 1) >= w or 2 * bar >= h or frame > width) return error.InvalidWindowFrame;
-            if (station < inset or station + w > length - inset + 1e-9 or sill < 0 or sill + h > height + 1e-9) return error.OpeningOutsideWall;
-            for (lights[0..i]) |other| if (station < other.station + other.width and station + w > other.station and sill < other.sill + other.height and sill + h > other.sill) return error.OverlappingWindows;
-            lights[i] = .{ .path = try child(self.a, path, entry.name), .station = station, .sill = sill, .width = w, .height = h, .bar = bar, .depth = frame, .panes = @intFromFloat(n), .door = door };
-        }
-        return lights;
-    }
-    fn add(self: *Assembly, v: Value, path: Path, at: XYZ, depth: usize) anyerror!void {
-        return self.visit(v, path, .{ .origin = at }, depth);
-    }
-    fn visit(self: *Assembly, v: Value, path: Path, pose: Frame, depth: usize) anyerror!void {
-        const at = pose.origin;
-        if (self.remaining == 0 or depth > 64) return error.ComponentLimit;
-        for (at) |coordinate| if (!std.math.isFinite(coordinate)) return error.InvalidPlacement;
-        self.remaining -= 1;
-        if (is(v, "assemble")) {
-            if (v.record.fields.len == 0) return error.EmptyAssembly;
-            for (v.record.fields) |entry| try self.visit(entry.value, try child(self.a, path, entry.name), pose, depth + 1);
-        } else if (is(v, "place")) {
-            const previous = self.on;
-            defer self.on = previous;
-            if (values.field(v, "on")) |anchor| {
-                try expect(v, "place", 3);
-                if (previous != null or !pose.upright() or at[2] != 0) return error.LevelConstrainedMove;
-                const l = try self.register(anchor);
-                self.on = l.name;
-                var local = try frames.parse(try arg(v, "1"), 0);
-                local.origin[2] += l.elevation;
-                return self.visit(try arg(v, "0"), path, pose.compose(local), depth + 1);
-            }
-            try expect(v, "place", 2);
-            try self.visit(try arg(v, "0"), path, pose.compose(try frames.parse(try arg(v, "1"), 0)), depth + 1);
-        } else if (is(v, "move")) {
-            try self.visit(try arg(v, "0"), path, pose.compose(try frames.translation(v)), depth + 1);
-        } else if (is(v, "part")) {
-            const p = try Part.parse(self.a, v);
-            try self.catalog.materials.register(self.a, p.material);
-            const def = for (self.defs.items) |*d| {
-                if (eq(d.part.code, p.code)) {
-                    if (!p.same(d.part)) return error.ConflictingPartDefinition;
-                    break d;
+    fn part(m: *Assembly, v: Value, path: Path, c: Context) !void {
+        const name = try g.symbol(v, "kind");
+        const kind = kinds.find(name, false) orelse return m.diag.fail(v, path, "part: unknown kind :{s}. Choose a product class such as :member or :slab", .{name});
+        const role = try Role.init(kind, v);
+        const code = if (field(v, "0") != null) try g.label(v, "0") else if (field(v, "code") != null) try g.label(v, "code") else null;
+        const mat = if (field(v, "material")) |raw| try Material.parse(raw) else null;
+        if (mat) |material| try m.catalog.materials.register(m.a, material);
+        const raw = try arg(v, "body");
+        const items: []const Value = if (raw == .list) raw.list else &.{raw};
+        if (items.len == 0) return m.diag.fail(v, path, "part: body needs at least one solid", .{});
+        const body = try m.a.alloc(g.Solid, items.len);
+        for (items, body) |item, *solid| solid.* = try g.Solid.parse(m.diag, path, item);
+        const pose = body[0].pose;
+        for (body) |*s| s.pose = pose.inverse().compose(s.pose);
+        body[0].pose = .{};
+        var h = std.crypto.hash.sha2.Sha256.init(.{});
+        hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body }, false);
+        const content = try m.a.dupe(u8, &std.fmt.bytesToHex(h.finalResult(), .lower));
+        const key = if (code) |id| try std.fmt.allocPrint(m.a, "code/{s}", .{id}) else content;
+        const slot = try m.defs.getOrPut(m.a, key);
+        if (slot.found_existing) {
+            const prev = slot.value_ptr.*;
+            if (!eq(prev.content, content)) {
+                const first = try diagnostic.displayName(m.a, prev.first);
+                const second = try diagnostic.displayName(m.a, path);
+                for (0..@min(prev.body.len, body.len)) |i| {
+                    const x = prev.body[i];
+                    const y = body[i];
+                    for ([_]f64{ x.section.width, x.section.depth, x.section.wall, x.depth }, [_]f64{ y.section.width, y.section.depth, y.section.wall, y.depth }, [_]Text{ "width ", "section depth ", "wall thickness ", "" }) |left, right, label| {
+                        // Report the same hundredth of a millimetre used for type equality.
+                        const lhs = @round(left / eps);
+                        const rhs = @round(right / eps);
+                        if (lhs == rhs) continue;
+                        return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({s}{d} mm) and {s} ({s}{d} mm) differ. Drop the code or use two.", .{ code.?, first, label, lhs / 100, second, label, rhs / 100 });
+                    }
                 }
-            } else blk: {
-                const d = try self.defs.addOne(self.a);
-                d.* = .{ .part = p };
-                break :blk d;
+                return m.diag.fail(v, &.{}, "part \"{s}\": {s} and {s} differ in geometry, kind, role or material. Drop the code or use two.", .{ code.?, first, second });
+            }
+        } else {
+            const def = try m.a.create(Definition);
+            def.* = .{ .key = key, .code = code, .content = content, .first = path, .class = kind.class, .role = role, .material = mat, .body = body };
+            slot.value_ptr.* = def;
+        }
+        const p = try m.add(v, path, c, kind.class);
+        p.definition = slot.value_ptr.*;
+        p.role = role;
+        p.pose = p.pose.compose(pose);
+    }
+    fn limit(m: *Assembly, v: Value, path: Path, key: Text, local: Frame, on: ?val.Level) !roof.Limit {
+        const raw = try arg(v, key);
+        if (raw == .level) return .{ .level = (try m.register(raw)).elevation };
+        var result = roof.Limit{};
+        // Resolve in the frame of the wall points, inheriting only the surrounding
+        // storey. Share the level registry, but never emit these products or cuts.
+        var value = Assembly{ .a = m.a, .diag = m.diag, .levels = m.levels };
+        try value.visit(raw, &.{"roof"}, .{ .on = on });
+        m.levels = value.levels;
+        for (value.products.items) |p| {
+            const def = p.definition orelse continue;
+            if (!eq(def.class, "IfcSlab")) continue;
+            try result.add(m.diag, path, p.source, def.body, local.inverse().compose(p.pose), eq(key, "from"), try p.name(m.a));
+        }
+        return result;
+    }
+    fn host(m: *Assembly, v: Value, path: Path, c: Context, points: ?[2]Point) !void {
+        const wall = points != null;
+        const slab = is(v, "slab");
+        const space = is(v, "space");
+        if (space and c.fill != null) return m.diag.fail(v, path, "a space cannot fill an opening. Use a physical product", .{});
+        if (space and c.parent != null) return m.diag.fail(v, path, "a space belongs to a storey and cannot be a child of an aggregate", .{});
+        const base = try arg(v, if (slab) "top" else "from");
+        const level = if (base == .level) try m.register(base) else if (field(v, "to")) |t| if (t == .level) try m.register(t) else null else return error.ExpectedNamedLevel;
+        if (level orelse c.on) |l| try m.constrain(v, path, c, l) else if (@abs(c.pose.origin[2]) > eps or f.norm(f.sub(c.pose.z, f.Z)) > eps) return m.diag.fail(v, path, "move a roof-trimmed wall in plan only", .{});
+        const section = if (space) layers.Section{ .thickness = 0 } else try m.catalog.resolve(m.a, try arg(v, if (is(v, "wall")) "2" else "1"), field(v, "material"));
+        const p = try m.add(v, path, c, if (wall) "IfcWall" else if (slab) "IfcSlab" else "IfcSpace");
+        if (level) |l| p.level = l.name;
+        const b = try m.a.create(Host);
+        p.host = b;
+        b.* = .{ .section = section };
+        var local = Frame{};
+        if (points) |ends| {
+            const a = c.pose.pointAt(.{ ends[0][0], ends[0][1], 0 });
+            const z = c.pose.pointAt(.{ ends[1][0], ends[1][1], 0 });
+            b.wall = try plan.Wall.init(a[0..2].*, z[0..2].*, section.thickness);
+            const axis = b.wall.?.axis;
+            p.pose = .{ .origin = a, .x = .{ axis[0], axis[1], 0 } };
+            local = c.pose.inverse().compose(p.pose);
+        } else {
+            b.ring = try g.outline(m.a, try arg(v, "0"));
+            p.pose = c.pose;
+            if (space) _ = try g.label(v, "1");
+        }
+        if (slab) {
+            b.height = section.thickness;
+            p.pose.origin[2] = level.?.elevation - b.height;
+        } else {
+            b.from = try m.limit(v, path, "from", local, c.on);
+            b.to = try m.limit(v, path, "to", local, c.on);
+        }
+    }
+    fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
+        const list = m.products.items;
+        for (list[start..], start..) |p, i| {
+            const a = if ((p.host orelse continue).wall) |*wall| wall else continue;
+            for (list[i + 1 ..], i + 1..) |q, j| {
+                const b = if ((q.host orelse continue).wall) |*wall| wall else continue;
+                const contact = plan.contact(a.*, b.*);
+                if (contact == .none) continue;
+                const x_host = p.host.?;
+                const y_host = q.host.?;
+                if (try x_host.to.extent(m.a, a.*, true) <= try y_host.from.extent(m.a, b.*, false) + eps or
+                    try y_host.to.extent(m.a, b.*, true) <= try x_host.from.extent(m.a, a.*, false) + eps) continue;
+                switch (contact) {
+                    .none => unreachable,
+                    .overlap => return m.diag.fail(v, path, "join: {s} and {s} overlap. Separate parallel walls or end a T on the other wall's centreline.", .{ try p.name(m.a), try q.name(m.a) }),
+                    .crossing => |pt| return m.diag.fail(v, path, "join: {s} and {s} cross at ({d} m, {d} m). End one of them there.", .{ try p.name(m.a), try q.name(m.a), g.metres(pt[0]), g.metres(pt[1]) }),
+                    .penetration => |hit| {
+                        const x = try p.name(m.a);
+                        const y = try q.name(m.a);
+                        return m.diag.fail(v, path, "join: {s} ends {d} mm inside {s}. End it on {s}'s centreline or at its face.", .{ if (hit.first) x else y, g.mm(hit.depth), if (hit.first) y else x, if (hit.first) y else x });
+                    },
+                    .connection => |hit| {
+                        if ((hit.a != null and a.ends[hit.a.?].neighbour == j) or (hit.b != null and b.ends[hit.b.?].neighbour == i)) continue;
+                        for ([_]*plan.Wall{ a, b }, [_]?usize{ hit.a, hit.b }, [_]plan.End{ hit.first, hit.second }, [_]usize{ j, i }) |w, index, end, n| {
+                            const k = index orelse continue;
+                            if (w.ends[k].neighbour != null) {
+                                const pt = if (k == 0) w.a else w.b;
+                                return m.diag.fail(v, path, "join: three walls end at ({d} m, {d} m). A corner takes two.", .{ g.metres(pt[0]), g.metres(pt[1]) });
+                            }
+                            w.ends[k] = end;
+                            w.ends[k].neighbour = n;
+                        }
+                        try m.joins.append(m.a, .{ .a = p, .b = q, .first = hit.a, .second = hit.b });
+                    },
+                }
+            }
+        }
+    }
+    fn visit(m: *Assembly, input: Value, path: Path, context: Context) anyerror!void {
+        var v = input;
+        var c = context;
+        if (val.emptyGroup(v)) return;
+        while (is(v, "place") or is(v, "move")) {
+            if (field(v, "on")) |raw| {
+                const l = m.register(raw) catch |err| return m.diag.explain(v, path, err);
+                try m.constrain(v, path, c, l);
+                c.on = l;
+            }
+            c.pose = c.pose.compose(f.placement(v) catch |err| return m.diag.explain(v, path, err));
+            v = try arg(v, "0");
+        }
+        m.walk(v, path, c) catch |err| return m.diag.explain(v, path, err);
+    }
+    fn walk(m: *Assembly, v: Value, path: Path, c: Context) anyerror!void {
+        const start = m.products.items.len;
+        if (v == .map or is(v, "assemble")) {
+            for (if (v == .map) v.map else v.record.fields) |entry| {
+                const key = try m.keyed(v, path, entry);
+                if (entry.value != .record and entry.value != .map) return m.diag.fail(v, key, "expected a part, wall, slab, space or group of products", .{});
+                try m.visit(entry.value, key, c);
+            }
+        } else if (is(v, "part")) try m.part(v, path, c) else if (is(v, "aggregate")) {
+            const name = try g.symbol(v, "1");
+            const kind = kinds.find(name, true) orelse return m.diag.fail(v, path, "aggregate: unknown parent kind :{s}", .{name});
+            var ancestor = c.parent;
+            while (ancestor) |parent| : (ancestor = parent.parent) {
+                if (parent.path.len != path.len) break;
+                if (eq(parent.class, kind.class)) return m.diag.fail(parent.source, path, "duplicate aggregate :{s} at the same key. Give the inner aggregate its own key", .{name});
+            }
+            const p = try m.add(v, path, c, kind.class);
+            p.role = try Role.init(kind, v);
+            var next = c;
+            next.parent = p;
+            next.fill = null;
+            try m.visit(try arg(v, "0"), path, next);
+            if (p.children.items.len == 0) {
+                _ = m.products.pop();
+                if (p.parent) |parent| _ = parent.children.pop();
+            }
+        } else if (is(v, "properties")) {
+            try m.visit(try arg(v, "material"), path, c);
+            const name = try arg(v, "name");
+            const fields = try arg(v, "fields");
+            if (fields != .map or name != .text or name.text.len == 0 or fields.map.len == 0) return m.diag.fail(v, path, "properties: supply a name and a nonempty map", .{});
+            for (fields.map) |item| switch (item.value) {
+                .text, .boolean, .scalar, .length, .angle => {},
+                else => return m.diag.fail(v, path, "properties: {s} is a {s}. Use text, true or false, a number, a length or an angle.", .{ item.name, @tagName(item.value) }),
             };
-            try def.instances.append(self.a, .{ .path = path, .pose = pose, .storey = self.on });
-        } else if (is(v, "roof") or is(v, "floor") or is(v, "walls") or (is(v, "host") and !is(try arg(v, "0"), "wall"))) {
-            if (!pose.upright()) return error.UnsupportedHostOrientation;
-            if (at[2] != 0 or self.on != null) return error.LevelConstrainedMove;
-            try self.addShell(v, path, at);
-        } else if (is(v, "wall") or is(v, "host")) {
-            if (!pose.upright()) return error.UnsupportedHostOrientation;
-            const hosted = is(v, "host");
-            if (hosted) try expect(v, "host", 2);
-            const wall = if (hosted) try arg(v, "0") else v;
-            const material = values.field(wall, "material");
-            const lower = values.field(wall, "from");
-            const upper = values.field(wall, "to");
-            if ((upper == null) == (values.field(wall, "height") == null)) return error.ExpectedWallHeight;
-            if ((lower != null or upper != null) and (self.on != null or at[2] != 0)) return error.LevelConstrainedMove;
-            try expect(wall, "wall", 4 + @as(usize, @intFromBool(material != null)) + @as(usize, @intFromBool(lower != null)));
-            const from = if (lower) |x| try self.register(x) else null;
-            const z = if (from) |l| l.elevation else at[2];
-            const start = try point(2, try arg(wall, "0"));
-            const end = try point(2, try arg(wall, "1"));
-            const dx = end[0] - start[0];
-            const dy = end[1] - start[1];
-            const length = @sqrt(dx * dx + dy * dy);
-            if (length == 0 or !std.math.isFinite(length)) return error.InvalidWallLength;
-            const height = if (upper) |x| (try self.register(x)).elevation - z else try size(wall, "height");
-            if (!(height > 0) or !std.math.isFinite(height)) return error.InvalidWallHeight;
-            const section = try self.catalog.resolve(self.a, try arg(wall, "2"), material);
-            try self.chargeLayers(section.layers, 1);
-            const cuts = if (hosted) try arg(v, "1") else Value{ .map = &.{} };
-            if (cuts != .map) return error.ExpectedWindowSchedule;
-            const lights = try self.schedule(cuts.map, path, length, height, section.thickness, 0);
-            try self.walls.append(self.a, .{
-                .path = path,
-                .at = .{ at[0] + start[0], at[1] + start[1], z },
-                .storey = if (from) |l| l.name else self.on,
-                .dx = dx / length,
-                .dy = dy / length,
-                .length = length,
-                .width = section.thickness,
-                .height = height,
-                .lights = lights,
-                .material = section.material,
-                .layers = section.layers,
-            });
-        } else return error.UnsupportedComponent;
+            for (m.products.items[start..]) |p| if (p.parent == c.parent) {
+                var msg: Text = "";
+                p.sets = (val.extendSet(m.a, p.sets, name, fields, &msg) catch return m.diag.fail(v, p.path, "properties: {s}", .{msg})).map;
+            };
+        } else if (is(v, "cut")) {
+            try m.visit(try arg(v, "0"), path, c);
+            const request = try m.a.create(Cut);
+            request.* = .{ .v = v, .path = path, .pose = c.world() };
+            try request.include(m.a, m.products.items[start..]);
+            try m.cuts.append(m.a, request);
+        } else if (is(v, "join")) {
+            try m.visit(try arg(v, "0"), path, c);
+            try m.connect(v, path, start);
+        } else if (is(v, "wall")) try m.host(v, path, c, .{ try g.point(try arg(v, "0")), try g.point(try arg(v, "1")) }) else if (is(v, "walls")) {
+            const rect = try arg(v, "0");
+            if (!is(rect, "rect")) return m.diag.fail(v, path, "walls: use rect(width, depth) or join individual walls", .{});
+            const pts = try g.outline(m.a, rect);
+            for ([_]Text{ "south", "east", "north", "west" }, 0..) |key, i| try m.host(v, try m.keyed(v, path, .{ .name = key, .value = v }), c, .{ pts[i], pts[(i + 1) % 4] });
+            try m.connect(v, path, start);
+        } else if (is(v, "slab") or is(v, "space")) try m.host(v, path, c, null) else if (is(v, "host")) {
+            try m.visit(try arg(v, "0"), path, c);
+            for (v.record.fields) |item| {
+                if (eq(item.name, "0")) continue;
+                if (item.value != .map) return m.diag.fail(v, path, "host: supply a map of openings for each wall", .{});
+                const single = eq(item.name, "1");
+                for (m.products.items[start..]) |p| {
+                    if (p.host == null or p.host.?.wall == null) continue;
+                    if (single and p.path.len != path.len) continue;
+                    if (!single and (p.path.len != path.len + 1 or !eq(p.path[path.len], item.name))) continue;
+                    for (item.value.map) |light| try p.host.?.lights.append(m.a, .{ .field = light });
+                    break;
+                } else return m.diag.fail(v, path, "host: no wall with key {s}", .{item.name});
+            }
+        } else return m.diag.fail(v, path, "expected a part, wall, slab, space or group of products", .{});
+    }
+
+    fn finish(m: *Assembly, p: *Product) !void {
+        const h = p.host orelse return;
+        if (eq(p.class, "IfcSlab")) return;
+        if (h.wall) |w| {
+            const pts = w.outline(-w.width / 2, w.width);
+            if (pts[1][0] - pts[0][0] <= eps or pts[2][0] - pts[3][0] <= eps) return m.diag.fail(p.source, p.path, "the joins consume this wall. Increase its length or reduce the thickness", .{});
+            h.ring = try m.a.dupe(Point, &pts);
+        }
+        try h.from.select(m.a, h.ring, null);
+        try h.to.select(m.a, h.ring, h.from.level);
+        const range = try roof.bounds(m.diag, p.source, p.path, h.ring, h.from, h.to);
+        p.pose.origin[2] = range.bottom;
+        h.height = range.top - range.bottom;
+        const start = m.products.items.len;
+        for (h.lights.items) |entry| {
+            const light = entry.field;
+            const offset = m.products.items.len;
+            const path = try m.openingPath(light.value, p.path, light);
+            m.openLight(p, light.value, path, start) catch |err| return m.diag.explain(light.value, path, err);
+            for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
+        }
+    }
+    fn openLight(m: *Assembly, p: *Product, v: Value, path: Path, start: usize) !void {
+        const h = p.host.?;
+        const w = h.wall.?;
+        if (!is(v, "at") or !is(try arg(v, "0"), "opening")) return m.diag.fail(v, path, "use opening(width, height) |> at(centre)", .{});
+        const win = try arg(v, "0");
+        const z = h.from.level orelse return m.diag.fail(win, path, "an opening needs a wall that starts on a level", .{});
+        const width = try g.size(win, "0");
+        const height = try g.size(win, "1");
+        const x = try f.length(try arg(v, "1")) - width / 2;
+        const sill = if (field(win, "sill")) |s| try f.length(s) else 0;
+        const head = z + sill + height;
+        if (sill < -eps) return m.diag.fail(win, path, "sill is {d} mm below the wall base", .{g.mm(-sill)});
+        for (w.ends, 0..) |end, i| {
+            const inset = @abs(end.slope) * w.width / 2;
+            const depth = if (i == 0) end.station + inset - x else x + width - end.station + inset;
+            if (depth > eps) {
+                if (end.neighbour) |n| return m.diag.fail(v, path, "the opening {s} {d} mm inside the corner with {s}", .{ if (i == 0) "starts" else "ends", g.mm(depth), try m.products.items[n].name(m.a) });
+                return m.diag.fail(v, path, "the opening extends {d} mm beyond the wall", .{g.mm(depth)});
+            }
+        }
+        const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, -w.width / 2, width, w.width), h.from, h.to);
+        if (head > limits.low + eps) {
+            if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
+            const sign: f64 = if (limits.at[0] < x + width / 2) -1 else 1;
+            const jamb: Text = if (@abs(w.axis[0]) > @abs(w.axis[1])) (if (w.axis[0] * sign > 0) "east" else "west") else if (w.axis[1] * sign > 0) "north" else "south";
+            return m.diag.fail(win, path, "opening head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
+        }
+        for (m.products.items[start..]) |prev| {
+            const hole = prev.opening orelse continue;
+            if (hole.host != p) continue;
+            const at = p.pose.inverse().pointAt(prev.pose.origin);
+            if (x < at[0] + hole.width - eps and x + width > at[0] + eps and sill < at[2] + hole.height - eps and sill + height > at[2] + eps) return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(@min(x + width, at[0] + hole.width) - @max(x, at[0])) });
+        }
+        const pose = p.pose.compose(.{ .origin = .{ x, 0, sill } });
+        const opening = try m.add(win, path, .{ .pose = pose }, "IfcOpeningElement");
+        opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width };
+        if (field(win, "fill")) |fill| {
+            const offset = m.products.items.len;
+            try m.visit(fill, try m.keyed(win, path, .{ .name = "fill", .value = fill }), .{ .pose = pose, .fill = opening });
+            if (m.products.items.len == offset or m.products.items[offset].path.len != path.len + 1 or is(fill, "assemble") or fill == .map) return m.diag.fail(win, path, "a fill is one product. Wrap the group in aggregate(…, :door).", .{});
+            for (m.products.items[offset..]) |item| if (item.level == null) {
+                item.level = p.level;
+            };
+        }
+    }
+    fn cut(m: *Assembly, request: *Cut) !void {
+        const raw = try arg(request.v, "1");
+        if (raw != .map) return m.diag.fail(request.v, request.path, "cut: supply a map of keyed rings", .{});
+        for (raw.map) |item| {
+            const ring = try g.outline(m.a, item.value);
+            var hit = false;
+            for (request.targets.items) |p| {
+                var range = Projection{ .a = m.a, .ring = ring };
+                const pose = request.pose.inverse().compose(p.pose);
+                if (p.host) |h| try range.prism(pose, h.ring, .{ 0, 0, h.height }) else for (p.definition.?.body) |s| {
+                    const local = pose.compose(s.pose);
+                    try range.body(local, s);
+                }
+                if (!range.hit) continue;
+                if (eq(p.class, "IfcSpace")) return m.diag.fail(request.v, p.path, "a space cannot have a cut. Draw its boundary with a ring", .{});
+                hit = true;
+                const path = try m.openingPath(request.v, p.path, item);
+                const hole = try m.add(request.v, path, .{ .pose = request.pose.compose(.{ .origin = .{ 0, 0, range.lo - 0.01 } }) }, "IfcOpeningElement");
+                hole.opening = .{ .host = p, .height = range.hi - range.lo + 0.02, .ring = ring };
+            }
+            if (!hit) return m.diag.fail(request.v, request.path, "cut \"{s}\" overlaps no product", .{item.name});
+        }
     }
 };
-
-pub fn resolve(a: Alloc, raw: Value) !Assembly {
-    const coords = @import("coordinates.zig");
+const Projection = @import("cut.zig").Projection;
+const diagnostic = @import("diagnostic.zig");
+pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources: ?*diagnostic.Products) !Assembly {
+    const d = try a.create(g.Diagnostic);
+    d.* = .{ .a = a, .out = diag orelse try a.create(diagnostic.Diagnostic) };
+    if (diag == null) d.out.* = .{};
+    d.out.message = "";
+    var m = Assembly{ .a = a, .diag = d };
     const root = coords.unwrap(raw);
-    if (!is(root, "assemble")) return error.ExpectedAssembly;
-    var result = Assembly{ .a = a };
-    if (coords.is(raw, "project")) if (values.field(raw, "levels")) |levels| {
-        if (levels != .list) return error.ExpectedNamedLevel;
-        for (levels.list) |l| _ = try result.register(l);
+    if (coords.is(raw, "project")) if (field(raw, "levels")) |levels| {
+        for (levels.list) |l| _ = m.register(l) catch |err| return d.explain(raw, &.{}, err);
     };
-    try result.add(root, &.{"objects"}, .{ 0, 0, 0 }, 0);
-    if (result.levels.items.len == 0) try result.levels.append(a, .{ .name = "Ground", .elevation = 0 });
-    std.mem.sort(values.Level, result.levels.items, {}, struct {
-        fn lt(_: void, x: values.Level, y: values.Level) bool {
-            if (x.elevation == y.elevation) return std.mem.lessThan(u8, x.name, y.name);
-            return x.elevation < y.elevation;
-        }
-    }.lt);
-    return result;
-}
-pub fn check(arena: Alloc, root: Value) !void {
-    _ = try resolve(arena, root);
-}
-
-test "layer depths drive shell, deck and hosted wall checks" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var msg: Text = "";
-    const skin = try values.call(a, .{ .builtin = "layer" }, &.{ .{ .text = "Lining" }, .{ .length = 0.01 } }, &.{}, &msg);
-    const core = try values.call(a, .{ .builtin = "layer" }, &.{ .{ .text = "Core" }, .{ .length = 0.14 } }, &.{}, &msg);
-    const stack = try values.call(a, .{ .builtin = "layers" }, &.{ .{ .text = "Panel" }, .{ .list = &.{ skin, core } } }, &.{}, &msg);
-    const rect = try values.call(a, .{ .builtin = "rect" }, &.{ .{ .length = 5 }, .{ .length = 3 } }, &.{}, &msg);
-    const levels = [_]values.Field{
-        .{ .name = "from", .value = .{ .level = .{ .name = "Ground", .elevation = 0 } } },
-        .{ .name = "to", .value = .{ .level = .{ .name = "First", .elevation = 3 } } },
+    if (sources) |map| if (coords.is(raw, "project")) {
+        const grids = field(raw, "grids") orelse Value{ .list = &.{} };
+        const single = field(raw, "grid");
+        const all: []const Value = if (single != null) &.{single.?} else grids.list;
+        for (all) |grid| if (grid.record.at) |span| {
+            try map.put(a, try g.label(grid, "name"), span);
+        };
     };
-    const walls = try values.call(a, .{ .builtin = "walls" }, &.{ rect, stack }, &levels, &msg);
-    const deck = try values.call(a, .{ .builtin = "floor" }, &.{ walls, stack }, &.{}, &msg);
-    var result = Assembly{ .a = a };
-    try result.add(deck, &.{"wing"}, .{ 0, 0, 0 }, 0);
-    try std.testing.expectEqual(4, result.walls.items.len);
-    const block = result.shells.items[0];
-    try std.testing.expectApproxEqAbs(0.15, block.floor.?, 1e-12);
-    for (result.walls.items) |wall| {
-        try std.testing.expectEqual(block.floor.?, wall.width);
-        try std.testing.expect(wall.layers.?.items.ptr == block.floor_layers.?.items.ptr);
-        try std.testing.expect(wall.material == null);
+    try m.visit(root, &.{}, .{});
+    if (m.products.items.len == 0) {
+        try d.out.fail(a, root, &.{}, "the model is empty. Supply at least one product", .{});
+        return error.EmptyAssembly;
     }
-    const start = Value{ .tuple = &.{ .{ .length = 0 }, .{ .length = 0 } } };
-    const end = Value{ .tuple = &.{ .{ .length = 4 }, .{ .length = 0 } } };
-    const height = values.Field{ .name = "height", .value = .{ .length = 3 } };
-    const standalone = try values.call(a, .{ .builtin = "wall" }, &.{ start, end, stack }, &.{height}, &msg);
-    const window = try values.call(a, .{ .builtin = "window" }, &.{.{ .length = 1 }}, &.{.{ .name = "frame_depth", .value = .{ .length = 0.16 } }}, &msg);
-    const placed = try values.call(a, .{ .builtin = "at" }, &.{ window, .{ .length = 1 } }, &.{}, &msg);
-    const schedule = Value{ .map = &.{.{ .name = "W01", .value = placed }} };
-    const hosted = try values.call(a, .{ .builtin = "host" }, &.{ standalone, schedule }, &.{}, &msg);
-    try std.testing.expectError(error.InvalidWindowFrame, result.add(hosted, &.{"front"}, .{ 0, 0, 0 }, 0));
-    const plain = try values.call(a, .{ .builtin = "wall" }, &.{ start, end, .{ .length = 0.2 } }, &.{ height, .{ .name = "material", .value = .{ .text = "Core" } } }, &msg);
-    try result.add(plain, &.{"back"}, .{ 0, 0, 0 }, 0);
-    try std.testing.expectEqualStrings("Core", result.walls.items[4].material.?.name);
-    try std.testing.expect(result.walls.items[4].layers == null);
+    var i: usize = 0;
+    while (i < m.products.items.len) : (i += 1) {
+        const p = m.products.items[i];
+        m.finish(p) catch |err| return d.explain(p.source, p.path, err);
+    }
+    for (m.cuts.items) |request| m.cut(request) catch |err| return d.explain(request.v, request.path, err);
+    if (sources) |map| for (m.products.items) |p| {
+        if (p.source.record.at) |span| try map.put(a, try diagnostic.displayName(a, p.path), span);
+    };
+    return m;
 }
-
-test "tube catalog rejects a collapsed void and distinguishes different sections" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var msg: Text = "";
-    const rhs = try values.call(a, .{ .builtin = "rhs" }, &.{ .{ .length = 0.08 }, .{ .length = 0.12 } }, &.{.{ .name = "wall", .value = .{ .length = 0.004 } }}, &msg);
-    const chs = try values.call(a, .{ .builtin = "chs" }, &.{.{ .length = 0.06 }}, &.{.{ .name = "wall", .value = .{ .length = 0.003 } }}, &msg);
-    const invalid = try values.call(a, .{ .builtin = "chs" }, &.{.{ .length = 0.06 }}, &.{.{ .name = "wall", .value = .{ .length = 0.03 } }}, &msg);
-    var assembly = Assembly{ .a = a };
-    for ([_]Value{ rhs, chs, invalid }, 0..) |profile, i| {
-        const extrusion = try values.call(a, .{ .builtin = "extrude" }, &.{ profile, .{ .length = 3 } }, &.{}, &msg);
-        const member = try values.call(a, .{ .builtin = "part" }, &.{.{ .text = "shared" }}, &.{
-            .{ .name = "kind", .value = .{ .symbol = "member" } },
-            .{ .name = "role", .value = .{ .symbol = "mullion" } },
-            .{ .name = "material", .value = .{ .text = "steel" } },
-            .{ .name = "body", .value = extrusion },
-        }, &msg);
-        const added = assembly.add(member, &.{ "objects", "post" }, .{ 0, 0, 0 }, 0);
-        switch (i) {
-            0 => try added,
-            1 => try std.testing.expectError(error.ConflictingPartDefinition, added),
-            else => try std.testing.expectError(error.CollapsedTube, added),
-        }
-    }
+pub fn resolve(a: Alloc, root: Value) !Assembly {
+    return resolveWith(a, root, null, null);
+}
+pub fn check(a: Alloc, root: Value) !void {
+    _ = try resolve(a, root);
 }

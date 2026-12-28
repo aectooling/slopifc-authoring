@@ -6,18 +6,22 @@ Open a local `.slopifc` file in a trusted workspace. The extension provides synt
 
 Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IFC Preview** from the Command Palette or use the preview icon in the editor title. Opening a library also works. If two entries import it, choose **slopifc: Select Project Entry**. A selection lasts until the server restarts.
 
-1. Open `examples/scratch/alder/house.slopifc` and start preview. In `lib/datums.slopifc`, change `storey_height` from `2.7m` to `2.9m` without saving.
+1. Open `examples/alder/house.slopifc` and start preview. In `lib/datums.slopifc`, change `storey_height` from `2.7m` to `2.9m` without saving.
 2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit** to reframe. Click an object to see its name and IFC class. The rest fades. Windows and doors show overall dimensions when supplied.
-3. The click also moves the cursor to the matching occurrence key, schedule row or partition title. Generated objects without a unique source are only highlighted.
+3. Clicking a product with a source in the project jumps to the constructor that made it. A shared constructor can make several products. An object made by a library, such as a roof of `std:roofs`, leads to your call. The library line is a second link beside **Fit**. With the cursor on a line, the objects it makes are highlighted.
 4. Click a level to cut the model there. **Whole model** restores it.
 5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
 6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
-Try `examples/components/slanted.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
+Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
+
+## Libraries
+
+Ctrl+click an import such as `"std:roofs"` to read that library. It is read-only. Use **File: Save As** to put a copy in your project, and import that copy instead to change it.
 
 ## Grids, levels and survey coordinates
 
-Open `examples/components/survey-frame.slopifc` and start preview. **Grid** draws the named axes. **Survey** shows levels as survey heights and gives the easting, northing and height in metres of the point you click. The camera and model stay fixed when the readout changes. The example uses fictional survey data.
+Open `examples/components/survey.slopifc` and start preview. **Grid** draws the named axes. **Survey** shows levels as survey heights and gives the easting, northing and height in metres of the point you click. The camera and model stay fixed when the readout changes. The example uses fictional survey data.
 
 ## Formatting
 

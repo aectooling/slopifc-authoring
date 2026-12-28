@@ -25,10 +25,17 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
-import { change, errorBlock, numberBefore, setError } from "./errors.js";
+import {
+  change,
+  errorBlock,
+  located,
+  numberBefore,
+  setError,
+} from "./errors.js";
+import { importAt, useCopy } from "./library.js";
 import { numbers } from "./numbers.js";
 import { mount } from "../vscode/src/Model";
-import { decode } from "../vscode/src/scene";
+import { decode, madeAt, placeOf } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
 const element = (tag, props = {}, ...children) => {
@@ -59,12 +66,14 @@ async function request(action, body = {}) {
 // file, so each keeps its own undo history.
 const projects = new Map();
 let folder, // the user's folder, null without one
+  library = {}, // the text of each "std:" library
   current, // the project in the editor
   shown, // the project to view
   drawn, // the project whose model is in the view
   editor;
 const idOf = ({ from, entry }) => ({ from, entry });
 const keyOf = ({ from, entry }) => from + "/" + entry;
+const textOf = (p, file) => p.sources[file] ?? library[file];
 const isDirty = (p) =>
   Object.keys(p.sources).some((f) => p.sources[f] !== p.was[f]);
 
@@ -86,11 +95,11 @@ async function load(id) {
     project: idOf(id),
     also: Object.keys(p?.sources ?? drafts),
   });
-  const { entry, title } = found;
+  const { entry, start = entry, title } = found;
   p ??= {
     ...idOf(id),
     draft,
-    active: entry,
+    active: start,
     was: {},
     stamps: {},
     sources: {},
@@ -119,6 +128,7 @@ const language = StreamLanguage.define({
     if (s.match(/(?:import|as|if|then|else|do|end|and|or|not|true|false)\b/))
       return "keyword";
     if (s.match(/\w+/)) return null;
+    if (s.match(/->|\|>/)) return "operator";
     s.next();
     return null;
   },
@@ -126,8 +136,10 @@ const language = StreamLanguage.define({
 const colors = HighlightStyle.define([
   { tag: tags.comment, color: "var(--soft)" },
   { tag: [tags.keyword, tags.string], color: "var(--mid)" },
+  { tag: tags.operator, whiteSpace: "nowrap" }, // no line break inside ->
 ]);
 async function ask(method, state, pos) {
+  if (current.active in library) return null;
   const p = current,
     file = p.active,
     line = state.doc.lineAt(pos);
@@ -182,18 +194,15 @@ const hover = hoverTooltip(
   },
   { hoverTime: 450 },
 );
-const extensions = [
+const reading = [
   history(),
   highlightActiveLine(),
   language,
   syntaxHighlighting(colors),
   bracketMatching(),
-  closeBrackets(),
   EditorView.lineWrapping,
   hover,
   errorBlock,
-  numbers,
-  autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
   keymap.of([
     ...completionKeymap,
     ...closeBracketsKeymap,
@@ -205,13 +214,40 @@ const extensions = [
     "aria-label": "slopifc source",
     spellcheck: "false",
   }),
+  EditorView.domEventHandlers({
+    mousedown(e, view) {
+      const file = (e.ctrlKey || e.metaKey) && importUnder(e, view);
+      if (!file) return false;
+      e.preventDefault();
+      goTo(file);
+      return true;
+    },
+  }),
   EditorView.updateListener.of((update) => {
     if (update.docChanged) edited(update);
     else if (update.selectionSet) highlight();
     if (update.docChanged || update.selectionSet) askSignature();
   }),
 ];
-const stateOf = (doc) => EditorState.create({ doc, extensions });
+const writing = [
+  closeBrackets(),
+  numbers,
+  autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
+];
+const stateOf = (doc) =>
+  EditorState.create({ doc, extensions: [writing, reading] });
+const fixedStateOf = (doc) =>
+  EditorState.create({
+    doc,
+    extensions: [reading, EditorState.readOnly.of(true)],
+  });
+// The file that the import under the mouse leads to, if it can be shown.
+function importUnder(e, view) {
+  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+  if (pos === null) return;
+  const file = importAt(view.state.doc.lineAt(pos).text, current.active);
+  if (file && textOf(current, file) !== undefined) return file;
+}
 
 function edited(update) {
   const p = current;
@@ -228,7 +264,8 @@ function edited(update) {
 function openFile(file, line, column = 1) {
   const p = current;
   p.active = file;
-  p.states[file] ??= stateOf(p.sources[file]);
+  p.states[file] ??=
+    file in library ? fixedStateOf(library[file]) : stateOf(p.sources[file]);
   if (!editor) editor = new EditorView({ parent: $("#editor") });
   editor.setState(p.states[file]);
   if (line) {
@@ -297,17 +334,6 @@ async function build() {
   }
   building = false;
 }
-function located(text) {
-  const m = text.match(/^(.+?\.slopifc):(\d+):(\d+) ([^]*)$/);
-  if (!m) return { message: text };
-  const [, file, line, column, message] = m;
-  return {
-    message,
-    file: file.replaceAll("\\", "/"),
-    line: +line,
-    column: +column,
-  };
-}
 let errorTimer;
 // Wait for a pause, so that a half-typed number is not an error.
 function showError() {
@@ -323,35 +349,34 @@ function showError() {
     editor.dispatch({ effects: setError.of(p.failure ? errorHere(p) : null) });
 }
 function errorHere({ failure, active, sources, good, edited }) {
-  const { message, file, line, column } = failure;
+  const { message, place, library: behind } = failure;
   const { doc } = editor.state;
-  const start = (n) => doc.line(Math.min(n, doc.lines)).from;
-  // The compiler reports 1:1 when it does not know the place.
-  const found = file in sources &&
-    (line > 1 || column > 1) && [file, line, column];
-  const edit = edited && [
-    edited.file,
-    sources[edited.file].slice(0, edited.at).split("\n").length,
-  ];
+  const known = (at) => at && textOf(current, at.file) !== undefined && at;
+  const edit = edited && {
+    file: edited.file,
+    line: sources[edited.file].slice(0, edited.at).split("\n").length,
+  };
+  // Under the edit, or else at the first of these places that is in view.
+  let places = [known(place) || edit, known(behind)].filter(Boolean);
   let at = 0,
-    above = false,
-    target;
+    above = false;
+  const here = places.find((p) => p.file === active);
   if (edited?.file === active) {
     at = Math.min(edited.at, doc.length);
-    if (found && (file !== active || line !== edit[1])) target = found;
-  } else if (found && file === active) {
-    at = start(line);
-    target = edit;
-  } else {
-    above = true;
-    target = found || edit;
-  }
+    places = places.filter((p) => p.file !== active || p.line !== edit.line);
+  } else if (here) {
+    at = doc.line(Math.min(here.line, doc.lines)).from;
+    places = places.filter((p) => p !== here);
+    if (!places.length && edit) places = [edit];
+  } else above = true;
   return {
     at,
     above,
     message,
-    place: target && `${short(target[0])}, line ${target[1]}`,
-    go: () => goTo(...target),
+    places: places.map(({ file, line, column }) => ({
+      text: `${short(file)}, line ${line}`,
+      go: () => goTo(file, line, column),
+    })),
     seen: drawn === current,
     shown:
       good && edited && numberBefore(good[edited.file], sources[edited.file]),
@@ -359,21 +384,24 @@ function errorHere({ failure, active, sources, good, edited }) {
   };
 }
 function goBack() {
-  const { good, sources, states, active } = current;
+  const { good, sources, active } = current;
   for (const file of Object.keys(good)) {
     if (good[file] === sources[file]) continue;
-    const changes = change(sources[file], good[file]);
-    if (file === active) editor.dispatch({ changes });
-    else {
-      states[file] = (states[file] ?? stateOf(sources[file])).update({
-        changes,
-      }).state;
-      sources[file] = good[file];
-    }
+    if (file === active)
+      editor.dispatch({ changes: change(sources[file], good[file]) });
+    else rewrite(current, file, good[file]);
   }
   keep(current);
   heading();
   build();
+}
+// Change a file that is not the one in the editor. It can still be undone.
+function rewrite({ sources, states }, file, text) {
+  const changes = change(sources[file], text);
+  states[file] = (states[file] ?? stateOf(sources[file])).update({
+    changes,
+  }).state;
+  sources[file] = text;
 }
 
 // ---- Save ----
@@ -386,18 +414,42 @@ const link = (textContent, onclick) =>
   element("button", { textContent, onclick });
 function heading() {
   const p = current;
-  const several = Object.keys(p.sources).length > 1;
+  const several = Object.keys(p.sources).length + librariesOf(p).length > 1;
   $("#project").textContent = p.title;
   $("#file").textContent = short(p.active);
   $("#file").hidden = $("#slash").hidden = !several;
   $("#save").textContent =
-    p.from === "new"
-      ? "Save"
-      : !isDirty(p)
-        ? ""
-        : p.from === "folder"
-          ? "Save"
-          : "Save copy";
+    p.active in library
+      ? "Save copy"
+      : p.from === "new"
+        ? "Save"
+        : !isDirty(p)
+          ? ""
+          : p.from === "folder"
+            ? "Save"
+            : "Save copy";
+}
+const librariesOf = (p) =>
+  Object.keys(library).filter((name) =>
+    Object.values(p.sources).some((text) => text.includes(`"${name}"`)),
+  );
+// The project's own copy of the library in the editor, which it uses from now.
+function copyLibrary() {
+  const p = current,
+    name = p.active,
+    base = name.replace("std:", "");
+  let file = base + ".slopifc";
+  for (let n = 2; file in p.sources; n++) file = `${base}-${n}.slopifc`;
+  for (const [importer, text] of Object.entries(p.sources)) {
+    const next = useCopy(text, importer, name, file);
+    if (next !== text) rewrite(p, importer, next);
+  }
+  p.sources[file] = library[name];
+  p.was[file] = p.stamps[file] = null;
+  keep(p);
+  goTo(file);
+  build();
+  save(p);
 }
 let saving = Promise.resolve();
 const save = (p = current) => (saving = saving.then(() => saveNow(p)));
@@ -524,7 +576,7 @@ addEventListener("keydown", (e) => {
   e.preventDefault();
   if (current && !menu) save();
 });
-$("#save").onclick = () => save();
+$("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
 $("#export").onclick = async () => {
   const p = shown;
@@ -547,17 +599,20 @@ const show = mount($("#model"), {
   selected: [],
   pick(product) {
     show({ selected: product ? [product.guid] : [] });
-    const p = current;
-    if (menu || !product?.exact) return;
-    const { path, line, column } = product.source ?? {};
-    if (!isBuilt(p, path)) return;
-    goTo(path, line, column);
-    highlight(product.guid);
+    if (product) goToProduct(product, placeOf(product));
   },
+  library: (product) => goToProduct(product, product.source),
 });
+function goToProduct({ guid }, place) {
+  if (menu || !place || !isBuilt(current, place.path)) return;
+  goTo(place.path, place.line, place.column);
+  highlight(guid);
+}
 // Places from the compiler hold only for the text it has seen.
 const isBuilt = (p, file) =>
-  p === shown && file in p.sources && p.good?.[file] === p.sources[file];
+  p === shown &&
+  !!p.good &&
+  (file in library || (file in p.sources && p.good[file] === p.sources[file]));
 // Show what the line at the cursor makes. While an edit is being built, what is
 // highlighted stays.
 function highlight(first) {
@@ -566,23 +621,14 @@ function highlight(first) {
   const { head } = editor.state.selection.main;
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
-  const here = p.products.filter(
-    ({ exact, source }) =>
-      exact && source?.path === p.active && source.line === line.number,
-  );
-  // With several on one line, take the last that starts before the cursor.
-  const starts = here.map((x) => x.source.column).sort((a, b) => a - b);
-  const start = starts.findLast((c) => c <= column) ?? starts[0];
-  const guids = here
-    .filter((x) => x.source.column === start)
-    .map((x) => x.guid);
-  show({ selected: guids.sort((a, b) => (b === first) - (a === first)) });
+  const at = { path: p.active, line: line.number, column };
+  show({ selected: madeAt(p.products, at, first) });
 }
 
 // The footer names the parameters of the call at the cursor.
 let signature = [],
   signatureTimer,
-  overNumber = false;
+  over = ""; // "number" or "import" under the mouse
 function askSignature() {
   clearTimeout(signatureTimer);
   signatureTimer = setTimeout(async () => {
@@ -618,17 +664,25 @@ function withActive({ label, parameters = [] }, active) {
 function foot() {
   const content = menu
     ? [menu.hint]
-    : overNumber || document.body.classList.contains("dragging")
+    : over === "number" || document.body.classList.contains("dragging")
       ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
-      : signature;
+      : over === "import"
+        ? ["Ctrl+click to open"]
+        : current?.active in library
+          ? ["read-only  ·  Save copy to change it"]
+          : signature;
   $("#foot").replaceChildren(...content);
 }
 $("#editor").addEventListener("pointerover", (e) => {
-  overNumber = !!e.target.closest(".num");
+  over = e.target.closest(".num")
+    ? "number"
+    : editor && importUnder(e, editor)
+      ? "import"
+      : "";
   foot();
 });
 $("#editor").addEventListener("pointerleave", () => {
-  overNumber = false;
+  over = "";
   foot();
 });
 function draw(p, bytes) {
@@ -778,6 +832,7 @@ function openFiles() {
     closeMenu();
     editor.focus();
   };
+  const libraries = librariesOf(current).map((key) => ({ key, title: key }));
   openMenu({
     title: current.title,
     groups: [
@@ -793,6 +848,7 @@ function openFiles() {
                 : "",
         })),
       },
+      ...(libraries.length ? [{ label: "Libraries", items: libraries }] : []),
     ],
     at: current.active,
     pick({ key }) {
@@ -810,10 +866,10 @@ async function start() {
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
   const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
   const found = await request("list");
-  folder = found.folder;
+  ({ folder, library } = found);
   const p = from && (await load({ from, entry }).catch(() => null));
   if (!p) return openProjects(found);
-  if (file in p.sources) p.active = file;
+  if (textOf(p, file) !== undefined) p.active = file;
   edit(p);
 }
 start().catch((e) => note(e.message));

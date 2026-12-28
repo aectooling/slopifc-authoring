@@ -11,10 +11,11 @@ npm start --prefix editors/web -- C:/work/models
 
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one there are only the examples and nothing can be saved. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
-- **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens.
+- **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens. A project opens at its entry, or if that has no line such as `width = 11m`, at the file with the most of them.
 - **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor.
-- **Errors** appear under the line you edited. The last model that worked stays in grey, and *Go back to it* undoes the edit.
-- **Levels** cut the model at that height. Click an object to go to its line. The object that the cursor's line makes is highlighted.
+- **Errors** appear under the line you edited, with links to your line that failed and to the library line behind it. The last model that worked stays in grey, and *Go back to it* undoes the edit.
+- **Levels** cut the model at that height. Click an object to go to its line. For one made by a library that is your call, and the library line is a link beside *Fit*. The object that the cursor's line makes is highlighted.
+- **Libraries** such as `std:roofs` can be read. Ctrl+click their import line, or click the file's name and pick one. *Save copy* puts the library in your project, where you can change it.
 - **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
 - Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as *not on disk*, and saving makes it again.
 

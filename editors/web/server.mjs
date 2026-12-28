@@ -1,6 +1,12 @@
 import { createServer } from "node:http";
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -38,16 +44,38 @@ if (folder && (folder === examples || inside(examples, folder))) {
   console.log("The examples are read-only. Start with another folder to save.");
   folder = null;
 }
-const starter = `size = 200mm
-height = 3m
+const starter = `import "std:roofs" as roofs
+import "std:windows" as windows
 
-post = part("Post", kind: :member, role: :post, material: "Steel",
-  body: rectangle(size, size) |> extrude(height))
+length = 6m
+depth = 4m
+height = 2.6m
+thick = 300mm
+pitch = 40deg
+
+brick = material("Brick", appearance: rgb(176, 122, 98))
+slate = material("Slate", appearance: rgb(92, 98, 104))
+
+ground = level("Ground", 0m)
+plan = rect(length, depth)
+base = rect(length + thick, depth + thick) |> move(-thick / 2, -thick / 2)
+window = windows.window(length / 3, 1.2m, panes: 3)
+roof = roofs.gable(plan, ground + height, pitch,
+  overhang: 2 * thick, material: slate)
 
 assemble(
-  a: post |> place((0m, 0m, 0m)),
-  b: post |> place((2m, 0m, 0m)))
+  roof: roof,
+  floor: base |> slab(200mm, top: ground, material: "Concrete"),
+  walls: plan |> walls(thick, from: ground, to: roof, material: brick)
+    |> host(south: {window: window |> at(length / 2)}))
 `;
+// The text of the libraries inside the compiler, for reading and copying.
+const library = {};
+for (const name of readdirSync(join(root, "lib/std")))
+  library["std:" + basename(name, ".slopifc")] = readFileSync(
+    join(root, "lib/std", name),
+    "utf8",
+  ).replaceAll("\r\n", "\n");
 const place = ({ from }) => {
   if (from === "examples") return examples;
   if (from === "folder" && folder) return folder;
@@ -161,12 +189,18 @@ async function build(base, entry, overlays, signal) {
   );
   const end = 4 + scene.readUInt32LE(0);
   const head = JSON.parse(scene.subarray(4, end));
-  const known = new Set(overlays.map((o) => o.path));
+  const known = new Map(
+    overlays.map(({ path }) => [
+      path,
+      relative(base, path).replaceAll("\\", "/"),
+    ]),
+  );
   for (const p of head.products)
-    if (p.source)
-      if (known.has(p.source.path))
-        p.source.path = relative(base, p.source.path).replaceAll("\\", "/");
-      else p.source = null;
+    for (const at of ["source", "caller"]) {
+      const path = p[at]?.path;
+      if (known.has(path)) p[at].path = known.get(path);
+      else if (!(path in library)) p[at] = null;
+    }
   const json = Buffer.from(JSON.stringify(head));
   const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
   prefix.writeUInt32LE(prefix.length - 4);
@@ -201,6 +235,7 @@ const inTurn = (work) => {
 const actions = {
   "/list": async () => ({
     folder,
+    library,
     projects: folder ? await list(folder, examples) : [],
     examples: await list(examples),
   }),

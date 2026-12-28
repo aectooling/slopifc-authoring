@@ -15,9 +15,10 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, isEntry } from "./projects.js";
+import { describe, isEntry, startOf } from "./projects.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
-import { change, numberBefore } from "./errors.js";
+import { change, located, numberBefore } from "./errors.js";
+import { importAt, useCopy } from "./library.js";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -85,12 +86,13 @@ async function scene(project, edit = (files) => files) {
   return JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0)));
 }
 const mine = { from: "folder", entry: "frame.slopifc" };
-const alder = { from: "examples", entry: "scratch/alder/house.slopifc" };
+const fresh = { from: "new", entry: "untitled.slopifc" };
+const alder = { from: "examples", entry: "alder/house.slopifc" };
 const sizes = "lib/sizes.slopifc";
 const onDisk = (file) => readFile(join(folder, file), "utf8");
 
 test("every example found in the folder builds, and points into its own files", async () => {
-  const { examples } = await (await ok("list", {})).json();
+  const { examples, library } = await (await ok("list", {})).json();
   assert(examples.length > 5);
   for (const { entry, title } of examples) {
     assert(title);
@@ -99,7 +101,7 @@ test("every example found in the folder builds, and points into its own files", 
     const { products } = await scene(project);
     assert(products.length > 0, entry);
     for (const { source } of products)
-      if (source) assert(source.path in files, entry);
+      if (source) assert(source.path in { ...files, ...library }, entry);
   }
 });
 test("an entry ends in an expression and a library does not", () => {
@@ -144,7 +146,10 @@ test("unsaved text reaches the model, its errors and the exported IFC", async ()
     project: alder,
     sources: to("3.1deg")(files),
   });
-  assert.match(message, /^lib[\\/]datums\.slopifc:\d+:\d+ .*length/);
+  const { place, message: text } = located(message);
+  assert.equal(place.file, file);
+  assert.match(files[file].split("\n")[place.line - 1], /storey_height/);
+  assert.match(text, /^level expects a name and length/);
   const ifc = await (
     await ok("export", { project: alder, sources: to("3.1m")(files) })
   ).text();
@@ -161,14 +166,14 @@ test("the language server answers for unsaved text", async () => {
         question: { method, file, position: { line, character } },
       })
     ).json();
-  assert.match(
-    (await ask("hover", 2, 11)).contents.value,
-    /level\(name, elevation\)/,
-  );
-  assert((await ask("completion", 2, 11)).some((o) => o.label === "level"));
   const line = files[file]
     .split("\n")
     .findIndex((l) => l.startsWith("ground ="));
+  assert.match(
+    (await ask("hover", line, 11)).contents.value,
+    /level\(name, elevation\)/,
+  );
+  assert((await ask("completion", line, 11)).some((o) => o.label === "level"));
   const help = await ask(
     "signatureHelp",
     line,
@@ -177,8 +182,129 @@ test("the language server answers for unsaved text", async () => {
   assert.equal(help.signatures[0].activeParameter, 1);
 });
 test("a new model builds before it has a file", async () => {
-  const { products } = await scene({ from: "new", entry: "untitled.slopifc" });
-  assert.equal(products.length, 2);
+  const { products } = await scene(fresh);
+  const kinds = new Set(products.map((p) => p.kind));
+  for (const kind of ["IfcWall", "IfcSlab", "IfcRoof", "IfcWindow"])
+    assert(kinds.has(kind), kind);
+});
+test("the new model stays valid while its numbers are dragged", async () => {
+  const drags = {
+    "length = 6m": ["1m", "20m"],
+    "depth = 4m": ["1m", "12m"],
+    "thick = 300mm": ["20mm", "800mm"],
+    "pitch = 40deg": ["0deg", "65deg"],
+    "height = 2.6m": ["2.4m", "6m"],
+  };
+  for (const [from, ends] of Object.entries(drags))
+    for (const end of ends)
+      await scene(fresh, ({ [fresh.entry]: text }) => {
+        assert(text.includes(from));
+        return {
+          [fresh.entry]: text.replace(from, from.replace(/\S+$/, end)),
+        };
+      });
+});
+test("an error or a product from a library names the user's call and the library", async () => {
+  const { library } = await (await ok("list", {})).json();
+  const { files } = await open(fresh);
+  const lineAt = ({ file, path = file, line }) =>
+    (files[path] ?? library[path]).split("\n")[line - 1];
+  const { message } = await refused(422, "preview", {
+    project: fresh,
+    sources: { [fresh.entry]: files[fresh.entry].replace("40deg", "90deg") },
+  });
+  const failure = located(message);
+  assert.match(lineAt(failure.place), /roofs\.gable\(/);
+  assert.match(lineAt(failure.library), /tan\(pitch\)/);
+  assert(!failure.message.includes("std:"));
+  const { products } = await scene(fresh);
+  const called = products.filter((p) => p.caller);
+  assert(called.length > 0);
+  for (const { source, caller, kind } of called) {
+    assert(source.path in library);
+    if (kind === "IfcRoof") assert.match(lineAt(caller), /roofs\.gable\(/);
+    assert(caller.path in files);
+  }
+});
+test("the place of an error is read from the message", () => {
+  assert.deepEqual(
+    located("lib\\a.slopifc:14:9: no (such) angle (in std:roofs:29:27)"),
+    {
+      message: "no (such) angle",
+      place: { file: "lib/a.slopifc", line: 14, column: 9 },
+      library: { file: "std:roofs", line: 29, column: 27 },
+    },
+  );
+  assert.deepEqual(located("a.slopifc:1:1: unknown place"), {
+    message: "unknown place",
+    place: undefined,
+    library: undefined,
+  });
+  assert.equal(located("The compiler did not answer.").place, undefined);
+});
+test("a project opens where there is a number to drag", async () => {
+  const { examples } = await (await ok("list", {})).json();
+  for (const { entry } of examples) {
+    const { start, files } = await open({ from: "examples", entry });
+    if (entry === alder.entry) assert.equal(start, "lib/datums.slopifc");
+    if (Object.keys(files).length === 1)
+      assert.equal(start, entry.split("/").pop());
+  }
+  const files = {
+    a: "x = f(1m)\n",
+    b: "y = 1m\nz = -2.5deg # tilt\n",
+    c: "n = 3\n",
+  };
+  assert.equal(startOf(files, "a"), "b");
+  assert.equal(startOf(files, "c"), "c");
+  assert.equal(startOf({ a: "f()" }, "a"), "a");
+});
+test("a project can use its own copy of every library", async () => {
+  const { library } = await (await ok("list", {})).json();
+  assert(library["std:roofs"].includes("gable ="));
+  const { files } = await open(fresh);
+  const sources = { ...files };
+  for (const [name, text] of Object.entries(library)) {
+    const file = name.slice(4) + ".slopifc";
+    if (!sources[fresh.entry].includes(name))
+      sources[fresh.entry] =
+        `import "${name}" as own_${name.slice(4)}\n` + sources[fresh.entry];
+    sources[fresh.entry] = useCopy(
+      sources[fresh.entry],
+      fresh.entry,
+      name,
+      file,
+    );
+    sources[file] = text;
+  }
+  assert(!sources[fresh.entry].includes("std:"));
+  const guids = ({ products }) => products.map((p) => p.guid);
+  assert.deepEqual(
+    guids(await scene(fresh, () => sources)),
+    guids(await scene(fresh)),
+  );
+  assert.equal(
+    useCopy(
+      'import "std:roofs" as r\n',
+      "lib/a.slopifc",
+      "std:roofs",
+      "roofs.slopifc",
+    ),
+    'import "../roofs.slopifc" as r\n',
+  );
+  assert.equal(
+    importAt('import "../b.slopifc" as b', "lib/a.slopifc"),
+    "b.slopifc",
+  );
+  assert.equal(
+    importAt('  import "./c/b.slopifc" as b', "lib/a.slopifc"),
+    "lib/c/b.slopifc",
+  );
+  assert.equal(
+    importAt('import "std:roofs" as r', "lib/a.slopifc"),
+    "std:roofs",
+  );
+  assert.equal(importAt("roofs = 1m", "a.slopifc"), undefined);
 });
 test("saving writes the edited files and keeps their line endings", async () => {
   const { projects } = await (await ok("list", {})).json();
@@ -296,7 +422,6 @@ test("a file keeps its byte order mark and the line endings it has", async () =>
   await rm(path);
 });
 test("names that Windows keeps for devices are refused", async () => {
-  const fresh = { from: "new", entry: "untitled.slopifc" };
   const files = { "untitled.slopifc": "a = 1m\n" };
   for (const name of ["NUL", "con", "COM1", "lpt1", "aux.old", "PRN .x"])
     await refused(400, "save", { project: fresh, name, files });
@@ -314,7 +439,7 @@ test("the examples stay read-only when the opened folder overlaps them", async (
   const first = join(examples, alder.entry);
   const before = await readFile(first);
   const [within, around] = await Promise.all([
-    start(join(examples, "scratch")),
+    start(join(examples, "alder")),
     start(root),
   ]);
   try {
@@ -409,7 +534,6 @@ test("saving an example makes a copy and never touches the example", async () =>
       .message,
     /already exists/,
   );
-  const fresh = { from: "new", entry: "untitled.slopifc" };
   const text = Object.values((await open(fresh)).files)[0];
   const saved = await (
     await ok("save", {

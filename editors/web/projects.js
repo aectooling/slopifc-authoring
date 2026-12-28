@@ -123,6 +123,19 @@ export function describe(text, path) {
   return { title: name[0].toUpperCase() + name.slice(1), about: "" };
 }
 
+// Open where there is a number to drag: the entry, or if it has none of its own,
+// the file with the most lines such as `width = 11m`.
+export function startOf(files, entry) {
+  const numbers = (file) =>
+    files[file].match(/^[A-Za-z_]\w* *= *-?\d[\w.]* *(?:#.*)?\r?$/gm)?.length ??
+    0;
+  if (numbers(entry)) return entry;
+  return Object.keys(files).reduce(
+    (best, file) => (numbers(file) > numbers(best) ? file : best),
+    entry,
+  );
+}
+
 // The entry and every local file it imports, by path from the entry's folder.
 // `also` names files that the editor still has text for.
 export async function open(root, entry, skip, also = []) {
@@ -149,6 +162,7 @@ export async function open(root, entry, skip, also = []) {
     entry: basename(full),
     files,
     stamps,
+    start: startOf(files, basename(full)),
     ...describe(files[basename(full)], full),
   };
 }
@@ -259,7 +273,7 @@ export async function save(root, entry, files, skip) {
     });
     if ((disk?.stamp ?? null) !== stamp)
       throw new Refused(
-        `${basename(file, ".slopifc")} ${disk ? "has changed" : "was deleted"} on disk since you opened it, so nothing was saved.`,
+        `${basename(file, ".slopifc")} ${!disk ? "was deleted on disk since you opened it" : stamp === null ? "already exists on disk" : "has changed on disk since you opened it"}, so nothing was saved.`,
         409,
         { file, disk: disk?.text ?? null, stamp: disk?.stamp ?? null },
       );

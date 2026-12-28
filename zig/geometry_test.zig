@@ -1,0 +1,783 @@
+//! End-to-end checks measure the triangles of the serialized IFC, including
+//! instances, clipping results and voids. All expected dimensions are metres.
+const std = @import("std");
+const ifc = @import("slopifc");
+const eval = @import("eval.zig");
+const components = @import("components.zig");
+const assembly = @import("assembly.zig");
+const f = @import("frames.zig");
+const io = std.testing.io;
+const Text = []const u8;
+const header =
+    \\import "std:profiles" as sections
+    \\import "std:roofs" as roofs
+    \\import "std:stairs" as stairs
+    \\ground = level("Ground", 0m)
+    \\top = ground + 3m
+    \\plan = rect(4m, 4m)
+    \\layered = layers("Wall", [layer("A", 50mm), layer("B", 150mm)])
+    \\gable = roofs.gable(plan, top, 45deg, overhang: 1m, thickness: 200mm, material: "Steel")
+    \\face = pts -> part(kind: :slab, body: panel(pts, 160mm, edges: :plumb))
+    \\
+;
+fn evaluate(a: std.mem.Allocator, body: Text) !@import("value.zig").Value {
+    var diag: eval.Diagnostic = .{};
+    const entry = "geometry.slopifc";
+    const src = try std.mem.concat(a, u8, &.{ header, body });
+    return eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = src }}) catch |err| {
+        std.debug.print("{s}:{d}: {s}\n", .{ diag.file, diag.line, diag.message });
+        return err;
+    };
+}
+fn measure(body: Text, volume: f64, lo: f.V, hi: f.V) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const file = try std.fs.path.join(a, &.{ try tmp.dir.realPathFileAlloc(io, ".", a), "check.ifc" });
+    const raw = try evaluate(a, body);
+    try components.write(a, raw, "Geometry", "test", file);
+    const triangles = try ifc.triangles(a, file);
+    var min: f.V = @splat(std.math.inf(f64));
+    var max: f.V = @splat(-std.math.inf(f64));
+    var actual: f64 = 0;
+    for (triangles) |t| {
+        actual += f.dot(t[0], f.cross(t[1], t[2])) / 6;
+        for (t) |p| inline for (0..3) |i| {
+            min[i] = @min(min[i], p[i]);
+            max[i] = @max(max[i], p[i]);
+        };
+    }
+    const curved = std.mem.find(u8, body, "sweep") != null;
+    try std.testing.expectApproxEqAbs(volume, actual, if (curved) @as(f64, 0.0004) else 0.00001);
+    for (min, max, lo, hi) |m, n, l, h| {
+        const tol: f64 = if (curved) 0.0006 else 0.00001;
+        try std.testing.expectApproxEqAbs(l, m, tol);
+        try std.testing.expectApproxEqAbs(h, n, tol);
+    }
+}
+
+test "standard steel sections span their stated envelope and keep their axes" {
+    const lo = f.V{ -0.05, -0.06, 0 };
+    const hi = f.V{ 0.05, 0.06, 1 };
+    for ([_]struct { Text, f64 }{
+        .{ "rhs(100mm, 120mm, 8mm)", 3264 },
+        .{ "wide_flange(100mm, 120mm, 8mm, 10mm)", 2800 },
+        .{ "channel(100mm, 120mm, 8mm, 10mm)", 2800 },
+        .{ "tee(100mm, 120mm, 8mm, 10mm)", 1880 },
+        .{ "zed(100mm, 120mm, 8mm, 10mm)", 1880 },
+        .{ "angle(100mm, 120mm, 8mm)", 1696 },
+    }) |case| {
+        const section, const area_mm2 = case;
+        const angle = std.mem.startsWith(u8, section, "angle");
+        const source = try std.fmt.allocPrint(std.testing.allocator, "part(kind: :beam, body: extrude(sections.{s}, 1m))", .{section});
+        defer std.testing.allocator.free(source);
+        try measure(source, area_mm2 / 1e6, if (angle) .{ 0, 0, 0 } else lo, if (angle) .{ 0.1, 0.12, 1 } else hi);
+    }
+}
+
+test "standard sections explain impossible walls, webs and flanges before drawing a ring" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "invalid.slopifc";
+    for ([_]struct { Text, Text, Text }{
+        .{ "rhs(100mm, 100mm, 99mm)", "rhs wall is 99mm", "50mm" },
+        .{ "rhs(120mm, 100mm, 50mm)", "rhs wall is 50mm", "50mm" },
+        .{ "rhs(100mm, 120mm, -1mm)", "rhs wall is -1mm", "50mm" },
+        .{ "angle(90mm, 100mm, 90mm)", "angle thickness is 90mm", "90mm" },
+        .{ "tee(100mm, 120mm, 100mm, 5mm)", "tee web is 100mm", "100mm" },
+        .{ "tee(100mm, 120mm, 5mm, 121mm)", "tee flange is 121mm", "120mm" },
+        .{ "wide_flange(100mm, 120mm, 101mm, 5mm)", "wide_flange web is 101mm", "100mm" },
+        .{ "wide_flange(100mm, 120mm, 5mm, 60mm)", "wide_flange flange is 60mm", "60mm" },
+        .{ "channel(100mm, 120mm, 0mm, 5mm)", "channel web is 0mm", "100mm" },
+        .{ "channel(100mm, 120mm, 5mm, 61mm)", "channel flange is 61mm", "60mm" },
+        .{ "zed(100mm, 120mm, 100mm, 5mm)", "zed web is 100mm", "100mm" },
+        .{ "zed(100mm, 120mm, 5mm, 60mm)", "zed flange is 60mm", "60mm" },
+    }) |case| {
+        const source = try std.mem.concat(a, u8, &.{ "import \"std:profiles\" as s\ns.", case[0] });
+        var diag: eval.Diagnostic = .{};
+        try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }}));
+        try std.testing.expect(std.mem.indexOf(u8, diag.message, case[1]) != null);
+        const limit = try std.mem.concat(a, u8, &.{ case[2], " (in std:profiles:" });
+        try std.testing.expect(std.mem.indexOf(u8, diag.message, limit) != null);
+    }
+}
+
+test "volume and bounds: corner" {
+    try measure(
+        \\assemble(a: wall((0m,0m),(4m,0m),layered,from: ground,to: top), b: wall((4m,0m),(4m,3m),400mm,from: ground,to: top)) |> join()
+    , (4 * 0.2 + 3 * 0.4) * 3, .{ 0, -0.1, 0 }, .{ 4.2, 3, 3 });
+}
+
+test "volume and bounds: tee" {
+    try measure(
+        \\assemble(a: wall((0m,0m),(4m,0m),400mm,from: ground,to: top), b: wall((2m,2m),(2m,0m),200mm,from: ground,to: top)) |> join()
+    , (4 * 0.4 + 1.8 * 0.2) * 3, .{ 0, -0.2, 0 }, .{ 4, 2, 3 });
+}
+
+test "volume and bounds: end" {
+    try measure(
+        \\wall((0m,0m),(0m,4m),200mm,from: ground,to: gable)
+    , 4 * 0.2 * 4, .{ -0.1, 0, 0 }, .{ 0.1, 4, 5 });
+}
+
+test "volume and bounds: side" {
+    try measure(
+        \\wall((0m,0m),(4m,0m),200mm,from: ground,to: gable)
+    , 4 * 0.2 * 3, .{ 0, -0.1, 0 }, .{ 4, 0.1, 3.1 });
+}
+
+test "volume and bounds: layers" {
+    try measure(
+        \\wall((0m,0m),(0m,4m),layered,from: ground,to: gable)
+    , 4 * 0.2 * 4, .{ -0.1, 0, 0 }, .{ 0.1, 4, 5 });
+}
+
+test "volume and bounds: hip" {
+    try measure(
+        \\hip = assemble(
+        \\ a: face([(-1m,-3m,2m),(2m,0m,5m),(-1m,3m,2m)]),
+        \\ b: face([(5m,3m,2m),(2m,0m,5m),(5m,-3m,2m)]),
+        \\ c: face([(-1m,-3m,2m),(5m,-3m,2m),(2m,0m,5m)]),
+        \\ d: face([(5m,3m,2m),(-1m,3m,2m),(2m,0m,5m)]))
+        \\wall((0m,0m),(4m,0m),200mm,from: ground,to: hip)
+    , 3.2 - 2 * 0.001 / 3.0, .{ 0, -0.1, 0 }, .{ 4, 0.1, 5 });
+}
+
+test "volume and bounds: valley" {
+    try measure(
+        \\valley = assemble(
+        \\ a: face([(0m,-1m,4m),(2m,-1m,2m),(2m,1m,2m),(0m,1m,4m)]),
+        \\ b: face([(2m,-1m,2m),(4m,-1m,4m),(4m,1m,4m),(2m,1m,2m)]))
+        \\wall((0m,0m),(4m,0m),200mm,from: ground,to: valley)
+    , 4 * 0.2 * 3, .{ 0, -0.1, 0 }, .{ 4, 0.1, 4 });
+}
+
+test "volume and bounds: cheek" {
+    try measure(
+        \\base = face([(0m,-1m,1m),(4m,-1m,4m),(4m,1m,4m),(0m,1m,1m)])
+        \\wall((0m,0m),(4m,0m),200mm,from: base,to: ground + 4.2m)
+    , 4 * 0.2 * 3 / 2.0, .{ 0, -0.1, 1.2 }, .{ 4, 0.1, 4.2 });
+}
+
+test "volume and bounds: cut" {
+    try measure(
+        \\slab(plan, 200mm, top: ground) |> cut({hole: ring([(1m,1m),(2m,1m),(2m,3m),(1m,3m)])})
+    , (16 - 2) * 0.2, .{ 0, 0, -0.2 }, .{ 4, 4, 0 });
+}
+
+test "volume and bounds: tube" {
+    try measure(
+        \\part(kind: :railing, body: sweep(chs(100mm, wall: 10mm), polyline([(0m,0m,0m),(2m,0m,0m),(2m,2m,0m)])))
+    , 4 * std.math.pi * (0.05 * 0.05 - 0.04 * 0.04), .{ 0, -0.05, -0.05 }, .{ 2.05, 2, 0.05 });
+}
+
+test "volume and bounds: arc" {
+    try measure(
+        \\part(kind: :railing, body: sweep(circle(100mm), arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m))))
+    , std.math.pi * std.math.pi * 0.05 * 0.05 / 2.0, .{ 0, 0, -0.05 }, .{ 1.05, 1.05, 0.05 });
+}
+
+test "volume and bounds: square" {
+    try measure(
+        \\part(kind: :plate, body: panel([(0m,0m,0m),(2m,0m,0m),(2m,4m,3m),(0m,4m,3m)], 200mm, edges: :square))
+    , 2 * 5 * 0.2, .{ 0, -0.12, 0 }, .{ 2, 4, 3.16 });
+}
+
+test "volume and bounds: plumb" {
+    try measure(
+        \\part(kind: :plate, body: panel([(0m,0m,0m),(2m,0m,0m),(2m,4m,3m),(0m,4m,3m)], 200mm, edges: :plumb))
+    , 2 * 4 * 0.25, .{ 0, 0, 0 }, .{ 2, 4, 3.25 });
+}
+
+test "volume and bounds: stairs" {
+    try measure(
+        \\walk = (i, x, z) -> (x, i * 250mm, z)
+        \\stairs.flight(walk, 16, 187.5mm, 1m, 250mm, tread: 50mm)
+    , 15 * 0.25 * 0.05, .{ 0, 0, 0.1375 }, .{ 1, 3.75, 2.8125 });
+}
+
+test "rejected geometry includes source coordinates, paths and measured dimensions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const wall = "wall((0m,0m),(4m,0m),200mm,from: ground,to: top)";
+    const front = "walls(plan,200mm,from: ground,to: top)";
+    const part = "part(kind: :plate, body: ";
+    const beam = "part(kind: :beam, body: box(1m,1m,1m))";
+    const cheek = "wall((0m,0m),(0m,4m),200mm,from: gable,to: ground + 6m)";
+    for ([_]struct { Text, Text }{
+        .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,1m,0m),(0m,1m,12mm)], 1m))", "panel: point 4 is 12 mm off the plane of points 1 to 3" },
+        .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,0m,1m)], 1m,edges: :plumb))", "panel: a vertical face cannot have plumb edges" },
+        .{ part ++ "sweep(rectangle(1m,1m),line((0m,0m,0m),(1m,0m,0m))))", "sweep: a rectangle needs x: to orient it" },
+        .{ part ++ "sweep(rectangle(1m,1m),polyline([(0m,0m,0m),(1m,0m,0m)])))", "sweep: only circle and chs can follow a polyline" },
+        .{ "rail = l -> part(\"Rail\",kind: :member,body: box(1m,1m,l))\nassemble(left: rail(4.2m),right: rail(1960mm))", "part \"Rail\": left (4200 mm) and right (1960 mm) differ. Drop the code or use two." },
+        .{ "assemble(front: " ++ wall ++ ") |> move(0m,0m,300mm)", "front: Ground fixes this wall's height, but the move around it lifts it 300 mm" },
+        .{ "assemble(west: wall((0m,0m),(0m,4m),300mm,from: ground,to: roofs.gable(plan,top,45deg,overhang: 0m)))", "west: the roof stops 150 mm short of the wall's outer face" },
+        .{ "assemble(left: wall((0m,0m),(1.3m,0m),200mm,from: ground,to: face([(0m,-1m,1m),(1.3m,-1m,-40mm),(1.3m,1m,-40mm),(0m,1m,1m)])))", "left: the wall top is 40 mm below its base, 1.3 m along the wall" },
+        .{ "r = assemble(vault: part(kind: :slab, body: sweep(circle(1m),line((0m,0m,0m),(0m,0m,2m)))))\nassemble(east: wall((0m,0m),(0m,4m),200mm,from: ground,to: r))", "east: roof/vault is a sweep. Only panels can trim a wall." },
+        .{ "assemble(east: wall((0m,0m),(0m,4m),200mm,from: ground,to: gable) |> host({W08: opening(1m,3.64m) |> at(3m)}))", "east/W08: opening head 3.64 m is 140 mm above the roof underside at its north jamb" },
+        .{ "assemble(walls: " ++ front ++ " |> host(south: {door: opening(1m,2m) |> at(540mm)}))", "walls/south/door: the opening starts 60 mm inside the corner with walls/west" },
+        .{ "assemble(left: " ++ cheek ++ " |> host({light: opening(1m,1m) |> at(2m)}))", "left/light: an opening needs a wall that starts on a level" },
+        .{ "assemble(kitchen: " ++ wall ++ ",hall: wall((2m,-1m),(2m,1m),200mm,from: ground,to: top)) |> join()", "join: kitchen and hall cross at (2 m, 0 m). End one of them there." },
+        .{ "assemble(hall: " ++ wall ++ ",kitchen: wall((2m,1m),(2m,60mm),200mm,from: ground,to: top)) |> join()", "join: kitchen ends 40 mm inside hall. End it on hall's centreline or at its face." },
+        .{ "w = q -> wall((0m,0m),q,200mm,from: ground,to: top)\nassemble(a: w((1m,0m)),b: w((0m,1m)),c: w((-1m,0m))) |> join()", "join: three walls end at (0 m, 0 m). A corner takes two." },
+        .{ "assemble(first: slab(plan,200mm,top: ground) |> cut({stair: ring([(5m,5m),(6m,5m),(6m,6m)])}))", "first: cut \"stair\" overlaps no product" },
+        .{ "assemble(south: " ++ wall ++ " |> host({door: opening(1m,2m,fill: assemble(x: " ++ beam ++ ")) |> at(2m)}))", "south/door: a fill is one product. Wrap the group in aggregate(…, :door)." },
+        .{ beam ++ " |> properties(\"Pset_X\",{FireRating: [1]})", "properties: FireRating is a list. Use text, true or false, a number, a length or an angle." },
+    }) |case| {
+        var diag: eval.Diagnostic = .{};
+        const raw = try evaluate(a, case[0]);
+        try std.testing.expectError(error.InvalidGeometry, assembly.resolveWith(a, raw, &diag, null));
+        try std.testing.expectEqualStrings(case[1], diag.message);
+        try std.testing.expect(diag.line > 1 and diag.column > 0 and diag.file.len != 0);
+    }
+}
+
+test "target house includes a space, joined walls and two independently filled openings" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluate(a, io, "examples/house.slopifc", &diag);
+    const model = try components.author(a, raw, "House", "House");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    try std.testing.expectEqual(4, (try saved.ofType("IfcRelConnectsPathElements")).len);
+    try std.testing.expectEqual(2, (try saved.ofType("IfcRelFillsElement")).len);
+    try std.testing.expectEqual(1, (try saved.ofType("IfcSpace")).len);
+    try std.testing.expectEqual(1, (try saved.ofType("IfcBuildingStorey")).len);
+    const window = (try saved.ofType("IfcWindow"))[0];
+    try std.testing.expectApproxEqAbs(1.6, try saved.get(.real, window, "OverallWidth"), 1e-9);
+}
+
+test "poses factor out of types, and only an uncoded type changes on resize" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var previous: [2]Text = undefined;
+    for ([_]Text{ "3m", "4m" }, 0..) |length, i| {
+        const src = try std.mem.concat(a, u8, &.{
+            "l = ", length,
+            \\
+            \\s = rectangle(100mm,200mm)
+            \\p = part(kind: :beam,body: extrude(s,l))
+            \\q = part(kind: :beam,body: sweep(s,line((0m,1m,0m),(l,1m,0m)),x: :z))
+            \\r = part("Rail",kind: :beam,body: extrude(s,l))
+            \\assemble(a: p,b: q,c: r)
+        });
+        const model = try components.author(a, try evaluate(a, src), if (i == 0) "Original" else "Renamed", "stable");
+        defer model.close();
+        const saved = try ifc.Model.openBytes(a, try model.bytes());
+        defer saved.close();
+        const types = try saved.ofType("IfcBeamType");
+        try std.testing.expectEqual(2, types.len);
+        try std.testing.expectEqual(2, (try saved.ofType("IfcRepresentationMap")).len);
+        try std.testing.expectEqual(0, (try saved.ofType("IfcBuildingStorey")).len);
+        for ([_]Text{ "a", "b", "c" }) |key| _ = try saved.byGuid(&components.guid("stable", "IfcBeam", &.{key}));
+        for (types, 0..) |id, j| {
+            const guid = try saved.get(.text, id, "GlobalId");
+            if (i == 0) previous[j] = guid else try std.testing.expect(std.mem.eql(u8, previous[j], guid) == (j == 1));
+        }
+    }
+}
+
+test "length precision in representation maps" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = try evaluate(a,
+        \\beam = l -> part(kind: :beam,body: box(1m,1m,l))
+        \\assemble(first: beam(1m), close: beam(1000.004mm), longer: beam(1000.02mm))
+    );
+    const parts = (try assembly.resolve(a, raw)).products.items;
+    try std.testing.expect(parts[0].definition == parts[1].definition);
+    try std.testing.expect(parts[0].definition != parts[2].definition);
+}
+
+// Apply one editor override at a time, including edits that keep every key.
+// Compare the resolved type and pose so a disconnected slider fails the test.
+const Edit = struct { Text, Text, usize };
+fn edits(entry: Text, cases: []const Edit) !void {
+    var baseline: u64 = undefined;
+    for (cases, 0..) |case, i| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const original = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
+        const source = if (i == 0) original else try std.mem.replaceOwned(u8, a, original, case[0], case[1]);
+        errdefer std.debug.print("editing {s}: {s} -> {s}\n", .{ entry, case[0], case[1] });
+        var diag: eval.Diagnostic = .{};
+        const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
+        const parts = (try assembly.resolve(a, raw)).products.items;
+        try std.testing.expectEqual(case[2], parts.len);
+        var h = std.hash.Wyhash.init(0);
+        for (parts) |p| {
+            if (p.definition) |def| h.update(def.key);
+            h.update(std.mem.asBytes(&p.pose));
+        }
+        if (i == 0) baseline = h.final() else try std.testing.expect(h.final() != baseline);
+    }
+}
+
+test "tower edits include a single-storey final band" {
+    try edits("examples/diagrid.slopifc", &.{
+        .{ "", "", 1711 },
+        .{ "storeys = 36", "storeys = 8", 395 },
+        .{ "storeys = 36", "storeys = 40", 1899 },
+        .{ "storeys = 36", "storeys = 21", 1051 },
+        .{ "bays = 18", "bays = 12", 1165 },
+        .{ "bays = 18", "bays = 30", 2803 },
+        .{ "belly = 29m", "belly = 24m", 1711 },
+        .{ "belly = 29m", "belly = 34m", 1711 },
+        .{ "crown = 12m", "crown = 7m", 1711 },
+        .{ "crown = 12m", "crown = 17m", 1711 },
+        .{ "rise = 4.2m", "rise = 3.2m", 1711 },
+        .{ "rise = 4.2m", "rise = 5m", 1711 },
+    });
+}
+
+test "dome edits change the supports, mesh, curvature and opening" {
+    try edits("examples/dome.slopifc", &.{
+        .{ "", "", 6591 },
+        .{ "legs = 36", "legs = 24", 4395 },
+        .{ "legs = 36", "legs = 48", 8787 },
+        .{ "rows = 15", "rows = 8", 3567 },
+        .{ "rows = 15", "rows = 20", 8751 },
+        .{ "sphere = 47.79m", "sphere = 40m", 6591 },
+        .{ "sphere = 47.79m", "sphere = 60m", 6591 },
+        .{ "eye = 5.3m", "eye = 9m", 6591 },
+    });
+}
+
+test "lattice edits include a partial top block and a larger room" {
+    try edits("examples/lattice.slopifc", &.{
+        .{ "", "", 5484 },
+        .{ "pitch = 500mm", "pitch = 400mm", 5484 },
+        .{ "pitch = 500mm", "pitch = 700mm", 5484 },
+        .{ "height = 16", "height = 8", 2556 },
+        .{ "height = 16", "height = 24", 8520 },
+        .{ "height = 16", "height = 17", 6020 },
+        .{ "room_width = 8", "room_width = 10", 5988 },
+        .{ "room_depth = 12", "room_depth = 16", 4956 },
+        .{ "width = 60mm", "width = 95mm", 5484 },
+    });
+}
+
+test "overlapping roof faces switch within a wall, ignoring a storey below" {
+    try measure(
+        \\a = face([(0m,-1m,2m),(4m,-1m,6m),(4m,1m,6m),(0m,1m,2m)])
+        \\b = face([(0m,-1m,6m),(4m,-1m,2m),(4m,1m,2m),(0m,1m,6m)])
+        \\wall((0m,0m),(4m,0m),200mm,from: ground,to: assemble(up: a,down: b,below: a |> move(0m,0m,-7m)))
+    , 4 * 0.2 * 3, .{ 0, -0.1, 0 }, .{ 4, 0.1, 4 });
+}
+test "a cut in its call frame misses a hollow core and reaches a second product" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = try evaluate(a,
+        \\tube = part(kind: :member, body: extrude(chs(1m,wall: 10mm),2m))
+        \\block = part(kind: :beam, body: box(1m,1m,1m)) |> move(-500mm,-500mm,3m)
+        \\hole = ring([(-50mm,-50mm),(50mm,-50mm),(50mm,50mm),(-50mm,50mm)])
+        \\assemble(shaft: tube,beam: block) |> cut({bore: hole}) |> place((4m,2m,0m),turn: 90deg)
+    );
+    const m = try assembly.resolve(a, raw);
+    try std.testing.expectEqual(3, m.products.items.len);
+    try std.testing.expectEqualStrings("beam/bore", try m.products.items[2].name(a));
+}
+
+test "every language reference block authors IFC4" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const doc = try std.Io.Dir.cwd().readFileAlloc(io, "docs/language-reference.md", a, .limited(1 << 20));
+    var sections = std.mem.splitSequence(u8, doc, "~~~slopifc");
+    _ = sections.next();
+    var count: usize = 0;
+    while (sections.next()) |block| {
+        const end = std.mem.find(u8, block, "~~~") orelse return error.MissingEndFence;
+        const entry = "reference.slopifc";
+        var diag: eval.Diagnostic = .{};
+        const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = block[0..end] }});
+        const model = try components.author(a, raw, "Example", "Example");
+        defer model.close();
+        const data = try @import("coordinates.zig").parse(a, raw, &diag.message);
+        try @import("coordinate_ifc.zig").attach(a, model, "Example", data);
+        const saved = try ifc.Model.openBytes(a, try model.bytes());
+        defer saved.close();
+        try @import("coordinate_ifc.zig").verify(saved, data);
+        count += 1;
+    }
+    try std.testing.expect(count > 0);
+}
+
+const roof_panel = "r = face([(-1m,-1m,0m),(6m,-1m,0m),(6m,2m,0m),(-1m,2m,0m)])\n";
+const trimmed = "wall((0m,0m),(5m,0m),200mm,from:ground,to:a)";
+
+test "the inner storey fixes both the panel and the wall top" {
+    try measure(roof_panel ++ "a = r |> place(on:top) |> place(on:level(\"Upper\",9m))\nassemble(roof:a,w:" ++ trimmed ++ ")", 3 + 21 * 0.16, .{ -1, -1, 0 }, .{ 6, 2, 3.16 });
+}
+
+test "the roof value inherits the group's storey" {
+    try measure(roof_panel ++ "a = r |> move(0m,0m,2m)\nassemble(roof:a,w:" ++ trimmed ++ ") |> place(on:top)", 5 + 21 * 0.16, .{ -1, -1, 0 }, .{ 6, 2, 5.16 });
+}
+
+fn refuse(body: Text, reason: Text) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    try std.testing.expectError(error.InvalidGeometry, assembly.resolveWith(a, try evaluate(a, body), &diag, null));
+    try std.testing.expect(diag.line > 1 and std.mem.find(u8, diag.message, reason) != null);
+}
+
+test "a roof used only as a limit registers and obeys levels" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, roof_panel ++ "a = r |> place(on:level(\"H\",3m))\n" ++ trimmed), "House", "test");
+    defer model.close();
+    try std.testing.expectEqual(2, (try model.ofType("IfcBuildingStorey")).len);
+    try refuse(roof_panel ++ "a = r |> place(on:top) |> move(0m,0m,1m)\n" ++ trimmed, "lifts it");
+    try refuse(roof_panel ++ "a = r |> place(on:level(\"Ground\",3m))\n" ++ trimmed, "consistent elevation");
+}
+
+test "non-products in roof values are rejected before serialization" {
+    inline for (.{ "x -> x", "1m" }) |extra| try refuse(roof_panel ++ "a = assemble(panel:r |> place(on:top),extra:" ++ extra ++ ")\n" ++ trimmed, "roof/extra");
+}
+
+test "the part of a lower roof beyond the wall cannot block the upper roof" {
+    try measure(roof_panel ++ "a = assemble(high:r |> place(on:top),low:face([(0m,-1m,-2m),(10m,-1m,1m),(10m,1m,1m),(0m,1m,-2m)]))\n" ++ trimmed, 3, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+}
+
+const joined_wall = "w = wall((0m,0m),(5m,0m),200mm,from:ground,to:top)\n";
+
+test "join refuses coincident, reversed and offset parallel walls" {
+    inline for (.{ "w", "wall((5m,0m),(0m,0m),200mm,from:ground,to:top)", "w |> move(0m,150mm)" }) |b|
+        try refuse(joined_wall ++ "assemble(a:w,b:" ++ b ++ ") |> join()", "a and b overlap");
+}
+
+test "an angled end on the face would leave a wedge of overlap" {
+    try refuse(joined_wall ++ "assemble(a:w,b:wall((1m,100mm),(3m,2.1m),200mm,from:ground,to:top)) |> join()", "centreline");
+}
+
+test "walls on successive storeys keep square ends even where their axes meet or cross" {
+    inline for (.{ "0m", "2m" }) |x|
+        try measure(joined_wall ++ "assemble(a:w,b:wall((" ++ x ++ ",-1m),(" ++ x ++ ",1m),200mm,from:top,to:top+3m)) |> join()", 4.2, .{ if (x[0] == '0') -0.1 else 0, -1, 0 }, .{ 5, 1, 6 });
+}
+
+test "sweep mitres must leave material along the full section" {
+    try refuse("part(kind: :beam,body:sweep(circle(1m),polyline([(0m,0m,0m),(0m,0m,100mm),(0m,3m,100mm)])))", "points 1 and 2 needs more than 500 mm");
+    try refuse("part(kind: :beam,body:sweep(circle(1m),polyline([(0m,0m,0m),(2m,0m,0m),(2m,1m,0m),(0m,1m,0m)])))", "points 2 and 3 needs more than 1000 mm");
+}
+
+test "slabs use the solid dimension tolerance" {
+    try refuse("slab(plan,0.00000001mm,top:ground)", "greater than 0.01 mm");
+}
+
+test "a reflex first turn does not reverse the panel" {
+    try measure("part(kind: :plate,body:panel([(3m,1m,0m),(1m,1m,0m),(1m,3m,0m),(0m,3m,0m),(0m,0m,0m),(3m,0m,0m)],1m))", 5, .{ 0, 0, 0 }, .{ 3, 3, 1 });
+}
+
+const plate = "p = part(kind: :plate,body:box(1m,2m,3m))\n";
+fn uniqueIds(body: Text) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, body), "House", "test");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (try saved.ofType("IfcRoot")) |id| {
+        const gid = try saved.get(.text, id, "GlobalId");
+        try std.testing.expect(!(try seen.getOrPut(a, gid)).found_existing);
+    }
+}
+
+test "relationships and properties distinguish owners sharing a key path" {
+    try uniqueIds(plate ++ "p |> properties(\"S\",{K:1}) |> aggregate(:roof) |> properties(\"S\",{K:2}) |> aggregate(:assembly)");
+}
+
+test "space decomposition cannot collide with aggregate keys" {
+    try uniqueIds(plate ++ "assemble(spaces:assemble(x:p) |> aggregate(:assembly),r:space(plan,\"R\",from:level(\"children\",0m),to:top))");
+}
+
+test "material relationships distinguish types from products" {
+    try uniqueIds("assemble(a:part(\"M\",kind: :member,material:\"A\",body:box(1m,1m,1m)),definitions:{\"code/M\":slab(plan,100mm,top:ground,material:\"B\")})");
+}
+
+test "spaces are spatial structure, never aggregate components" {
+    try refuse("assemble(room:space(plan,\"R\",from:ground,to:top)) |> aggregate(:assembly)", "belongs to a storey");
+}
+
+test "only a cut after host passes through the filling" {
+    const hosted = " |> host({a:opening(1m,2m,fill:part(kind: :plate,body:box(1m,100mm,2m))) |> at(2m)})";
+    const cut = " |> cut({b:ring([(1.75m,-200mm),(2.25m,-200mm),(2.25m,200mm),(1.75m,200mm)])})";
+    try measure(joined_wall ++ "w" ++ hosted ++ cut, 2.6, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+    try measure(joined_wall ++ "w" ++ cut ++ hosted, 2.7, .{ 0, -0.1, 0 }, .{ 5, 0.1, 3 });
+}
+
+test "four panes have no matching IFC4 partition enumeration" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "panes.slopifc";
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = "import \"std:windows\" as win\n" ++ header ++ joined_wall ++ "w |> host({a:win.window(2m,1m,panes:4) |> at(2m)})" }});
+    const model = try components.author(a, raw, "House", "test");
+    defer model.close();
+    try std.testing.expect(std.mem.find(u8, try model.bytes(), ".WINDOW.,.NOTDEFINED.") != null);
+}
+
+const hole = " |> cut({x:ring([(200mm,200mm),(800mm,200mm),(800mm,800mm),(200mm,800mm)])})";
+
+test "keys for hosted openings and cuts share the product namespace" {
+    try refuse(plate ++ "p" ++ hole ++ hole, "duplicate opening key");
+    const hosted = " |> host({x:opening(1m,2m) |> at(3m)})";
+    try refuse(joined_wall ++ "w" ++ hosted ++ hosted, "duplicate opening key");
+    try refuse(joined_wall ++ "w |> host({x:opening(1m,2m) |> at(3m)}) |> cut({x:rect(1m,1m)})", "duplicate opening key");
+    try refuse(plate ++ "p |> aggregate(:assembly) |> aggregate(:assembly)", "duplicate aggregate");
+}
+
+test "invalid space relationships and oversized IFC names fail during check" {
+    const room = "space(plan,\"R\",from:ground,to:top)";
+    try refuse(room ++ hole, "space cannot have a cut");
+    try refuse(joined_wall ++ "w |> host({x:opening(1m,2m,fill:" ++ room ++ ") |> at(2m)})", "space cannot fill");
+    try refuse(plate ++ "{\"" ++ @as([256]u8, @splat('x')) ++ "\":p}", "at most 255");
+}
+
+test "type conflict names the differing dimension and keys cannot be empty" {
+    try refuse("f = x -> part(\"X\",kind: :beam,body:box(x,1m,1m))\nassemble(a:f(1m),b:f(2m))", "a (width 1000 mm) and b (width 2000 mm)");
+    try refuse("f = x -> part(\"X\",kind: :beam,body:box(x,1m,1m))\nassemble(a:f(1m),b:f(1000.02mm))", "1000.02 mm");
+    try refuse(plate ++ "{\"\":p}", "key cannot be empty");
+}
+
+test "an empty placement creates no storey and a turn defaults to the origin" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, plate ++ "{a:p,b:{} |> place(on:top)}"), "House", "test");
+    defer model.close();
+    try std.testing.expectEqual(0, (try model.ofType("IfcBuildingStorey")).len);
+    try measure(plate ++ "p |> place(turn:90deg)", 6, .{ -2, 0, 0 }, .{ 0, 1, 3 });
+}
+
+test "a long pipeline evaluates sequentially and still serializes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const stages: [180]Text = @splat(" |> move(1m,0m)");
+    const body = try std.mem.concat(a, u8, &.{ plate ++ "p", try std.mem.concat(a, u8, &stages) });
+    try measure(body, 6, .{ 180, 0, 0 }, .{ 181, 2, 3 });
+    _ = try std.json.Stringify.valueAlloc(a, try evaluate(a, body), .{});
+}
+
+fn catalogue(a: std.mem.Allocator, entry: Text, changes: []const struct { Text, Text }) !assembly.Assembly {
+    var source: Text = try std.Io.Dir.cwd().readFileAlloc(io, entry, a, .limited(1 << 20));
+    for (changes) |edit| {
+        try std.testing.expectEqual(1, std.mem.count(u8, source, edit[0]));
+        source = try std.mem.replaceOwned(u8, a, source, edit[0], edit[1]);
+    }
+    var diag: eval.Diagnostic = .{};
+    errdefer std.debug.print("{s}\n{s}:{d}: {s}\n", .{ source, diag.file, diag.line, diag.message });
+    const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
+    return assembly.resolveWith(a, raw, &diag, null);
+}
+
+fn onStep(stair: *assembly.Product, foot: f.V) bool {
+    for (stair.children.items) |p| {
+        if (!std.mem.eql(u8, p.class, "IfcStairFlight") and !std.mem.eql(u8, p.class, "IfcSlab")) continue;
+        for (p.definition.?.body) |s| {
+            const q = p.pose.compose(s.pose).inverse().pointAt(foot);
+            if (@abs(q[2] - s.depth) > 1e-6) continue;
+            if (s.panel) {
+                if (@import("plan.zig").inside(s.section.outer, q[0..2].*)) return true;
+            } else if (@abs(q[0]) <= s.section.width / 2 and @abs(q[1]) <= s.section.depth / 2) return true;
+        }
+    }
+    return false;
+}
+
+test "stair catalogue edits keep posts on steps and handrails on posts" {
+    for ([_]Text{ "2.4m", "2.8m", "3.5m", "3m" }, [_]usize{ 14, 16, 20, 17 }) |height, risers|
+        for ([_]Text{ "0.8m", "1.4m" }) |width|
+            for ([_]Text{ "15deg", "30deg" }) |step|
+                for ([_]Text{ "250mm", "300mm" }) |going| {
+                    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+                    defer arena.deinit();
+                    const m = try catalogue(arena.allocator(), "examples/stairs.slopifc", &.{
+                        .{ "2.8m", height },  .{ "width = 1m", try std.mem.concat(arena.allocator(), u8, &.{ "width = ", width }) },
+                        .{ "22.5deg", step }, .{ "280mm", going },
+                    });
+                    try checkStairs(m, risers);
+                };
+}
+
+fn checkStairs(m: assembly.Assembly, risers: usize) !void {
+    var stairs: usize = 0;
+    var rails: usize = 0;
+    for (m.products.items) |p| {
+        if (std.mem.eql(u8, p.class, "IfcStair")) {
+            var steps: usize = 0;
+            for (p.children.items) |child| {
+                if (std.mem.eql(u8, child.class, "IfcStairFlight")) steps += child.definition.?.body.len + 1;
+            }
+            try std.testing.expectEqual(risers, steps);
+            stairs += 1;
+        }
+        if (!std.mem.eql(u8, p.class, "IfcRailing")) continue;
+        rails += 1;
+        const solids = p.definition.?.body;
+        const grip = solids[solids.len - 1];
+        try std.testing.expectEqual(solids.len - 1, grip.line.len);
+        for (solids[0 .. solids.len - 1], grip.line) |post, vertex| {
+            const foot = p.pose.pointAt(post.pose.origin);
+            try std.testing.expect(onStep(p.parent.?, foot));
+            const head = post.pose.pointAt(.{ 0, 0, post.depth });
+            try std.testing.expect(f.norm(f.sub(head, grip.pose.pointAt(vertex))) < 1e-6);
+        }
+    }
+    try std.testing.expectEqual(4, stairs);
+    try std.testing.expectEqual(7, rails);
+}
+
+test "roof catalogue edits cover every joined wall and keep both windows" {
+    for ([_]Text{ "10deg", "30deg", "60deg" }) |pitch|
+        for ([_]struct { Text, Text }{ .{ "6m", "6m" }, .{ "12m", "5m" }, .{ "5m", "12m" } }) |size|
+            for ([_]Text{ "0mm", "800mm" }) |overhang|
+                for ([_]Text{ "150mm", "400mm" }) |wall|
+                    for ([_]Text{ "2", "6" }, [_]usize{ 4, 12 }) |teeth, slopes| {
+                        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+                        defer arena.deinit();
+                        const a = arena.allocator();
+                        const m = try catalogue(a, "examples/roofs.slopifc", &.{
+                            .{ "25deg", pitch },    .{ "7m", size[0] }, .{ "depth = 5m", try std.mem.concat(a, u8, &.{ "depth = ", size[1] }) },
+                            .{ "450mm", overhang }, .{ "250mm", wall }, .{ "teeth = 3", try std.mem.concat(a, u8, &.{ "teeth = ", teeth }) },
+                        });
+                        // The sawtooth has one flat eave more when it overhangs.
+                        try checkRoofs(m, slopes + @intFromBool(!std.mem.eql(u8, overhang, "0mm")));
+                    };
+}
+
+fn checkRoofs(m: assembly.Assembly, faces: usize) !void {
+    var roofs: usize = 0;
+    var walls: usize = 0;
+    var windows: usize = 0;
+    for (m.products.items) |p| {
+        if (std.mem.eql(u8, p.class, "IfcRoof")) {
+            roofs += 1;
+            if (std.mem.eql(u8, p.path[0], "sawtooth")) try std.testing.expectEqual(faces, p.children.items.len);
+        }
+        if (std.mem.eql(u8, p.class, "IfcWall")) {
+            try std.testing.expect(p.host.?.to.panels.items.len > 0);
+            walls += 1;
+        }
+        if (std.mem.eql(u8, p.class, "IfcWindow")) windows += 1;
+    }
+    try std.testing.expectEqual(7, roofs);
+    try std.testing.expectEqual(28, walls);
+    try std.testing.expectEqual(14, windows);
+}
+
+// Edit the same top-level assignments that a reader would change, one at a time.
+fn editExample(a: std.mem.Allocator, name: Text, before: Text, after: Text) !assembly.Assembly {
+    errdefer std.debug.print("{s}: {s} -> {s}\n", .{ name, before, after });
+    return catalogue(a, try std.fmt.allocPrint(a, "examples/{s}.slopifc", .{name}), &.{.{ before, after }});
+}
+
+fn product(m: assembly.Assembly, name: Text) !*assembly.Product {
+    for (m.products.items) |p| if (std.mem.eql(u8, try p.name(m.a), name)) return p;
+    return error.MissingProduct;
+}
+
+test "Farnsworth: the grid, panes and both flights follow their dimensions" {
+    for ([_]struct { Text, Text, usize, f64, f64, usize }{
+        .{ "bay = 6.7056m", "bay = 6m", 12, 6, 2.8956, 4 },
+        .{ "bay = 6.7056m", "bay = 8m", 12, 8, 2.8956, 4 },
+        .{ "clear = 2.8956m", "clear = 2.6m", 12, 6.7056, 2.6, 4 },
+        .{ "clear = 2.8956m", "clear = 3.4m", 12, 6.7056, 3.4, 4 },
+        .{ "bays = 3", "bays = 2", 10, 6.7056, 2.8956, 4 },
+        .{ "bays = 3", "bays = 4", 14, 6.7056, 2.8956, 4 },
+        .{ "steps = 4", "steps = 3", 12, 6.7056, 2.8956, 3 },
+        .{ "steps = 4", "steps = 6", 12, 6.7056, 2.8956, 6 },
+    }) |case| {
+        const before, const after, const posts, const bay, const clear, const steps = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "farnsworth", before, after);
+        const model = try components.emit(a, m, "House", "House");
+        defer model.close();
+        try std.testing.expectEqual(posts, (try model.ofType("IfcColumn")).len);
+        const pane = (try product(m, "walls/south/middle/0/glass")).definition.?.body[0];
+        try std.testing.expectApproxEqAbs(bay / 2 - 0.05, pane.section.width, 1e-8);
+        try std.testing.expectApproxEqAbs(clear - 0.05, pane.depth, 1e-8);
+        for ([_]Text{ "lower/treads", "upper/treads" }) |path|
+            try std.testing.expectEqual(steps, (try product(m, path)).definition.?.body.len);
+    }
+}
+
+test "office: cassette totals, lift cuts and vision heights survive each edit" {
+    for ([_]struct { Text, Text, usize, usize, f64 }{
+        .{ "bays = 6", "bays = 3", 564, 7, 1.03 },
+        .{ "bays = 6", "bays = 9", 1068, 7, 1.03 },
+        .{ "storeys = 7", "storeys = 2", 240, 2, 1.03 },
+        .{ "storeys = 7", "storeys = 20", 2220, 20, 1.03 },
+        .{ "units_per_bay = 6", "units_per_bay = 4", 544, 7, 1.03 },
+        .{ "units_per_bay = 6", "units_per_bay = 8", 1088, 7, 1.03 },
+        .{ "spandrel = 1.03m", "spandrel = 0.6m", 816, 7, 0.6 },
+        .{ "spandrel = 1.03m", "spandrel = 1.4m", 816, 7, 1.4 },
+        .{ "setback_at = 5", "setback_at = 3", 792, 7, 1.03 },
+        .{ "setback_at = 5", "setback_at = 0", 840, 7, 1.03 },
+    }) |case| {
+        const before, const after, const units, const storeys, const spandrel = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "office", before, after);
+        const model = try components.emit(a, m, "Office", "Office");
+        defer model.close();
+        try std.testing.expectEqual(units, (try model.ofType("IfcElementAssembly")).len);
+        try std.testing.expectEqual(4 * storeys, (try model.ofType("IfcCurtainWall")).len);
+        try std.testing.expectEqual(2 * storeys, (try model.ofType("IfcRelVoidsElement")).len);
+        const pane = try product(m, "levels/0/south/units/0/lower/vision");
+        try std.testing.expectApproxEqAbs(5.4 - spandrel - 0.09, pane.definition.?.body[0].depth, 1e-8);
+    }
+}
+
+test "warehouse: portal grid, sheet pitch, eaves and dock openings follow the parameters" {
+    for ([_]struct { Text, Text, usize, f64, f64, f64, usize }{
+        .{ "bays = 12", "bays = 4", 15, 24, 6, 8.5, 3 },
+        .{ "bays = 12", "bays = 20", 63, 24, 6, 8.5, 23 },
+        .{ "spans = 2", "spans = 1", 26, 24, 6, 8.5, 13 },
+        .{ "spans = 2", "spans = 4", 65, 24, 6, 8.5, 13 },
+        .{ "span = 24m", "span = 18m", 39, 18, 6, 8.5, 13 },
+        .{ "span = 24m", "span = 36m", 39, 36, 6, 8.5, 13 },
+        .{ "pitch = 6deg", "pitch = 3deg", 39, 24, 3, 8.5, 13 },
+        .{ "pitch = 6deg", "pitch = 12deg", 39, 24, 12, 8.5, 13 },
+        .{ "eaves = 8.5m", "eaves = 6m", 39, 24, 6, 6, 13 },
+        .{ "eaves = 8.5m", "eaves = 12m", 39, 24, 6, 12, 13 },
+        .{ "docks = true", "docks = false", 39, 24, 6, 8.5, 0 },
+    }) |case| {
+        const before, const after, const columns, const span, const pitch, const eaves, const docks = case;
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const m = try editExample(a, "warehouse", before, after);
+        const model = try components.emit(a, m, "Warehouse", "Warehouse");
+        defer model.close();
+        try std.testing.expectEqual(columns, (try model.ofType("IfcColumn")).len);
+        try std.testing.expectEqual(docks, (try model.ofType("IfcDoor")).len);
+        try std.testing.expectEqual(docks, (try model.ofType("IfcRelVoidsElement")).len);
+        const roof = try product(m, "roof/0/front/sheet");
+        const ridge = roof.definition.?.body[0].section.outer[2];
+        const point = roof.pose.pointAt(.{ ridge[0], ridge[1], 0 });
+        const angle = std.math.degreesToRadians(pitch);
+        try std.testing.expectApproxEqAbs(span / 2, point[1], 1e-8);
+        try std.testing.expectApproxEqAbs(eaves + span / 2 * @tan(angle) + 0.425 / @cos(angle), point[2], 1e-8);
+    }
+}

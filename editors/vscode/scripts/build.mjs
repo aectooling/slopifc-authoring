@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 
 const result = await build({
   entryPoints: ["src/extension.js"],
@@ -55,4 +55,5 @@ for (const root of [...packages].sort()) {
     await readFile(root + "/" + license, "utf8"),
   );
 }
+await cp("../../lib/std", "dist/std", { recursive: true });
 await writeFile("dist/ThirdPartyNotices.txt", notices.join("\n\n"));

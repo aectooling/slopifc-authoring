@@ -14,12 +14,14 @@ export type Props = {
   message?: string;
   selected: string[];
   pick: (product?: Product) => void;
+  library: (product: Product) => void; // show the library line that made it
   rendered?: (camera: number[]) => void;
 };
 const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
 
 function Model(props: Props) {
-  const { scene, model, stale, message, selected, pick, rendered } = props;
+  const { scene, model, stale, message, selected, pick, library, rendered } =
+    props;
   const [fit, setFit] = useState(0);
   const [grids, setGrids] = useState(false);
   const [survey, setSurvey] = useState(false);
@@ -80,6 +82,11 @@ function Model(props: Props) {
                 </i>
               )}
             </span>
+          )}
+          {product?.caller && product.source && (
+            <button onClick={() => library(product)}>
+              {product.source.path}, line {product.source.line}
+            </button>
           )}
           <button onClick={() => setFit(fit + 1)}>Fit</button>
           {!!scene.coordinates?.grids.length && (

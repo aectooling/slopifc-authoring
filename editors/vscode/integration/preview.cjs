@@ -30,7 +30,7 @@ exports.run = async () => {
   };
   let editor, original;
   try {
-    await open("scratch/alder/house");
+    await open("alder/house");
     const ext = vscode.extensions.getExtension("aectooling.slopifc");
     const api = await ext.activate();
     log("activated");
@@ -53,7 +53,7 @@ exports.run = async () => {
     const first = await next(preview);
     assert.equal(first.type, "rendered");
     assert.ok(first.products > 100);
-    editor = await open("scratch/alder/lib/datums");
+    editor = await open("alder/lib/datums");
     original = editor.document.getText();
     const revised = original.replace(
       "storey_height = 2.7m",
@@ -73,16 +73,41 @@ exports.run = async () => {
     assert.deepEqual(restored.bounds, first.bounds);
     assert.equal(fs.readFileSync(editor.document.uri.fsPath, "utf8"), original);
     await vscode.commands.executeCommand("workbench.action.files.revert");
-    await open("components/slanted");
+    const importing = await open("house");
+    const links = await vscode.commands.executeCommand(
+      "vscode.executeLinkProvider",
+      importing.document.uri,
+    );
+    const roofs = links.find((l) => l.target?.path === "/roofs.slopifc");
+    const library = await vscode.workspace.openTextDocument(roofs.target);
+    assert.match(library.getText(), /^gable =/m);
+    assert.equal(library.languageId, "slopifc");
+    // The cursor on a call to a library selects what the call made.
+    const drawn = await next(preview);
+    assert.equal(drawn.selected, undefined);
+    const doc = importing.document;
+    const at = doc.positionAt(doc.getText().indexOf("roofs.gable("));
+    const house = await vscode.window.showTextDocument(
+      doc,
+      vscode.ViewColumn.One,
+    );
+    house.selection = new vscode.Selection(at, at);
+    await new Promise((done) => setTimeout(done, 300));
+    const kept = await next(() =>
+      house.edit((b) => b.insert(doc.lineAt(doc.lineCount - 1).range.end, " ")),
+    );
+    assert.ok(kept.selected);
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await open("components/brace");
     const slanted = await next(preview);
     assert.equal(slanted.products, 3);
-    editor = await open("components/survey-frame");
+    editor = await open("components/survey");
     original = editor.document.getText();
     const frame = await next(preview);
-    assert.equal(frame.products, 11);
+    assert.equal(frame.instances, 11);
     const shorter = original.replace("bay = 4m", "bay = 3m");
     const resized = await next(() => replace(editor, shorter));
-    assert.equal(resized.products, 11);
+    assert.equal(resized.instances, 11);
     assert.deepEqual(resized.camera, frame.camera);
     assert.ok(Math.abs(frame.bounds[3] - resized.bounds[3] - 2) < 0.0001);
     const drift = await next(() =>

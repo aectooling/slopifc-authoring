@@ -73,7 +73,7 @@ fn axes(a: Alloc, v: V, msg: *Text) ![]const Axis {
 }
 const frames = @import("frames.zig");
 fn basis(v: V, msg: *Text) !frames.Frame {
-    const f = if (field(v, "frame")) |raw| frames.parse(raw, 0) catch return bad(msg, "Expected a horizontal grid frame") else frames.Frame{};
+    const f = if (field(v, "frame")) |raw| frames.parse(raw) catch return bad(msg, "Expected a horizontal grid frame") else frames.Frame{};
     if (@abs(f.z[0]) > 1e-10 or @abs(f.z[1]) > 1e-10 or f.z[2] < 0) return bad(msg, "Grid frame must be horizontal with +Z up");
     return f;
 }
@@ -169,7 +169,7 @@ pub fn convert(a: Alloc, v: V, msg: *Text) !V {
 pub fn parse(a: Alloc, v: V, msg: *Text) !Data {
     if (!is(v, "project")) return .{};
     const root = unwrap(v);
-    if (!is(root, "assemble") and !is(root, "residential.detached")) return bad(msg, "project requires one assembly or detached house, without nested projects");
+    if (is(root, "project") or (root != .map and root != .record)) return bad(msg, "project requires one assembly, without nested projects");
     const levels = field(v, "levels") orelse V{ .list = &.{} };
     if (levels != .list or levels.list.len > 512) return bad(msg, "Expected a list of named levels (up to 512)");
     const ls = try a.alloc(val.Level, levels.list.len);
@@ -188,22 +188,6 @@ pub fn parse(a: Alloc, v: V, msg: *Text) !Data {
         for (grids[0..i]) |other| if (eq(other.name, g.name)) return bad(msg, "Duplicate project grid name");
     }
     return .{ .levels = ls, .grids = grids, .survey = if (field(v, "survey")) |s| try survey(a, s, msg) else null };
-}
-pub fn houseLevels(a: Alloc, d: @import("design.zig").Design, meta: *Data, msg: *Text) !void {
-    const fixed = [_]val.Level{ .{ .name = "Ground floor", .elevation = 0 }, .{ .name = "Foundations", .elevation = d.foundation }, .{ .name = "First floor", .elevation = d.first }, .{ .name = "Loft", .elevation = d.loft } };
-    var all: std.ArrayList(val.Level) = .empty;
-    try all.appendSlice(a, &fixed);
-    outer: for (meta.levels) |l| {
-        for (fixed) |f| if (eq(l.name, f.name)) {
-            if (@abs(l.elevation - f.elevation) > 1e-8) return bad(msg, "Project level conflicts with a residential storey");
-            continue :outer;
-        };
-        try all.append(a, l);
-    }
-    if (d.location) |location| if (meta.survey) |s| {
-        if (@abs(location.elevation - s.origin[2]) > s.tolerance) return bad(msg, "Survey height at model zero conflicts with the plot location elevation");
-    };
-    meta.levels = all.items;
 }
 pub fn validate(a: Alloc, v: V, msg: *Text) !void {
     if (is(v, "grid")) {

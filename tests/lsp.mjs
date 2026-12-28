@@ -117,28 +117,35 @@ async function refused(promise) {
 }
 
 async function projects() {
-  const lib = document('scratch/alder/lib/datums.slopifc');
+  const lib = document('alder/lib/datums.slopifc');
   const project = doc => request('slopifc/project',{textDocument:{uri:doc.uri}});
   lib.open();
   const options = await project(lib);
-  assert.equal(options.entry,null);
-  assert.equal(options.entries.length,2);
-  assert.equal(await lib.at('prepareRename','study ='),null);
-  const entry=options.entries.find(p=>p.endsWith('house.slopifc'));
-  assert.equal((await request('slopifc/selectEntry',{textDocument:{uri:lib.uri},entry})).entry,entry);
+  assert.equal(options.entry,resolve(root,'examples/alder/house.slopifc'));
   assert.ok((await lib.at('references','study =',0,{context:{includeDeclaration:true}})).length>=4);
   lib.close();
 
-  mkdirSync(resolve(root,'out'),{recursive:true});
-  const dir=mkdtempSync(resolve(root,'out/lsp-test-'));
+  mkdirSync(resolve(root,'.build'),{recursive:true});
+  const dir=mkdtempSync(resolve(root,'.build/lsp-test-'));
   const main=resolve(dir,'demo.slopifc'), data=resolve(dir,'data.slopifc');
   const source='Size = record(span: :length, load: :pressure)\nmake = x -> Size(span: 2m, load: x)\nbase = 1GPa\n';
   const app='import "./data.slopifc" as d\nitem = d.make(d.base)\nlimit = item.load / 2\nlimit';
   writeFileSync(main,app); writeFileSync(data,source);
-  const file=p=>document('../out/'+dir.split(/[\\/]/).at(-1)+'/'+p+'.slopifc');
-  const d=file('data'),m=file('demo'), unrelated=document('components/custom/frame.slopifc');
+  const file=p=>document('../.build/'+dir.split(/[\\/]/).at(-1)+'/'+p+'.slopifc');
+  const d=file('data'),m=file('demo'), unrelated=document('components/bend.slopifc');
   const changed=()=>send('workspace/didChangeWatchedFiles',{changes:[{uri:d.uri,type:2}]});
   try{
+    const another=resolve(dir,'alternate.slopifc');
+    writeFileSync(another,app);
+    try {
+      d.open();
+      const choices=await project(d);
+      assert.equal(choices.entry,null);
+      assert.equal(choices.entries.length,2);
+      assert.equal(await d.at('prepareRename','base ='),null);
+      assert.equal((await request('slopifc/selectEntry',{textDocument:{uri:d.uri},entry:main})).entry,main);
+      d.close();
+    } finally { unlinkSync(another); }
     d.open();
     assert.equal((await project(d)).entry,main);
     unrelated.open();
@@ -183,9 +190,9 @@ async function projects() {
 }
 
 async function alder() {
-  const fixture = path => document('scratch/alder/' + path + '.slopifc');
+  const fixture = path => document('alder/' + path + '.slopifc');
   const house = fixture('house');
-  const ground = fixture('lib/ground');
+  const ground = fixture('lib/walls');
   const datums = fixture('lib/datums');
   const affected = [datums, ground, fixture('lib/spaces'), fixture('lib/fitout')];
   house.open();
@@ -194,7 +201,7 @@ async function alder() {
   const target = Array.isArray(def) ? def[0] : def;
   assert.equal(normalize(target.uri), normalize(datums.uri));
   assert.deepEqual(target.range.start, pos(datums.text, datums.text.indexOf('study =')));
-  assert.ok((await ground.symbols()).some(item => item.name === 'partitions'));
+  assert.ok((await ground.symbols()).some(item => item.name === 'down'));
   const found = await request('workspace/symbol', { query: 'study' });
   assert.ok(found.some(item => item.name === 'study' && normalize(item.location.uri) === normalize(datums.uri)));
   assert.ok(labels(await ground.at('completion', 'd.study', 4)).includes('study'));
@@ -213,14 +220,14 @@ async function alder() {
   assert.equal(await ground.at('prepareRename', 'W01:', 1), null);
   await refused(ground.at('rename', 'W01:', 1, { newName: 'W99' }));
   await refused(ground.at('rename', 'd.study', 3, { newName: 'kitchen' }));
-  const pipe = 'kit.detached(';
-  const help = await house.at('signatureHelp', pipe, pipe.length);
+  const pipe = '|> walls(';
+  const help = await ground.at('signatureHelp', pipe, pipe.length);
   const sig = help.signatures[help.activeSignature ?? 0];
   assert.equal(sig.activeParameter ?? help.activeParameter, 1);
-  assert.match(sig.label, /\bname\b/);
-  assert.match(sig.label, /\bmaterials\b/);
-  assert.match(sig.label, /\bconstructions\b/);
-  const palette = fixture('lib/materials');
+  assert.match(sig.label, /thickness/);
+  const projectDefinition = await house.at('definition', './lib/walls.slopifc', 4);
+  assert.equal(normalize((Array.isArray(projectDefinition) ? projectDefinition[0] : projectDefinition).uri), normalize(ground.uri));
+  const palette = document('components/materials.slopifc');
   palette.open();
   const conversion = await palette.at('hover', '210GPa', 4);
   assert.match(conversion.contents.value, /210GPa = 210000000000 Pa/);
@@ -258,9 +265,7 @@ async function alder() {
     const p95 = samples => samples.sort((a, b) => a - b)[37].toFixed(2);
     console.log(`Alder Lane, 40 samples, p95 ms: completion ${p95(completion)}, edit through document symbols ${p95(edit)}`);
   }
-  const projectDefinition = await house.at('definition', './lib/materials.slopifc', 4);
-  assert.equal(normalize((Array.isArray(projectDefinition) ? projectDefinition[0] : projectDefinition).uri), normalize(palette.uri));
-  const draft = palette.original + '\nexample = material("Sample")\n  |> thermal(';
+  const draft = '\nexample = material("Sample")\n  |> thermal(';
   palette.change(draft);
   const choices = labels(await palette.at('completion', draft, draft.length));
   assert.ok(!choices.includes('conductivity_w_mk:') && !choices.includes('specific_heat_j_kgk:'));
@@ -288,40 +293,29 @@ async function alder() {
 }
 
 async function libraries() {
-  const frame = document('components/custom/frame.slopifc');
-  const sections = document('components/custom/sections.slopifc');
-  frame.open();
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R90'));
-  const def = await frame.at('definition', 'local.R90', 7);
-  assert.equal(normalize((Array.isArray(def) ? def[0] : def).uri), normalize(sections.uri));
-  sections.open();
-  sections.change(sections.original + '\nR91 = steel.RectTube(width: 91mm, height: 140mm, wall: 5mm)\n');
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  send('textDocument/didChange', {
-    textDocument: { uri: sections.uri, version: 1 }, contentChanges: [{ text: 'broken =' }]
-  });
-  assert.ok(labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  sections.close();
-  assert.ok(!labels(await frame.at('completion', 'local.R90', 6)).includes('R91'));
-  frame.close();
-  const demo = document('components/materials/frame.slopifc');
-  demo.open();
-  assert.ok(labels(await demo.at('completion', 'materials.steel', 10)).includes('steel'));
-  assert.deepEqual(demo.issues(), []);
-  const catalog = document('components/materials/catalog.slopifc');
-  catalog.open();
-  catalog.change(catalog.original.replace('7850', '-1'));
-  await demo.symbols();
-  assert.ok(demo.issues().some(d => d.code === 'E_ASSEMBLY' && /density/.test(d.message)));
-  catalog.close();
-  await demo.symbols();
-  assert.deepEqual(demo.issues(), []);
-  demo.close();
-
-  const studio = document('components/envelope/building.slopifc');
-  const spec = document('components/envelope/catalog.slopifc');
+  const studio = document('components/studio.slopifc');
+  const spec = document('components/materials.slopifc');
   studio.open();
+  const completions = async () => labels(await studio.at('completion', 'spec.steel', 5));
+  assert.ok((await completions()).includes('steel'));
+  const def = await studio.at('definition', 'spec.steel', 6);
+  assert.equal(normalize((Array.isArray(def) ? def[0] : def).uri), normalize(spec.uri));
   spec.open();
+  spec.change(spec.original + '\nbronze = material("Bronze")\n');
+  assert.ok((await completions()).includes('bronze'));
+  send('textDocument/didChange', {
+    textDocument: { uri: spec.uri, version: 1 }, contentChanges: [{ text: 'broken =' }]
+  });
+  assert.ok((await completions()).includes('bronze'));
+  spec.close();
+  assert.ok(!(await completions()).includes('bronze'));
+  spec.open();
+  spec.change(spec.original.replace('7850', '-1'));
+  await studio.symbols();
+  assert.ok(spec.issues().some(d => d.code === 'E_EVAL' && /density/.test(d.message)));
+  spec.change(spec.original);
+  await studio.symbols();
+  assert.deepEqual(spec.issues(), []);
   assert.ok(labels(await spec.at('completion', 'stock.insulated_wall', 6)).includes('insulated_wall'));
   const hover = await spec.at('hover', 'young_modulus', 4);
   assert.match(JSON.stringify(hover.contents), /210GPa/);
@@ -341,7 +335,7 @@ async function libraries() {
 }
 
 async function casements() {
-  const windows = document('components/casements.slopifc');
+  const windows = document('components/windows.slopifc');
   windows.open();
   const hover = await windows.at('hover', 'glazing.Station', 9);
   assert.match(JSON.stringify(hover.contents), /Station/);
@@ -390,7 +384,7 @@ try {
   await alder();
   await libraries();
   await casements();
-  const gridDoc = document('components/survey-frame.slopifc');
+  const gridDoc = document('components/survey.slopifc');
   gridDoc.open();
   await gridDoc.symbols();
   assert.deepEqual(gridDoc.issues().filter(d => d.severity === 1), []);

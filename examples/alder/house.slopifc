@@ -1,0 +1,13 @@
+# Alder Lane. A family house you can change.
+# Start in lib/datums.slopifc. The street is south, at the bottom of the plan.
+import "./lib/walls.slopifc" as walls
+import "./lib/roof.slopifc" as roof
+import "./lib/floors.slopifc" as floors
+import "./lib/spaces.slopifc" as rooms
+import "./lib/fitout.slopifc" as fitout
+import "./lib/garage.slopifc" as garage
+import "./lib/site.slopifc" as site
+
+assemble(ground: walls.down, first: walls.up, roof: roof.model,
+  floors: floors.model, rooms: rooms.model, furniture: fitout.model,
+  garage: garage.model, garden: site.model)

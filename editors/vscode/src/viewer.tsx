@@ -18,6 +18,15 @@ const show = mount(document.getElementById("root")!, {
     if (product?.exact && !stale)
       host.postMessage({ type: "source", guid: product.guid, revision });
   },
+  library(product) {
+    if (!stale)
+      host.postMessage({
+        type: "source",
+        guid: product.guid,
+        revision,
+        library: true,
+      });
+  },
   rendered(camera) {
     if (!scene) return;
     host.postMessage({
@@ -33,6 +42,10 @@ const show = mount(document.getElementById("root")!, {
 });
 window.addEventListener("message", ({ data: m }) => {
   if (!Number.isInteger(m.revision) || m.revision < revision) return;
+  if (m.type === "select") {
+    selected = m.guids;
+    return show({ selected });
+  }
   try {
     if (m.type === "error") throw Error(m.message);
     if (m.type !== "scene") return;

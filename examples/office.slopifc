@@ -1,0 +1,116 @@
+# Station Quarter. Storey-high curtain wall units wrap a concrete frame and step back over a west terrace.
+import "std:windows" as win
+
+bays = 6
+depth_bays = 4
+bay = 9m
+storeys = 7
+setback_at = 5  # First recessed level, counting from ground at zero. Set to zero for no terrace.
+units_per_bay = 6
+spandrel = 1.03m
+lobby = 5.4m
+typical = 3.9m
+plant = 4.5m
+thickness = 300mm
+
+concrete = material("Fair-faced concrete", appearance: rgb(190, 186, 177))
+metal = material("Anodised aluminium", appearance: rgb(65, 74, 78))
+glass = material("Solar glass", appearance: rgb(129, 163, 179, opacity: 0.47))
+enamel = material("Enamelled glass", appearance: rgb(68, 83, 92))
+bronze = material("Bronze fins", appearance: rgb(139, 109, 81))
+
+# Each cassette owns both jambs. Local X runs along the facade, Y points inside.
+skin = 190mm
+jamb = 40mm
+rail = 60mm
+cassette = (w, h, pane, entrance: false) -> do
+  clear = w - 2 * jamb
+  split = h - spandrel
+  upright = part(kind: :member, role: :mullion, material: metal, body: box(jamb, skin, h))
+  bar = z -> part(kind: :member, role: :transom, material: metal,
+    body: box(clear, skin, rail)) |> move(jamb, 0m, z)
+  light = (mat, d, low, high) -> part(kind: :plate, role: :curtain_panel, material: mat,
+    body: box(clear, d, high - low)) |> move(jamb, 20mm, low)
+  entry = head -> assemble(
+    door: assemble(leaf: light(glass, 33mm, 0m, head)) |> aggregate(:door, role: :single_swing_left),
+    transom: bar(head), fanlight: light(glass, 33mm, head + rail, split - rail / 2))
+  assemble(left: upright, right: upright |> move(w - jamb, 0m),
+    mid: bar(split - rail / 2), head: bar(h - rail),
+    lower: if(entrance, entry(2.4m), assemble(sill: bar(0m), vision: light(pane, 33mm, rail, split - rail / 2))),
+    spandrel: light(enamel, 120mm, split + rail / 2, h - rail))
+    |> aggregate(:assembly)
+end
+
+width = bays * bay
+depth = depth_bays * bay
+stepped = i -> setback_at > 0 and i >= setback_at
+west = i -> if(stepped(i), bay, 0m)
+height = i -> if(i == 0, lobby, if(i == storeys - 1, plant, typical))
+base = i -> if(i == 0, 0m, lobby + (i - 1) * typical)
+
+# Keep the lift plumb even when the upper floors are only two bays wide.
+inset = west(storeys - 1)
+half = min(bay, (width - inset) / 2 - 2m)
+cx = max(width / 2, inset + half + 2m)
+cy = depth / 2
+front = cy - bay
+y = front + thickness / 2
+shaft = ring([(cx - 1.5m, y), (cx + 1.5m, y), (cx + 1.5m, y + 3m), (cx - 1.5m, y + 3m)])
+core = (floor, clear) -> do
+  enclosure = plan -> walls(plan, thickness, from: floor, to: floor + clear, material: concrete)
+  door = win.door(1.4m, 2.2m, material: metal, role: :double_door_sliding)
+  reveal = x -> wall((x, y), (x, y + 3m), thickness, from: floor, to: floor + clear, material: concrete)
+  assemble(
+    shell: enclosure(rect(2 * half, 2 * bay) |> move(cx - half, front)) |> host(south: {lift: door |> at(half)}),
+    left: reveal(cx - 1.5m - thickness / 2), right: reveal(cx + 1.5m + thickness / 2),
+    back: wall((cx - 1.5m - thickness, y + 3m + thickness / 2), (cx + 1.5m + thickness, y + 3m + thickness / 2),
+      thickness, from: floor, to: floor + clear, material: concrete))
+end
+
+# A floor spans the frame below it, leaving the first recessed floor as a terrace.
+plate = i -> do
+  x = west(i - 1) + skin
+  part(kind: :slab, role: if(i == storeys, :roof, :floor), material: concrete,
+    body: box(width - x - skin, depth - 2 * skin, thickness)) |> move(x, skin, -thickness)
+end
+columns = (nx, clear) -> do
+  post = part(kind: :column, role: :column, material: concrete, body: extrude(circle(600mm), clear))
+  row = y -> repeat(nx + 1, j -> do
+    shift = if(j == nx, -750mm, if(j == 0 or (nx == bays and j == 1), 750mm, 0m))
+    post |> move(j * bay + shift, y)
+  end)
+  flank = x -> repeat(depth_bays - 1, j -> post |> move(x, (j + 1) * bay))
+  assemble(south: row(750mm), north: row(depth - 750mm), west: flank(750mm), east: flank(nx * bay - 750mm),
+    terrace: if(nx == bays and inset > 0m, flank(bay + 750mm), assemble()))
+end
+
+storey = i -> do
+  floor = level("L" <> text(i), base(i))
+  h = height(i)
+  nx = if(stepped(i), bays - 1, bays)
+  facade = (n, span, shade, entry: false) -> do
+    count = n * units_per_bay
+    pitch = span / count
+    unit = cassette(pitch, h, if(i == storeys - 1, enamel, glass))
+    fin = part(kind: :plate, role: :sheet, material: bronze, body: box(60mm, 300mm, h))
+    assemble(units: repeat(count, j ->
+        if(entry and abs(j + 0.5 - count / 2) < 1, cassette(pitch, h, glass, entrance: true), unit) |> move(j * pitch, 0m)),
+      fins: repeat(if(shade and i > 0, count - 1, 0), j -> fin |> move((j + 1) * pitch - 30mm, -300mm)))
+      |> aggregate(:curtain_wall)
+  end
+  short = facade(depth_bays, depth - 2 * skin, true)
+  guard = part(kind: :railing, role: :balustrade, material: glass, body: [
+    box(20mm, depth - 2 * skin, 1.1m) |> move(skin, skin),
+    box(bay - skin - 20mm, 20mm, 1.1m) |> move(skin + 20mm, skin),
+    box(bay - skin - 20mm, 20mm, 1.1m) |> move(skin + 20mm, depth - skin - 20mm)])
+  assemble(deck: plate(i) |> cut({lift: shaft}), core: core(floor, h - thickness),
+    columns: columns(nx, h - thickness) |> move(west(i), 0m),
+    terrace: if(stepped(i) and i == setback_at, guard, assemble()),
+    south: facade(nx, nx * bay, false, entry: i == 0) |> move(west(i), 0m),
+    north: facade(nx, nx * bay, false) |> place((width, depth, 0m), turn: 180deg),
+    east: short |> place((width, skin, 0m), turn: 90deg),
+    west: short |> place((west(i), depth - skin, 0m), turn: -90deg))
+    |> place(on: floor)
+end
+roof = level("Roof", base(storeys - 1) + height(storeys - 1))
+assemble(levels: repeat(storeys, i -> storey(i)), roof: plate(storeys) |> place(on: roof))

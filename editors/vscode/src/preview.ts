@@ -2,7 +2,8 @@ import * as vscode from "vscode";
 import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import { run, Refresh } from "./worker";
-import type { Product } from "./scene";
+import { madeAt, placeOf, type Product } from "./scene";
+import { libraryName, libraryUri, registerLibrary } from "./library";
 
 type Project = { entry?: string; entries: string[] };
 type Ask = (method: string, params: object) => Promise<Project>;
@@ -54,6 +55,7 @@ export function registerPreview(
   watch: vscode.FileSystemWatcher,
 ) {
   const dir = Uri.joinPath(context.extensionUri, "dist");
+  registerLibrary(context);
   const exe = Uri.joinPath(
     dir,
     process.platform === "win32"
@@ -135,6 +137,7 @@ export function registerPreview(
     );
     const web = panel.webview;
     let products: Product[] = [],
+      clicked: string | undefined,
       good = 0,
       ready = false;
     const send = (message: object) => void web.postMessage(message);
@@ -142,10 +145,23 @@ export function registerPreview(
       (signal) => run(exe, entry, snapshot(entry), signal),
       (revision, data) => {
         products = hostHeader(data).products;
+        // Compare with paths as VS Code writes them.
+        const own = new Map<string, string>();
+        for (const p of products)
+          for (const at of [p.source, p.caller]) {
+            if (!at || at.path.startsWith("std:")) continue;
+            if (!own.has(at.path)) own.set(at.path, Uri.file(at.path).fsPath);
+            at.path = own.get(at.path)!;
+          }
         good = revision;
         send({ type: "scene", revision, data });
       },
-      (revision, message) => send({ type: "error", revision, message }),
+      (revision, message) =>
+        send({
+          type: "error",
+          revision,
+          message: message.replaceAll(path.dirname(entry) + path.sep, ""),
+        }),
     );
     current = { entry, panel, refresh };
     function update(uri?: vscode.Uri) {
@@ -157,7 +173,25 @@ export function registerPreview(
         return;
       refresh.schedule();
     }
+    // Places hold only for the text that the model was built from.
+    const fresh = () => good > 0 && good === refresh.revision;
     const subscriptions = [
+      window.onDidChangeTextEditorSelection(({ textEditor, selections }) => {
+        const { document: doc } = textEditor;
+        if (doc.languageId !== "slopifc" || !fresh()) return;
+        const { line, character } = selections[0].active;
+        const before = doc.lineAt(line).text.slice(0, character);
+        const guids = madeAt(
+          products,
+          {
+            path: libraryName(doc.uri) ?? doc.uri.fsPath,
+            line: line + 1,
+            column: Array.from(before).length + 1,
+          },
+          clicked,
+        );
+        send({ type: "select", revision: good, guids });
+      }),
       workspace.onDidChangeTextDocument((e) => {
         if (e.contentChanges.length) update(e.document.uri);
       }),
@@ -172,15 +206,18 @@ export function registerPreview(
           update();
         }
         if (m.type === "rendered" || m.type === "failed") status.fire(m);
-        if (
-          m.type === "source" &&
-          m.revision === good &&
-          good === refresh.revision
-        ) {
+        if (m.type === "source" && m.revision === good && fresh()) {
           // Trust only the worker's product table. Never open a webview-supplied path.
-          const source = products.find((p) => p.guid === m.guid)?.source;
-          if (!source || !inside(entry, source.path)) return;
-          const doc = await workspace.openTextDocument(Uri.file(source.path));
+          const product = products.find((p) => p.guid === m.guid);
+          const source =
+            product && (m.library ? product.source : placeOf(product));
+          if (!source) return;
+          clicked = m.guid;
+          const library = source.path.startsWith("std:");
+          if (!library && !inside(entry, source.path)) return;
+          const doc = await workspace.openTextDocument(
+            library ? libraryUri(source.path) : Uri.file(source.path),
+          );
           const line = Math.max(
             0,
             Math.min(source.line - 1, doc.lineCount - 1),

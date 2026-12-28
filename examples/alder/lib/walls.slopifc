@@ -1,0 +1,60 @@
+import "std:windows" as win
+import "./datums.slopifc" as d
+import "./roof.slopifc" as roof
+
+# Stations increase counterclockwise from each corner of the wall axes.
+axes = d.plan(d.axis, d.axis, d.width - d.outer, d.depth - d.outer)
+south = x -> x - d.axis
+back = x -> d.right - x
+west = d.living / 2
+east = (d.hall + d.width) / 2
+front = {W01: win.at_centre(win.W18, south(west), 750mm),
+  D01: win.door(1m, 2.1m, material: d.paint) |> at(south(d.entry)),
+  W02: win.at_centre(win.W12, south(east), 900mm)}
+# A pair of glazed doors to the garden.
+glass = material("Door glass", appearance: rgb(141, 191, 217, opacity: 0.28))
+jamb = box(80mm, 80mm, 2.1m) |> move(0m, -40mm)
+rail = box(740mm, 80mm, 120mm) |> move(80mm, -40mm)
+leaf = assemble(
+  frame: part(kind: :member, material: d.board, body: [jamb, jamb |> move(820mm, 0m),
+    rail, rail |> move(0m, 0m, 1.98m)]),
+  pane: part(kind: :plate, material: glass, body: box(740mm, 20mm, 1.86m) |> move(80mm, -10mm, 120mm)))
+pair = assemble(left: leaf, right: leaf |> move(900mm, 0m)) |> aggregate(:door, role: :double_door_single_swing)
+rear = {W03: win.at_centre(win.WK, back(d.east - 1.5m), 1.05m),
+  D02: opening(1.8m, 2.1m, fill: pair) |> at(back(d.patio)),
+  W04: win.at_centre(win.W18, back(west), 750mm)}
+service = if(d.garage, {D09: win.door(900mm, 2.05m) |> at((d.study + d.kitchen) / 2 - d.axis)}, {})
+lower = axes |> walls(d.cavity, from: d.ground, to: d.first)
+  |> host(south: front, north: rear, east: service)
+street = {W05: win.at_centre(win.W15, south(west), 900mm),
+  W06: win.at_centre(win.W09, south(d.centre), 900mm), W07: win.at_centre(win.W12, south(east), 900mm)}
+garden = {W09: win.at_centre(win.W12, back(east), 900mm),
+  W10: win.at_centre(win.W06, back(d.centre), 1.2m), W11: win.at_centre(win.W15, back(west), 900mm)}
+# Leave 100 mm above the loft lights at their lowest jamb.
+sill = min(1m, (d.mid - win.WG.width / 2) * roof.slope - win.WG.height - 200mm)
+light = win.at_centre(win.WG, d.mid - d.axis, d.storey_height + sill)
+upper = axes |> walls(d.cavity, from: d.first, to: roof.gable)
+  |> host(south: street, north: garden, east: {W08: light}, west: {W12: light})
+
+divide = (z, a, b) -> wall(a, b, d.stud, from: z, to: z + d.ceiling)
+spine = (z, x, y) -> divide(z, (x, d.axis), (x, y))
+passage = x -> win.door(800mm, 2.05m, depth: d.stud.thickness, material: d.oak) |> at(x)
+near = passage(850mm - d.axis)
+far = passage(5.55m - d.axis)
+down = assemble(
+  outside: lower,
+  living: spine(d.ground, d.living, d.rear) |> host({D03: near,
+    D04: win.door(1.5m, 2.05m) |> at(6.2m - d.axis)}),
+  hall: spine(d.ground, d.hall, d.kitchen) |> host({D05: passage(1.9m - d.axis),
+    D06: passage((d.study + d.kitchen) / 2 - d.axis)}),
+  kitchen: divide(d.ground, (d.living, d.kitchen), (d.right, d.kitchen))
+    |> host({D07: passage(1.7m), D08: passage(d.utility + 600mm - d.living)}),
+  study: divide(d.ground, (d.hall, d.study), (d.right, d.study)),
+  utility: divide(d.ground, (d.utility, d.study), (d.utility, d.kitchen))) |> join()
+up = assemble(
+  outside: upper,
+  left: spine(d.first, d.living, d.rear) |> host({D11: near, D12: far}),
+  right: spine(d.first, d.hall, d.rear) |> host({D13: passage(1.9m - d.axis), D14: far}),
+  west: divide(d.first, (d.axis, d.mid), (d.living, d.mid)),
+  bathroom: divide(d.first, (d.living, d.bath), (d.hall, d.bath)) |> host({D15: passage(1.5m)}),
+  east: divide(d.first, (d.hall, d.mid), (d.right, d.mid))) |> join()

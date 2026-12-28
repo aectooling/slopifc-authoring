@@ -5,7 +5,7 @@ import {
   useThree,
   type ThreeEvent,
 } from "@react-three/fiber";
-import { Fragment, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as THREE from "three";
 import type { Scene } from "./scene";
@@ -20,15 +20,112 @@ type Props = {
   pick: (guid?: string, point?: XYZ) => void;
   rendered?: (camera: number[]) => void;
 };
+// Materials outlive the scenes. A new one for each build would compile anew.
+const solids = new Map<number, THREE.MeshStandardMaterial>();
+function solidOf(opacity: number) {
+  let material = solids.get(opacity);
+  if (!material) {
+    const clear = opacity < 1;
+    material = new THREE.MeshStandardMaterial({
+      roughness: 0.8,
+      transparent: clear,
+      opacity,
+      depthWrite: !clear,
+      side: THREE.DoubleSide,
+    });
+    solids.set(opacity, material);
+  }
+  return material;
+}
 // Behind each pixel, count the back faces less the front faces that the cut
 // left. Anything but zero is inside a solid, and the section is filled there.
-const count = {
-  colorWrite: false,
-  depthWrite: false,
-  depthTest: false,
-  stencilWrite: true,
-};
+const counts = [
+  { side: THREE.BackSide, stencilZPass: THREE.IncrementWrapStencilOp },
+  { side: THREE.FrontSide, stencilZPass: THREE.DecrementWrapStencilOp },
+].map(
+  (face) =>
+    new THREE.MeshBasicMaterial({
+      ...face,
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+      stencilWrite: true,
+    }),
+);
 const pale = new THREE.Color("#f2f2f2");
+
+// Equal parts share one mesh, so that thousands of them are one draw call.
+type Part = Scene["parts"][number];
+function groupsOf(scene: Scene) {
+  const groups = new Map<string, Part[]>();
+  for (const part of scene.parts) {
+    const key = part.geometry.uuid + part.opacity;
+    const group = groups.get(key);
+    if (group) group.push(part);
+    else groups.set(key, [part]);
+  }
+  return [...groups];
+}
+function Copies({
+  parts,
+  selected,
+  cut,
+  pick,
+}: {
+  parts: Part[];
+  selected: Set<string>;
+  cut: boolean;
+  pick: Props["pick"];
+}) {
+  const { geometry, opacity } = parts[0];
+  const material = solidOf(opacity);
+  const solid = useRef<THREE.InstancedMesh>(null);
+  const place = useCallback(
+    (mesh: THREE.InstancedMesh | null) => {
+      parts.forEach(({ matrix }, i) => mesh?.setMatrixAt(i, matrix));
+    },
+    [parts],
+  );
+  useLayoutEffect(() => {
+    const mesh = solid.current!;
+    place(mesh);
+    mesh.computeBoundingSphere();
+  }, [place]);
+  useLayoutEffect(() => {
+    const mesh = solid.current!;
+    const color = new THREE.Color();
+    parts.forEach((part, i) => {
+      color.copy(part.color);
+      if (selected.size && !selected.has(part.product.guid))
+        color.lerp(pale, 0.72);
+      mesh.setColorAt(i, color);
+    });
+    mesh.instanceColor!.needsUpdate = true;
+  }, [parts, selected]);
+  return (
+    <>
+      <instancedMesh
+        ref={solid}
+        args={[geometry, material, parts.length]}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          if (e.delta < 4)
+            pick(parts[e.instanceId!].product.guid, e.point.toArray());
+        }}
+      />
+      {cut &&
+        opacity === 1 &&
+        counts.map((count, i) => (
+          <instancedMesh
+            key={i}
+            ref={place}
+            args={[geometry, count, parts.length]}
+            renderOrder={-2}
+          />
+        ))}
+    </>
+  );
+}
 
 function* corners(scene: Scene) {
   const point = new THREE.Vector3();
@@ -149,68 +246,34 @@ function View({
     ];
     requestAnimationFrame(() => rendered?.(pose));
   });
-  const planes = useMemo(
-    () =>
-      cut == null ? [] : [new THREE.Plane(new THREE.Vector3(0, 0, -1), cut)],
-    [cut],
-  );
+  const groups = useMemo(() => groupsOf(scene), [scene]);
+  const chosen = useMemo(() => new Set(selected), [selected]);
+  useLayoutEffect(() => {
+    const planes =
+      cut == null ? null : [new THREE.Plane(new THREE.Vector3(0, 0, -1), cut)];
+    for (const material of [...solids.values(), ...counts])
+      material.clippingPlanes = planes;
+    invalidate();
+  }, [groups, cut, invalidate]);
   return (
     <>
+      {/* A face turned up shows about its own colour, so that white stays
+          visible on the white page. */}
       <hemisphereLight
-        args={["#ffffff", "#dae1eb", 1.75]}
+        args={["#ffffff", "#dae1eb", 1.45]}
         position={[0, 0, 10]}
       />
-      <directionalLight position={[6, -9, 13]} intensity={2.05} />
-      <directionalLight position={[-8, 3, 5]} intensity={0.65} />
-      {scene.parts.map(({ geometry, matrix, product, color, opacity }, i) => {
-        const hit = selected.includes(product.guid);
-        const faded = selected.length > 0 && !hit;
-        const clear = opacity < 1;
-        const mesh = {
-          geometry,
-          matrix,
-          matrixAutoUpdate: false,
-          onClick: (e: ThreeEvent<MouseEvent>) => {
-            e.stopPropagation();
-            if (e.delta < 4) pick(product.guid, e.point.toArray());
-          },
-        };
-        return (
-          <Fragment key={i}>
-            <mesh {...mesh}>
-              <meshStandardMaterial
-                color={faded ? color.clone().lerp(pale, 0.72) : color}
-                roughness={0.8}
-                transparent={clear}
-                opacity={opacity}
-                depthWrite={!clear}
-                side={THREE.DoubleSide}
-                clippingPlanes={planes}
-              />
-            </mesh>
-            {cut != null && !clear && (
-              <>
-                <mesh {...mesh} onClick={undefined} renderOrder={-2}>
-                  <meshBasicMaterial
-                    {...count}
-                    side={THREE.BackSide}
-                    stencilZPass={THREE.IncrementWrapStencilOp}
-                    clippingPlanes={planes}
-                  />
-                </mesh>
-                <mesh {...mesh} onClick={undefined} renderOrder={-2}>
-                  <meshBasicMaterial
-                    {...count}
-                    side={THREE.FrontSide}
-                    stencilZPass={THREE.DecrementWrapStencilOp}
-                    clippingPlanes={planes}
-                  />
-                </mesh>
-              </>
-            )}
-          </Fragment>
-        );
-      })}
+      <directionalLight position={[6, -9, 13]} intensity={1.7} />
+      <directionalLight position={[-8, 3, 5]} intensity={0.55} />
+      {groups.map(([key, parts]) => (
+        <Copies
+          key={key}
+          parts={parts}
+          selected={chosen}
+          cut={cut != null}
+          pick={pick}
+        />
+      ))}
       {cut != null && (
         <mesh position={[center.x, center.y, cut]} renderOrder={-1}>
           <planeGeometry args={[4 * radius, 4 * radius]} />

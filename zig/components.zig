@@ -5,12 +5,15 @@ const ifc = @import("slopifc");
 const values = @import("value.zig");
 const Value = values.Value;
 const model_api = @import("assembly.zig");
-const Part = model_api.Part;
-const Wall = model_api.Wall;
+const Product = model_api.Product;
+const f = @import("frames.zig");
+const Frame = f.Frame;
+const g = @import("geometry.zig");
+const plan = @import("plan.zig");
+const eq = values.eq;
 const Definition = model_api.Definition;
-const child = model_api.child;
 pub const check = model_api.check;
-const shell = @import("shell.zig");
+
 const materials_api = @import("material.zig");
 const Alloc = std.mem.Allocator;
 const Text = []const u8;
@@ -18,7 +21,6 @@ const Path = []const Text;
 const XYZ = [3]f64;
 const Id = u64;
 const List = std.ArrayList;
-const Tx = ifc.Transaction;
 const Sha = std.crypto.hash.sha2.Sha256;
 
 fn addHash(h: *Sha, s: Text) void {
@@ -38,25 +40,46 @@ pub fn seed(ns: Text, slot: Text, path: Path) [16]u8 {
 pub fn guid(ns: Text, slot: Text, path: Path) [22]u8 {
     return ifc.globalId(seed(ns, slot, path));
 }
-fn displayName(a: Alloc, path: Path) !Text {
-    var output = std.Io.Writer.Allocating.init(a);
-    for (path, 0..) |key, i| {
-        if (i > 0) try output.writer.writeByte('/');
-        for (key) |ch| switch (ch) {
-            '~' => try output.writer.writeAll("~0"),
-            '/' => try output.writer.writeAll("~1"),
-            else => try output.writer.writeByte(ch),
-        };
+const displayName = @import("diagnostic.zig").displayName;
+const Storey = struct { level: values.Level, gid: [22]u8, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
+
+// All component and material entities share one sequence. Check the predicted
+// references at every block boundary before publishing the transaction.
+pub const Batch = struct {
+    tx: ifc.Transaction,
+    rows: ifc.Rows,
+    next: Id,
+
+    fn flush(b: *Batch) !void {
+        if (b.rows.list.items.len == 0) return;
+        const ids = try b.rows.send(b.tx);
+        for (ids, 0..) |id, i| if (id != b.next + i) return error.UnexpectedEntityId;
+        b.next += ids.len;
     }
-    return output.written();
-}
-const Storey = struct { level: values.Level, id: Id, base: Id, contained: List(Id) = .empty };
+    fn last(b: *Batch) !Id {
+        const id = b.next + b.rows.list.items.len - 1;
+        if (b.rows.list.items.len == 4096) try b.flush();
+        return id;
+    }
+    pub fn create(b: *Batch, class: Text, attributes: anytype) !Id {
+        try b.rows.add(class, attributes);
+        return b.last();
+    }
+    fn createNamed(b: *Batch, names: *ifc.Names, class: Text, attributes: anytype) !Id {
+        try b.rows.addNamed(names, class, attributes);
+        return b.last();
+    }
+};
+
 const Writer = struct {
-    tx: Tx,
+    tx: *Batch,
     a: Alloc,
     ns: Text,
     levels: []Storey,
-    base: Id,
+    names: ifc.Names = .{ .schema = .IFC4 },
+    emitted: std.AutoHashMapUnmanaged(*Product, Entity) = .empty,
+    types: std.AutoArrayHashMapUnmanaged(*Definition, Type) = .empty,
+
     context: Id,
     up: Id,
     origin: Id,
@@ -65,6 +88,8 @@ const Writer = struct {
     materials: @import("material_ifc.zig").Writer,
     stacks: std.StringHashMapUnmanaged(Id) = .empty,
 
+    const Entity = struct { id: Id, loc: Id, gid: [22]u8 };
+    const Type = struct { gid: [22]u8, id: Id, map: Id, members: List(Id) = .empty };
     fn storey(w: *Writer, key: ?Text) *Storey {
         if (key) |k| for (w.levels) |*s| {
             if (values.eq(s.level.name, k)) return s;
@@ -83,7 +108,9 @@ const Writer = struct {
         return entry.value_ptr.*;
     }
 
-    fn assign(w: *Writer, id: Id, path: Path, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, wall_width: ?f64) !void {
+    // Relationships are keyed by their role and the GlobalId of their owner.
+    // No segment of a user path has a reserved meaning.
+    fn assign(w: *Writer, id: Id, owner: [22]u8, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, wall_width: ?f64) !void {
         const target = if (stack) |s| blk: {
             const set = try w.stackId(s);
             // A wall placement runs along its centreline. Slab placement is
@@ -93,7 +120,7 @@ const Writer = struct {
             else
                 try w.tx.create("IfcMaterialLayerSetUsage", .{ set, .AXIS3, .POSITIVE, 0.0, null });
         } else if (material) |m| try w.materials.materialOf(m) else return;
-        _ = try w.tx.create("IfcRelAssociatesMaterial", .{ guid(w.ns, "material", path), null, null, null, .{id}, target });
+        _ = try w.tx.create("IfcRelAssociatesMaterial", .{ guid(w.ns, "material", &.{&owner}), null, null, null, .{id}, target });
     }
 
     fn styled(w: *Writer, solid: Id, material: ?materials_api.Material) !Id {
@@ -101,286 +128,277 @@ const Writer = struct {
         return solid;
     }
 
-    fn wallBody(w: *Writer, host: Wall) !Id {
-        const stack = host.layers orelse {
-            const solid = if (host.mitre) try w.extrude(try shell.mitre(w.tx, host.length, host.width), .{ 0, 0, 0 }, host.height) else try w.box(0, 0, host.length, host.width, host.height);
-            return w.shape("SweptSolid", &.{try w.styled(solid, host.material)});
-        };
-        const solids = try w.a.alloc(Id, stack.items.len);
-        var y = -host.width / 2;
-        for (stack.items, solids) |layer, *solid| {
-            const t = layer.thickness;
-            const mid = y + t / 2;
-            // At either mitre the boundary at offset y spans [y, length-y].
-            // Adjacent sides meet at every interface, even for unequal skins.
-            const profile = if (host.mitre) try shell.mitre(w.tx, host.length - 2 * mid, t) else try w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, null, host.length, t });
-            const x = if (host.mitre) mid else host.length / 2;
-            solid.* = try w.styled(try w.extrude(profile, .{ x, mid, 0 }, host.height), layer.material);
-            y += t;
-        }
-        const start = try w.tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0 }});
-        const end = try w.tx.create("IfcCartesianPoint", .{.{ host.length, 0.0 }});
-        const line = try w.tx.create("IfcPolyline", .{.{ start, end }});
-        const axis = try w.tx.create("IfcShapeRepresentation", .{ w.axis_context, "Axis", "Curve2D", .{line} });
-        const body = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", "SweptSolid", solids });
-        return w.tx.create("IfcProductDefinitionShape", .{ null, null, .{ axis, body } });
-    }
-
-    fn slabBody(w: *Writer, block: shell.Shell, t: f64) !Id {
-        const stack = block.floor_layers orelse {
-            const solid = try w.box(0, 0, block.width, block.depth, t);
-            return w.shape("SweptSolid", &.{try w.styled(solid, block.floor_material)});
-        };
-        const solids = try w.a.alloc(Id, stack.items.len);
-        var z: f64 = 0;
-        for (stack.items, solids) |layer, *solid| {
-            solid.* = try w.styled(try w.box(0, z, block.width, block.depth, layer.thickness), layer.material);
-            z += layer.thickness;
-        }
-        return w.shape("SweptSolid", solids);
-    }
-    fn axes(w: *Writer, p: XYZ, direction: ?XYZ) !Id {
-        const loc = try w.tx.create("IfcCartesianPoint", .{p});
-        const x = if (direction) |d| try w.tx.create("IfcDirection", .{d}) else @as(Id, 0);
-        return w.tx.create("IfcAxis2Placement3D", .{ loc, if (x != 0) w.up else @as(Id, 0), x });
-    }
-    fn place(w: *Writer, parent: Id, p: XYZ, direction: ?XYZ) !Id {
-        return w.tx.create("IfcLocalPlacement", .{ parent, try w.axes(p, direction) });
-    }
-    fn extrude(w: *Writer, profile: Id, p: XYZ, h: f64) !Id {
-        return w.tx.create("IfcExtrudedAreaSolid", .{ profile, try w.axes(p, null), w.up, h });
-    }
-    fn box(w: *Writer, x: f64, z: f64, width: f64, depth: f64, h: f64) !Id {
-        const profile = try w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, null, width, depth });
-        return w.extrude(profile, .{ x + width / 2, 0, z }, h);
-    }
-    fn shape(w: *Writer, kind: Text, items: []const Id) !Id {
-        const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", kind, items });
-        return w.tx.create("IfcProductDefinitionShape", .{ null, null, .{rep} });
-    }
-    fn deck(w: *Writer, block: shell.Shell) !void {
-        const p = block.at;
-        if (block.floor) |t| {
-            const path = try child(w.a, block.path, "floor");
-            const loc = try w.place(w.base, .{ p[0], p[1] + block.depth / 2, p[2] - t }, null);
-            const slab = try w.slabBody(block, t);
-            const id = try w.tx.create("IfcSlab", .{ guid(w.ns, "floor", path), null, try displayName(w.a, path), null, null, loc, slab, null, .FLOOR });
-            try w.assign(id, path, block.floor_material, block.floor_layers, null);
-            try w.levels[0].contained.append(w.a, id);
-        }
-        if (block.rise != null) {
-            const path = try child(w.a, block.path, "roof");
-            const loc = try w.place(w.base, .{ p[0], p[1], p[2] + block.height() }, null);
-            const roof = try w.shape("Brep", &.{try block.hip(w.tx)});
-            const id = try w.tx.create("IfcRoof", .{ guid(w.ns, "roof", path), null, try displayName(w.a, path), null, null, loc, roof, null, .HIP_ROOF });
-            try w.levels[0].contained.append(w.a, id);
-        }
-    }
-    fn wall(w: *Writer, host: Wall) !void {
-        const store = w.storey(host.storey);
-        var origin = host.at;
-        if (!host.mitre) origin[2] -= store.level.elevation;
-        const base = try w.place(store.base, origin, .{ host.dx, host.dy, 0 });
-        const body = try w.wallBody(host);
-        const id = try w.tx.create("IfcWall", .{ guid(w.ns, "wall", host.path), null, try displayName(w.a, host.path), null, null, base, body, null, .STANDARD });
-        try w.assign(id, host.path, host.material, host.layers, host.width);
-        try store.contained.append(w.a, id);
-        for (host.lights) |light| {
-            const name = try displayName(w.a, light.path);
-            const loc = try w.place(base, .{ light.station, 0, light.sill }, null);
-            const cutter = try w.shape("SweptSolid", &.{try w.box(0, 0, light.width, host.width, light.height)});
-            const opening = try w.tx.create("IfcOpeningElement", .{ guid(w.ns, "opening", light.path), null, name, null, null, loc, cutter, null, .OPENING });
-            _ = try w.tx.create("IfcRelVoidsElement", .{ guid(w.ns, "voids", light.path), null, null, null, id, opening });
-            const pane_w = (light.width - light.bar * @as(f64, @floatFromInt(light.panes + 1))) / @as(f64, @floatFromInt(light.panes));
-            const bottom = if (light.door) 0 else light.bar;
-            const pane_h = light.height - light.bar - bottom;
-            var solids: List(Id) = .empty;
-            if (!light.door) try solids.append(w.a, try w.box(0, 0, light.width, light.depth, light.bar));
-            try solids.append(w.a, try w.box(0, light.height - light.bar, light.width, light.depth, light.bar));
-            for (0..light.panes + 1) |i| {
-                const x = @as(f64, @floatFromInt(i)) * (pane_w + light.bar);
-                try solids.append(w.a, try w.box(x, bottom, light.bar, light.depth, pane_h));
-                if (i < light.panes) {
-                    if (light.door) {
-                        try solids.append(w.a, try w.box(x + light.bar, 0, pane_w, light.depth / 2, pane_h));
-                        continue;
-                    }
-                    const glass = try w.box(x + light.bar, light.bar, pane_w, light.depth / 4, pane_h);
-                    try solids.append(w.a, glass);
-                    const color = try w.tx.create("IfcColourRgb", .{ null, 0.58, 0.81, 0.93 });
-                    const shading = try w.tx.create("IfcSurfaceStyleShading", .{ color, 0.72 });
-                    const style = try w.tx.create("IfcSurfaceStyle", .{ "Glazing", .BOTH, .{shading} });
-                    _ = try w.tx.create("IfcStyledItem", .{ glass, .{style}, null });
-                }
-            }
-            const partition: ifc.Value = switch (light.panes) {
-                1 => .{ .enumeration = "SINGLE_PANEL" },
-                2 => .{ .enumeration = "DOUBLE_PANEL_VERTICAL" },
-                3 => .{ .enumeration = "TRIPLE_PANEL_VERTICAL" },
-                else => .omitted,
-            };
-            const fill = if (light.door)
-                try w.tx.create("IfcDoor", .{ guid(w.ns, "filling", light.path), null, name, null, null, try w.place(loc, .{ 0, 0, 0 }, null), try w.shape("SweptSolid", solids.items), null, light.height, light.width, .DOOR, .NOTDEFINED, null })
-            else
-                try w.tx.create("IfcWindow", .{ guid(w.ns, "filling", light.path), null, name, null, null, try w.place(loc, .{ 0, 0, 0 }, null), try w.shape("SweptSolid", solids.items), null, light.height, light.width, .WINDOW, partition, null });
-            _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", light.path), null, null, null, opening, fill });
-            try store.contained.append(w.a, fill);
-        }
-    }
-    fn nut(w: *Writer, p: Part) !Id {
-        var hex: [7]Id = undefined;
-        for (0..6) |i| {
-            const angle = std.math.pi / 3.0 * @as(f64, @floatFromInt(i));
-            const radius = p.width / @sqrt(3.0);
-            hex[i] = try w.tx.create("IfcCartesianPoint", .{.{ radius * @cos(angle), radius * @sin(angle) }});
-        }
-        hex[6] = hex[0];
-        const outer = try w.tx.create("IfcPolyline", .{hex});
-        const center = try w.tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0 }});
-        const axis = try w.tx.create("IfcAxis2Placement2D", .{ center, null });
-        const bore = try w.tx.create("IfcCircle", .{ axis, p.depth / 2 });
-        return w.tx.create("IfcArbitraryProfileDefWithVoids", .{ .AREA, null, outer, .{bore} });
-    }
-    fn axes3(w: *Writer, pose: @import("frames.zig").Frame) !Id {
-        if (pose.upright()) return w.axes(pose.origin, null);
+    fn axes(w: *Writer, pose: Frame) !Id {
+        if (std.meta.eql(pose, Frame{})) return w.origin;
         const loc = try w.tx.create("IfcCartesianPoint", .{pose.origin});
         const z = try w.tx.create("IfcDirection", .{pose.z});
         const x = try w.tx.create("IfcDirection", .{pose.x});
         return w.tx.create("IfcAxis2Placement3D", .{ loc, z, x });
     }
-    fn closed(w: *Writer, p: Part) !Id {
-        const pts = try w.a.alloc(Id, p.outline.len + 1);
-        for (p.outline, 0..) |pt, i| pts[i] = try w.tx.create("IfcCartesianPoint", .{pt});
-        pts[p.outline.len] = pts[0];
-        const loop = try w.tx.create("IfcPolyline", .{pts});
-        return w.tx.create("IfcArbitraryClosedProfileDef", .{ .AREA, null, loop });
+    fn place(w: *Writer, parent: Id, pose: Frame) !Id {
+        return w.tx.create("IfcLocalPlacement", .{ parent, try w.axes(pose) });
     }
-    fn definition(w: *Writer, def: Definition) !void {
-        const p = def.part;
-        const profile = switch (p.role) {
-            .mullion, .brace, .post, .rafter, .member => switch (p.section) {
-                .rectangle => try w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, null, p.width, p.depth }),
-                .circle => try w.tx.create("IfcCircleProfileDef", .{ .AREA, null, null, p.width / 2 }),
-                .polygon => try w.closed(p),
-                .rhs => try w.tx.create("IfcRectangleHollowProfileDef", .{ .AREA, null, null, p.width, p.depth, p.extra, null, null }),
-                .chs => try w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, null, p.width / 2, p.extra }),
-                .tee => try w.tx.create("IfcTShapeProfileDef", .{ .AREA, null, null, p.depth, p.width, p.extra, p.flange, null, null, null, null, null }),
+    fn curve(w: *Writer, ring: plan.Ring, close: bool) !Id {
+        const ids = try w.a.alloc(Id, ring.len + @as(usize, @intFromBool(close)));
+        for (ring, 0..) |p, i| ids[i] = try w.tx.create("IfcCartesianPoint", .{p});
+        if (close) ids[ring.len] = ids[0];
+        return w.tx.create("IfcPolyline", .{ids});
+    }
+    fn profile(w: *Writer, s: g.Section) !Id {
+        switch (s.kind) {
+            .rectangle => return w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, null, s.width, s.depth }),
+            .circle => return w.tx.create("IfcCircleProfileDef", .{ .AREA, null, null, s.width / 2 }),
+            .chs => return w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, null, s.width / 2, s.wall }),
+            .profile => {},
+        }
+        const outer = try w.curve(s.outer, true);
+        if (s.holes.len == 0) return w.tx.create("IfcArbitraryClosedProfileDef", .{ .AREA, null, outer });
+        const holes = try w.a.alloc(Id, s.holes.len);
+        for (holes, s.holes) |*id, h| id.* = switch (h) {
+            .ring => |r| try w.curve(r, true),
+            .circle => |radius| blk: {
+                const origin = try w.tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0 }});
+                const axis = try w.tx.create("IfcAxis2Placement2D", .{ origin, null });
+                break :blk try w.tx.create("IfcCircle", .{ axis, radius });
             },
-            .washer => try w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, null, p.width / 2, p.depth }),
-            .nut => try w.nut(p),
-            .bolt => try w.tx.create("IfcCircleProfileDef", .{ .AREA, null, null, p.width / 2 }),
         };
-        var solids: List(Id) = .empty;
-        const placement = try w.axes3(p.pose);
-        const solid = if (p.radius == 0) try w.tx.create("IfcExtrudedAreaSolid", .{ profile, placement, w.up, p.height }) else blk: {
-            const centre = try w.tx.create("IfcCartesianPoint", .{XYZ{ 0, -p.radius, 0 }});
-            const axis = try w.tx.create("IfcDirection", .{XYZ{ if (p.radius > 0) 1 else -1, 0, 0 }});
+        return w.tx.create("IfcArbitraryProfileDefWithVoids", .{ .AREA, null, outer, holes });
+    }
+    fn bodyItem(w: *Writer, s: g.Solid) !Id {
+        if (s.section.round() and (s.line.len > 0 or s.radius != 0)) {
+            const radius = s.section.width / 2;
+            const inner: ?f64 = if (s.section.wall > 0) radius - s.section.wall else null;
+            if (s.line.len > 0) {
+                const points = try w.a.alloc(Id, s.line.len);
+                for (s.line, points) |p, *id| id.* = try w.tx.create("IfcCartesianPoint", .{s.pose.pointAt(p)});
+                const line = try w.tx.create("IfcPolyline", .{points});
+                return w.tx.create("IfcSweptDiskSolidPolygonal", .{ line, radius, inner, null, null, null });
+            }
+            var pts: [3]XYZ = undefined;
+            for (&pts, [_]f64{ 0, s.radians / 2, s.radians }) |*p, t| p.* = s.pose.pointAt(.{ 0, s.radius * (@cos(t) - 1), @abs(s.radius) * @sin(t) });
+            const points = try w.tx.create("IfcCartesianPointList3D", .{pts});
+            const arc = try w.tx.create("IfcIndexedPolyCurve", .{ points, .{ifc.typed("IFCARCINDEX", .{ 1, 2, 3 })}, false });
+            return w.tx.create("IfcSweptDiskSolid", .{ arc, radius, inner, null, null });
+        }
+        const section = try w.profile(s.section);
+        const placement = try w.axes(s.pose);
+        if (s.radius != 0) {
+            const centre = try w.tx.create("IfcCartesianPoint", .{XYZ{ 0, -s.radius, 0 }});
+            const axis = try w.tx.create("IfcDirection", .{XYZ{ if (s.radius > 0) 1 else -1, 0, 0 }});
             const revolve = try w.tx.create("IfcAxis1Placement", .{ centre, axis });
-            break :blk try w.tx.create("IfcRevolvedAreaSolid", .{ profile, placement, revolve, p.radians });
+            return w.tx.create("IfcRevolvedAreaSolid", .{ section, placement, revolve, s.radians });
+        }
+        const dir = if (std.meta.eql(s.direction, f.Z)) w.up else try w.tx.create("IfcDirection", .{s.direction});
+        return w.tx.create("IfcExtrudedAreaSolid", .{ section, placement, dir, s.depth });
+    }
+    fn shape(w: *Writer, kind: Text, items: []const Id, axis: ?f64) !Id {
+        const body = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", kind, items });
+        if (axis) |length| {
+            const line = try w.curve(&.{ .{ 0, 0 }, .{ length, 0 } }, false);
+            const rep = try w.tx.create("IfcShapeRepresentation", .{ w.axis_context, "Axis", "Curve2D", .{line} });
+            return w.tx.create("IfcProductDefinitionShape", .{ null, null, .{ rep, body } });
+        }
+        return w.tx.create("IfcProductDefinitionShape", .{ null, null, .{body} });
+    }
+    fn mapped(w: *Writer, def: *Definition) !Id {
+        const entry = try w.types.getOrPut(w.a, def);
+        if (!entry.found_existing) {
+            const items = try w.a.alloc(Id, def.body.len);
+            var advanced = false;
+            for (def.body, items) |s, *id| {
+                id.* = try w.styled(try w.bodyItem(s), def.material);
+                advanced = advanced or s.line.len > 0 or (s.radius != 0 and s.section.round());
+            }
+            const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", if (advanced) "AdvancedSweptSolid" else "SweptSolid", items });
+            const map = try w.tx.create("IfcRepresentationMap", .{ w.origin, rep });
+            const class = try std.mem.concat(w.a, u8, &.{ def.class, "Type" });
+            const gid = guid(w.ns, class, &.{ "definitions", def.key });
+            const id = try w.tx.createNamed(&w.names, class, .{
+                .GlobalId = gid,
+                .Name = def.code orelse def.class,
+                .RepresentationMaps = .{map},
+                .ElementType = def.role.custom,
+                .PredefinedType = ifc.Value{ .enumeration = def.role.predefined },
+                .AssemblyPlace = if (eq(def.class, "IfcFurniture")) ifc.Value{ .enumeration = "NOTDEFINED" } else ifc.Value.omitted,
+            });
+            try w.assign(id, gid, def.material, null, null);
+            entry.value_ptr.* = .{ .gid = gid, .id = id, .map = map };
+        }
+        const item = try w.tx.create("IfcMappedItem", .{ entry.value_ptr.map, w.transform });
+        return w.shape("MappedRepresentation", &.{item}, null);
+    }
+    fn hostShape(w: *Writer, h: *model_api.Host, z: f64) !Id {
+        const stack = h.section.layers;
+        const items = try w.a.alloc(Id, if (stack) |st| st.items.len else 1);
+        var y = -h.section.thickness / 2;
+        var offset: f64 = 0;
+        var clips: List(Id) = .empty;
+        for ([_]@import("roof.zig").Limit{ h.from, h.to }) |limit| for (limit.panels.items) |panel| {
+            if (!try plan.overlaps(w.a, h.ring, panel.ring)) continue;
+            const pose = try Frame.basis(f.sub(panel.origin, .{ 0, 0, z }), panel.normal, f.X);
+            const plane = try w.tx.create("IfcPlane", .{try w.axes(pose)});
+            const boundary = try w.curve(panel.ring, true);
+            try clips.append(w.a, try w.tx.create("IfcPolygonalBoundedHalfSpace", .{ plane, panel.base, w.origin, boundary }));
         };
-        try solids.append(w.a, solid);
-        if (p.role == .bolt) {
-            const head = try w.tx.create("IfcCircleProfileDef", .{ .AREA, null, null, p.depth / 2 });
-            try solids.append(w.a, try w.extrude(head, .{ 0, 0, -p.extra }, p.extra));
+        for (items, 0..) |*item, i| {
+            const t = if (stack) |st| st.items[i].thickness else h.section.thickness;
+            const mat = if (stack) |st| st.items[i].material else h.section.material;
+            const outline = if (h.wall) |wall| wall.outline(y, t) else undefined;
+            const ring = if (h.wall != null) &outline else h.ring;
+            const height = if (h.wall == null and stack != null) t else h.height;
+            var id = try w.bodyItem(.{ .section = .{ .kind = .profile, .outer = ring }, .pose = .{ .origin = .{ 0, 0, offset } }, .depth = height });
+            for (clips.items) |clip| id = try w.tx.create("IfcBooleanClippingResult", .{ .DIFFERENCE, id, clip });
+            item.* = try w.styled(id, mat);
+            y += t;
+            if (h.wall == null) offset += t;
         }
-        for (solids.items) |item| _ = try w.styled(item, p.material);
-        const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", "SweptSolid", solids.items });
-        const map = try w.tx.create("IfcRepresentationMap", .{ w.origin, rep });
-        const path: Path = &.{ "definitions", p.code };
-        const type_id = guid(w.ns, "part_type", path);
-        const element_type: ?Text = if (p.role == .washer or p.role == .nut) @tagName(p.role) else null;
-        const kind: ifc.Value = .{ .enumeration = if (p.role == .bolt) "BOLT" else "USERDEFINED" };
-        const diameter: ?f64 = if (p.role == .bolt) p.width else null;
-        const length: ?f64 = if (p.role == .bolt) p.height else null;
-        const spec = if (p.member())
-            try w.tx.create("IfcMemberType", .{ type_id, null, p.code, null, null, null, .{map}, null, null, ifc.Value{ .enumeration = switch (p.role) {
-                .mullion => "MULLION",
-                .brace => "BRACE",
-                .rafter => "RAFTER",
-                .post => "POST",
-                else => "MEMBER",
-            } } })
-        else
-            try w.tx.create("IfcMechanicalFastenerType", .{ type_id, null, p.code, null, null, null, .{map}, null, element_type, kind, diameter, length });
-        try w.assign(spec, path, p.material, null, null);
-        const members = try w.a.alloc(Id, def.instances.items.len);
-        for (def.instances.items, members) |item, *entity| {
-            const mapped = try w.tx.create("IfcMappedItem", .{ map, w.transform });
-            const body = try w.shape("MappedRepresentation", &.{mapped});
-            const store = w.storey(item.storey);
-            var local = item.pose;
-            local.origin[2] -= store.level.elevation;
-            const place_id = try w.tx.create("IfcLocalPlacement", .{ store.base, try w.axes3(local) });
-            const name = try displayName(w.a, item.path);
-            entity.* = if (p.member())
-                try w.tx.create("IfcMember", .{ guid(w.ns, "member", item.path), null, name, null, null, place_id, body, null, null })
-            else
-                try w.tx.create("IfcMechanicalFastener", .{ guid(w.ns, "fastener", item.path), null, name, null, element_type, place_id, body, null, diameter, length, kind });
-            try store.contained.append(w.a, entity.*);
+        return w.shape(if (clips.items.len > 0) "Clipping" else "SweptSolid", items, if (h.wall) |wall| wall.length else null);
+    }
+    fn openingShape(w: *Writer, o: model_api.Opening) !Id {
+        const s = g.Solid{ .section = if (o.ring.len > 0) .{ .kind = .profile, .outer = o.ring } else .{ .kind = .rectangle, .width = o.width, .depth = o.depth }, .pose = .{ .origin = .{ o.width / 2, 0, 0 } }, .depth = o.height };
+        return w.shape("SweptSolid", &.{try w.bodyItem(s)}, null);
+    }
+    fn product(w: *Writer, p: *Product) !void {
+        const store = w.storey(p.level);
+        const parent = p.parent orelse p.fill orelse if (p.opening) |o| o.host else null;
+        const relative = if (parent) |q| q.pose else Frame{ .origin = .{ 0, 0, store.level.elevation } };
+        const loc = try w.place(if (parent) |q| w.emitted.get(q).?.loc else store.base, relative.inverse().compose(p.pose));
+        const shape_id = if (p.definition) |def| try w.mapped(def) else if (p.host) |h| try w.hostShape(h, p.pose.origin[2]) else if (p.opening) |o| try w.openingShape(o) else @as(Id, 0);
+        const gid = guid(w.ns, p.class, p.path);
+        const name = try displayName(w.a, p.path);
+        const door = eq(p.class, "IfcDoor");
+        const window = eq(p.class, "IfcWindow");
+        const space = eq(p.class, "IfcSpace");
+        const role = ifc.Value{ .enumeration = p.role.predefined };
+        const predefined = ifc.Value{ .enumeration = if (door) "DOOR" else if (window) "WINDOW" else if (p.opening != null) "OPENING" else if (eq(p.class, "IfcWall")) "STANDARD" else if (p.host != null and !space) "FLOOR" else p.role.predefined };
+        const fill = if (p.fill) |op| op.opening else null;
+        const id = try w.tx.createNamed(&w.names, p.class, .{
+            .GlobalId = gid,
+            .Name = name,
+            .ObjectType = p.role.custom,
+            .ObjectPlacement = loc,
+            .Representation = shape_id,
+            .PredefinedType = predefined,
+            .OperationType = if (door) role else .omitted,
+            .PartitioningType = if (window) role else .omitted,
+            .UserDefinedOperationType = if (door) p.role.custom else null,
+            .UserDefinedPartitioningType = if (window) p.role.custom else null,
+            .OverallWidth = if ((door or window) and fill != null) fill.?.width else @as(?f64, null),
+            .OverallHeight = if ((door or window) and fill != null) fill.?.height else @as(?f64, null),
+            .LongName = if (space) try g.label(p.source, "1") else @as(?Text, null),
+            .CompositionType = if (space) ifc.Value{ .enumeration = "ELEMENT" } else ifc.Value.omitted,
+        });
+        try w.emitted.put(w.a, p, .{ .id = id, .loc = loc, .gid = gid });
+        if (p.definition) |def| try w.types.getPtr(def).?.members.append(w.a, id);
+        if (p.host) |h| try w.assign(id, gid, h.section.material, h.section.layers, if (h.wall) |wall| wall.width else null);
+        if (p.opening) |o| {
+            _ = try w.tx.create("IfcRelVoidsElement", .{ guid(w.ns, "voids", &.{&gid}), null, null, null, w.emitted.get(o.host).?.id, id });
+        } else if (p.parent == null) {
+            if (space) try store.spaces.append(w.a, id) else try store.contained.append(w.a, id);
         }
-        _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", path), null, null, null, members, spec });
+        if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", &.{&gid}), null, null, null, w.emitted.get(o).?.id, id });
+        for (p.sets) |set| {
+            const path: Path = &.{ &gid, set.name };
+            const props = try w.a.alloc(Id, set.value.map.len);
+            for (props, set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set.name, null, props });
+            _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
+        }
+    }
+    fn aggregate(w: *Writer, owner: [22]u8, id: Id, children: []const Id) !void {
+        if (children.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "aggregate", &.{&owner}), null, null, null, id, children });
+    }
+    fn end(index: ?usize) ifc.Value {
+        return .{ .enumeration = if (index) |i| if (i == 0) "ATSTART" else "ATEND" else "ATPATH" };
+    }
+    fn writeModel(w: *Writer, m: model_api.Assembly) !void {
+        for (m.products.items) |p| try w.product(p);
+        for (m.products.items) |p| {
+            if (p.children.items.len == 0) continue;
+            const children = try w.a.alloc(Id, p.children.items.len);
+            for (children, p.children.items) |*id, q| id.* = w.emitted.get(q).?.id;
+            const parent = w.emitted.get(p).?;
+            try w.aggregate(parent.gid, parent.id, children);
+        }
+        for (m.joins.items) |j| {
+            const a = w.emitted.get(j.a).?;
+            const b = w.emitted.get(j.b).?;
+            _ = try w.tx.create("IfcRelConnectsPathElements", .{ guid(w.ns, "join", &.{ &a.gid, &b.gid }), null, null, null, null, a.id, b.id, .{}, .{}, end(j.second), end(j.first) });
+        }
+        for (w.types.values()) |t| {
+            _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{&t.gid}), null, null, null, t.members.items, t.id });
+        }
+        for (w.levels) |s| {
+            if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
+            if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
+        }
     }
 };
-
-pub fn write(gpa: Alloc, arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
-    _ = gpa;
+pub fn write(arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
     const model = try author(arena, root, project, identity);
     defer model.close();
     try model.save(output);
 }
-pub fn author(arena: Alloc, root: Value, project: Text, identity: Text) !ifc.Model {
-    const assembly = try model_api.resolve(arena, root);
-    const model = try ifc.Model.create(arena, .IFC4, "2026-01-01T00:00:00Z");
+pub fn author(a: Alloc, root: Value, project: Text, identity: Text) !ifc.Model {
+    return emit(a, try model_api.resolve(a, root), project, identity);
+}
+pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc.Model {
+    const model = try ifc.Model.create(a, .IFC4, "2026-01-01T00:00:00Z");
     errdefer model.close();
-    const declared = assembly.levels.items;
-    if (assembly.shells.items.len != 0) for (declared, 0..) |l, i| {
-        if (values.eq(l.name, assembly.shells.items[0].lower.name)) {
-            std.mem.swap(values.Level, &declared[0], &declared[i]);
-            break;
-        }
-    };
-    const ground = declared[0].name;
-    const seeds = [7][16]u8{
-        seed(identity, "project", &.{}),                 seed(identity, "site", &.{}),              seed(identity, "building", &.{}),
-        seed(identity, "level", &.{ "levels", ground }), seed(identity, "aggregate_project", &.{}), seed(identity, "aggregate_site", &.{}),
-        seed(identity, "aggregate_building", &.{}),
-    };
-    const ids = try model.bootstrap(.{ .project_name = project, .site = "Site", .building = project, .storey = ground, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = std.mem.asBytes(&seeds) });
-    const base = try model.get(.ref, ids.storey, "ObjectPlacement");
-    const tx = try model.begin();
-    const zero = try tx.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
-    var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = arena, .tx = tx, .context = ids.model_context }, .a = arena, .tx = tx, .ns = identity, .levels = try arena.alloc(Storey, declared.len), .context = ids.body_context, .base = base, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
-    const building = try model.get(.ref, ids.building, "ObjectPlacement");
-    const storeys = try arena.alloc(Id, declared.len);
-    w.levels[0] = .{ .id = ids.storey, .base = base, .level = declared[0] };
-    storeys[0] = ids.storey;
-    for (declared[1..], 1..) |l, i| {
-        const placement = try w.place(building, .{ 0, 0, l.elevation }, null);
-        storeys[i] = try tx.create("IfcBuildingStorey", .{ guid(identity, "level", &.{ "levels", l.name }), null, l.name, null, null, placement, null, null, .ELEMENT, l.elevation });
-        w.levels[i] = .{ .id = storeys[i], .level = l, .base = placement };
+    const bytes = seed(identity, "project", &.{});
+    const ids = try model.bootstrap(.{ .project_name = project, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = &bytes });
+    const transaction = try model.begin();
+    const zero = try transaction.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
+    var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
+    const tx = &batch;
+    var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
+    const site_loc = try w.place(0, .{});
+    const site_gid = guid(identity, "site", &.{});
+    const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = site_gid, .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
+    const building_loc = try w.place(site_loc, .{});
+    const building_gid = guid(identity, "building", &.{});
+    const building = try tx.createNamed(&w.names, "IfcBuilding", .{ .GlobalId = building_gid, .Name = project, .ObjectPlacement = building_loc, .CompositionType = .ELEMENT });
+    try w.aggregate(ifc.globalId(bytes), ids.project, &.{site});
+    try w.aggregate(site_gid, site, &.{building});
+    w.levels[0] = .{ .gid = building_gid, .id = building, .base = building_loc, .level = .{ .name = "", .elevation = 0 } };
+    const levels = try a.alloc(Id, m.levels.items.len);
+    for (m.levels.items, levels, w.levels[1..]) |l, *id, *s| {
+        const loc = try w.place(building_loc, .{ .origin = .{ 0, 0, l.elevation } });
+        const gid = guid(identity, "level", &.{ "levels", l.name });
+        id.* = try tx.create("IfcBuildingStorey", .{ gid, null, l.name, null, null, loc, null, null, .ELEMENT, l.elevation });
+        s.* = .{ .gid = gid, .id = id.*, .base = loc, .level = l };
     }
-    if (declared.len > 1 or declared[0].elevation != 0) {
-        try tx.set(base, 1, try w.axes(.{ 0, 0, declared[0].elevation }, null));
-        try tx.set(ids.storey, 9, declared[0].elevation);
-        const relation = try model.byGuid(&guid(identity, "aggregate_building", &.{}));
-        try tx.set(relation, 5, storeys);
-    }
-    for (assembly.shells.items) |block| try w.deck(block);
-    for (assembly.defs.items) |def| try w.definition(def);
-    for (assembly.walls.items) |host| try w.wall(host);
-    for (w.levels) |s| if (s.contained.items.len > 0) {
-        _ = try tx.create("IfcRelContainedInSpatialStructure", .{ guid(identity, "containment", &.{ "levels", s.level.name }), null, null, null, s.contained.items, s.id });
-    };
-    try tx.publish();
+    try w.aggregate(building_gid, building, levels);
+    try w.writeModel(m);
+    try tx.flush();
+    try transaction.publish();
     return model;
 }
 
-test "component IDs use framed path segments" {
-    const id = guid("plot-1", "member", &.{ "objects", "left" });
-    try std.testing.expectEqualStrings("1cnFbxxCasCeVHN4kG4lJo", &id);
-    try std.testing.expect(!std.mem.eql(u8, &id, &guid("plot-1", "member", &.{"objects/left"})));
-    try std.testing.expect(!std.mem.eql(u8, &id, &guid("plot-2", "member", &.{ "objects", "left" })));
-    const opening = guid("plot-1", "opening", &.{ "objects", "front", "W01" });
-    const window = guid("plot-1", "filling", &.{ "objects", "front", "W01" });
-    try std.testing.expect(!std.mem.eql(u8, &opening, &window));
+test "named products still reference their own placements across IFC batch boundaries" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const eval = @import("eval.zig");
+    var diag: eval.Diagnostic = .{};
+    const entry = "array.slopifc";
+    const raw = try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source =
+        \\p = part(kind: :member, material: "Wood", body: box(1m, 60mm, 60mm))
+        \\assemble(repeat(1000, i -> p |> move(i * 1m, 0m)))
+    }});
+    const model = try author(a, raw, "Array", "Array");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    const members = try saved.ofType("IfcMember");
+    try std.testing.expectEqual(1000, members.len);
+    try std.testing.expectEqual(1, (try saved.ofType("IfcRepresentationMap")).len);
+    const items = try saved.read(struct { Name: Text, ObjectPlacement: Id }, members);
+    for (items, 0..) |item, i| {
+        try std.testing.expectEqual(i, try std.fmt.parseInt(usize, item.Name, 10));
+        const axes = try saved.get(.ref, item.ObjectPlacement, "RelativePlacement");
+        const point = try saved.get(.ref, axes, "Location");
+        const data = try saved.read(struct { Coordinates: []const f64 }, &.{point});
+        try std.testing.expectEqual(@as(f64, @floatFromInt(i)) + 0.5, data[0].Coordinates[0]);
+    }
 }

@@ -1,0 +1,25 @@
+# Layered studio. A local catalogue sets the layers of the walls and floor.
+import "./materials.slopifc" as spec
+import "std:profiles" as sections
+import "std:windows" as glazing
+
+ground = level("Ground", 0m)
+eaves = level("Eaves", 3m)
+
+studio =
+  rect(8m, 6m)
+  |> walls(spec.exterior, from: ground, to: eaves)
+  |> host(south: {
+    W01: glazing.at_centre(glazing.W18, 1.9m, 750mm),
+    D01: glazing.door(1m, 2.1m) |> at(4m),
+    W02: glazing.at_centre(glazing.W18, 6.1m, 750mm)
+  })
+
+# The two posts flank the entrance on the inside of the south wall.
+post = sections.mullion("Studio post", sections.R80, eaves - ground, spec.steel)
+assemble(
+  studio: studio,
+  deck: slab(rect(8m, 6m), spec.deck, top: ground),
+  west: post |> place((3m, 300mm, 0m)),
+  east: post |> place((5m, 300mm, 0m))
+)

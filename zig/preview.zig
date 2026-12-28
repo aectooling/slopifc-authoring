@@ -7,7 +7,7 @@ const eval = @import("eval.zig");
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 const Span = c.SlopIfcSpan;
-const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null };
+const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, caller: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null };
 pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     var buf: [8192]u8 = undefined;
     var input = std.Io.File.stdin().readerStreaming(io, &buf);
@@ -21,6 +21,11 @@ pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     }
     return result;
 }
+fn canonicalClass(raw: Text) Text {
+    for (@import("kinds.zig").table) |k| if (std.ascii.eqlIgnoreCase(raw, k.class)) return k.class;
+    for ([_]Text{ "IfcWall", "IfcSpace", "IfcGrid", "IfcOpeningElement", "IfcSite", "IfcBuilding", "IfcBuildingStorey" }) |class| if (std.ascii.eqlIgnoreCase(raw, class)) return class;
+    return raw;
+}
 fn slice(comptime T: type, sp: Span) []const T {
     if (sp.len == 0) return &.{};
     const data: [*]const T = @ptrCast(@alignCast(sp.ptr.?));
@@ -30,7 +35,7 @@ fn at(sp: Span, i: usize) u32 {
     return slice(u32, sp)[i];
 }
 
-pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@import("design.zig").Design, project: @import("coordinates.zig").Data) !void {
+pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, project: @import("coordinates.zig").Data) !void {
     if (c.slopifc_geometry_abi_version() != 2) return error.GeometryABI;
     var file: ?*c.SlopIfcFile = null;
     if (c.slopifc_native_open_bytes(bytes.ptr, bytes.len, &file) != 0) return error.InvalidIfc;
@@ -49,30 +54,34 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, design: ?@
     if (d.*.products_left_out > 0 or d.*.instance_count == 0) return error.IncompleteScene;
     var model = try ifc.Model.openBytes(a, bytes);
     defer model.close();
-    var marked: std.StringHashMapUnmanaged(Text) = .empty;
-    if (design) |house| {
-        inline for (.{ house.furniture, house.trees }) |list| for (list) |item| {
-            const guid = try @import("house.zig").placementGuid(a, house.identity, item.mark);
-            try marked.put(a, try a.dupe(u8, &guid), item.mark);
-        };
-    }
     var seen: std.StringHashMapUnmanaged(void) = .empty;
-    const products = try a.alloc(Product, d.*.entity_count);
-    for (products, slice(u64, d.*.entity_express_ids)) |*p, id| {
+    // Mesh entity indices address the prefix. Append unmeshed authored
+    // products (parents, openings and spaces) without disturbing that order.
+    var ids: std.ArrayList(u64) = .empty;
+    try ids.appendSlice(a, slice(u64, d.*.entity_express_ids));
+    {
+        var rendered: std.AutoHashMapUnmanaged(u64, void) = .empty;
+        for (ids.items) |id| try rendered.put(a, id, {});
+        for (try model.ofType("IfcProduct")) |id| {
+            if (rendered.contains(id)) continue;
+            const name = model.get(.text, id, "Name") catch continue;
+            if (sources.products.contains(name)) try ids.append(a, id);
+        }
+    }
+    const products = try a.alloc(Product, ids.items.len);
+    for (products, ids.items) |*p, id| {
         const guid = try model.get(.text, id, "GlobalId");
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
         const name = model.get(.text, id, "Name") catch "";
-        const kind = try model.typeName(id);
-        const key = marked.get(guid) orelse if (std.mem.startsWith(u8, name, "objects/")) blk: {
-            const leaf = std.fs.path.basenamePosix(name);
-            const slash = try std.mem.replaceOwned(u8, a, leaf, "~1", "/");
-            break :blk try std.mem.replaceOwned(u8, a, slash, "~0", "~");
-        } else if (std.mem.startsWith(u8, name, "Window ") or std.mem.startsWith(u8, name, "Door "))
-            name[std.mem.findScalar(u8, name, ' ').? + 1 ..]
+        const raw = try model.typeName(id);
+        const kind = canonicalClass(raw);
+        const span_at = sources.products.get(name);
+        const caller = if (span_at) |span| span.caller else null;
+        const hit: ?eval.Source = if (span_at) |span|
+            .{ .path = span.file, .line = span.line, .column = span.column }
         else
-            name;
-        const hit = sources.marks.get(key) orelse null;
-        p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .exact = hit != null };
+            null;
+        p.* = .{ .id = id, .guid = guid, .name = name, .kind = kind, .source = hit orelse sources.fallback, .caller = if (caller) |site| .{ .path = site.file, .line = site.line, .column = site.column } else null, .exact = hit != null };
         if (std.ascii.eqlIgnoreCase(kind, "IfcDoor") or std.ascii.eqlIgnoreCase(kind, "IfcWindow")) {
             p.width = model.get(.real, id, "OverallWidth") catch null;
             p.height = model.get(.real, id, "OverallHeight") catch null;

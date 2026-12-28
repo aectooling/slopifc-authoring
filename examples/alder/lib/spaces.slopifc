@@ -1,0 +1,32 @@
+import "./datums.slopifc" as d
+import "./roof.slopifc" as roof
+
+p = d.half
+t = d.outer
+west = d.living - p
+left = d.living + p
+inner = d.hall - p
+side = d.hall + p
+# The chimney and stair well both bite into the west edge of a room.
+notch = (x, east, north, hole) -> do
+  y = hole.y
+  back = y + hole.depth
+  endX = x + hole.width
+  ring([(x, t), (east, t), (east, north), (x, north),
+    (x, back), (endX, back), (endX, y), (x, y)])
+end
+room = (z, name, x, y, x2, y2) -> space(d.plan(x, y, x2 - x, y2 - y), name, from: z, to: z + d.ceiling)
+model = assemble(
+  G01: room(d.ground, "Hall", left, t, inner, d.kitchen - p),
+  G02: space(notch(t, west, d.north, d.stack), "Living room", from: d.ground, to: d.first - 250mm),
+  G03: room(d.ground, "Kitchen and dining", left, d.kitchen + p, d.east, d.north),
+  G04: room(d.ground, "Study", side, t, d.east, d.study - p),
+  G05: room(d.ground, "WC", side, d.study + p, d.utility - p, d.kitchen - p),
+  G06: room(d.ground, "Utility", d.utility + p, d.study + p, d.east, d.kitchen - p),
+  F01: space(notch(left, inner, d.bath - p, d.well), "Landing", from: d.first, to: d.loft - 250mm),
+  F02: space(notch(t, west, d.mid - p, d.stack), "Bedroom 1", from: d.first, to: d.loft - 250mm),
+  F03: room(d.first, "Bedroom 2", t, d.mid + p, west, d.north),
+  F04: room(d.first, "Bathroom", left, d.bath + p, inner, d.north),
+  F05: room(d.first, "Bedroom 3", side, t, d.east, d.mid - p),
+  F06: room(d.first, "Bedroom 4", side, d.mid + p, d.east, d.north),
+  L01: space(notch(t, d.east, d.north, d.stack), "Loft", from: d.loft, to: roof.gable))

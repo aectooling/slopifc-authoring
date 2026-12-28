@@ -5,6 +5,31 @@ const infer = @import("infer.zig");
 const parser = @import("parser.zig");
 const values = @import("value.zig");
 const Value = values.Value;
+const Index = values.Index;
+const max_work = 50_000_000;
+const max_memory = 1 << 30;
+
+/// Count actual arena allocations, including parser, inference and callback
+/// captures. Memory lives until the caller releases its arena.
+const Memory = struct {
+    arena: Allocator,
+    left: usize = max_memory,
+    exhausted: bool = false,
+
+    fn allocator(m: *Memory) Allocator {
+        return .{ .ptr = m, .vtable = &.{ .alloc = alloc, .resize = Allocator.noResize, .remap = Allocator.noRemap, .free = Allocator.noFree } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
+        const m: *Memory = @ptrCast(@alignCast(ctx));
+        if (len > m.left) {
+            m.exhausted = true;
+            return null;
+        }
+        m.left -= len;
+        return m.arena.rawAlloc(len, alignment, ra);
+    }
+};
 const Field = values.Field;
 const Node = parser.Node;
 const Text = []const u8;
@@ -13,24 +38,10 @@ const path = std.Io.Dir.path;
 
 pub const Source = struct { path: Text, line: usize, column: usize };
 pub const Sources = struct {
-    marks: std.StringHashMapUnmanaged(?Source) = .empty,
+    products: @import("diagnostic.zig").Products = .empty,
     fallback: ?Source = null,
-    fn collect(m: *Sources, a: Allocator, file: Text, n: *const Node) !void {
-        if (n.kind == .arg and n.named) {
-            const value = n.children[0];
-            const key = if (value.kind == .string and (eq(n.value, "mark") or eq(n.value, "number") or eq(n.value, "title"))) value.value else n.value;
-            const item = try m.marks.getOrPut(a, key);
-            item.value_ptr.* = if (item.found_existing) null else .{ .path = file, .line = n.line, .column = n.column };
-        }
-        for (n.children) |child| try m.collect(a, file, child);
-    }
 };
-pub const Diagnostic = struct {
-    file: Text = "",
-    line: usize = 1,
-    column: usize = 1,
-    message: Text = "",
-};
+pub const Diagnostic = @import("diagnostic.zig").Diagnostic;
 
 /// An editor buffer. Like the entry path, relative paths are resolved from cwd.
 pub const Overlay = struct { path: Text, source: Text, tree: ?*const Node = null, library: bool = false, inferred: ?infer.Type = null, issue: ?infer.Issue = null };
@@ -68,31 +79,16 @@ fn near(a: Text, b: Text) bool {
     return i < a.len and (eq(a[i + 1 ..], b[i + 1 ..]) or (i + 1 < a.len and a[i] == b[i + 1] and a[i + 1] == b[i] and eq(a[i + 2 ..], b[i + 2 ..])));
 }
 
-fn find(fields: []const Field, name: Text) ?Value {
-    for (fields) |f| if (eq(f.name, name)) return f.value;
-    return null;
-}
-
 fn inside(root: Text, child: Text) bool {
     return child.len > root.len and std.mem.startsWith(u8, child, root) and
         (path.isSep(root[root.len - 1]) or path.isSep(child[root.len]));
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:schedules", "std:profiles", "std:fittings", "std:windows", "std:materials" }) |module| {
+    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs" }) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
-}
-
-fn kit() Value {
-    const names = [_]Text{ "plot", "storey_plan", "garage", "gable", "straight_stair", "detached" };
-    const fields = comptime blk: {
-        var members: [names.len]Field = undefined;
-        for (names, 0..) |name, i| members[i] = .{ .name = name, .value = .{ .builtin = "residential." ++ name } };
-        break :blk members;
-    };
-    return .{ .module = &fields };
 }
 
 // One frame per block or call. Capturing a prefix keeps subsequent bindings
@@ -100,11 +96,12 @@ fn kit() Value {
 const Scope = struct {
     parent: ?*const Scope = null,
     fields: []const Field = &.{},
+    index: ?*Index = null,
 
     fn get(scope: *const Scope, key: Text) ?Value {
         var current: ?*const Scope = scope;
         while (current) |frame| : (current = frame.parent) {
-            if (find(frame.fields, key)) |v| return v;
+            if (Index.find(frame.index, frame.fields, key)) |i| return frame.fields[i].value;
         }
         return null;
     }
@@ -128,20 +125,45 @@ const Engine = struct {
     types: std.StringHashMapUnmanaged(infer.Type) = .empty,
     imports: std.AutoHashMapUnmanaged(*const Node, infer.Type) = .empty,
     modules: std.StringHashMapUnmanaged(?Value) = .empty,
-    steps: usize = 250000,
-    items: usize = 100000,
-    text_left: usize = 16 << 20,
+    work: usize = max_work,
+    indexes: std.AutoHashMapUnmanaged([*]const Field, *Index) = .empty,
     depth: usize = 0,
     calls: usize = 0,
+    caller: ?*const values.Span = null,
+
+    fn span(self: *Engine, n: *const Node) values.Span {
+        return .{ .file = self.file, .line = n.line, .column = n.column, .caller = if (std.mem.startsWith(u8, self.file, "std:")) self.caller else null };
+    }
 
     fn fail(self: *Engine, n: *const Node, message: Text) error{EvaluationFailed} {
-        self.diag.* = .{ .file = self.file, .line = n.line, .column = n.column, .message = message };
+        self.diag.message = message;
+        self.diag.locate(self.a, self.span(n));
         return error.EvaluationFailed;
     }
 
     fn charge(self: *Engine, n: *const Node, size: usize) !void {
-        if (size > 10000 or size > self.items) return self.fail(n, "collection budget exceeded");
-        self.items -= size;
+        if (size > self.work) return self.fail(n, "evaluation exceeds 50,000,000 units of work");
+        self.work -= size;
+    }
+
+    fn lookup(self: *Engine, fields: []const Field, key: Text) !?Value {
+        if (fields.len <= 16) return values.get(fields, key);
+        const entry = try self.indexes.getOrPut(self.a, fields.ptr);
+        if (!entry.found_existing) {
+            entry.value_ptr.* = (try Index.build(self.a, fields)).?;
+        }
+        return fields[entry.value_ptr.*.slots.get(key) orelse return null].value;
+    }
+
+    fn run(self: *Engine, source: ?Text) !Value {
+        var memory = Memory{ .arena = self.a };
+        self.a = memory.allocator();
+        defer self.a = memory.arena;
+        return self.load(self.file, source, false) catch |err| {
+            if (!memory.exhausted) return err;
+            self.diag.message = "evaluation exceeds the 1 GiB memory limit";
+            return error.EvaluationFailed;
+        };
     }
 
     fn load(self: *Engine, key: Text, source: ?Text, library: bool) anyerror!Value {
@@ -166,12 +188,9 @@ const Engine = struct {
             self.diag.* = .{ .file = key, .line = problem.line, .column = problem.column, .message = problem.message };
             return err;
         };
-        if (self.sources) |map| if (!std.mem.startsWith(u8, key, "std:")) {
-            try map.collect(self.a, key, tree);
-            if (!library) {
-                const last = tree.children[tree.children.len - 1];
-                map.fallback = .{ .path = key, .line = last.line, .column = last.column };
-            }
+        if (self.sources) |map| if (!library) {
+            const last = tree.children[tree.children.len - 1];
+            map.fallback = .{ .path = key, .line = last.line, .column = last.column };
         };
         const result = try self.forms(tree, null, library);
         var check = infer.Check{ .a = self.a, .file = key };
@@ -197,11 +216,10 @@ const Engine = struct {
 
     fn importModule(self: *Engine, n: *const Node) !Value {
         const name = n.value;
-        if (eq(name, "std:residential")) return kit();
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, "unknown standard module");
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs or std:stairs.", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)
@@ -220,16 +238,17 @@ const Engine = struct {
         return imported;
     }
 
-    fn frame(self: *Engine, parent: ?*const Scope, fields: []const Field) !*const Scope {
+    fn frame(self: *Engine, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*const Scope {
         const scope = try self.a.create(Scope);
-        scope.* = .{ .parent = parent, .fields = fields };
+        scope.* = .{ .parent = parent, .fields = fields, .index = index };
         return scope;
     }
 
     fn forms(self: *Engine, n: *const Node, parent: ?*const Scope, library: bool) anyerror!Value {
         try self.charge(n, n.children.len);
         const bindings = try self.a.alloc(Field, n.children.len);
-        var scope = try self.frame(parent, &.{});
+        const index = try Index.create(self.a, bindings.len);
+        var scope = try self.frame(parent, &.{}, index);
         for (n.children, 0..) |child, i| {
             if (child.kind != .bind and child.kind != .import) return self.expr(child, scope);
             const name = if (child.kind == .bind) child.value else child.alias;
@@ -237,7 +256,8 @@ const Engine = struct {
             var value = if (child.kind == .import) try self.importModule(child) else try self.expr(child.children[0], scope);
             if (value == .schema and value.schema.name.len == 0) value.schema.name = name;
             bindings[i] = .{ .name = name, .value = value };
-            scope = try self.frame(parent, bindings[0 .. i + 1]);
+            if (index) |idx| idx.slots.putAssumeCapacity(name, i);
+            scope = try self.frame(parent, bindings[0 .. i + 1], index);
         }
         if (!library) return self.fail(n, "expected a result");
         var exports: std.ArrayList(Field) = .empty;
@@ -258,7 +278,12 @@ const Engine = struct {
         while (names.next()) |member| : (segment += 1) {
             if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
             if (n.kind == .call and names.peek() == null and eq(member, "at") and @import("coordinates.zig").is(obj, "grid")) return .{ .record = .{ .name = "grid.at", .fields = obj.record.fields } };
-            obj = values.field(obj, member) orelse {
+            if (obj == .record and obj.record.schema == null and eq(obj.record.name, "layers") and eq(member, "thickness")) {
+                if (values.field(obj, "items")) |items| if (items == .list) try self.charge(n, items.list.len);
+                obj = values.field(obj, member) orelse return self.fail(n, "layers.thickness requires a nonempty list of layers with positive finite thicknesses");
+                continue;
+            }
+            obj = (if (obj == .module) try self.lookup(obj.module, member) else values.field(obj, member)) orelse {
                 const fields = if (obj == .module) obj.module else obj.record.fields;
                 var suggestion: ?Text = null;
                 for (fields) |f| {
@@ -279,38 +304,48 @@ const Engine = struct {
     }
 
     fn expr(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
-        const result = try self.evalNode(n, scope);
-        // Check only newly built collections. Aliases and closures reference
-        // immutable values, including the module's unique schema allocation.
-        if (n.kind == .list or n.kind == .map or n.kind == .binary or n.kind == .call) {
-            const count = switch (result) {
-                .list => result.list.len,
-                .map => result.map.len,
-                else => 0,
-            };
-            if (count > 1) {
-                const first = if (result == .list) result.list[0] else result.map[0].value;
-                const schema = if (first == .record) first.record.schema else null;
-                for (1..count) |i| {
-                    const item = if (result == .list) result.list[i] else result.map[i].value;
-                    const other = if (item == .record) item.record.schema else null;
-                    if ((schema == null) != (other == null) or (schema != null and schema.?.ptr != other.?.ptr)) {
-                        const expected = if (schema != null) first.record.name else @tagName(first);
-                        const actual = if (other != null) item.record.name else @tagName(item);
-                        const key = if (result == .list) try std.fmt.allocPrint(self.a, "{d}", .{i}) else result.map[i].name;
-                        return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible record declaration at '{s}': expected {s}, got {s}", .{ key, expected, actual }));
-                    }
+        if (self.depth >= 160) return self.fail(n, "expression nesting exceeds 160 levels");
+        try self.charge(n, 1);
+        self.depth += 1;
+        defer self.depth -= 1;
+        const result = self.evalNode(n, scope) catch |err| {
+            if (err == error.OutOfMemory and self.diag.message.len == 0) self.diag.* = .{ .file = self.file, .line = n.line, .column = n.column, .message = "out of memory" };
+            return err;
+        };
+        if (n.kind == .list or n.kind == .map or (n.kind == .binary and eq(n.value, "<>"))) return self.checked(n, result);
+        return result;
+    }
+
+    fn checked(self: *Engine, n: *const Node, result: Value) !Value {
+        const count = switch (result) {
+            .list => result.list.len,
+            .map => result.map.len,
+            else => 0,
+        };
+        if (count > 1) {
+            const first = if (result == .list) result.list[0] else result.map[0].value;
+            const schema = if (first == .record) first.record.schema else null;
+            for (1..count) |i| {
+                const item = if (result == .list) result.list[i] else result.map[i].value;
+                const other = if (item == .record) item.record.schema else null;
+                if ((schema == null) != (other == null) or (schema != null and schema.?.ptr != other.?.ptr)) {
+                    const expected = if (schema != null) first.record.name else @tagName(first);
+                    const actual = if (other != null) item.record.name else @tagName(item);
+                    const key = if (result == .list) try std.fmt.allocPrint(self.a, "{d}", .{i}) else result.map[i].name;
+                    return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible record declaration at '{s}': expected {s}, got {s}", .{ key, expected, actual }));
                 }
             }
         }
         return result;
     }
 
+    fn keySpan(self: *Engine, n: *const Node) !*const values.Span {
+        const at = try self.a.create(values.Span);
+        at.* = self.span(n);
+        return at;
+    }
+
     fn evalNode(self: *Engine, n: *const Node, scope: *const Scope) anyerror!Value {
-        if (self.steps == 0 or self.depth >= 160) return self.fail(n, "expression budget exceeded");
-        self.steps -= 1;
-        self.depth += 1;
-        defer self.depth -= 1;
         const text = n.value;
         const children = n.children;
         switch (n.kind) {
@@ -351,9 +386,8 @@ const Engine = struct {
             .map => {
                 try self.charge(n, children.len);
                 const fields = try self.a.alloc(Field, children.len);
-                for (children, fields, 0..) |child, *item, i| {
-                    if (find(fields[0..i], child.value) != null) return self.fail(child, "duplicate key");
-                    item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope) };
+                for (children, fields) |child, *item| {
+                    item.* = .{ .name = child.value, .value = try self.expr(child.children[0], scope), .key_at = try self.keySpan(child) };
                 }
                 return .{ .map = fields };
             },
@@ -366,7 +400,11 @@ const Engine = struct {
             },
             .binary => {
                 const lhs = try self.expr(children[0], scope);
-                if (eq(text, "|>")) return self.call(children[1], scope, lhs);
+                if (eq(text, "|>")) {
+                    var result = lhs;
+                    for (children[1..]) |stage| result = try self.call(stage, scope, result);
+                    return result;
+                }
                 if (eq(text, "and") or eq(text, "or")) {
                     if (lhs != .boolean) return self.fail(n, "expected boolean operands");
                     if (lhs.boolean == eq(text, "or")) return lhs;
@@ -384,8 +422,7 @@ const Engine = struct {
         if (eq(op, "<>")) {
             if (x == .text and y == .text) {
                 const size = x.text.len + y.text.len;
-                if (size > 1 << 20 or size > self.text_left) return self.fail(n, "text budget exceeded");
-                self.text_left -= size;
+                try self.charge(n, size);
                 return .{ .text = try std.mem.concat(self.a, u8, &.{ x.text, y.text }) };
             }
             if (x == .list and y == .list) {
@@ -397,7 +434,7 @@ const Engine = struct {
         if (eq(op, "..")) {
             if (x != .scalar or y != .scalar or @floor(x.scalar) != x.scalar or @floor(y.scalar) != y.scalar or x.scalar < 0) return self.fail(n, "expected nonnegative integer range");
             if (x.scalar == 1 and y.scalar == 0) return .{ .list = &.{} };
-            if (y.scalar < x.scalar or y.scalar - x.scalar >= 10000 or y.scalar > 9007199254740991.0) return self.fail(n, "invalid range");
+            if (y.scalar < x.scalar or y.scalar > 9007199254740991.0) return self.fail(n, "use ascending integers up to 9007199254740991, or 1..0 for an empty range");
             const count: usize = @intFromFloat(y.scalar - x.scalar + 1);
             try self.charge(n, count);
             const result = try self.a.alloc(Value, count);
@@ -443,6 +480,10 @@ const Engine = struct {
             if (eq(op, "+")) num = a + b else if (eq(op, "-")) num = a - b else return self.fail(n, "invalid operator");
         }
         if (!std.math.isFinite(num)) return self.fail(n, "arithmetic overflow");
+        return measured(dim, num);
+    }
+
+    fn measured(dim: Value, num: f64) Value {
         return switch (dim) {
             inline .length, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |_, tag| @unionInit(Value, @tagName(tag), num),
             else => unreachable,
@@ -461,8 +502,10 @@ const Engine = struct {
         const target = try self.resolve(n, scope);
         const size = n.children.len + @as(usize, @intFromBool(piped != null));
         try self.charge(n, size);
-        const args = try self.a.alloc(Value, size);
-        const kwargs = try self.a.alloc(Field, n.children.len);
+        var named: usize = 0;
+        for (n.children) |arg| named += @intFromBool(arg.named);
+        const args = try self.a.alloc(Value, size - named);
+        const kwargs = try self.a.alloc(Field, named);
         var i: usize = 0;
         var j: usize = 0;
         if (piped) |v| {
@@ -472,8 +515,7 @@ const Engine = struct {
         for (n.children) |arg| {
             const v = try self.expr(arg.children[0], scope);
             if (arg.named) {
-                if (find(kwargs[0..j], arg.value) != null) return self.fail(arg, "duplicate named argument");
-                kwargs[j] = .{ .name = arg.value, .value = v };
+                kwargs[j] = .{ .name = arg.value, .value = v, .key_at = if (eq(n.value, "assemble")) try self.keySpan(arg) else null };
                 j += 1;
             } else {
                 args[i] = v;
@@ -488,11 +530,45 @@ const Engine = struct {
         try self.charge(n, params.len);
         const result = try self.a.alloc(Field, params.len);
         for (params, result, 0..) |name, *param, i| {
-            const v = if (i < args.len) args[i] else find(kwargs, name) orelse
+            const v = if (i < args.len) args[i] else try self.lookup(kwargs, name) orelse
                 return self.fail(n, try std.fmt.allocPrint(self.a, "missing parameter '{s}'", .{name}));
             param.* = .{ .name = name, .value = v };
         }
         return result;
+    }
+
+    fn bindClosure(self: *Engine, n: *const Node, fnc: *const Closure, args: []const Value, kwargs: []const Field) !*const Scope {
+        const node = fnc.node;
+        const required = node.requiredParams();
+        if (required == node.params.len) {
+            const fields = try self.bind(n, node.params, args, kwargs);
+            return self.frame(fnc.scope, fields, try Index.build(self.a, fields));
+        }
+        if (args.len > required) return self.fail(n, try std.fmt.allocPrint(self.a, "parameter '{s}' has a default. Pass it by name as {s}: ...", .{ node.params[required], node.params[required] }));
+        try self.charge(n, node.params.len);
+        const fields = try self.a.alloc(Field, node.params.len);
+        for (fields, node.params) |*f, name| f.name = name;
+        const index = try Index.build(self.a, fields);
+        for (kwargs) |kw| {
+            const i = Index.find(index, fields, kw.name) orelse return self.fail(n, try std.fmt.allocPrint(self.a, "unknown parameter '{s}'", .{kw.name}));
+            if (i < args.len) return self.fail(n, try std.fmt.allocPrint(self.a, "parameter '{s}' was already supplied", .{kw.name}));
+        }
+        for (fields, 0..) |*f, i| {
+            if (i < args.len) {
+                f.value = args[i];
+            } else if (try self.lookup(kwargs, f.name)) |supplied| {
+                f.value = supplied;
+            } else if (i < required) {
+                return self.fail(n, try std.fmt.allocPrint(self.a, "missing parameter '{s}'", .{f.name}));
+            } else {
+                const previous = self.file;
+                self.file = fnc.file;
+                defer self.file = previous;
+                const prefix = try self.frame(fnc.scope, fields[0..i], index);
+                f.value = try self.expr(node.children[1 + i - required], prefix);
+            }
+        }
+        return self.frame(fnc.scope, fields, index);
     }
 
     fn invoke(self: *Engine, n: *const Node, target: Value, args: []const Value, kwargs: []const Field) anyerror!Value {
@@ -501,25 +577,37 @@ const Engine = struct {
         defer self.calls -= 1;
         if (target == .closure) {
             const fnc: *const Closure = @ptrCast(@alignCast(target.closure));
-            const bound = try self.bind(n, fnc.node.params, args, kwargs);
+            // Keep the user's call through nested library calls, including callbacks.
+            const caller = self.caller;
+            defer self.caller = caller;
+            if (!std.mem.startsWith(u8, fnc.file, "std:")) {
+                self.caller = null;
+            } else if (!std.mem.startsWith(u8, self.file, "std:")) {
+                const site = try self.a.create(values.Span);
+                site.* = self.span(n);
+                self.caller = site;
+            }
+            const scope = try self.bindClosure(n, fnc, args, kwargs);
             const previous = self.file;
             self.file = fnc.file;
             defer self.file = previous;
-            return self.expr(fnc.node.children[0], try self.frame(fnc.scope, bound));
+            return self.expr(fnc.node.children[0], scope);
         }
         if (target == .builtin) {
             const name = target.builtin;
-            if (eq(name, "map") or eq(name, "merge") or eq(name, "lookup") or eq(name, "to_map")) return self.collection(n, name, args, kwargs);
-            inline for (.{ "count", "ceil_count", "floor_count", "text", "round_to" }) |helper| {
-                if (eq(name, helper)) return self.numeric(n, name, args, kwargs);
+            if (values.known(name, values.collection_helpers)) {
+                const result = try self.collection(n, name, args, kwargs);
+                return if (eq(name, "lookup")) result else self.checked(n, result);
             }
+            if (values.known(name, values.numeric_helpers)) return self.numeric(n, name, args, kwargs);
+            if (eq(name, "assemble") and args.len == 1 and args[0] == .map) try self.charge(n, args[0].map.len);
         }
         var msg: Text = "";
         if (@import("coordinates.zig").is(target, "grid.at")) return @import("coordinates.zig").at(self.a, target, args, kwargs, &msg) catch |err| {
             if (msg.len == 0) return err;
             return self.fail(n, msg);
         };
-        const result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
+        var result = values.call(self.a, target, args, kwargs, &msg) catch |err| {
             if (msg.len == 0) return err;
             if (target == .builtin and eq(target.builtin, "level") and n.children.len > 0) {
                 for (n.children, 0..) |arg, i| if (eq(arg.value, "elevation") or (!arg.named and (i == 1 or args.len == 1))) return self.fail(arg.children[0], msg);
@@ -533,21 +621,19 @@ const Engine = struct {
             }
             return self.fail(n, msg);
         };
+        if (result == .record) result.record.at = self.span(n);
         if (target == .builtin) {
             const name = target.builtin;
             const frames = @import("frames.zig");
-            if (eq(name, "frame") or eq(name, "plane") or eq(name, "rotate")) {
-                _ = frames.parse(result, 0) catch |err| return self.fail(n, frames.reason(err));
-            }
-            if (eq(name, "sweep") or eq(name, "orient") or eq(name, "extrude")) {
-                _ = frames.body(result, 0) catch |err| return self.fail(n, frames.reason(err));
+            if (eq(name, "frame")) {
+                _ = frames.parse(result) catch |err| return self.fail(n, frames.reason(err));
             }
         }
         // Report a bad thickness at the layer declaration, before the
         // assembly loses the source position of an imported construction.
         if (target == .builtin and eq(target.builtin, "layer")) {
             _ = @import("layers.zig").Layer.parse(result) catch |err| {
-                if (err == error.InvalidLayerThickness) return self.fail(n, "layer thickness must be a positive finite length");
+                if (err == error.InvalidLayerThickness) return self.fail(n, "layer thickness must be a positive finite length greater than 0.01 mm");
                 return self.fail(n, "layer expects a valid material name or definition");
             };
         }
@@ -555,6 +641,49 @@ const Engine = struct {
     }
 
     fn numeric(self: *Engine, n: *const Node, name: Text, args: []const Value, kwargs: []const Field) !Value {
+        if (values.known(name, "sin cos tan")) {
+            const arg = (try self.bind(n, &.{"angle"}, args, kwargs))[0].value;
+            if (arg != .angle) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects an angle such as 30deg, got {s}", .{ name, @tagName(arg) }));
+            const degrees = @rem(arg.angle, 360);
+            if (@rem(degrees, 90) == 0) {
+                const quadrant: usize = @intFromFloat(@mod(degrees, 360) / 90);
+                const sine = [_]f64{ 0, 1, 0, -1 };
+                if (eq(name, "sin")) return .{ .scalar = sine[quadrant] };
+                if (eq(name, "cos")) return .{ .scalar = sine[(quadrant + 1) % 4] };
+                if (quadrant % 2 != 0) return self.fail(n, try std.fmt.allocPrint(self.a, "tan is undefined at {d}deg. Choose an angle other than an odd multiple of 90deg.", .{arg.angle}));
+                return .{ .scalar = 0 };
+            }
+            const rad = std.math.degreesToRadians(degrees);
+            return .{ .scalar = if (eq(name, "sin")) @sin(rad) else if (eq(name, "cos")) @cos(rad) else @tan(rad) };
+        }
+        if (eq(name, "sqrt")) {
+            const v = (try self.bind(n, &.{"scalar"}, args, kwargs))[0].value;
+            if (v != .scalar) return self.fail(n, "sqrt expects a dimensionless scalar");
+            if (v.scalar < 0) return self.fail(n, try std.fmt.allocPrint(self.a, "sqrt expects a nonnegative scalar, got {d}", .{v.scalar}));
+            return .{ .scalar = @sqrt(v.scalar) };
+        }
+        if (eq(name, "abs")) {
+            const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
+            return measured(v, @abs(number(v) orelse return self.fail(n, "abs expects a number")));
+        }
+        if (values.known(name, "atan2 min max mod")) {
+            const angle = eq(name, "atan2");
+            const p = try self.bind(n, if (angle) &.{ "y", "x" } else &.{ "a", "b" }, args, kwargs);
+            const x = p[0].value;
+            const y = p[1].value;
+            if (number(x) == null or std.meta.activeTag(x) != std.meta.activeTag(y))
+                return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects two numbers of one dimension, got {s} and {s}", .{ name, @tagName(x), @tagName(y) }));
+            const a = number(x).?;
+            const b = number(y).?;
+            if (angle) {
+                if (a == 0 and b == 0) return self.fail(n, "atan2(0, 0) has no direction. Supply at least one nonzero coordinate.");
+                return .{ .angle = std.math.radiansToDegrees(std.math.atan2(a, b)) };
+            }
+            if (eq(name, "min")) return if (a < b) x else y;
+            if (eq(name, "max")) return if (a > b) x else y;
+            if (b == 0) return self.fail(n, "mod requires a nonzero divisor");
+            return measured(x, @mod(a, @abs(b)));
+        }
         if (eq(name, "text")) {
             const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
             const result = if (v == .length and std.math.isFinite(v.length * 1000))
@@ -563,8 +692,6 @@ const Engine = struct {
                 try std.fmt.allocPrint(self.a, "{d}", .{v.scalar})
             else
                 return self.fail(n, "text expects an integer or length");
-            if (result.len > self.text_left) return self.fail(n, "text budget exceeded");
-            self.text_left -= result.len;
             return .{ .text = result };
         }
         if (eq(name, "round_to")) {
@@ -590,7 +717,7 @@ const Engine = struct {
     fn apply(self: *Engine, n: *const Node, callback: Value, item: Value) !Value {
         if (callback == .closure) {
             const function: *const Closure = @ptrCast(@alignCast(callback.closure));
-            if (function.node.params.len != 1 and item == .tuple) return self.invoke(n, callback, item.tuple, &.{});
+            if (function.node.requiredParams() > 1 and item == .tuple) return self.invoke(n, callback, item.tuple, &.{});
         }
         return self.invoke(n, callback, &.{item}, &.{});
     }
@@ -602,7 +729,7 @@ const Engine = struct {
             const rhs = p[1].value;
             if (lhs != .map or rhs != .map) return self.fail(n, "merge expects two maps");
             try self.charge(n, lhs.map.len + rhs.map.len);
-            for (rhs.map) |f| if (find(lhs.map, f.name) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{f.name}));
+            for (rhs.map) |f| if (try self.lookup(lhs.map, f.name) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{f.name}));
             return .{ .map = try std.mem.concat(self.a, Field, &.{ lhs.map, rhs.map }) };
         }
         if (eq(name, "lookup")) {
@@ -610,44 +737,115 @@ const Engine = struct {
             const m = p[0].value;
             const k = p[1].value;
             if (m != .map or k != .text) return self.fail(n, "lookup expects a map and text key");
-            return find(m.map, k.text) orelse self.fail(n, try std.fmt.allocPrint(self.a, "unknown key '{s}'", .{k.text}));
+            return try self.lookup(m.map, k.text) orelse self.fail(n, try std.fmt.allocPrint(self.a, "unknown key '{s}'", .{k.text}));
         }
         if (eq(name, "to_map")) {
             const items = (try self.bind(n, &.{"list"}, args, kwargs))[0].value;
             if (items != .list) return self.fail(n, "to_map expects a list");
             try self.charge(n, items.list.len);
             const result = try self.a.alloc(Field, items.list.len);
+            const at = try self.keySpan(n);
+            const index = try Index.create(self.a, result.len);
             for (items.list, result, 0..) |item, *f, i| {
                 if (item != .tuple or item.tuple.len != 2 or item.tuple[0] != .text) return self.fail(n, "expected a (text, value) pair");
                 const key = item.tuple[0].text;
-                if (find(result[0..i], key) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{key}));
-                f.* = .{ .name = key, .value = item.tuple[1] };
+                if (Index.find(index, result[0..i], key) != null) return self.fail(n, try std.fmt.allocPrint(self.a, "duplicate key '{s}'", .{key}));
+                if (index) |idx| idx.slots.putAssumeCapacity(key, i);
+                f.* = .{ .name = key, .value = item.tuple[1], .key_at = at };
+            }
+            if (index) |idx| try self.indexes.put(self.a, result.ptr, idx);
+            return .{ .map = result };
+        }
+        const repeat = eq(name, "repeat");
+        const runs = eq(name, "runs");
+        const filter = eq(name, "filter");
+        const params: []const Text = if (repeat) &.{ "n", "fn" } else if (runs)
+            (if (values.get(kwargs, "every") != null) &.{ "range", "fn", "every" } else &.{ "range", "fn" })
+        else
+            &.{ "collection", "fn" };
+        const p = try self.bind(n, params, args, kwargs);
+        const objects = p[0].value;
+        const callback = p[1].value;
+        if (callback != .closure and callback != .builtin) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects a function", .{name}));
+        if (repeat) {
+            if (!integer(objects) or objects.scalar < 0) return self.fail(n, "repeat expects a nonnegative whole number");
+            const count: usize = @intFromFloat(objects.scalar);
+            try self.charge(n, count);
+            const result = try self.a.alloc(Field, count);
+            for (result, 0..) |*f, i| {
+                const key = try std.fmt.allocPrint(self.a, "{d}", .{i});
+                f.* = .{ .name = key, .value = try self.keyed(n, name, callback, .{ .scalar = @floatFromInt(i) }, key) };
             }
             return .{ .map = result };
         }
-        const p = try self.bind(n, &.{ "collection", "fn" }, args, kwargs);
-        const objects = p[0].value;
-        const callback = p[1].value;
-        if (callback != .closure and callback != .builtin) return self.fail(n, "map expects a function");
+        if (runs) return self.stretches(n, objects, callback, if (p.len == 3) p[2].value else null);
         if (objects == .list) {
             try self.charge(n, objects.list.len);
             const result = try self.a.alloc(Value, objects.list.len);
-            for (objects.list, result) |item, *v| v.* = try self.apply(n, callback, item);
-            return .{ .list = result };
+            var count: usize = 0;
+            for (objects.list) |item| {
+                const value = try self.apply(n, callback, item);
+                if (filter and !try self.predicate(n, value)) continue;
+                result[count] = if (filter) item else value;
+                count += 1;
+            }
+            return .{ .list = result[0..count] };
         }
-        if (objects != .map) return self.fail(n, "map expects a collection");
+        if (objects != .map) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects a list or map", .{name}));
         try self.charge(n, objects.map.len);
         const result = try self.a.dupe(Field, objects.map);
-        std.mem.sort(Field, result, {}, struct {
+        if (!filter) std.mem.sort(Field, result, {}, struct {
             fn less(_: void, a: Field, b: Field) bool {
                 return std.mem.lessThan(u8, a.name, b.name);
             }
         }.less);
-        for (result) |*f| f.value = self.apply(n, callback, f.value) catch |err| {
-            self.diag.message = try std.fmt.allocPrint(self.a, "map key '{s}': {s}", .{ f.name, self.diag.message });
+        var count: usize = 0;
+        for (result) |f| {
+            const value = try self.keyed(n, name, callback, f.value, f.name);
+            if (filter and !try self.predicate(n, value)) continue;
+            result[count] = if (filter) f else .{ .name = f.name, .value = value, .key_at = f.key_at };
+            count += 1;
+        }
+        return .{ .map = result[0..count] };
+    }
+
+    fn keyed(self: *Engine, n: *const Node, name: Text, callback: Value, item: Value, key: Text) !Value {
+        return self.apply(n, callback, item) catch |err| {
+            self.diag.message = try std.fmt.allocPrint(self.a, "{s} key '{s}': {s}", .{ name, key, self.diag.message });
             return err;
         };
-        return .{ .map = result };
+    }
+
+    fn integer(v: Value) bool {
+        return v == .scalar and @abs(v.scalar) <= 9007199254740991 and @trunc(v.scalar) == v.scalar;
+    }
+
+    fn predicate(self: *Engine, n: *const Node, v: Value) !bool {
+        if (v != .boolean) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} predicate must return a boolean, got {s}", .{ n.value, @tagName(v) }));
+        return v.boolean;
+    }
+
+    fn stretches(self: *Engine, n: *const Node, range: Value, callback: Value, every: ?Value) !Value {
+        if (range != .list) return self.fail(n, "runs expects a range of consecutive integers");
+        if (every) |v| if (!integer(v) or v.scalar <= 0) return self.fail(n, "runs every: expects a positive integer");
+        try self.charge(n, range.list.len);
+        var result: std.ArrayList(Field) = .empty;
+        var current: ?[]Value = null;
+        for (range.list, 0..) |item, i| {
+            if (!integer(item) or (i != 0 and item.scalar != range.list[i - 1].scalar + 1))
+                return self.fail(n, "runs expects consecutive ascending integers");
+            const keep = try self.predicate(n, try self.apply(n, callback, item));
+            if (!keep) {
+                current = null;
+                continue;
+            }
+            if (current == null or (every != null and @rem(item.scalar, every.?.scalar) == 0)) {
+                const pair = try self.a.dupe(Value, &.{ item, item });
+                try result.append(self.a, .{ .name = try std.fmt.allocPrint(self.a, "{d}", .{item.scalar}), .value = .{ .tuple = pair } });
+                current = pair;
+            } else current.?[1] = item;
+        }
+        return .{ .map = result.items };
     }
 };
 
@@ -683,12 +881,27 @@ pub fn evaluateMapped(arena: Allocator, io: std.Io, entry: Text, diagnostic: *Di
         return err;
     };
     var engine: Engine = .{ .a = arena, .io = io, .root = path.dirname(key) orelse return error.InvalidPath, .file = key, .diag = diagnostic, .buffers = buffers, .trees = trees, .sources = sources };
-    return engine.load(key, null, false);
+    return engine.run(null);
 }
 
 fn runTest(arena: Allocator, source: Text, diag: *Diagnostic) !Value {
     var engine: Engine = .{ .a = arena, .io = std.testing.io, .root = ".", .file = "test.slopifc", .diag = diag };
-    return engine.load(engine.file, source, false);
+    return engine.run(source);
+}
+
+test "fail reports a selected branch's message verbatim" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const valid = try runTest(a, "if(true, 1m, fail(\"unused\"))", &diag);
+    try std.testing.expectEqual(1, valid.length);
+    try std.testing.expectError(error.EvaluationFailed, runTest(a, "if(false, 1m, fail(\"too long: \" <> text(3m)))", &diag));
+    try std.testing.expectEqualStrings("too long: 3000mm", diag.message);
+    for ([_]Text{ "fail(1m)", "fail(\"  \")" }) |src| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(a, src, &diag));
+        try std.testing.expectEqualStrings("fail expects a nonempty text message", diag.message);
+    }
 }
 
 test "imported record access through a pipe and closure" {
@@ -720,26 +933,11 @@ test "private members and unsupported standard modules fail" {
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "import \"std:missing\" as kit\nkit", &diag));
 }
 
-test "evaluate the complete Alder project, including shared imports and keyed inventories" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    var diag: Diagnostic = .{};
-    const result = evaluate(arena.allocator(), std.testing.io, "examples/scratch/alder/house.slopifc", &diag) catch |err| {
-        std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
-        return err;
-    };
-    try std.testing.expectEqualStrings("residential.detached", result.record.name);
-    try std.testing.expectEqual(@as(usize, 52), values.field(result, "furniture").?.map.len);
-    try std.testing.expectEqual(@as(usize, 13), values.field(result, "rooms").?.list.len);
-    const plot = values.field(result, "plot").?;
-    try std.testing.expectEqual(@as(usize, 3), values.field(plot, "trees").?.map.len);
-}
-
 test "evaluate component examples with embedded libraries" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     var diag: Diagnostic = .{};
-    for ([_]Text{ "examples/components/casements.slopifc", "examples/components/mullions.slopifc", "examples/components/fixings.slopifc" }) |entry| {
+    for ([_]Text{ "examples/components/windows.slopifc", "examples/components/studio.slopifc", "examples/components/bolts.slopifc" }) |entry| {
         const result = evaluate(arena.allocator(), std.testing.io, entry, &diag) catch |err| {
             std.debug.print("{s}:{d}:{d}: {s}\n", .{ diag.file, diag.line, diag.column, diag.message });
             return err;
@@ -781,8 +979,9 @@ test "schedule diagnostic identifies the row within its library" {
         \\import "std:windows" as w
         \\w.schedule({W02: w.Station(code: "bogus", centre: 1m, sill: 1m)}, w.catalog)
     , &diag));
-    try std.testing.expectEqualStrings("std:windows", diag.file);
-    try std.testing.expectEqualStrings("map key 'W02': unknown key 'bogus'", diag.message);
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "map key 'W02': unknown key 'bogus' (in std:windows:"));
 }
 
 test "typed measurements survive arithmetic, records, field access and SI aliases" {
@@ -922,7 +1121,7 @@ test "skipped branches are checked at call sites without evaluating their domain
     try std.testing.expectEqual(27, diag.column);
 }
 
-test "oriented paths validate endpoints, tangent and interior arc singularities" {
+test "frames reject zero and parallel directions" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -930,52 +1129,11 @@ test "oriented paths validate endpoints, tangent and interior arc singularities"
     for ([_]struct { Text, Text }{
         .{ "frame((0m, 0m, 0m), z: (0,0,0), x: :x)", "E_FRAME" },
         .{ "frame((0m, 0m, 0m), z: :z, x: (0,0,2))", "E_FRAME" },
-        .{ "plane((0m,0m,0m), (1m,0m,0m), (2m,0m,0m))", "E_FRAME" },
-        .{ "plane(:xy) |> rotate(axis: (1,0m,0), angle: 30deg)", "E_FRAME" },
-        .{ "circle(10mm) |> sweep(line((0m,0m,0m),(0m,0m,0m)), x: :y)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(path([line((0m,0m,0m),(0m,1m,0m)),line((0m,1m,0m),(1m,1m,0m))]), x: :z)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(path([line((0m,0m,0m),(0m,1m,0m)),line((0m,2m,0m),(0m,3m,0m))]), x: :z)", "E_PATH" },
-        .{ "circle(10mm) |> sweep(arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m)), x: (-1,1,0))", "E_FRAME" },
-        .{ "circle(10mm) |> sweep(arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m)), x: (1,1,1))", "E_CAPABILITY" },
     }) |case| {
         try std.testing.expectError(error.EvaluationFailed, runTest(a, case[0], &diag));
         try std.testing.expect(std.mem.startsWith(u8, diag.message, case[1]));
     }
 }
-test "ordered solid rotations, nested placements, path length and definition conflicts" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var diag: Diagnostic = .{};
-    const program =
-        \\axis = path([line((0m,0m,0m),(1m,0m,0m)),line((1m,0m,0m),(3m,0m,0m))])
-        \\f = plane(:xy) |> rotate(axis: :z, angle: 90deg) |> move(1m,2m)
-        \\body = tee(80mm,120mm,web: 6mm,flange: 8mm) |> sweep(axis,x: :y) |> move(1m,0m) |> orient(f)
-        \\p = part("test", kind: :member, material: "Steel", body: body)
-        \\pair = assemble(left: p |> place((1m,0m,0m)), right: p |> place((2m,0m,0m)))
-        \\assemble(above: pair |> place(f))
-    ;
-    const resolve = @import("assembly.zig").resolve;
-    const ass = try resolve(a, try runTest(a, program, &diag));
-    const def = ass.defs.items[0];
-    try std.testing.expectEqual(3, def.part.height);
-    try std.testing.expectApproxEqAbs(1, def.part.pose.z[1], 1e-10);
-    try std.testing.expectApproxEqAbs(3, def.part.pose.origin[1], 1e-10);
-    try std.testing.expectApproxEqAbs(4, def.instances.items[1].pose.origin[1], 1e-10);
-    const clash = try runTest(a,
-        \\a = rectangle(1m,2m) |> extrude(3m)
-        \\make = b -> part("same",kind: :member,material: "Steel",body: b)
-        \\assemble(one: make(a), two: make(a |> orient(plane(:yz))))
-    , &diag);
-    try std.testing.expectError(error.ConflictingPartDefinition, resolve(a, clash));
-    const bad = try runTest(a,
-        \\bend = arc((1m,0m,0m),(0.8m,0.6m,0m),(0m,1m,0m))
-        \\solid = rectangle(40mm,3m) |> sweep(bend,x: :z)
-        \\assemble(one: part("fold",kind: :member,material: "Steel",body: solid))
-    , &diag);
-    try std.testing.expectError(error.FoldedSweep, resolve(a, bad));
-}
-
 test "rotated grid intersections remain local and support level offsets" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1027,11 +1185,344 @@ test "invalid grids and ambiguous survey input fail before authoring" {
     for ([_]Text{
         "grid(\"G\", {A: 0m, B: 0m}, {C: 0m, D: 1m})",
         "grid(\"G\", {A: 0m, B: 3deg}, {C: 0m, D: 1m})",
-        "grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m}, frame: plane(:yz))",
+        "grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m}, frame: frame((0m,0m,0m), z: :x, x: :y))",
         "g = grid(\"G\", {A: 0m, B: 2m}, {C: 0m, D: 1m})\ng.at(\"Z\", \"D\")",
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 1m)",
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 0deg, scale: 0)",
         "survey_map((0m,0m,0m),1m,2m,3m, grid_bearing: 0deg, second: 2m)",
         "survey_map((0m,0m,0m),1m,2m,3m, second: control_mark(\"P\", (0m,0m,3m), (1m,2m,6m)))",
     }) |source| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), source, &diag));
+}
+
+test "large maps, repeated lookups and lexical prefixes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const large = try runTest(a,
+        \\pairs = ns -> map(ns, i -> (text(i), i)) |> to_map()
+        \\data = merge(pairs(0..5000), pairs(5001..10000))
+        \\map(0..10000, i -> lookup(data, text(i)))
+    , &diag);
+    try std.testing.expectEqual(10001, large.list.len);
+    for (large.list, 0..) |item, i| try std.testing.expectEqual(@as(f64, @floatFromInt(i)), item.scalar);
+    const prefix = "f = x -> x + later\na = 1\nb = 2\nc = 3\nd = 4\ne = 5\ng = 6\nh = 7\ni = 8\nj = 9\nk = 10\nl = 11\nm = 12\no = 13\np = 14\nq = 15\nlater = 16\n";
+    try std.testing.expectError(error.EvaluationFailed, runTest(a, prefix ++ "f(1)", &diag));
+    try std.testing.expectEqualStrings("unknown name 'later'", diag.message);
+    try std.testing.expectEqual(17, (try runTest(a, prefix ++ "a + later", &diag)).scalar);
+}
+
+test "work and arena limits reject excessive ranges before allocating" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "0..50000000", &diag));
+    try std.testing.expect(std.mem.find(u8, diag.message, "work") != null);
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "0..30000000", &diag));
+    try std.testing.expect(std.mem.find(u8, diag.message, "memory") != null);
+}
+
+test "angles use degrees and exact quarter turns, including negative rotations" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\(sin(0deg), cos(90deg), sin(-450deg), cos(-720deg), tan(180deg),
+        \\ sin(30deg), cos(-60deg), tan(-45deg), atan2(1m, -1m), atan2(x: 0, y: -1))
+    , &diag);
+    for (v.tuple[0..5], [_]f64{ 0, 0, -1, 1, 0 }) |x, expected| try std.testing.expectEqual(expected, x.scalar);
+    for (v.tuple[5..8], [_]f64{ 0.5, 0.5, -1 }) |x, expected| try std.testing.expectApproxEqAbs(expected, x.scalar, 1e-12);
+    try std.testing.expectEqual(135, v.tuple[8].angle);
+    try std.testing.expectEqual(-90, v.tuple[9].angle);
+}
+
+test "scalar roots, matching dimensions, absolute values and Euclidean remainders" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\skin = layers("L", [layer("A", 125mm), layer("B", 375mm)])
+        \\(sqrt(0), sqrt(9), abs(-2MPa), abs(0), min(-5mm, 0m), max(0deg, -30deg),
+        \\ mod(-7m, 3m), mod(6, -3), mod(0, 1), skin.thickness)
+    , &diag);
+    try std.testing.expectEqual(0, v.tuple[0].scalar);
+    try std.testing.expectEqual(3, v.tuple[1].scalar);
+    try std.testing.expectEqual(2e6, v.tuple[2].pressure);
+    try std.testing.expectEqual(0, v.tuple[3].scalar);
+    try std.testing.expectEqual(-0.005, v.tuple[4].length);
+    try std.testing.expectEqual(0, v.tuple[5].angle);
+    try std.testing.expectEqual(2, v.tuple[6].length);
+    try std.testing.expectEqual(0, v.tuple[7].scalar);
+    try std.testing.expectEqual(0, v.tuple[8].scalar);
+    try std.testing.expectEqual(0.5, v.tuple[9].length);
+}
+
+test "repeat and filter preserve decimal keys, source order and tuple unpacking" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\xs = repeat(12, i -> (i, 2 * i)) |> filter((a, b) -> a > 8 and b < 22)
+        \\(xs, repeat(0, i -> 1 / 0), filter([3, -2, 1], x -> x > 0),
+        \\ filter({z: 2, b: 0, a: 1}, x -> x > 0), filter([], x -> true))
+    , &diag);
+    const xs = v.tuple[0].map;
+    try std.testing.expectEqual(2, xs.len);
+    try std.testing.expectEqualStrings("9", xs[0].name);
+    try std.testing.expectEqualStrings("10", xs[1].name);
+    try std.testing.expectEqual(20, xs[1].value.tuple[1].scalar);
+    try std.testing.expectEqual(0, v.tuple[1].map.len);
+    try std.testing.expectEqual(3, v.tuple[2].list[0].scalar);
+    try std.testing.expectEqual(1, v.tuple[2].list[1].scalar);
+    try std.testing.expectEqualStrings("z", v.tuple[3].map[0].name);
+    try std.testing.expectEqualStrings("a", v.tuple[3].map[1].name);
+    try std.testing.expectEqual(0, v.tuple[4].list.len);
+}
+
+test "runs break on gaps and before absolute multiples, keeping singleton and final runs" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\a = 1..10 |> runs(i -> i != 5 and i != 7, every: 3)
+        \\(a, runs(1..0, i -> true), runs(0..5, i -> false), runs(0..2, i -> true, every: 1))
+    , &diag);
+    for (v.tuple[0].map, [_]Text{ "1", "3", "6", "8", "9" }, [_]f64{ 2, 4, 6, 8, 10 }) |f, key, last| {
+        try std.testing.expectEqualStrings(key, f.name);
+        try std.testing.expectEqual(try std.fmt.parseFloat(f64, key), f.value.tuple[0].scalar);
+        try std.testing.expectEqual(last, f.value.tuple[1].scalar);
+    }
+    try std.testing.expectEqual(0, v.tuple[1].map.len);
+    try std.testing.expectEqual(0, v.tuple[2].map.len);
+    try std.testing.expectEqual(3, v.tuple[3].map.len);
+}
+
+test "new helpers reject invalid dimensions, domains, collections and predicates" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_]Text{
+        "sin(1)",                             "cos(1m)",                              "tan(-270deg)",          "tan(90deg)",                          "tan(1Pa)",                         "atan2(0, 0)",                          "atan2(1, 1m)",
+        "sqrt(-1)",                           "sqrt(1m)",                             "abs(true)",             "min(1m, 1deg)",                       "max(1, 1Pa)",                      "mod(1m, 0m)",                          "mod(1m, 1)",
+        "repeat(-1, x -> x)",                 "repeat(1m, x -> x)",                   "repeat(1.5, x -> x)",   "repeat(0, 1)",                        "filter(1, x -> true)",             "filter([0], x -> x)",                  "filter({x: 1}, x -> x)",
+        "runs(1..2, x -> x)",                 "runs([0, 2], i -> true)",              "runs([0m], i -> true)", "runs(1..3, i -> true, every: 0)",     "runs(1..3, i -> true, every: -1)", "runs(1..3, i -> true, every: 1m)",     "runs(1..3, i -> true, every: 0.5)",
+        "x = layers(\"X\", [])\nx.thickness", "x = layers(\"X\", [1m])\nx.thickness", "assemble([])",          "if(true, [], filter(1..3, i -> 1m))", "if(true, {}, runs(0..1, i -> 1))", "if(true, {}, repeat(3, i -> i + 1m))", "if(true, 0m, sin(1m) * 1m)",
+        "if(true, 1, sqrt(4m))",              "if(true, 1m, min(2m, 2deg))",
+    }) |src| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
+        try std.testing.expect(diag.message.len != 0);
+    }
+}
+
+test "direction symbols agree with triples in frames, rotations and sweep references" {
+    const frames = @import("frames.zig");
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\f = (x, y, z) -> frame((0m, 0m, 0m), x: x, z: z)
+        \\s = ref -> sweep(circle(1m), line((0m, 0m, 0m), (0m, 2m, 0m)), x: ref)
+        \\(f(:x, :y, :z), f((1,0,0), (0,1,0), (0,0,1)), s(:z), s((0,0,1)))
+    , &diag);
+    try std.testing.expectEqualDeep(try frames.parse(v.tuple[0]), try frames.parse(v.tuple[1]));
+    const geometry = @import("geometry.zig");
+    var d = geometry.Diagnostic{ .a = arena.allocator(), .out = &diag };
+    try std.testing.expectEqualDeep((try geometry.Solid.parse(&d, &.{}, v.tuple[2])).pose, (try geometry.Solid.parse(&d, &.{}, v.tuple[3])).pose);
+}
+
+test "collection syntax and source positions do not change the plan" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const part = "p = part(\"P\", kind: :member, material: \"Steel\", body: extrude(circle(10mm), 1m))\n";
+    const flat = try runTest(a, part ++ "assemble(repeat(3, i -> place(p, (i * 1m, 0m, 0m))))", &diag);
+    const other = try runTest(a, "\n# moved\n" ++ part ++
+        \\xs = 0..2 |> map(i -> (text(i), p |> place((i * 1m, 0m, 0m)))) |> to_map()
+        \\assemble(xs)
+    , &diag);
+    try std.testing.expect(flat.record.at.?.line != other.record.at.?.line);
+    const plan = try std.json.Stringify.valueAlloc(a, flat, .{});
+    try std.testing.expect(std.mem.find(u8, plan, "test.slopifc") == null);
+    try std.testing.expectEqualStrings(plan, try std.json.Stringify.valueAlloc(a, other, .{}));
+    const with_empty = try runTest(a, part ++ "assemble(a: assemble(b: assemble(repeat(0, i -> p))) |> place((1m, 2m, 0m)), c: p)", &diag);
+    const without = try runTest(a, part ++ "assemble(c: p)", &diag);
+    try std.testing.expectEqualStrings(try std.json.Stringify.valueAlloc(a, with_empty, .{}), try std.json.Stringify.valueAlloc(a, without, .{}));
+    try std.testing.expectError(error.EmptyAssembly, @import("assembly.zig").resolve(a, try runTest(a, "assemble(a: assemble())", &diag)));
+}
+
+test "assembly uses the library constructor, escaped path and exact product sources" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const assembly = @import("assembly.zig");
+    const entry = "scene.slopifc";
+    const source =
+        \\import "parts.slopifc" as lib
+        \\local = part("L", kind: :member, body: extrude(circle(50mm), 1m), material: "Steel")
+        \\assemble("a/b": assemble(pin: local), west: assemble(pin: lib.make("P")))
+    ;
+    const library =
+        \\make = code ->
+        \\  part(code, kind: :unknown, body: extrude(circle(50mm), 1m), material: "Steel")
+    ;
+    var overlays = [_]Overlay{ .{ .path = entry, .source = source }, .{ .path = "parts.slopifc", .source = library } };
+    const raw = try evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays);
+    try std.testing.expectError(error.InvalidGeometry, assembly.resolveWith(a, raw, &diag, null));
+    try std.testing.expect(std.mem.endsWith(u8, diag.file, "parts.slopifc"));
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expectEqual(3, diag.column);
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "west/pin: part: unknown kind :unknown"));
+    overlays[1].source = try std.mem.replaceOwned(u8, a, library, ":unknown", ":member");
+    var sources: Sources = .{};
+    const valid = try evaluateMapped(a, std.testing.io, entry, &diag, &overlays, &sources);
+    const model = try assembly.resolveWith(a, valid, &diag, &sources.products);
+    try std.testing.expectEqual(2, model.products.items.len);
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("west/pin").?.file, "parts.slopifc"));
+    try std.testing.expect(std.mem.endsWith(u8, sources.products.get("a~1b/pin").?.file, entry));
+}
+
+test "a nested library opening points to the innermost project call and the library line" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const root = try runTest(a,
+        \\import "std:windows" as win
+        \\light = x -> win.at_centre(win.W12, x, 900mm)
+        \\w = wall((0m,0m), (4m,0m), 200mm, from: level("G",0m), to: level("T",1.79497m))
+        \\host(w, {front: light(2m)})
+    , &diag);
+    try std.testing.expectError(error.InvalidGeometry, @import("assembly.zig").resolveWith(a, root, &diag, null));
+    try std.testing.expectEqualStrings("test.slopifc", diag.file);
+    try std.testing.expectEqual(2, diag.line);
+    try std.testing.expectEqual(14, diag.column);
+    try std.testing.expect(std.mem.find(u8, diag.message, "opening head 2.1 m is 305 mm above the wall top 1.795 m (in std:windows:") != null);
+}
+
+test "opening diagnostics name both occurrences, dimensions and the failing call" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const resolve = @import("assembly.zig").resolveWith;
+    var diag: Diagnostic = .{};
+    const start =
+        \\w = wall((0m, 0m), (4m, 0m), 200mm, from: level("G",0m), to: level("T",2.1m))
+        \\d = opening(1m,2m) |> at(500mm)
+        \\
+    ;
+    const high = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 800mm) |> at(2m)\nassemble(ground: assemble(south: host(w, {kitchen: x})))", &diag);
+    try std.testing.expectError(error.InvalidGeometry, resolve(a, high, &diag, null));
+    try std.testing.expectEqualStrings("ground/south/kitchen: opening head 2.2 m is 100 mm above the wall top 2.1 m", diag.message);
+    try std.testing.expectEqual(3, diag.line);
+    try std.testing.expectEqual(5, diag.column);
+    const overlap = try runTest(a, start ++ "x = opening(1m, 1.4m, sill: 500mm) |> at(1.4m)\nassemble(south: host(w, {D01: d, kitchen: x}))", &diag);
+    try std.testing.expectError(error.InvalidGeometry, resolve(a, overlap, &diag, null));
+    try std.testing.expect(std.mem.startsWith(u8, diag.message, "south/kitchen: opening overlaps south/D01 by 100 mm"));
+}
+
+test "ten thousand placements and seventy thousand candidate crossings" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const start = std.Io.Clock.awake.now(std.testing.io);
+    const model = try runTest(a,
+        \\stick = part("A", kind: :member, body: extrude(rectangle(50mm, 50mm), 1m), material: "Steel")
+        \\assemble(1..10000 |> map(i -> (text(i), place(stick, (i * 1m, 0m, 0m)))) |> to_map())
+    , &diag);
+    const elapsed = start.durationTo(std.Io.Clock.awake.now(std.testing.io));
+    if (@import("builtin").mode == .fast) try std.testing.expect(elapsed.toMilliseconds() < 200);
+    const resolve = @import("assembly.zig").resolve;
+    try std.testing.expectEqual(10000, (try resolve(a, model)).products.items.len);
+    const lattice = try runTest(a,
+        \\stick = part("A", kind: :member, body: extrude(rectangle(50mm, 50mm), 1m), material: "Steel")
+        \\row = y -> runs(0..699, i -> mod(i, 7) == 0)
+        \\  |> map((first, last) -> place(stick, (first * 1m, y * 1m, 0m))) |> assemble()
+        \\assemble(repeat(100, row))
+    , &diag);
+    try std.testing.expectEqual(10000, (try resolve(a, lattice)).products.items.len);
+}
+
+test "named defaults see earlier arguments including overrides and keep captured prefixes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\base = 50mm
+        \\make = (w, h: w * 2, sill: h / 2 + base, project: x -> x + sill) -> project(w)
+        \\caller = base -> make(1m)
+        \\lazy = (x: 1 / 0) -> x
+        \\(caller(100m), 1m |> make(h: 4m), make(sill: 900mm, w: 1m), lazy(x: 42))
+    , &diag);
+    try std.testing.expectApproxEqAbs(2.05, v.tuple[0].length, 1e-12);
+    try std.testing.expectApproxEqAbs(3.05, v.tuple[1].length, 1e-12);
+    try std.testing.expectApproxEqAbs(1.9, v.tuple[2].length, 1e-12);
+    try std.testing.expectEqual(42, v.tuple[3].scalar);
+}
+
+test "defaults respect storeys, callback arity and inferred dimensions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\ground = level("Ground", 2m)
+        \\height = (base, sill: 900mm, top: base + sill + 1m) -> (top, top - base)
+        \\calc = (i, step: 2) -> i * step
+        \\rows = [(2, 3)] |> map((a, b, delta: 1) -> a + b + delta)
+        \\keep = (i, cap: 2) -> i < cap
+        \\(height(ground), repeat(3, calc), rows, filter(1..4, keep), runs(0..5, keep))
+    , &diag);
+    const record = v.tuple[0].tuple;
+    try std.testing.expectEqualStrings("Ground", record[0].level.name);
+    try std.testing.expectEqual(2, record[0].level.base.?);
+    try std.testing.expectApproxEqAbs(3.9, record[0].level.elevation, 1e-12);
+    try std.testing.expectApproxEqAbs(1.9, record[1].length, 1e-12);
+    try std.testing.expectEqual(4, v.tuple[1].map[2].value.scalar);
+    try std.testing.expectEqual(6, v.tuple[2].list[0].scalar);
+    try std.testing.expectEqual(1, v.tuple[3].list.len);
+    try std.testing.expectEqual(1, v.tuple[4].map[0].value.tuple[1].scalar);
+}
+
+test "default errors and constructor spans belong to the defining module" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const a = arena.allocator();
+    const entry = "defaults.slopifc";
+    const library =
+        \\offset = 1m
+        \\make = (width, shape: rectangle(width, offset)) -> shape
+        \\bad = (x, y: sqrt(x)) -> y
+    ;
+    var overlays = [_]Overlay{
+        .{ .path = entry, .source = "import \"sizes.slopifc\" as s\noffset = 2m\ns.make(3m)" },
+        .{ .path = "sizes.slopifc", .source = library },
+    };
+    const shape = try evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays);
+    try std.testing.expectEqual(1, values.field(shape, "1").?.length);
+    try std.testing.expect(std.mem.endsWith(u8, shape.record.at.?.file, "sizes.slopifc"));
+    try std.testing.expectEqual(2, shape.record.at.?.line);
+    overlays[0].source = "import \"sizes.slopifc\" as s\ns.bad(-1)";
+    try std.testing.expectError(error.EvaluationFailed, evaluateWithOverlays(a, std.testing.io, entry, &diag, &overlays));
+    try std.testing.expect(std.mem.endsWith(u8, diag.file, "sizes.slopifc"));
+    try std.testing.expectEqual(3, diag.line);
+    try std.testing.expectEqual(14, diag.column);
+}
+
+test "default parameters reject positional overrides, forward references and bad dimensions" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_]Text{
+        "f = (x, y: 1) -> y\nf(1, 2)",
+        "f = (x, y: 1) -> y\nf(1, x: 2)",
+        "f = (x, y: 1) -> y\nf(1, z: 2)",
+        "f = (x, y: 1) -> y\nf(y: 2)",
+        "f = (x: y, y: 1) -> x\nf(y: 2)",
+        "f = (x: later) -> x\nlater = 1\nf()",
+        "f = (x, y: x + 1m) -> y\nif(true, 1m, f(1deg))",
+        "f = (x, y: 1m) -> x + y\nif(true, 1m, f(1m, y: 2deg))",
+    }) |src| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), src, &diag));
 }
