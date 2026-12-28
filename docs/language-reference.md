@@ -384,7 +384,7 @@ assemble(
   |> stages(works)
 ~~~
 
-The list is the order: each stage follows the one before. For a stage a path that ends on a group names every product in it, with the doors and windows of its walls. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: the house is new, the shed is to be demolished, the fence is temporary, and the path, which no stage builds, was there before and is existing. A stage with neither products nor days is a milestone. Days and dates are recorded as given. Nothing is worked out from them. Changing `storeys` changes the stages with the floors, and a stage that still names `house/3` stops the build.
+The list is the order: each stage follows the one before. For a stage a path that ends on a group names every product in it, with the doors and windows of its walls. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: the house is new, the shed is to be demolished, the fence is temporary, and the path, which no stage builds, was there before and is existing. A stage with neither products nor days is a milestone. Days and dates are recorded as given. Nothing is worked out from them. The preview and the playground show the stages with a slider. Changing `storeys` changes the stages with the floors, and a stage that still names `house/3` stops the build.
 
 ### Which issue this is
 

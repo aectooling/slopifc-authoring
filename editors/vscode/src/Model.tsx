@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cutHeight, toSurvey, type XYZ } from "./datums";
-import type { Product, Scene } from "./scene";
+import { stands, type Product, type Scene } from "./scene";
 import { Viewport } from "./Viewport";
 import "./viewer.css";
 
@@ -26,16 +26,37 @@ function Model(props: Props) {
   const [grids, setGrids] = useState(false);
   const [survey, setSurvey] = useState(false);
   const [level, setLevel] = useState<string>();
+  const [done, setDone] = useState<number>(); // the finished stages
   const [point, setPoint] = useState<XYZ>();
   useEffect(() => () => scene?.dispose(), [scene]);
-  useEffect(() => setLevel(undefined), [model]);
+  useEffect(() => {
+    setLevel(undefined);
+    setDone(undefined);
+  }, [model]);
   useEffect(() => setPoint(undefined), [scene]);
   const levels = [...(scene?.coordinates?.levels ?? [])].sort(
     (a, b) => b.elevation - a.elevation,
   );
   const map = scene?.coordinates?.survey;
   const mapped = survey && map ? map : undefined;
-  const product = scene?.products.find((p) => p.guid === selected[0]);
+  const stages = scene?.stages ?? [];
+  const last =
+    done === undefined || !stages.length
+      ? undefined
+      : Math.min(done, stages.length);
+  const stage = last ? stages[last - 1] : undefined;
+  const hidden = useMemo(
+    () =>
+      new Set(
+        last === undefined
+          ? []
+          : scene?.products.filter((p) => !stands(p, last)).map((p) => p.guid),
+      ),
+    [scene, last],
+  );
+  const product = scene?.products.find(
+    (p) => p.guid === selected[0] && !hidden.has(p.guid),
+  );
   const cut = scene && cutHeight(levels, level, scene.bounds.max.z);
   const row = (name: string | undefined, text: string, height: string) => (
     <button
@@ -55,7 +76,8 @@ function Model(props: Props) {
           model={model}
           fit={fit}
           cut={cut}
-          selected={selected}
+          hidden={hidden}
+          selected={product ? selected : []}
           guides={{ grids, survey }}
           pick={(guid, hit) => {
             setPoint(hit);
@@ -67,6 +89,32 @@ function Model(props: Props) {
       {message && <div role="alert">{message}</div>}
       {scene && (
         <div className="tools">
+          {last !== undefined && (
+            <label className="stage">
+              <b>{stage?.name ?? "Before the works"}</b>
+              {stage?.days != null &&
+                `${stage.days} ${stage.days === 1 ? "day" : "days"} `}
+              {stage?.start && `from ${stage.start} `}
+              {stage?.finish && `until ${stage.finish}`}
+              <i>
+                {last} / {stages.length}
+              </i>
+              <input
+                type="range"
+                className="slider"
+                aria-label="Stage"
+                aria-valuetext={stage?.name ?? "Before the works"}
+                max={stages.length}
+                value={last}
+                style={
+                  {
+                    "--at": (last / stages.length) * 100 + "%",
+                  } as React.CSSProperties
+                }
+                onChange={(e) => setDone(e.target.valueAsNumber)}
+              />
+            </label>
+          )}
           {product && (
             <span>
               <b>{product.name.replace(/^objects\//, "") || product.kind}</b>
@@ -89,6 +137,16 @@ function Model(props: Props) {
             </button>
           )}
           <button onClick={() => setFit(fit + 1)}>Fit</button>
+          {stages.length > 0 && (
+            <button
+              aria-pressed={last !== undefined}
+              onClick={() =>
+                setDone(last === undefined ? stages.length : undefined)
+              }
+            >
+              Stages
+            </button>
+          )}
           {!!scene.coordinates?.grids.length && (
             <button aria-pressed={grids} onClick={() => setGrids(!grids)}>
               Grid

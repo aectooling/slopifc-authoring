@@ -26,7 +26,7 @@ function load(name) {
   new Function("module", "require", code)(mod, require);
   return mod.exports;
 }
-const { decode, madeAt, placeOf } = load("scene"),
+const { decode, madeAt, placeOf, stands } = load("scene"),
   { Refresh, run } = load("worker");
 const worker = (entry, files = [], dest) =>
   run(exe, entry, files, new AbortController().signal, dest);
@@ -180,6 +180,32 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
   edited.dispose();
 });
 
+test("each construction stage shows what stands after it", async () => {
+  const { products, stages, dispose } = decode(
+    await worker(file("models/renovation")),
+  );
+  assert.deepEqual(
+    stages.map((s) => [s.name, s.days]),
+    [
+      ["Strip out", 17],
+      ["Structure", 54],
+      ["Fit out", 46],
+    ],
+  );
+  const at = (name) => {
+    const p = products.find((p) => p.name.startsWith(name));
+    return [0, 1, 2, 3].map((done) => stands(p, done));
+  };
+  assert.deepEqual(at("cornice"), [true, true, true, true]);
+  assert.deepEqual(at("annex/"), [true, false, false, false]);
+  assert.deepEqual(at("props/"), [false, true, true, false]);
+  assert.deepEqual(at("dormer/"), [false, false, true, true]);
+  dispose();
+  const plain = decode(await worker(file("house")));
+  assert.deepEqual(plain.stages, []);
+  assert.ok(plain.products.every((p) => stands(p, 0)));
+  plain.dispose();
+});
 test("a call to a library and the products it made lead to each other", async () => {
   const main = file("house");
   const { products, dispose } = decode(await worker(main));

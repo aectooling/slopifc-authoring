@@ -17,6 +17,7 @@ The first three commands are needed once. Open the address that the last one pri
 - **Limits** are written after the number: `storeys = 20 in 4 .. 40`. Without them a slider goes from half the number to twice the number. Let go at one end and it moves on from there.
 - **Errors** appear under the line you edited, with links to your line that failed and to the library line behind it. The last model that worked stays in grey, and *Go back to it* undoes the edit.
 - **Levels** cut the model at that height. In **Code**, click an object to go to its line. For one made by a library that is your call, and the library line is a link beside *Fit*. The object that the cursor's line makes is highlighted.
+- **Stages**, shown when a model has them, opens a slider over what stands after each construction stage, from before the works to the end. An opening in a wall shows from the start, since each product has one shape.
 - **Libraries** such as `std:roofs` can be read. Ctrl+click their import line, or click the file's name and pick one. *Save copy* puts the library in your project, where you can change it.
 - **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
 - Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as *not on disk*, and saving makes it again.

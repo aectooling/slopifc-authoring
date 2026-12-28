@@ -10,8 +10,9 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit** to reframe. Click an object to see its name and IFC class. The rest fades. Windows and doors show overall dimensions when supplied.
 3. Clicking a product with a source in the project jumps to the constructor that made it. A shared constructor can make several products. An object made by a library, such as a roof of `std:roofs`, leads to your call. The library line is a second link beside **Fit**. With the cursor on a line, the objects it makes are highlighted.
 4. Click a level to cut the model there. **Whole model** restores it.
-5. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
-6. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+5. Where a model states its construction [stages](../../docs/language-reference.md#what-is-built-when), **Stages** opens a slider that shows what stands after each one, from before the works to the end. Openings in a wall show from the start, since each product has one shape.
+6. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
+7. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
 Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 

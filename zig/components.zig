@@ -352,6 +352,7 @@ const Writer = struct {
             .CompositionType = if (space) ifc.Value{ .enumeration = "ELEMENT" } else ifc.Value.omitted,
         });
         try w.emitted.put(w.a, p, .{ .id = id, .loc = loc, .gid = gid });
+        p.id = id;
         if (p.definition) |def| try w.types.getPtr(def).?.members.append(w.a, id);
         if (p.host) |h| try w.assign(id, gid, h.section.material, h.section.layers, if (h.wall) |wall| wall.width else null);
         if (p.opening) |o| {
