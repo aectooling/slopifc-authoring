@@ -5,5 +5,14 @@
     ["dip = 65deg", "dip = 72deg"],
     ["bank = 26m", "bank = 40m"],
     ["slices = 30", "slices = 36"]
+  ],
+  "coaster": [
+    ["high = 36m", "high = 46m"],
+    ["high = 36m", "high = 28m"],
+    ["loop = 9.1m", "loop = 11.5m"],
+    ["turns = 1\n", "turns = 2\n"],
+    ["train = 40m", "train = 12m"],
+    ["cars = 7", "cars = 4"],
+    ["prop = 13m", "prop = 9m"]
   ]
 }
