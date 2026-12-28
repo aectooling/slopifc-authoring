@@ -12,6 +12,7 @@ const eq = val.eq;
 const cwd = std.Io.Dir.cwd;
 const usage = "slopifc-authoring check|compile|build FILE.slopifc [--project NAME] [--identity KEY] [-o NEW_DIRECTORY]\n" ++
     "slopifc-authoring preview FILE.slopifc | build-buffers FILE.slopifc -o NEW_DIRECTORY (JSON buffers on stdin)\n" ++
+    "slopifc-authoring compare OLD NEW [--identity KEY] (each a .slopifc program or an .ifc file)\n" ++
     "slopifc-authoring fmt|lint|reference [OPTIONS] [PATH...]\n";
 
 fn json(a: Allocator, x: anytype) !Text {
@@ -49,6 +50,55 @@ fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, datum
     try cwd().writeFile(init.io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, "manifest.json" }), .data = manifest });
     return products.len;
 }
+/// One issue of a design: a program, compiled under the shared identity, or a file as it was issued.
+fn issue(init: std.process.Init, path: Text, identity: Text, diag: *eval.Diagnostic) !ifc.Model {
+    const a = init.arena.allocator();
+    diag.file = path;
+    if (std.ascii.endsWithIgnoreCase(path, ".ifc")) return ifc.Model.open(a, path);
+    const raw = try eval.evaluateMapped(a, init.io, path, diag, &.{}, null);
+    const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, null);
+    const model = try components.emit(a, assembly, identity, identity);
+    if (coords.is(raw, "project")) try exchange.attach(a, model, identity, try coords.parse(a, raw, &diag.message));
+    return model;
+}
+fn revisionOf(model: ifc.Model) Text {
+    const docs = model.ofType("IfcDocumentInformation") catch return "";
+    return if (docs.len == 1) model.get(.text, docs[0], "Revision") catch "" else "";
+}
+/// What differs between two issues, product by product, by GlobalId.
+fn compare(init: std.process.Init, args: []const []const u8, diag: *eval.Diagnostic) !void {
+    const a = init.arena.allocator();
+    if (args.len != 4 and !(args.len == 6 and eq(args[4], "--identity"))) return error.Usage;
+    const identity = if (args.len == 6) args[5] else std.fs.path.stem(args[3]);
+    const from = try issue(init, args[2], identity, diag);
+    defer from.close();
+    const to = try issue(init, args[3], identity, diag);
+    defer to.close();
+    var out = std.Io.Writer.Allocating.init(a);
+    const w = &out.writer;
+    const labels = [_]Text{ revisionOf(from), revisionOf(to) };
+    if (labels[0].len != 0 or labels[1].len != 0) try w.print("revision {s} -> {s}\n", .{ if (labels[0].len != 0) labels[0] else "?", if (labels[1].len != 0) labels[1] else "?" });
+    var counts = [_]usize{ 0, 0, 0 };
+    const Line = struct { name: Text, text: Text };
+    var lines: std.ArrayList(Line) = .empty;
+    for (try ifc.compare(from, to)) |d| {
+        const kind: usize = if (eq(d.status, "added")) 0 else if (eq(d.status, "removed")) 1 else 2;
+        counts[kind] += 1;
+        const side = if (kind == 1) from else to;
+        const id = try side.byGuid(d.guid);
+        const name = side.get(.text, id, "Name") catch "";
+        try lines.append(a, .{ .name = name, .text = try std.fmt.allocPrint(a, "{s}\t{s}\t{s}\t{s}\t{s}\n", .{ d.status, d.guid, try side.typeName(id), name, try std.mem.join(a, ", ", d.categories) }) });
+    }
+    std.mem.sort(Line, lines.items, {}, struct {
+        fn before(_: void, x: Line, y: Line) bool {
+            return std.mem.order(u8, x.name, y.name) == .lt;
+        }
+    }.before);
+    for (lines.items) |line| try w.writeAll(line.text);
+    const total = (try to.ofType("IfcProduct")).len;
+    try w.print("{d} added, {d} removed, {d} changed, {d} unchanged\n", .{ counts[0], counts[1], counts[2], total - counts[0] - counts[2] });
+    try std.Io.File.stdout().writeStreamingAll(init.io, out.written());
+}
 fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const a = init.arena.allocator();
     const io = init.io;
@@ -57,6 +107,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (args.len == 2 and eq(args[1], "--help")) return stdout.writeStreamingAll(io, usage);
     if (args.len < 3) return error.Usage;
     const command = args[1];
+    if (eq(command, "compare")) return compare(init, args, diag);
     const entry = args[2];
     diag.file = entry;
     var project: Text = std.fs.path.stem(entry);

@@ -1,13 +1,15 @@
-# Lindenhof community practice. Switch from the open concept plan to the brick clinic and its mirrored hall.
+# Lindenhof community practice. Issue A is the open concept plan, issue B the brick clinic and its mirrored hall.
 import "std:windows" as win
 import "std:stairs" as stairs
 
-concept = false
+issue = "B"
 storeys = 2
 bay = 3.6m
 gap = 6m
 overhang = 700mm
 
+concept = issue == "A"
+reason = if(concept, "Concept plan for the practice", "Brick walls, doors, windows, stair and garden")
 brick = material("Facing brick", appearance: rgb(169, 131, 108))
 plaster = material("Plaster", appearance: rgb(229, 226, 217))
 stone = material("Concrete", appearance: rgb(187, 183, 173))
@@ -74,3 +76,4 @@ assemble(clinic: repeat(storeys, floor), roof: roof(length, 14.4m, ground + stor
     body: box(x + width + 15m, 30m, 120mm)) |> move(-9m, -8m, -300mm)
       |> cut({wing: rect(length + wall_size, 14.4m + wall_size) |> move(-half, -half),
         hall: rect(width + wall_size, 9.6m + wall_size) |> move(x - half, 2.4m - half)})))
+  |> revision(issue, reason: reason, date: if(concept, "2026-09-14", "2026-12-07"))

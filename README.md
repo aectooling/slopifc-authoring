@@ -27,7 +27,7 @@ node tests/alder.mjs
 .\zig-out\bin\slopifc-authoring.exe build examples/components/bolts.slopifc --identity detail-01 -o out/joint
 ~~~
 
-Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs, then publishes the directory. The native manifest records the namespace, hashes, and product IDs.
+`compare OLD NEW` lists the products that were added, removed or changed between two issues of a design, each a program or an `.ifc` file. Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs, then publishes the directory. The native manifest records the namespace, hashes, and product IDs.
 
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
 - [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials, stairs and roofs

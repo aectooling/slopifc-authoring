@@ -295,6 +295,79 @@ Parts are **equal** when kind, role, material and body agree once the body's own
 
 `cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. A cut reaches existing opening fills. A space cannot be cut. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
 
+## Connections, stages and revisions
+
+Geometry says where a product is. Three more facts are stated about products that already exist: what feeds what, when it is built or taken away, and which issue of the design the file is. None of them draws anything, and a model that uses none of them is written as before.
+
+A product is named from outside by its **path**: its keys joined with `/`, as errors and the Name in the file show it. A path is text and is read from the component that the call wraps. `*` stands for any one key, so `heads/*` names every head, however many there are. A path that names nothing is an error.
+
+| Function | Meaning |
+|---|---|
+| `feed(group, a, b, …, back: false)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many. With `back: true` the flow runs from the last to the first. |
+| `system(component, name, role:?)` | Every duct, pipe, cable, fitting, terminal and piece of equipment in the component belongs to the named system. `role` is matched like a part's role against IfcDistributionSystemEnum (`:fireprotection`, `:heating`). |
+| `stage(name, built:?, removed:?, days:?, start:?, finish:?)` | One step of the works. `built:` and `removed:` take a path or a list of paths, `days:` a whole number, `start:` and `finish:` a date as text. |
+| `stages(model, [stage, …])` | The steps in order. Once in a model. |
+| `revision(model, label, reason:?, date:?)` | The issue this file is. Once in a model. |
+
+### What feeds what
+
+~~~slopifc
+pipe = (a, b) -> part(kind: :pipe_segment, role: :rigid_segment, material: "Steel",
+  body: sweep(circle(100mm), line(a, b)))
+head = part(kind: :fire_suppression_terminal, role: :sprinkler, material: "Brass",
+  body: extrude(circle(40mm), 100mm))
+heads = 3
+assemble(
+  pump: part(kind: :pump, role: :end_suction, material: "Steel", body: box(1m, 1m, 1m, centred: true))
+    |> move(-500mm, 0m, -500mm),
+  main: pipe((0m, 0m, 0m), (heads * 2m, 0m, 0m)),
+  heads: repeat(heads, i -> head |> move(1m + i * 2m, 0m, 50mm)))
+  |> feed("pump", "main", "heads/*")
+  |> system("Sprinklers", role: :fireprotection)
+~~~
+
+The pump feeds the main and the main feeds every head. A return or waste run is laid out like its supply while the flow comes the other way: write it in the same order with `back: true`, as `feed("run", "taps/*/neck", back: not fresh)` does for both in one function. Both ends are distribution elements, one product each. An aggregate counts as its parent, and a group is refused with the name of a product in it. A duct, a pipe, a cable and a cable carrier connect to their own kind or to equipment. The boxes around the two products must touch within 1 mm, so a `main` that is 2 m shorter is reported as `feed: main stops 980 mm short of heads/2`. A `feed` written inside a function connects every copy of it, so a branch states its own taps and the floor states only which main the branches hang on.
+
+### What is built when
+
+~~~slopifc
+ground = level("Ground", 0m)
+storeys = 2
+floor = i -> walls(rect(6m, 4m), 200mm, from: ground + i * 3m, to: ground + i * 3m + 2.8m, material: "Brick")
+rising = (0 .. storeys - 1) |> map(i -> stage("Floor " <> text(i + 1), built: "house/" <> text(i), days: 20))
+works = [stage("Fence", built: "fence", days: 2, start: "2027-03-01"),
+  stage("Shed comes down", removed: "shed", days: 3)] <> rising <> [
+    stage("Handover", removed: "fence", finish: "2027-06-30")]
+assemble(
+  house: repeat(storeys, floor),
+  shed: part(kind: :building_element_proxy, material: "Timber", body: box(3m, 2m, 2.2m)) |> move(8m, 0m),
+  fence: part(kind: :railing, role: :guardrail, material: "Steel", body: box(12m, 40mm, 2m)) |> move(-1m, -2m),
+  path: part(kind: :civil_element, role: :paving, material: "Stone", body: box(12m, 1m, 100mm)) |> move(-1m, -4m))
+  |> stages(works)
+~~~
+
+The list is the order: each stage follows the one before. For a stage a path that ends on a group names every product in it, with the doors and windows of its walls. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: the house is new, the shed is to be demolished, the fence is temporary, and the path, which no stage builds, was there before and is existing. A stage with neither products nor days is a milestone. Days and dates are recorded as given. Nothing is worked out from them. Changing `storeys` changes the stages with the floors, and a stage that still names `house/3` stops the build.
+
+### Which issue this is
+
+~~~slopifc
+issue = "B"
+width = if(issue == "A", 4m, 5m)
+assemble(floor: part(kind: :slab, role: :floor, material: "Concrete", body: box(width, 3m, 200mm)))
+  |> revision(issue, reason: "Bay widened to 5 m", date: "2027-02-10")
+~~~
+
+A program does not know its past, so the language records only which issue a file is. What changed between two issues is a comparison of the two, product by product, by GlobalId:
+
+~~~text
+slopifc-authoring compare issue-a.slopifc issue-b.slopifc
+revision A -> B
+changed	0mIT3gVZnE99EfMtRls1bM	IFCSLAB	floor	relationships, representation, placement
+0 added, 0 removed, 1 changed, 2 unchanged
+~~~
+
+Each side is a program or an `.ifc` file that was issued. Both programs are compiled under one identity, the name of the newer file unless `--identity` says otherwise, so a renamed file still compares. A changed product lists what differs: placement, representation, properties, attributes or relationships. The site, the building and its storeys count among the unchanged. Keys are identity, so give a product a named key before the comparison should follow it through a change of count.
+
 ## Levels and storeys
 
 `level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey. There is one site and one building.
@@ -350,6 +423,11 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `space` | IfcSpace, Name from the key, LongName from `name`, aggregated under its storey |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
+| `feed` | an IfcDistributionPort on each end (SOURCE then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
+| `system` | IfcDistributionSystem and IfcRelAssignsToGroup |
+| `stages` | IfcWorkSchedule declared in the project, an IfcTask and IfcTaskTime for each stage under IfcRelAssignsToControl, IfcRelSequence FINISH_START between neighbours |
+| `built:`, `removed:` | IfcRelAssignsToProduct from the task to each product built, IfcRelAssignsToProcess for those removed, and `Status` (NEW, EXISTING, DEMOLISH, TEMPORARY) in the product's `Pset_…Common` |
+| `revision` | IfcDocumentInformation (Revision, Description, LastRevisionTime) associated with the project |
 | group | nothing |
 
 ### Materials and layers
