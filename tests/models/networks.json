@@ -36,5 +36,14 @@
     ["crane_at = 112m", "crane_at = 40m"],
     ["cope = 3.4m", "cope = 5m"],
     ["block = 1.8m", "block = 2.6m"]
+  ],
+  "harbour": [
+    ["length = 240m", "length = 300m"],
+    ["cranes = 1", "cranes = 2"],
+    ["outreach = 42m", "outreach = 55m"],
+    ["ship = 208m", "ship = 150m"],
+    ["beam = 29.8m", "beam = 24m"],
+    ["tiers = 4", "tiers = 2"],
+    ["bed = -13m", "bed = -16m"]
   ]
 }
