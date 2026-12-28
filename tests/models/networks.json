@@ -12,5 +12,12 @@
     ["arm = 32m", "arm = 25m"],
     ["reach = 15.5m", "reach = 12m"],
     ["pull = 27000", "pull = 20000"]
+  ],
+  "solar": [
+    ["rows = 16", "rows = 6"],
+    ["bays = 10", "bays = 7"],
+    ["tilt = 48deg", "tilt = -30deg"],
+    ["pitch = 6m", "pitch = 9m"],
+    ["hills = 5m", "hills = 9m"]
   ]
 }
