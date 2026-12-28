@@ -143,6 +143,8 @@ fn summary(name: Text) Text {
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
         .{ "screen", "Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone." },
         .{ "gable", "Build a gable roof with a ridge along X and plumb panel edges." },
+        .{ "over", "Roof any rect or ring. Give one pitch or a list with one for each edge, 90deg for a gable, and the same for the overhang." },
+        .{ "hip", "Build a roof with a slope from every side." },
         .{ "rectangular", "Build an RHS section from a RectTube specification." },
         .{ "circular", "Build a CHS section from a RoundTube specification." },
         .{ "flanged", "Build a T section from a Tee specification." },

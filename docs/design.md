@@ -143,6 +143,8 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 
 The roof is read as a value. Its own `place` and `move` apply, and the result is taken to share the frame of the wall's points. Write both in one group and move the group. Naming a roof draws nothing; add it to the model yourself.
 
+**Slopes.** `slopes(outline, pitch, overhang:?)` raises a plane from every edge of an outline and cuts each where it meets the others. A pitch is from 0.5° to 90°, and 90° is a gable: a plane that stays upright and has no face. The faces cover the eaves outline once. Between slopes they meet at one height. A step remains where eaves of different height meet in an inner corner, and where a gable at an inner corner stands above the lower roof. When a slope comes into line with another that faces the same way, the flatter one goes on over both. An outline has no holes, and all slopes start at one height.
+
 ## What is written
 
 IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and the sweeps named below.

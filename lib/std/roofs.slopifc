@@ -42,32 +42,22 @@ gable = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate"
 butterfly = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
   _pair(plan, from, pitch, overhang, thickness, material, true)
 
-# Each corner runs inward at 45 degrees until the short sides meet.
-hip = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") -> do
-  west = plan.x - overhang
-  east = plan.x + plan.width + overhang
-  south = plan.y - overhang
-  north = plan.y + plan.depth + overhang
-  run = min(plan.width, plan.depth) / 2
-  inset = run + overhang
-  drop = -overhang * tan(pitch)
-  rise = run * tan(pitch)
-  sw = (west, south, drop)
-  se = (east, south, drop)
-  ne = (east, north, drop)
-  nw = (west, north, drop)
-  a = (west + inset, south + inset, rise)
-  b = (east - inset, north - inset, rise)
-  along_x = plan.width > plan.depth
-  along_y = plan.depth > plan.width
-  face = points -> _sheet(points, thickness, material)
-  assemble(
-    south: face(if(along_x, [sw, se, b, a], [sw, se, a])),
-    east: face(if(along_y, [se, ne, b, a], [se, ne, b])),
-    north: face(if(along_x, [ne, nw, a, b], [ne, nw, b])),
-    west: face(if(along_y, [nw, sw, a, b], [nw, sw, a])))
-    |> aggregate(:roof, role: :hip_roof) |> place(on: from)
+# Any outline. `pitch` and `overhang` take one value, or a list with one for each edge in the order of
+# the corners. 90deg is a gable. The underside passes over the outline at `from`. All faces are as deep
+# as the flattest when measured plumb, so their tops meet as well. Keys are the edges.
+over = (outline, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") -> do
+  faces = slopes(outline, pitch, overhang: overhang)
+  cosines = faces |> map((edge, angle, points) -> cos(angle))
+  gentle = scan(cosines, 0, (a, b) -> max(a, b))[count(cosines)]
+  role = if(count(faces) == 1, :shed_roof, if(count(faces) < count(outline.points), :gable_roof, :hip_roof))
+  assemble(faces
+      |> map((edge, angle, points) -> (edge, _sheet(points, thickness * cos(angle) / gentle, material))) |> to_map())
+    |> aggregate(:roof, role: role) |> place(on: from)
 end
+
+# A slope from every side. The ridge follows the longer side.
+hip = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") ->
+  over(plan, from, pitch, overhang: overhang, thickness: thickness, material: material)
 
 # Repeat a slope and its back along the depth from 'start'. 'lap' continues the
 # first slope down past the wall.

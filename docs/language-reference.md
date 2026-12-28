@@ -46,7 +46,7 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
-| `std:roofs` | [Seven panel roofs](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
+| `std:roofs` | [Seven panel roofs and one over any outline](../lib/std/roofs.slopifc) and [walls following each roof](../examples/roofs.slopifc) |
 | `std:stairs` | [Flights and railings](../lib/std/stairs.slopifc) and [four stairs between levels](../examples/stairs.slopifc) |
 | `std:materials` | [Sample materials and a layered wall](../lib/std/materials.slopifc) |
 
@@ -89,6 +89,24 @@ plan = rect(6m, 6m)
 cover = roofs.hip(plan, from: eaves, pitch: 30deg)
 assemble(roof: cover, walls: walls(plan, 250mm, from: ground, to: cover))
 ~~~
+
+`over` takes any outline and works out the ridges, hips and valleys. Give one pitch for all edges, or a list with one for each edge in the order of the corners. `90deg` makes that edge a gable.
+
+~~~slopifc
+import "std:roofs" as roofs
+
+eaves = level("Ground", 0m) + 2.8m
+plan = ring([(0m, 0m), (10m, 0m), (10m, 5m), (5m, 5m), (5m, 11m), (0m, 11m)])
+plan |> roofs.over(eaves, [40deg, 90deg, 40deg, 40deg, 90deg, 40deg], overhang: 500mm)
+~~~
+
+- The underside passes over the outline at `from`, so a longer overhang hangs lower and the ridge stays where it is. `overhang:` also takes a list.
+- Where pitches differ, equal overhangs end at different heights. For level eaves give the steeper edge `overhang * tan(pitch) / tan(steeper)`, as the [farmhouse](../examples/farmhouse.slopifc) does.
+- All slopes are equally deep when measured plumb, so their tops meet. `thickness:` is that of the flattest one.
+- Keys are the edges: `"0"`, `"1"` … for a ring, `south east north west` for a rect. A gable has no key. Two edges in one line whose slopes meet become one slab, with the key of the first.
+- Two neighbouring edges in one line need the same pitch.
+
+It is built on `slopes(outline, pitch, overhang:)`, which returns a list of `(key, pitch, points)` for your own slabs, linings or rafters. Points are 3D, with z = 0 at the outline.
 
 ### A house in several files
 

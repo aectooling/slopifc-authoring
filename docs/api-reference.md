@@ -68,6 +68,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `ring(points)` — Close a simple polygon of 2D points.
 - `offset(outline, by)` — Move every edge of a rect or ring out by a distance, or in by a negative one. A rect stays a rect.
 - `clip(piece, outline, holes:?)` — Keep what lies inside an outline and outside its holes. A rect or ring gives a list of sections, a pair of points a list of pairs.
+- `slopes(outline, pitch, overhang:?)` — Raise a plane from every edge of a rect or ring and cut each where it meets the others. Give one pitch or a list with one for each edge, 90deg for a gable. Returns a key, the pitch and the 3D points of each face.
 - `line(start, end)` — Directed segment between two 3D points.
 - `arc(start, through, end)` — Circular bend through three points in order.
 - `polyline(points)` — Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop.
@@ -245,7 +246,11 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `overhang` — Optional, pass by name. Default is 400mm.
   - `thickness` — Optional, pass by name. Default is 180mm.
   - `material` — Optional, pass by name. Default is "Zinc".
-- `hip(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Public function from std:roofs.
+- `over(outline, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Roof any rect or ring. Give one pitch or a list with one for each edge, 90deg for a gable, and the same for the overhang.
+  - `overhang` — Optional, pass by name. Default is 400mm.
+  - `thickness` — Optional, pass by name. Default is 180mm.
+  - `material` — Optional, pass by name. Default is "Slate".
+- `hip(plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate")` — Build a roof with a slope from every side.
   - `overhang` — Optional, pass by name. Default is 400mm.
   - `thickness` — Optional, pass by name. Default is 180mm.
   - `material` — Optional, pass by name. Default is "Slate".
