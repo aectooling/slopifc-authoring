@@ -84,6 +84,26 @@ Parts are **equal** when kind, role, material and body agree once the body's own
 
 `cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. A cut reaches existing opening fills. A space cannot be cut. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
 
+## Information
+
+Geometry says where a thing is. Three more facts are stated about products that already exist: what feeds what, when it is built or taken away, and which issue of the design this is. None of them draws anything.
+
+**Paths.** A product is named from outside by its keys, as errors and the file's Name already show it: `plant/pumps/0/set`. A path is text, read from the component that the call wraps. `*` stands for any one key, so `taps/*/neck` names the neck of every tap, however many there are. A path that ends on a group names every product in it. A path that names nothing is an error, so a repeat with fewer bays cannot leave a reference behind.
+
+| Function | Meaning |
+|---|---|
+| `feed(group, a, b, …)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many: a main feeds every branch, or every grille feeds one duct. |
+| `system(component, name, role:?)` | Every duct, pipe, cable, fitting, terminal and piece of equipment in the component belongs to the named system. `role` is matched like a part's role (`:fireprotection`, `:airconditioning`). Calls with one name make one system. |
+| `stage(name, built:?, removed:?, days:?, start:?, finish:?)` | One step of the works. `built:` and `removed:` take a path or a list of paths. `days:` is a whole number, `start:` and `finish:` are dates as text, `"2027-03-01"`. |
+| `stages(model, [stage, …])` | The steps in order. Once in a model. |
+| `revision(model, label, reason:?, date:?)` | The issue this file is. Once in a model. |
+
+**Feed.** Both ends are distribution elements: the kinds that are a duct, pipe or cable, their fittings, terminals and equipment. An end is one product, never a group; an aggregate counts as its parent. A duct, a pipe, a cable and a cable carrier each connect only to their own kind or to equipment. The boxes of the two products must touch within 1 mm, so a run that no longer reaches its unit after a change is reported. Flow runs from the first to the second, so a return duct is written from the grille to the unit. Flow rate, pressure and sizes are not calculated.
+
+**Stages.** The list is the order: each stage follows the one before. A product is built by at most one stage and removed by at most one, after it was built. From this each product has one status: built is new, removed is to be demolished, built and later removed is temporary, and a product that no stage builds was there before the works and is existing. A stage with neither products nor days is a milestone. Durations and dates are recorded as given. Nothing is derived from them, except that a finish may not lie before its start.
+
+**Revisions.** A program does not know its past, and a file should not carry a second copy of the design. So the language records only which issue a file is. What changed is a comparison of two issues: `slopifc-authoring compare OLD NEW` takes two programs or `.ifc` files and lists each product that was added, removed or changed, by GlobalId, with what changed (placement, shape, properties, attributes, relationships). Keys are identity, so the comparison stays meaningful when the program is rewritten around them. Existing, new and demolished parts of one design are stages, not revisions.
+
 ## Levels and storeys
 
 `level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey. There is one site and one building.
@@ -139,6 +159,11 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `space` | IfcSpace, Name from the key, LongName from `name`, aggregated under its storey |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
+| `feed` | an IfcDistributionPort on each end (SOURCE, then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
+| `system` | IfcDistributionSystem and IfcRelAssignsToGroup |
+| `stages` | IfcWorkSchedule, with an IfcTask and IfcTaskTime for each stage under IfcRelAssignsToControl, and IfcRelSequence FINISH_START between neighbours |
+| `built:`, `removed:` | IfcRelAssignsToProduct from the task to each product built, IfcRelAssignsToProcess for those removed. `Status` (NEW, EXISTING, DEMOLISH, TEMPORARY) in the product's `Pset_…Common` |
+| `revision` | IfcDocumentInformation (Revision, Description, LastRevisionTime) associated with the project |
 | group | nothing |
 
 ## Refused
@@ -174,6 +199,15 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Three ends on one point | `join: three walls end at (0 m, 0 m). A corner takes two.` |
 | Cut misses | `floors/first: cut "stair" overlaps no product` |
 | Fill is a group | `walls/south/door: a fill is one product. Wrap the group in aggregate(…, :door).` |
+| Path names nothing | `feed: nothing is called taps/5/neck in east/supply/0/outer` |
+| End is a group | `feed: pump is a group of 4 products. Name one, such as pump/set` |
+| End cannot connect | `feed: walls/south is an IfcWall. Only ducts, pipes, cables, their fittings, terminals and equipment connect.` |
+| Kinds differ | `feed: riser is a pipe and roof/main is a duct` |
+| Ends apart | `feed: riser stops 125 mm short of neck` |
+| Many to many | `feed: taps/*/neck names 6 products and faces/* names 6. One side of a connection is one product.` |
+| Built twice | `stages: "Fit-out" builds reading/floors/0/cap, which "Frame" already builds` |
+| Removed before built | `stages: "Enabling" removes crane, which "Frame" builds later` |
+| Finish before start | `stage "Frame": finish 2027-02-01 is before start 2027-03-01` |
 | Property value | `properties: FireRating is a list. Use text, true or false, a number, a length or an angle.` |
 
 ## Left out
@@ -184,6 +218,10 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 - **Union and intersection.** A part's body is already a list of solids.
 - **The difference itself.** The compiler writes it and does not compute it, so a cut that removes everything is not reported.
 - **Curved walls and openings in solids as products.** `cut` and `subtract` cover holes; an opening with a fill needs a wall.
+- **Flow, cost and scheduling.** `feed` states a connection, `stage` a step and what it was given. Flow rates, pressure drops, prices, calendars, floats and dates worked out from durations belong to the programs that read the file.
+- **Parallel stages and lags.** Stages follow one another. A programme with overlapping activities is drawn in a planning tool from this order.
+- **A history inside one file.** One file is one issue. `compare` reads two.
+- **Port positions and sizes.** A port says which two products meet and which way the flow runs, not where on them.
 
 ## Libraries, in slopifc
 
