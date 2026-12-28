@@ -24,7 +24,7 @@ extract = supply - 400mm
 block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
 duct = (w, d, h, mat) -> block(:duct_segment, :rigid_segment, mat, w, d, h)
 air = (ducts, fresh) -> ducts |> system(if(fresh, "Supply air", "Return air"), role: :airconditioning)
-tube = (points, d, mat) -> runs.pipe(points, d, material: mat)
+tube = (points, d, mat, back: false) -> runs.pipe(points, d, material: mat, back: back)
 
 # Leave the first inner bay open for the risers and washrooms.
 branch = (fresh, outer, y) -> do
@@ -90,10 +90,10 @@ trunk = (fresh, side) -> do
 end
 
 # Flow and return follow three edges of each half floor.
-heating = (z, inset) -> do
+heating = (z, inset, back) -> do
   x = 2 * half - inset
   y = depth - inset
-  tube([(0m, y, z), (x, y, z), (x, -y, z), (0m, -y, z)], 55mm, copper)
+  tube([(0m, y, z), (x, y, z), (x, -y, z), (0m, -y, z)], 55mm, copper, back: back)
 end
 radiator = block(:space_heater, :radiator, white, 1.5m, 130mm, 600mm)
   |> move(0m, 150mm, 100mm)
@@ -102,7 +102,7 @@ drop = assemble(panel: radiator, pipe: tube([(0m, 750mm, 2.89m), (0m, 750mm, 450
 edge = layout.row(drop, (bay / 2, -depth), (2 * half - bay / 2, -depth), n: 2 * stations)
 wing = side -> assemble(
   supply: trunk(true, side), extract: trunk(false, side), south: bank(-1), north: bank(1),
-  flow: heating(3.03m, 650mm), back: heating(2.89m, 750mm),
+  flow: heating(3.03m, 650mm, false), back: heating(2.89m, 750mm, true),
   front: edge, rear: edge |> place((2 * half, 0m, 0m), turn: 180deg),
   end_wall: layout.row(drop |> place(turn: 90deg), (2 * half, -depth * 0.82), (2 * half, depth * 0.82), n: 6))
   |> feed("supply/main", "*/supply/*/*/control") |> feed("extract/main", "*/return_air/*/*/run/legs/start", back: true)

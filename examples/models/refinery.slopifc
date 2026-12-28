@@ -124,14 +124,14 @@ stand = assemble(
   |> feed("feed/legs/start", "levels/0/unit") |> feed("levels/1/unit", "return/legs/start")
 # Pumps draw from a header behind them and lift into the rack.
 along = (d, from, to) -> sweep(circle(d), line((0m, from, 900mm), (0m, to, 900mm)))
-pump = assemble(
+pump = rack_at -> assemble(
   plinth: block(:footing, :pad_footing, concrete, 1.1m, 2.8m, 400mm),
   motor: part(kind: :electric_motor, role: :induction, material: steel, body: [along(640mm, -1.2m, 0m), box(500mm, 900mm, 300mm) |> move(-250mm, -1.05m, 400mm)]),
   coupling: part(kind: :building_element_part, material: yellow, body: along(260mm, 0m, 500mm)),
   pump: part(kind: :pump, role: :end_suction, material: blue, body: [along(760mm, 500mm, 850mm), box(400mm, 300mm, 300mm) |> move(-200mm, 520mm, 400mm)]),
   suction: pipe(200mm, [(0m, 3m - stub, 900mm), (0m, 850mm, 900mm)]), gate: valve |> place((0m, 2m, 900mm), turn: 90deg),
   check: upright |> move(0m, 675mm, 2.1m),
-  feed: pipe(160mm, [(0m, 675mm, 1.2m), (0m, 675mm, 4.96m), (0m, stub - 5.6m, 4.96m)]))
+  feed: pipe(160mm, [(0m, 675mm, 1.2m), (0m, 675mm, 4.96m), (0m, stub - rack_at, 4.96m)]))
   |> feed("suction/legs/start", "pump", "feed/legs/start")
 reflux = assemble(
   drum: part(kind: :tank, role: :vessel, material: white, body: vessel(2.4m, 7m)) |> move(0m, 0m, 2.6m),
@@ -139,7 +139,7 @@ reflux = assemble(
   feed: pipe(260mm, [(1m, 0m, 3.6m), (1m, 0m, 6.71m), (1m, stub - 9.6m, 6.71m)], mat: white, back: true),
   header: pipe(260mm, [(1.2m, 0m, 1.6m), (1.2m, 0m, 900mm), (1.2m, -1.2m, 900mm), (3.4m, -1.2m, 900mm), (3.4m, -2m, 900mm), (-2.9m, -2m, 900mm)],
     tees: (0 .. 2) |> map(i -> runs.tee(text(i), 10.8m - i * 2.5m, d: 200mm, toward: (0, -1, 0), reach: stub))),
-  pumps: layout.row(pump, (-2.5m, -5m), (2.5m, -5m), n: 3))
+  pumps: layout.row(pump(4.6m), (-2.5m, -5m), (2.5m, -5m), n: 3))
   |> feed("feed/legs/start", "drum", "header/legs/start")
   |> runs.connect((0 .. 2) |> map(i -> ("header/tees/" <> text(i), "pumps/" <> text(i) <> "/suction/legs/start")))
 # A line drops from the rack, passes a valve at hand height and returns.
@@ -190,7 +190,7 @@ assemble(
   rack: rack, basin: basin, tower: column |> move(44m, 12m),
   coolers: layout.row(cooler, (8m, 8.4m), (24m, 8.4m), n: 4),
   condenser: stand |> move(60m, 9m), expansion: stand |> move(length - 18m, 9m),
-  pumps: layout.grid(2, 1, 2.5m, 0m, pump) |> move(52.5m, 8m), reflux: reflux |> move(71m, 12m),
+  pumps: layout.grid(2, 1, 2.5m, 0m, pump(5.6m)) |> move(52.5m, 8m), reflux: reflux |> move(71m, 12m),
   stations: layout.row(station, (27.5m, 0m), (32.5m, 0m), n: 2),
   returns: layout.row(station |> place(turn: 180deg), (45m, 0m), (length - 3m, 0m), n: 6),
   charge: pipe(220mm, [(fire, 12m, 3m), (fire, 9m, 3m), (fire, 9m, 6.71m), (fire, 2.4m + stub, 6.71m)], mat: white, back: true),
