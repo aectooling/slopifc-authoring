@@ -256,10 +256,20 @@ const Writer = struct {
         const entry = try w.types.getOrPut(w.a, def);
         if (!entry.found_existing) {
             const items = try w.a.alloc(Id, def.body.len);
-            var kind: Text = "SweptSolid";
+            var cut = false;
+            var faced = false;
+            var swept = false;
+            var disk = false;
+            for (def.body) |s| {
+                if (s.cuts.len > 0) cut = true else if (s.mesh != null) faced = true else swept = true;
+                disk = disk or s.line.len > 0 or (s.radius != 0 and s.section.round());
+            }
+            // Only the two broad types admit a mix, and they take a difference as an IfcCsgSolid.
+            const mixed = @as(u8, @intFromBool(cut)) + @intFromBool(faced) + @intFromBool(swept) > 1;
+            const kind: Text = if (mixed) (if (faced) "SurfaceOrSolidModel" else "SolidModel") else if (cut) "CSG" else if (faced) "Tessellation" else if (disk) "AdvancedSweptSolid" else "SweptSolid";
             for (def.body, items) |s, *id| {
-                id.* = try w.styled(try w.bodyItem(s), def.material);
-                if (s.cuts.len > 0) kind = "CSG" else if (eq(kind, "CSG")) continue else if (s.mesh != null) kind = "Tessellation" else if (!eq(kind, "Tessellation") and (s.line.len > 0 or (s.radius != 0 and s.section.round()))) kind = "AdvancedSweptSolid";
+                const item = try w.bodyItem(s);
+                id.* = try w.styled(if (mixed and s.cuts.len > 0) try w.tx.create("IfcCsgSolid", .{item}) else item, def.material);
             }
             const rep = try w.tx.create("IfcShapeRepresentation", .{ w.context, "Body", kind, items });
             const map = try w.tx.create("IfcRepresentationMap", .{ w.origin, rep });

@@ -134,7 +134,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
         const model = try components.emit(a, assembly, project, identity);
         defer model.close();
         if (datums) |d| try exchange.attach(a, model, identity, d);
-        return @import("preview.zig").emit(a, io, try model.bytes(), sources, datums orelse .{});
+        return @import("preview.zig").emit(a, io, try model.bytes(), sources, diag, datums orelse .{});
     }
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
     const plan = if (datums) |data| try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });

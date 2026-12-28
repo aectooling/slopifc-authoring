@@ -182,7 +182,11 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             },
         }
         if (pending) |eol| {
-            if (!t.is("|>")) try tokens.append(a, eol);
+            if (!t.is("|>")) {
+                // A minus can also begin an expression.
+                if (t.precedence() != 0 and !t.is("-")) return diagnostic.fail(t, try std.fmt.allocPrint(a, "A line cannot start with '{s}'. End the previous line with it.", .{t.value}));
+                try tokens.append(a, eol);
+            }
             pending = null;
         }
         if (t.is("do")) {
@@ -357,6 +361,7 @@ const Parser = struct {
                 left = try p.node(field, .member, try p.id(), &.{left});
             } else break;
         }
+        if (p.current().is("(")) return p.diagnostic.fail(p.current(), "Only a name can be called. Give this function a name first, as in f = fs[0], then f(1).");
         var previous: u8 = 10;
         while (p.current().precedence() >= minimum) {
             const t = p.current();
@@ -424,6 +429,7 @@ const Parser = struct {
             return p.node(t, .list, "", items.items);
         }
         if (p.accept("{")) return p.node(t, .map, "", try p.arguments(null));
+        if (t.is("do")) return p.diagnostic.fail(t, "'do' belongs to a function, as in x -> do. A value is written without it.");
         return p.diagnostic.fail(t, "Expected an expression");
     }
 

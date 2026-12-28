@@ -206,9 +206,22 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
     const wall = "wall((0m,0m),(4m,0m),200mm,from: ground,to: top)";
     const front = "walls(plan,200mm,from: ground,to: top)";
     const part = "part(kind: :plate, body: ";
+    const a_section = "a section is a rectangle, circle, chs or profile. Write profile(ring([...])) for an outline";
     const beam = "part(kind: :beam, body: box(1m,1m,1m))";
     const cheek = "wall((0m,0m),(0m,4m),200mm,from: gable,to: ground + 6m)";
     for ([_]struct { Text, Text }{
+        .{ "assemble(south: " ++ wall ++ " |> host({light: opening(ring([(0m,0m),(1m,0m),(1m,1m)])) |> at(2m)}))", "south/light: opening: " ++ a_section },
+        .{ "assemble(south: " ++ wall ++ " |> host({light: opening(box(1m,1m,1m)) |> at(2m)}))", "south/light: opening: " ++ a_section },
+        .{ part ++ "extrude(ring([(0m,0m),(1m,0m),(1m,1m)]), 1m))", "ring: " ++ a_section },
+        .{ part ++ "sweep(circle(100mm), polyline([(0m,0m,0m),(1m,0m,0m),(0m,0m,0m)])))", "sweep: the path turns back at point 2" },
+        .{ part ++ "sweep(rectangle(1m,1m), line((0m,0m,0m),(1m,0m,0m)), x: :x))", "sweep: the path runs along x: at point 1. Choose another x:" },
+        .{ part ++ "subtract(box(1m,1m,1m), 5))", "subtract: cut with a solid or a list of solids" },
+        .{ part ++ "loft(5))", "loft: supply a list of sections, each a list of 3D points" },
+        .{ part ++ "surface([1, 2], 1m))", "surface: supply a list of rows, each a list of 3D points" },
+        .{ part ++ "sweep(circle(1m), polyline(5)))", "sweep: a polyline or curve takes a list of 3D points" },
+        .{ part ++ "extrude(profile(plan, holes: [rectangle(1m,1m)]), 1m))", "profile: hole 1 is a rectangle. Holes are rings or circles" },
+        .{ part ++ "extrude(profile(plan, holes: [circle(1m) |> move(1m,1m), chs(1m, wall: 10mm)]), 1m))", "profile: hole 2 is a chs. Holes are rings or circles" },
+        .{ part ++ "extrude(profile(plan, holes: circle(1m)), 1m))", "profile: holes: takes a list of rings or circles" },
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,1m,0m),(0m,1m,12mm)], 1m))", "panel: point 4 is 12 mm off the plane of points 1 to 3" },
         .{ part ++ "panel([(0m,0m,0m),(1m,0m,0m),(1m,0m,1m)], 1m,edges: :plumb))", "panel: a vertical face cannot have plumb edges" },
         .{ part ++ "sweep(rectangle(1m,1m),line((0m,0m,0m),(1m,0m,0m))))", "sweep: a rectangle needs x: to orient it" },
@@ -467,6 +480,37 @@ test "an angled end on the face would leave a wedge of overlap" {
 test "walls on successive storeys keep square ends even where their axes meet or cross" {
     inline for (.{ "0m", "2m" }) |x|
         try measure(joined_wall ++ "assemble(a:w,b:wall((" ++ x ++ ",-1m),(" ++ x ++ ",1m),200mm,from:top,to:top+3m)) |> join()", 4.2, .{ if (x[0] == '0') -0.1 else 0, -1, 0 }, .{ 5, 1, 6 });
+}
+
+test "a body of several kinds takes a representation type that admits them all" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const solids =
+        \\b = box(1m,1m,1m)
+        \\c = b |> subtract(box(500mm,500mm,2m))
+        \\l = loft([[(5m,0m,0m),(6m,0m,0m),(5m,1m,0m)], (5m,0m,1m)])
+        \\rod = sweep(circle(50mm), polyline([(0m,3m,0m),(1m,3m,0m),(1m,4m,0m)]))
+        \\
+    ;
+    for ([_]struct { Text, Text, []const Text }{
+        .{ "[b, b |> move(2m,0m,0m)]", "SweptSolid", &.{ "IfcExtrudedAreaSolid", "IfcExtrudedAreaSolid" } },
+        .{ "[rod, b]", "AdvancedSweptSolid", &.{ "IfcSweptDiskSolidPolygonal", "IfcExtrudedAreaSolid" } },
+        .{ "[c]", "CSG", &.{"IfcBooleanResult"} },
+        .{ "[l]", "Tessellation", &.{"IfcTriangulatedFaceSet"} },
+        .{ "[c, b]", "SolidModel", &.{ "IfcCsgSolid", "IfcExtrudedAreaSolid" } },
+        .{ "[l, b]", "SurfaceOrSolidModel", &.{ "IfcTriangulatedFaceSet", "IfcExtrudedAreaSolid" } },
+        .{ "[c, l]", "SurfaceOrSolidModel", &.{ "IfcCsgSolid", "IfcTriangulatedFaceSet" } },
+    }) |case| {
+        const model = try components.author(a, try evaluate(a, try std.mem.concat(a, u8, &.{ solids, "part(kind: :beam, body: ", case[0], ")" })), "Mix", "test");
+        defer model.close();
+        const map = (try model.ofType("IfcRepresentationMap"))[0];
+        const rep = try model.get(.ref, map, "MappedRepresentation");
+        try std.testing.expectEqualStrings(case[1], try model.get(.text, rep, "RepresentationType"));
+        const row = try model.read(struct { Items: []const u64 }, &.{rep});
+        try std.testing.expectEqual(case[2].len, row[0].Items.len);
+        for (case[2], row[0].Items) |class, id| try std.testing.expect(std.ascii.eqlIgnoreCase(class, try model.typeName(id)));
+    }
 }
 
 test "sweep mitres must leave material along the full section" {

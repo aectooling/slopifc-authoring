@@ -395,6 +395,20 @@ try {
   bracket.change(bracket.original.replace('pitch = 25deg', 'pitch = 25deg\nhigh = frame((0m, 0m, 0m), z: :z, x: :x).origin'));
   await bracket.symbols();
   assert.match((await bracket.at('hover', 'high =')).contents.value, /high: point3/);
+  const point = '(0m, 0m, 0m)', path = `polyline([${point}, (1m, 0m, 0m)])`;
+  for (const [type, value] of [['path', path], ['path', path.replace('polyline', 'curve')],
+    ['solid', `loft([${point}, ${point}])`], ['solid', `surface([[${point}]], 1m)`],
+    ['solid', 'revolve(circle(1m))'], ['solid', 'subtract(box(1m, 1m, 1m), box(1m, 1m, 1m))']]) {
+    bracket.change(bracket.original.replace('pitch = 25deg', 'pitch = 25deg\nmade = ' + value));
+    await bracket.symbols();
+    assert.match((await bracket.at('hover', 'made =')).contents.value, new RegExp('made: ' + type));
+  }
+  for (const [value, expected] of [['revolve(circle(1m), angle: 1m)', /angle expects angle, got length/],
+    [`surface([[${point}]], 1deg)`, /surface expects length, got angle/]]) {
+    bracket.change(bracket.original.replace('pitch = 25deg', 'pitch = 25deg\nmade = ' + value));
+    await bracket.symbols();
+    assert.ok(bracket.issues().some(d => expected.test(d.message)));
+  }
   bracket.close();
   const gridDoc = document('components/survey.slopifc');
   gridDoc.open();

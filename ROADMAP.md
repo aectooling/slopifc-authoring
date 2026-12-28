@@ -16,7 +16,7 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 
 Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
-1. **Pipe and duct runs** ([233](https://github.com/aectooling/slopifc/issues/233)). Connections and systems are being added now. On top of them a `std:runs`: a line of points, a radius for the bends and a fall give straight pieces, bends, tees and joined ends. A leg too short for its bends is an error that names the corner. Try it on `air`, `sprinklers` and `refinery`.
+1. **Pipe and duct runs** ([233](https://github.com/aectooling/slopifc/issues/233)). Products can state what feeds what. On top of that comes a `std:runs`: a line of points, a radius for the bends and a fall give straight pieces, bends, tees and joined ends. A leg too short for its bends is an error that names the corner. Try it on `air`, `sprinklers` and `refinery`.
 2. **Outlines from outlines** ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)). Move an outline in or out by a distance, so that slab, room, floor, ceiling and skirting come from the one the walls use.
 3. **Fill an outline** ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)). Cut lines and cells to an outline with holes. Tiles, ceilings, joists, rafters and paving are then short library functions.
 4. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
@@ -24,9 +24,13 @@ Each step is one pull request with an example to edit. Prefer the standard libra
 6. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
 7. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
-## A direction to decide
+## After pipes
 
-**Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. Missing are limits for each number, sliders made from them, and edits by hand that survive a new run.
+**Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. Next are sliders in the playground, with limits for each number. Edits by hand that survive a new run come later.
+
+## Later
+
+**IFC4X3**, for roads, railways, bridges and harbours. It waits for a real project that needs it.
 
 ## Left to the engine
 

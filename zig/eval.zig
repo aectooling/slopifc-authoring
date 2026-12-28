@@ -85,7 +85,7 @@ fn inside(root: Text, child: Text) bool {
 }
 
 pub fn bundled(name: Text) ?Text {
-    inline for (.{ "std:profiles", "std:fittings", "std:windows", "std:materials", "std:roofs", "std:stairs", "std:layout", "std:solids" }) |module| {
+    inline for (@import("library.zig").modules) |module| {
         if (eq(module, name)) return @embedFile(module);
     }
     return null;
@@ -97,7 +97,18 @@ const Scope = struct {
     parent: ?*const Scope = null,
     fields: []const Field = &.{},
     index: ?*Index = null,
+    /// The block whose lines, or the function whose parameters, are the fields.
+    node: *const Node,
 
+    /// The line that gave `key` its value.
+    fn line(scope: *const Scope, key: Text) ?usize {
+        var current: ?*const Scope = scope;
+        while (current) |frame| : (current = frame.parent) {
+            const i = Index.find(frame.index, frame.fields, key) orelse continue;
+            return if (frame.node.kind == .lambda) frame.node.line else frame.node.children[i].line;
+        }
+        return null;
+    }
     fn get(scope: *const Scope, key: Text) ?Value {
         var current: ?*const Scope = scope;
         while (current) |frame| : (current = frame.parent) {
@@ -219,7 +230,7 @@ const Engine = struct {
         const source = bundled(name);
         var key = name;
         if (source == null) {
-            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose std:profiles, std:windows, std:fittings, std:materials, std:roofs, std:stairs, std:layout or std:solids.", .{name}));
+            if (std.mem.startsWith(u8, name, "std:")) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is unavailable. Choose " ++ @import("library.zig").names ++ ".", .{name}));
             if (std.mem.startsWith(u8, self.file, "std:") or !std.mem.endsWith(u8, name, ".slopifc") or
                 path.isAbsoluteWindows(name) or path.isAbsolute(name) or std.mem.findScalar(u8, name, ':') != null or
                 std.mem.findScalar(u8, name, 0) != null)
@@ -238,9 +249,9 @@ const Engine = struct {
         return imported;
     }
 
-    fn frame(self: *Engine, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*const Scope {
+    fn frame(self: *Engine, node: *const Node, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*const Scope {
         const scope = try self.a.create(Scope);
-        scope.* = .{ .parent = parent, .fields = fields, .index = index };
+        scope.* = .{ .node = node, .parent = parent, .fields = fields, .index = index };
         return scope;
     }
 
@@ -248,7 +259,7 @@ const Engine = struct {
         try self.charge(n, n.children.len);
         const bindings = try self.a.alloc(Field, n.children.len);
         const index = try Index.create(self.a, bindings.len);
-        var scope = try self.frame(parent, &.{}, index);
+        var scope = try self.frame(n, parent, &.{}, index);
         for (n.children, 0..) |child, i| {
             if (child.kind != .bind and child.kind != .import) return self.expr(child, scope);
             const name = if (child.kind == .bind) child.value else child.alias;
@@ -257,7 +268,7 @@ const Engine = struct {
             if (value == .schema and value.schema.name.len == 0) value.schema.name = name;
             bindings[i] = .{ .name = name, .value = value };
             if (index) |idx| idx.slots.putAssumeCapacity(name, i);
-            scope = try self.frame(parent, bindings[0 .. i + 1], index);
+            scope = try self.frame(n, parent, bindings[0 .. i + 1], index);
         }
         if (!library) return self.fail(n, "expected a result");
         var exports: std.ArrayList(Field) = .empty;
@@ -380,6 +391,7 @@ const Engine = struct {
             .member => return self.member(n, try self.expr(children[0], scope), text, n.column, false),
             .index => {
                 const list = try self.expr(children[0], scope);
+                if (list == .tuple) return self.fail(n, "indexing expects a list. Read a pair or point with .x and .y, or .z in 3D.");
                 if (list != .list) return self.fail(n, "indexing expects a list. Use lookup(map, key) for a map.");
                 const index = try self.expr(children[1], scope);
                 if (index != .scalar) return self.fail(n, try std.fmt.allocPrint(self.a, "expected integer index, got {s} for list of length {d}", .{ @tagName(index), list.list.len }));
@@ -485,6 +497,8 @@ const Engine = struct {
             };
             if (same) |result| return .{ .boolean = result == eq(op, "==") };
         }
+        if (values.known(op, "== != < <= > >=") and (number(x) == null or number(y) == null))
+            return self.fail(n, try std.fmt.allocPrint(self.a, "{s} cannot compare {s} with {s}. {s}", .{ op, title(x), title(y), if (x == .tuple and y == .tuple) @as(Text, "Compare coordinates, such as a.x and b.x.") else if (eq(title(x), "material") and eq(title(y), "material")) "Compare material_name(a) and material_name(b)." else "It takes two numbers of one dimension, and == and != also two texts, symbols or booleans." }));
         if (x == .level and y == .level and eq(op, "-")) return .{ .length = x.level.elevation - y.level.elevation };
         if (x == .level and y == .length and (eq(op, "+") or eq(op, "-"))) {
             var result = x;
@@ -540,6 +554,10 @@ const Engine = struct {
         };
     }
 
+    fn title(v: Value) Text {
+        return if (v == .record) v.record.name else @tagName(v);
+    }
+
     fn number(v: Value) ?f64 {
         return switch (v) {
             .length, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |num| num,
@@ -550,6 +568,10 @@ const Engine = struct {
     fn call(self: *Engine, n: *const Node, scope: *const Scope, piped: ?Value) anyerror!Value {
         if (n.kind != .call) return self.fail(n, "expected a call after |>");
         const target = try self.resolve(n, scope);
+        if (target != .closure and target != .builtin and target != .schema and !@import("coordinates.zig").is(target, "grid.at")) {
+            const place = if (scope.line(n.value)) |line| try std.fmt.allocPrint(self.a, "'{s}' was given another meaning on line {d}: it", .{ n.value, line }) else try std.fmt.allocPrint(self.a, "'{s}'", .{n.value});
+            return self.fail(n, try std.fmt.allocPrint(self.a, "{s} is a value of type {s}, not a function", .{ place, title(target) }));
+        }
         const size = n.children.len + @as(usize, @intFromBool(piped != null));
         try self.charge(n, size);
         var named: usize = 0;
@@ -592,7 +614,7 @@ const Engine = struct {
         const required = node.requiredParams();
         if (required == node.params.len) {
             const fields = try self.bind(n, node.params, args, kwargs);
-            return self.frame(fnc.scope, fields, try Index.build(self.a, fields));
+            return self.frame(node, fnc.scope, fields, try Index.build(self.a, fields));
         }
         if (args.len > required) return self.fail(n, try std.fmt.allocPrint(self.a, "parameter '{s}' has a default. Pass it by name as {s}: ...", .{ node.params[required], node.params[required] }));
         try self.charge(n, node.params.len);
@@ -614,11 +636,11 @@ const Engine = struct {
                 const previous = self.file;
                 self.file = fnc.file;
                 defer self.file = previous;
-                const prefix = try self.frame(fnc.scope, fields[0..i], index);
+                const prefix = try self.frame(node, fnc.scope, fields[0..i], index);
                 f.value = try self.expr(node.children[1 + i - required], prefix);
             }
         }
-        return self.frame(fnc.scope, fields, index);
+        return self.frame(node, fnc.scope, fields, index);
     }
 
     fn invoke(self: *Engine, n: *const Node, target: Value, args: []const Value, kwargs: []const Field) anyerror!Value {
@@ -778,7 +800,7 @@ const Engine = struct {
         }
         const x = (try self.bind(n, &.{"scalar"}, args, kwargs))[0].value;
         if (x == .list and eq(name, "count")) return .{ .scalar = @floatFromInt(x.list.len) };
-        if (x != .scalar or x.scalar < 0) return self.fail(n, "expected a nonnegative scalar");
+        if (x != .scalar or x.scalar < 0) return self.fail(n, try std.fmt.allocPrint(self.a, "{s} expects a {s}nonnegative scalar, got {s}", .{ name, if (eq(name, "count")) @as(Text, "list or a ") else "", if (x == .scalar) try std.fmt.allocPrint(self.a, "{d}", .{x.scalar}) else title(x) }));
         if (eq(name, "count") and @trunc(x.scalar) != x.scalar) return self.fail(n, "count expects a whole number");
         return .{ .scalar = if (eq(name, "ceil_count")) @ceil(x.scalar) else @floor(x.scalar) };
     }
@@ -1670,6 +1692,31 @@ test "point arithmetic preserves arity and dimensions, even in skipped branches"
     try std.testing.expectEqual(2, v.tuple[7].scalar);
     for ([_]Text{ "direction((0m,0m))", "lerp(1m,2deg,1)", "(1m,1m) + (1m,1m,1m)", "(1m,1) * 2", "(1m,1m) * 2m", "(1m,1m) / 0", "if(true,1,abs((1m,1m)+(1m,1m,1m)))", "if(true,1m,lerp(1m,2m,2deg))" }) |s|
         try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), s, &d));
+}
+
+test "common slips name the cause and what to write instead" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diagnostic = .{};
+    for ([_]struct { Text, Text }{
+        .{ "fs = [x -> x]\nfs[0](1)", "Only a name can be called" },
+        .{ "(1m, 2m) == (1m, 2m)", "== cannot compare tuple with tuple. Compare coordinates" },
+        .{ "material(\"A\") == material(\"B\")", "== cannot compare material with material. Compare material_name(a)" },
+        .{ "count({a: 1})", "count expects a list or a nonnegative scalar, got map" },
+        .{ "ceil_count(-1)", "ceil_count expects a nonnegative scalar, got -1" },
+        .{ "[(1m, 2m)][0][1]", "Read a pair or point with .x and .y" },
+        .{ "x = 1\nline = 3m\nline((0m, 0m, 0m), (1m, 0m, 0m))", "'line' was given another meaning on line 2: it is a value of type length" },
+        .{ "f = line -> line(1)\nf(2m)", "'line' was given another meaning on line 1" },
+        .{ "a = [1]\n  <> [2]\na", "A line cannot start with '<>'. End the previous line with it." },
+        .{ "f = x -> do\n  x\n  * 2\nend\nf(1)", "A line cannot start with '*'" },
+        .{ "x = do\n  1\nend\nx", "'do' belongs to a function" },
+    }) |case| {
+        if (runTest(arena.allocator(), case[0], &d)) |_| return error.TestUnexpectedResult else |_| {}
+        try std.testing.expect(std.mem.find(u8, d.message, case[1]) != null);
+    }
+    // A minus still begins an expression, and a pipe still continues one.
+    try std.testing.expectEqual(-1, (try runTest(arena.allocator(), "a = 1\n-a", &d)).scalar);
+    try std.testing.expectEqual(1, (try runTest(arena.allocator(), "[1]\n  |> count()", &d)).scalar);
 }
 
 test "point and direction coordinates are fields even on calls" {

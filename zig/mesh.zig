@@ -25,7 +25,10 @@ pub fn segments(radius: f64, angle: f64) usize {
     return @max(1, @as(usize, @intFromFloat(@ceil(angle / step - 1e-9))));
 }
 pub fn circle(a: Alloc, radius: f64, at: Point) ![]Point {
-    const pts = try a.alloc(Point, @max(8, segments(radius, 2 * std.math.pi)));
+    return polygon(a, radius, at, @max(8, segments(radius, 2 * std.math.pi)));
+}
+pub fn polygon(a: Alloc, radius: f64, at: Point, sides: usize) ![]Point {
+    const pts = try a.alloc(Point, sides);
     for (pts, 0..) |*p, i| {
         const t = 2 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(pts.len));
         p.* = .{ at[0] + radius * @cos(t), at[1] + radius * @sin(t) };
@@ -200,7 +203,7 @@ pub const Builder = struct {
         for (sections, 0..) |s, i| {
             const n = normal(s);
             if (s.len == 1 or f.norm(n) <= eps * eps) continue;
-            if (before) |j| if (f.dot(n, normal(sections[j])) < 0) return b.fail("section {d} runs the other way round than section {d}", .{ i + 1, j + 1 });
+            if (before) |j| if (f.dot(n, normal(sections[j])) < 0) return b.fail("section {d} runs the other way round than section {d}, or turns more than 90° from it. List both the same way round, or add a section between", .{ i + 1, j + 1 });
             before = i;
         }
         for (rings[1..], 1..) |r, i| for (0..count) |k| {
@@ -258,6 +261,39 @@ pub const Builder = struct {
         };
         return b.finish(false) catch |err| if (b.note.len == 0 and err == error.InvalidMesh) b.fail("the rows enclose no volume. Check that they do not fold back", .{}) else err;
     }
+    /// `mitre` is square to the plane that halves the corner and reaches 1 along either leg.
+    const Corner = struct { before: ?V, after: ?V, cosine: f64, tangent: V, mitre: V };
+    fn corner(b: *Builder, path: Path, i: usize) Error!Corner {
+        const pts = path.points;
+        const n = pts.len;
+        const before: ?V = if (i > 0 or path.closed) f.unit(f.sub(pts[i], pts[(i + n - 1) % n])) catch unreachable else null;
+        const after: ?V = if (i + 1 < n or path.closed) f.unit(f.sub(pts[(i + 1) % n], pts[i])) catch unreachable else null;
+        const sum = f.add(before orelse after.?, after orelse before.?);
+        const cosine = f.norm(sum) / 2;
+        if (cosine < 0.05) return b.fail("the path turns back at point {d}", .{path.source[i]});
+        const tangent = f.mul(sum, 0.5 / cosine);
+        return .{ .before = before, .after = after, .cosine = cosine, .tangent = tangent, .mitre = f.mul(tangent, 1 / cosine) };
+    }
+    /// The leg from point i to point j is shorter than its two mitres.
+    fn tight(b: *Builder, path: Path, i: usize, j: usize, needed: f64, length: f64) Error {
+        return b.fail("the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ path.source[i], if (path.source[j] == path.source[i]) path.source[i] + 1 else path.source[j], mm(needed), mm(length) });
+    }
+    /// Checks a round section of this radius along an open path, and returns the path's length.
+    pub fn tube(b: *Builder, path: Path, radius: f64) Error!f64 {
+        var total: f64 = 0;
+        var start = (try b.corner(path, 0)).mitre;
+        for (path.points[1..], 1..) |p, i| {
+            const next = (try b.corner(path, i)).mitre;
+            const length = f.norm(f.sub(p, path.points[i - 1]));
+            // Both end planes have unit projection along the segment. Their
+            // difference gives the maximum loss of length per unit radius.
+            const needed = radius * f.norm(f.sub(next, start));
+            if (length <= needed + eps) return b.tight(path, i - 1, i, needed, length);
+            total += length;
+            start = next;
+        }
+        return total;
+    }
     /// `outline` is the section's outer ring and then its holes, all counterclockwise.
     pub fn sweep(b: *Builder, outline: []const []const Point, path: Path, reference: ?V) Error!f64 {
         const pts = path.points;
@@ -270,13 +306,9 @@ pub const Builder = struct {
             if (f.norm(x) <= eps * eps) return b.fail("the closed path has no plane. Give x: to orient the section", .{});
         }
         for (0..n) |i| {
-            const before: ?V = if (i > 0 or path.closed) f.unit(f.sub(pts[i], pts[(i + n - 1) % n])) catch unreachable else null;
-            const after: ?V = if (i + 1 < n or path.closed) f.unit(f.sub(pts[(i + 1) % n], pts[i])) catch unreachable else null;
-            const sum = f.add(before orelse after.?, after orelse before.?);
-            const cosine = f.norm(sum) / 2;
-            if (cosine < 0.05) return b.fail("the path turns back at point {d}", .{path.source[i]});
-            const tangent = f.mul(sum, 0.5 / cosine);
-            const bend = f.sub(after orelse before.?, before orelse after.?);
+            const c = try b.corner(path, i);
+            const tangent = c.tangent;
+            const bend = f.sub(c.after orelse c.before.?, c.before orelse c.after.?);
             const across: V = if (f.norm(bend) > 1e-12) f.mul(bend, 1 / f.norm(bend)) else .{ 0, 0, 0 };
             var side = f.sub(x, f.mul(tangent, f.dot(x, tangent)));
             if (f.norm(side) < 1e-6) {
@@ -293,7 +325,7 @@ pub const Builder = struct {
                 q.* = try b.a.alloc(V, shape.len);
                 for (shape, q.*) |p, *at_| {
                     const off = f.add(f.mul(side, p[0]), f.mul(up, p[1]));
-                    at_.* = f.add(pts[i], f.add(off, f.mul(across, (1 / cosine - 1) * f.dot(off, across))));
+                    at_.* = f.add(pts[i], f.add(off, f.mul(across, (1 / c.cosine - 1) * f.dot(off, across))));
                 }
                 r.* = try b.ring(q.*);
             }
@@ -305,7 +337,7 @@ pub const Builder = struct {
             const length = f.norm(leg);
             for (rings[i], rings[j], places[i], places[j], 0..) |from, to, p, q, hole| for (0..from.len) |k| {
                 const advance = f.dot(f.sub(q[k], p[k]), leg) / length;
-                if (advance <= eps) return b.fail("the mitre between points {d} and {d} needs more than {d} mm, but the segment is {d} mm", .{ path.source[i], if (path.source[j] == path.source[i]) path.source[i] + 1 else path.source[j], mm(length - advance), mm(length) });
+                if (advance <= eps) return b.tight(path, i, j, length - advance, length);
                 const l = (k + 1) % from.len;
                 try b.quad(if (hole == 0) .{ from[k], from[l], to[l], to[k] } else .{ from[l], from[k], to[k], to[l] });
             };

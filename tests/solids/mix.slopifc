@@ -1,0 +1,3 @@
+# volume: 3.0833333 tol 1e-6 = 1*1*1 - 0.5*0.5*1 + (4 + 1 + 2)/3*1
+sq = (s, z) -> [(5m - s, -s, z), (5m + s, -s, z), (5m + s, s, z), (5m - s, s, z)]
+part(kind: :beam, body: [box(1m, 1m, 1m) |> subtract(box(500mm, 500mm, 2m)), loft([sq(1m, 0m), sq(500mm, 1m)])])

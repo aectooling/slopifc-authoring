@@ -45,7 +45,8 @@ pub const Projection = struct {
         try r.sides(lower, upper);
     }
     fn segments(radius: f64, angle: f64) !usize {
-        // Sagitta <= half the modelling tolerance.
+        // Sagitta <= half the modelling tolerance. The drawn segments of mesh.zig
+        // are coarser and would shorten what a cut has to reach.
         const n = @ceil(angle * @sqrt(radius / eps));
         if (n > 1_000_000) return error.CurveLimit;
         return @max(8, @as(usize, @intFromFloat(n)));
@@ -53,13 +54,7 @@ pub const Projection = struct {
     fn section(r: *Projection, s: g.Section) !Ring {
         if (s.kind == .profile) return s.outer;
         if (!s.round()) return r.a.dupe(Point, &plan.rect(s.at[0] - s.width / 2, s.at[1] - s.depth / 2, s.width, s.depth));
-        const radius = s.width / 2;
-        const pts = try r.a.alloc(Point, try segments(radius, 2 * std.math.pi));
-        for (pts, 0..) |*p, i| {
-            const theta = 2 * std.math.pi * @as(f64, @floatFromInt(i)) / @as(f64, @floatFromInt(pts.len));
-            p.* = .{ s.at[0] + radius * @cos(theta), s.at[1] + radius * @sin(theta) };
-        }
-        return pts;
+        return @import("mesh.zig").polygon(r.a, s.width / 2, s.at, try segments(s.width / 2, 2 * std.math.pi));
     }
     fn insideVoid(r: *Projection, pose: Frame, s: g.Section) !bool {
         if (s.wall == 0 and s.holes.len == 0) return false;
