@@ -28,5 +28,13 @@
     ["interval = 45m", "interval = 90m"],
     ["treeline = 0.7", "treeline = 0.4"],
     ["pull = 420000", "pull = 250000"]
+  ],
+  "dock": [
+    ["length = 160m", "length = 130m"],
+    ["ship = 84m", "ship = 100m"],
+    ["beam = 16m", "beam = 13m"],
+    ["crane_at = 112m", "crane_at = 40m"],
+    ["cope = 3.4m", "cope = 5m"],
+    ["block = 1.8m", "block = 2.6m"]
   ]
 }
