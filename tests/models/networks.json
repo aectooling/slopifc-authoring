@@ -1,0 +1,9 @@
+{
+  "wind": [
+    ["turbines = 3", "turbines = 5"],
+    ["diameter = 150m", "diameter = 100m"],
+    ["hub = 125m", "hub = 148m"],
+    ["yaw = 18deg", "yaw = -60deg"],
+    ["hills = 9m", "hills = 20m"]
+  ]
+}
