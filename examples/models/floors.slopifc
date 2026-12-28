@@ -15,97 +15,223 @@ oak = material("Oak", appearance: rgb(147, 101, 62))
 pine = material("Pine", appearance: rgb(206, 164, 111))
 rush = material("Rush", appearance: rgb(192, 184, 122))
 steel = material("Steel", appearance: rgb(64, 72, 75))
-glass = material("Laminated glass", appearance: rgb(119, 169, 177, opacity: 0.47))
+glass = material(
+  "Laminated glass",
+  appearance: rgb(119, 169, 177, opacity: 0.47)
+)
 
-block = (kind, role, mat, w, d, h, z) -> part(kind: kind, role: role, material: mat,
-  body: box(w, d, h)) |> move(0m, 0m, z)
+block = (kind, role, mat, w, d, h, z) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h))
+    |> move(0m, 0m, z)
 floor = (mat, w, h, z) -> block(:slab, :floor, mat, w, depth, h, z)
 finish = (mat, w, d, h, z) -> block(:covering, :flooring, mat, w, d, h, z)
 beam = (mat, w, d, h, z) -> block(:beam, :beam, mat, w, d, h, z)
 # Ten courses of eight-inch bricks below large tiles and two grades of mortar.
 step = 59.2mm
 seat = 140mm + courses * step
-pier = part(kind: :column, role: :column, material: brick,
-  body: (0 .. courses - 1) |> map(i -> box(197mm, 197mm, step - 4mm) |> move(0m, 0m, i * step + 4mm)))
-beds = part(kind: :plate, role: :bed_joint, material: stone,
-  body: (0 .. courses - 1) |> map(i -> box(189mm, 189mm, 4mm) |> move(4mm, 4mm, i * step)))
+pier = part(
+  kind: :column,
+  role: :column,
+  material: brick,
+  body: (0 .. courses - 1)
+    |> map(i -> box(197mm, 197mm, step - 4mm) |> move(0m, 0m, i * step + 4mm))
+)
+beds = part(
+  kind: :plate,
+  role: :bed_joint,
+  material: stone,
+  body: (0 .. courses - 1)
+    |> map(i -> box(189mm, 189mm, 4mm) |> move(4mm, 4mm, i * step))
+)
 bath = assemble(
   base: floor(cast, width, 140mm, 0m),
-  piers: layout.grid(4, 4, width / 4, (depth - 400mm) / 3, assemble(brick: pier, mortar: beds))
-    |> move(width / 8 - 98.5mm, 100mm, 140mm),
+  piers: layout.grid(
+    4,
+    4,
+    width / 4,
+    (depth - 400mm) / 3,
+    assemble(brick: pier, mortar: beds)
+  ) |> move(width / 8 - 98.5mm, 100mm, 140mm),
   tiles: floor(tile, width * 0.9, 60mm, seat),
   coarse: floor(brick, width * 0.7, 120mm, seat + 60mm),
   fine: floor(tile, width * 0.55, 50mm, seat + 180mm),
-  mosaic: layout.grid(8, 12, width / 16, depth / 12,
-    finish(stone, width / 16 - 3mm, depth / 12 - 3mm, 15mm, seat + 230mm)))
+  mosaic: layout.grid(
+    8,
+    12,
+    width / 16,
+    depth / 12,
+    finish(stone, width / 16 - 3mm, depth / 12 - 3mm, 15mm, seat + 230mm)
+  )
+)
 
 # A full mat and two half mats meet at a T.
 mat = (w, d) -> assemble(
   weave: finish(rush, w - 90mm, d, 55mm, 610mm) |> move(45mm, 0m),
-  hems: repeat(2, i -> finish(material("Black linen", appearance: rgb(53, 51, 42)), 45mm, d, 55mm, 610mm) |> move(i * (w - 45mm), 0m)))
+  hems: repeat(2, i ->
+    finish(
+      material("Black linen", appearance: rgb(53, 51, 42)),
+      45mm,
+      d,
+      55mm,
+      610mm
+    ) |> move(i * (w - 45mm), 0m)
+  )
+)
 tatami = assemble(
-  posts: layout.grid(3, 3, (width - 400mm) / 2, (depth - 300mm) / 2,
-    block(:column, :column, oak, 90mm, 90mm, 440mm, 0m)) |> move(155mm, 105mm),
-  bearers: repeat(3, i -> beam(oak, width, 90mm, 90mm, 440mm) |> move(0m, 105mm + i * (depth - 300mm) / 2)),
-  joists: repeat(joists, i -> beam(pine, 50mm, depth, 55mm, 530mm) |> move(i * (width - 50mm) / (joists - 1), 0m)),
-  boards: repeat(12, i -> finish(pine, width * 0.92, depth / 12 - 5mm, 25mm, 585mm) |> move(0m, i * depth / 12)),
+  posts: layout.grid(
+    3,
+    3,
+    (width - 400mm) / 2,
+    (depth - 300mm) / 2,
+    block(:column, :column, oak, 90mm, 90mm, 440mm, 0m)
+  ) |> move(155mm, 105mm),
+  bearers: repeat(3, i ->
+    beam(oak, width, 90mm, 90mm, 440mm)
+      |> move(0m, 105mm + i * (depth - 300mm) / 2)
+  ),
+  joists: repeat(joists, i ->
+    beam(pine, 50mm, depth, 55mm, 530mm)
+      |> move(i * (width - 50mm) / (joists - 1), 0m)
+  ),
+  boards: repeat(12, i ->
+    finish(pine, width * 0.92, depth / 12 - 5mm, 25mm, 585mm)
+      |> move(0m, i * depth / 12)
+  ),
   back: mat(width * 0.8, depth / 2) |> move(0m, depth / 2),
-  front: repeat(2, i -> mat(width * 0.4, depth / 2) |> move(i * width * 0.4, 0m)))
+  front: repeat(2, i ->
+    mat(width * 0.4, depth / 2) |> move(i * width * 0.4, 0m)
+  )
+)
 
 # Edinburgh. Pull back the boards to show the pugging between joists.
 bay = (width - 200mm) / (joists - 1)
 timber = assemble(
-  piers: layout.grid(2, 2, width - 600mm, depth - 600mm,
-    block(:column, :column, cast, 260mm, 260mm, 200mm, 0m)) |> move(170mm, 170mm),
-  girders: repeat(2, i -> beam(oak, width, 200mm, 240mm, 200mm) |> move(0m, 200mm + i * (depth - 600mm))),
-  frame: repeat(joists, i -> block(:beam, :joist, oak, 65mm, depth, 230mm, 440mm) |> move(68mm + bay * i, 0m)),
-  infill: repeat(joists - 1, i -> assemble(
-    fillets: repeat(2, j -> beam(oak, 25mm, depth, 25mm, 475mm) |> move(j * (bay - 90mm), 0m)),
-    boards: floor(pine, bay - 65mm, 20mm, 500mm),
-    ash: floor(cast, bay - 65mm, 90mm, 520mm)) |> move(133mm + i * bay, 0m)),
-  boards: repeat(10, i -> finish(pine, width * 0.6, depth / 10 - 3mm, 28mm, 670mm) |> move(0m, i * depth / 10)))
+  piers: layout.grid(
+    2,
+    2,
+    width - 600mm,
+    depth - 600mm,
+    block(:column, :column, cast, 260mm, 260mm, 200mm, 0m)
+  ) |> move(170mm, 170mm),
+  girders: repeat(2, i ->
+    beam(oak, width, 200mm, 240mm, 200mm)
+      |> move(0m, 200mm + i * (depth - 600mm))
+  ),
+  frame: repeat(joists, i ->
+    block(:beam, :joist, oak, 65mm, depth, 230mm, 440mm)
+      |> move(68mm + bay * i, 0m)
+  ),
+  infill: repeat(joists - 1, i ->
+    assemble(
+      fillets: repeat(2, j ->
+        beam(oak, 25mm, depth, 25mm, 475mm) |> move(j * (bay - 90mm), 0m)
+      ),
+      boards: floor(pine, bay - 65mm, 20mm, 500mm),
+      ash: floor(cast, bay - 65mm, 90mm, 520mm)
+    ) |> move(133mm + i * bay, 0m)
+  ),
+  boards: repeat(10, i ->
+    finish(pine, width * 0.6, depth / 10 - 3mm, 28mm, 670mm)
+      |> move(0m, i * depth / 10)
+  )
+)
 
 dx = (width - 600mm) / 3
 dy = (depth - 200mm) / 3
-foot = part(kind: :member, role: :post, material: steel, body: [
-  box(100mm, 100mm, 6mm) |> move(-50mm, -50mm),
-  extrude(circle(36mm), pedestal - 12mm) |> move(0m, 0m, 6mm),
-  box(90mm, 90mm, 6mm) |> move(-45mm, -45mm, pedestal - 6mm)])
+foot = part(
+  kind: :member,
+  role: :post,
+  material: steel,
+  body: [
+    box(100mm, 100mm, 6mm) |> move(-50mm, -50mm),
+    extrude(circle(36mm), pedestal - 12mm) |> move(0m, 0m, 6mm),
+    box(90mm, 90mm, 6mm) |> move(-45mm, -45mm, pedestal - 6mm)
+  ]
+)
 access = assemble(
   base: floor(cast, width, 150mm, 0m),
   feet: layout.grid(4, 4, dx, dy, foot) |> move(300mm, 100mm, 150mm),
   panels: repeat(3, i -> repeat(if(i == 2, 1, 3), j ->
-      finish(if(i == 1, steel, cast), dx - 4mm, dy - 4mm, 32mm, 150mm + pedestal)
-      |> move(302mm + i * dx, 102mm + j * dy))))
+    finish(if(i == 1, steel, cast), dx - 4mm, dy - 4mm, 32mm, 150mm + pedestal)
+      |> move(302mm + i * dx, 102mm + j * dy)
+  ))
+)
 
 # Extrude the perforated section from the back towards the viewer.
 pitch = width / (2 * cores)
 radius = min(75mm, pitch * 0.39)
-core = i -> ring((0 .. 23) |> map(j ->
-    ((i + 0.5) * pitch + radius * cos(j * 15deg), 100mm + radius * sin(j * 15deg))))
-section = profile(ring([(0m, 0m), (width / 2 - 4mm, 0m), (width / 2 - 4mm, 200mm), (0m, 200mm)]),
-  holes: (0 .. cores - 1) |> map(core))
+core = i -> ring(
+  (0 .. 23) |> map(j -> (
+    (i + 0.5) * pitch + radius * cos(j * 15deg),
+    100mm + radius * sin(j * 15deg)
+  ))
+)
+section = profile(
+  ring([
+    (0m, 0m), (width / 2 - 4mm, 0m), (width / 2 - 4mm, 200mm), (0m, 200mm)
+  ]),
+  holes: (0 .. cores - 1) |> map(core)
+)
 hollow = assemble(
   bearer: beam(cast, width, 320mm, 330mm, 0m) |> move(0m, depth * 0.72),
-  planks: repeat(2, i -> part(kind: :slab, role: :floor, material: cast, body: extrude(section, depth))
-      |> place((i * width / 2, depth, 330mm), turn: 90deg, about: :x)),
+  planks: repeat(2, i ->
+    part(
+      kind: :slab,
+      role: :floor,
+      material: cast,
+      body: extrude(section, depth)
+    ) |> place((i * width / 2, depth, 330mm), turn: 90deg, about: :x)
+  ),
   topping: floor(stone, width * 0.64, 50mm, 530mm),
-  lino: finish(rush, width * 0.45, depth, 4mm, 580mm))
+  lino: finish(rush, width * 0.45, depth, 4mm, 580mm)
+)
 
 span = (width - 160mm) / 2
-pane = d -> repeat(2, i -> assemble(
-  lower: finish(glass, span - 50mm, d - 8mm, 20mm, 340mm),
-  upper: finish(glass, span - 50mm, d - 8mm, 30mm, 360mm)) |> move(105mm + i * span, 4mm))
+pane = d -> repeat(2, i ->
+  assemble(
+    lower: finish(glass, span - 50mm, d - 8mm, 20mm, 340mm),
+    upper: finish(glass, span - 50mm, d - 8mm, 30mm, 360mm)
+  ) |> move(105mm + i * span, 4mm)
+)
 tower = assemble(
-  stubs: layout.grid(3, 2, span, depth - 680mm,
-    block(:column, :column, steel, 120mm, 120mm, 140mm, 0m)) |> move(20mm, 280mm),
-  beams: repeat(3, i -> beam(steel, 160mm, depth, 200mm, 140mm) |> move(span * i, 0m)),
-  ties: layout.grid(2, 2, span, depth - 680mm, beam(steel, span - 160mm, 160mm, 200mm, 140mm)) |> move(160mm, 260mm),
-  front: pane(340mm), middle: pane(depth - 680mm) |> move(0m, 340mm),
-  back: pane(340mm) |> move(0m, depth - 340mm))
+  stubs: layout.grid(
+    3,
+    2,
+    span,
+    depth - 680mm,
+    block(:column, :column, steel, 120mm, 120mm, 140mm, 0m)
+  ) |> move(20mm, 280mm),
+  beams: repeat(3, i ->
+    beam(steel, 160mm, depth, 200mm, 140mm) |> move(span * i, 0m)
+  ),
+  ties: layout.grid(
+    2,
+    2,
+    span,
+    depth - 680mm,
+    beam(steel, span - 160mm, 160mm, 200mm, 140mm)
+  ) |> move(160mm, 260mm),
+  front: pane(340mm),
+  middle: pane(depth - 680mm) |> move(0m, 340mm),
+  back: pane(340mm) |> move(0m, depth - 340mm)
+)
 
-base = block(:slab, :base_slab, stone, width + 600mm, depth + 600mm, 150mm, -150mm) |> move(-300mm, -300mm)
-samples = [("bath", bath), ("tatami", tatami), ("timber", timber), ("access", access), ("hollow", hollow), ("glass", tower)]
-  |> map((key, piece) -> (key, aggregate(piece, :assembly, role: :specimen)))
-merge({gallery: block(:slab, :floor, stone, 3 * width + 4.4m, 2 * depth + 5.4m, 100mm, -250mm) |> move(-900mm, -900mm)},
-  layout.catalogue(samples, base, dx: width + 1.3m, dy: depth + 3.6m))
+base = block(
+  :slab, :base_slab, stone, width + 600mm, depth + 600mm, 150mm, -150mm
+) |> move(-300mm, -300mm)
+samples = [
+  ("bath", bath),
+  ("tatami", tatami),
+  ("timber", timber),
+  ("access", access),
+  ("hollow", hollow),
+  ("glass", tower)
+] |> map((key, piece) -> (key, aggregate(piece, :assembly, role: :specimen)))
+merge(
+  {
+    gallery: block(
+      :slab, :floor, stone, 3 * width + 4.4m, 2 * depth + 5.4m, 100mm, -250mm
+    ) |> move(-900mm, -900mm)
+  },
+  layout.catalogue(samples, base, dx: width + 1.3m, dy: depth + 3.6m)
+)

@@ -8,7 +8,10 @@ cables = 10
 mast_height = 43m
 
 white = material("White steel", appearance: rgb(237, 237, 231))
-glass = material("Laminated glass", appearance: rgb(158, 196, 207, opacity: 0.32))
+glass = material(
+  "Laminated glass",
+  appearance: rgb(158, 196, 207, opacity: 0.32)
+)
 stone = material("Limestone", appearance: rgb(202, 193, 176))
 cast = material("Concrete", appearance: rgb(172, 169, 160))
 iron = material("Rail steel", appearance: rgb(79, 82, 81))
@@ -17,7 +20,8 @@ square = t -> t * t
 foot = t -> 7m + 3m * cos(90deg * t)
 eye = t -> 900mm + 1.9m * square(cos(90deg * t))
 height = t -> 9m + (11m - 3m * t) * cos(90deg * t)
-beam = (d, path) -> part(kind: :beam, role: :beam, material: white, body: sweep(circle(d), path))
+beam = (d, path) ->
+  part(kind: :beam, role: :beam, material: white, body: sweep(circle(d), path))
 
 # Each rib is a vertical plate tapering from a deep belly to two narrow ends.
 wing = side -> do
@@ -34,16 +38,24 @@ wing = side -> do
       v = 1 - j / 10
       node(t, v, down: 380mm + 2.6m * v * (1 - v) * (0.4 + v))
     end)
-    part(kind: :member, role: :rafter, material: white, body: panel(top <> under, 200mm))
-      |> move(-side * 100mm, 0m)
+    part(
+      kind: :member,
+      role: :rafter,
+      material: white,
+      body: panel(top <> under, 200mm)
+    ) |> move(-side * 100mm, 0m)
   end
   station = i -> 2 * i / (ribs - 1) - 1
   bay = i -> do
     p = j -> node(station(i), j / 8)
     q = j -> node(station(i + 1), j / 8)
-    part(kind: :slab, role: :roof, material: glass, body:
-        ((0 .. 7) |> map(j -> panel([p(j), q(j), q(j + 1)], 16mm))) <>
-        ((0 .. 7) |> map(j -> panel([p(j), q(j + 1), p(j + 1)], 16mm))))
+    part(
+      kind: :slab,
+      role: :roof,
+      material: glass,
+      body: ((0 .. 7) |> map(j -> panel([p(j), q(j), q(j + 1)], 16mm))) <>
+        ((0 .. 7) |> map(j -> panel([p(j), q(j + 1), p(j + 1)], 16mm)))
+    )
   end
   # A blade curves down over the glass when folded. Turn its section about the hinge.
   fin = i -> do
@@ -60,75 +72,182 @@ wing = side -> do
       fold = min(1, out / 16m)
       drop = (height(t) - foot(t) + 1m) * square(fold) * (3 - 2 * fold)
       x = half * t + out * (0.92 * u - 0.3) + hand * (710mm - v * v * 630mm)
-      (x, hinge + side * (out * cos(angle) + drop * sin(angle)), z + out * sin(angle) - drop * cos(angle))
+      (
+        x,
+        hinge + side * (out * cos(angle) + drop * sin(angle)),
+        z + out * sin(angle) - drop * cos(angle)
+      )
     end
     assemble(
       pin: beam(310mm, line(spine(t), (half * t, hinge, z))),
-      blade: part(kind: :plate, role: :sheet, material: white, body: (0 .. 11) |> map(j ->
-          panel([blade(j, -1), blade(j, 1), blade(j + 1, 1), blade(j + 1, -1)], 100mm))))
+      blade: part(
+        kind: :plate,
+        role: :sheet,
+        material: white,
+        body: (0 .. 11) |> map(j -> panel(
+          [blade(j, -1), blade(j, 1), blade(j + 1, 1), blade(j + 1, -1)],
+          100mm
+        ))
+      )
+    )
   end
   post = i -> do
     t = i / 5 - 1
     base = (t * half, side * 18m, 550mm)
     knee = (t * half, side * 18m, foot(t) * 0.58)
     arm = hand -> beam(400mm, line(knee, edge(t + hand * 0.09)))
-    assemble(stem: part(kind: :column, role: :column, material: white, body: sweep(circle(650mm), line(base, edge(t)))),
-      left: if(i > 0, arm(-1), {}), right: if(i < 10, arm(1), {}))
+    assemble(
+      stem: part(
+        kind: :column,
+        role: :column,
+        material: white,
+        body: sweep(circle(650mm), line(base, edge(t)))
+      ),
+      left: if(i > 0, arm(-1), {}),
+      right: if(i < 10, arm(1), {})
+    )
   end
   axis = (0 .. ribs - 1) |> map(station)
-  assemble(ribs: repeat(ribs, i -> rib(station(i))), panes: repeat(ribs - 1, bay),
-    spine: beam(840mm, polyline(axis |> map(spine))), rail: beam(600mm, polyline(axis |> map(edge))),
-    posts: repeat(11, post), fins: repeat(fins, fin))
+  assemble(
+    ribs: repeat(ribs, i -> rib(station(i))),
+    panes: repeat(ribs - 1, bay),
+    spine: beam(840mm, polyline(axis |> map(spine))),
+    rail: beam(600mm, polyline(axis |> map(edge))),
+    posts: repeat(11, post),
+    fins: repeat(fins, fin)
+  )
 end
 
 # The footbridge bows away from the hall. Pair its stays on the leaning mast.
 deck = (y, offset) -> (half + 16m + 4.5m * square(y / 22.5m) + offset, y, 7.1m)
-mast = (t, hand) -> (half + 28m + 31m * t * (0.46 + 0.54 * t) + hand * (1.5m - t * 1m), 0m,
-  550mm + (mast_height - 550mm) * t)
+mast = (t, hand) -> (
+  half + 28m + 31m * t * (0.46 + 0.54 * t) + hand * (1.5m - t * 1m), 0m,
+  550mm + (mast_height - 550mm) * t
+)
 stay = (side, i) -> do
   u = i / (cables - 1)
-  part(kind: :member, role: :tie_bar, material: white,
-    body: sweep(circle(65mm), line(deck(side * (2m + 19m * u), 1.9m), mast(0.95 - 0.6 * u, 0))))
+  part(
+    kind: :member,
+    role: :tie_bar,
+    material: white,
+    body: sweep(
+      circle(65mm),
+      line(deck(side * (2m + 19m * u), 1.9m), mast(0.95 - 0.6 * u, 0))
+    )
+  )
 end
-pier = y -> part(kind: :column, role: :column, material: cast,
-  body: extrude(circle(1.4m), 13m)) |> move(half + 16m + 4.5m * square(y / 22.5m), y, -6.4m)
+pier = y ->
+  part(
+    kind: :column,
+    role: :column,
+    material: cast,
+    body: extrude(circle(1.4m), 13m)
+  ) |> move(half + 16m + 4.5m * square(y / 22.5m), y, -6.4m)
 bridge = assemble(
-  mast: part(kind: :column, role: :column, material: white, body: panel(
-    ((0 .. 16) |> map(i -> mast(i / 16, -1))) <> ((0 .. 16) |> map(i -> mast(1 - i / 16, 1))), 900mm))
-    |> move(0m, -450mm),
-  foot: part(kind: :column, role: :column, material: cast, body: extrude(circle(4m), 550mm)) |> move(half + 28m, 0m),
-  south: pier(-23m), north: pier(30m),
-  deck: part(kind: :slab, role: :floor, material: white, body: panel(
-    ((0 .. 22) |> map(i -> deck(-24m + 2.5m * i, -2m))) <> ((0 .. 22) |> map(i -> deck(31m - 2.5m * i, 2m))), 500mm)),
-  stays: repeat(cables, i -> assemble(left: stay(-1, i), right: stay(1, i))))
+  mast: part(
+    kind: :column,
+    role: :column,
+    material: white,
+    body: panel(
+      ((0 .. 16) |> map(i -> mast(i / 16, -1))) <>
+        ((0 .. 16) |> map(i -> mast(1 - i / 16, 1))),
+      900mm
+    )
+  ) |> move(0m, -450mm),
+  foot: part(
+    kind: :column,
+    role: :column,
+    material: cast,
+    body: extrude(circle(4m), 550mm)
+  ) |> move(half + 28m, 0m),
+  south: pier(-23m),
+  north: pier(30m),
+  deck: part(
+    kind: :slab,
+    role: :floor,
+    material: white,
+    body: panel(
+      ((0 .. 22) |> map(i -> deck(-24m + 2.5m * i, -2m))) <>
+        ((0 .. 22) |> map(i -> deck(31m - 2.5m * i, 2m))),
+      500mm
+    )
+  ),
+  stays: repeat(cables, i -> assemble(left: stay(-1, i), right: stay(1, i)))
+)
 
-platform = (y, w) -> part(kind: :slab, role: :floor, material: stone, body: box(length + 64m, w, 710mm))
-  |> move(-half - 32m, y - w / 2, -160mm)
+platform = (y, w) ->
+  part(
+    kind: :slab,
+    role: :floor,
+    material: stone,
+    body: box(length + 64m, w, 710mm)
+  ) |> move(-half - 32m, y - w / 2, -160mm)
 track = y -> do
-  rail = offset -> box(length + 64m, 90mm, 160mm) |> move(-half - 32m, y + offset - 45mm, -160mm)
-  part(kind: :member, role: :rail, material: iron, body: [rail(718mm), rail(-718mm)])
+  rail = offset ->
+    box(length + 64m, 90mm, 160mm)
+      |> move(-half - 32m, y + offset - 45mm, -160mm)
+  part(
+    kind: :member,
+    role: :rail,
+    material: iron,
+    body: [rail(718mm), rail(-718mm)]
+  )
 end
 # Recess the concourse behind a row of glazed arches.
 shops = ceil_count(length / 10m)
 pitch = length / shops
 arch = i -> do
   x = i * pitch - half
-  point = j -> (x + pitch * (0.5 - 0.45 * cos(j * 15deg)), -19m, -4.2m + 3.3m * sin(j * 15deg))
+  point = j -> (
+    x + pitch * (0.5 - 0.45 * cos(j * 15deg)),
+    -19m,
+    -4.2m + 3.3m * sin(j * 15deg)
+  )
   curve = (0 .. 12) |> map(point)
   left = (x + pitch * 0.05, -19m, -6.4m)
   right = (x + pitch * 0.95, -19m, -6.4m)
   assemble(
     frame: beam(200mm, polyline([left] <> curve <> [right])),
-    wall: part(kind: :plate, role: :curtain_panel, material: glass, body: panel([left] <> curve <> [right], 24mm)),
-    pier: part(kind: :column, role: :column, material: stone,
-      body: box(pitch * 0.1, 1m, 6m)) |> move(x - pitch * 0.05, -19m, -6.4m))
+    wall: part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: panel([left] <> curve <> [right], 24mm)
+    ),
+    pier: part(
+      kind: :column,
+      role: :column,
+      material: stone,
+      body: box(pitch * 0.1, 1m, 6m)
+    ) |> move(x - pitch * 0.05, -19m, -6.4m)
+  )
 end
 assemble(
   arcade: repeat(shops, arch),
-  edge: part(kind: :slab, role: :floor, material: cast, body: box(length + 64m, 1m, 240mm))
-    |> move(-half - 32m, -19m, -400mm),
-  north: wing(1), south: wing(-1), bridge: bridge,
-  base: part(kind: :slab, role: :base_slab, material: cast, body: box(length + 64m, 37m, 6.24m))
-    |> move(-half - 32m, -18m, -6.4m),
-  tracks: assemble(a: track(-9.6m), b: track(-5.1m), c: track(5.1m), d: track(9.6m)),
-  platforms: assemble(a: platform(-15.1m, 7.6m), b: platform(0m, 6.8m), c: platform(15.1m, 7.6m)))
+  edge: part(
+    kind: :slab,
+    role: :floor,
+    material: cast,
+    body: box(length + 64m, 1m, 240mm)
+  ) |> move(-half - 32m, -19m, -400mm),
+  north: wing(1),
+  south: wing(-1),
+  bridge: bridge,
+  base: part(
+    kind: :slab,
+    role: :base_slab,
+    material: cast,
+    body: box(length + 64m, 37m, 6.24m)
+  ) |> move(-half - 32m, -18m, -6.4m),
+  tracks: assemble(
+    a: track(-9.6m),
+    b: track(-5.1m),
+    c: track(5.1m),
+    d: track(9.6m)
+  ),
+  platforms: assemble(
+    a: platform(-15.1m, 7.6m),
+    b: platform(0m, 6.8m),
+    c: platform(15.1m, 7.6m)
+  )
+)

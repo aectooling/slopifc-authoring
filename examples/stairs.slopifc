@@ -21,15 +21,39 @@ helix_radius = width + eye
 post = turn + 2 * width + well + gap + spiral_radius
 centre = post + spiral_radius + gap + helix_radius
 assemble(
-  straight: stairs.straight(ground, upper, width: width, going: going,
-    max_riser: max_riser, rail_height: rail_height),
-  dogleg: stairs.dogleg(ground, upper, width: width, going: going,
-    max_riser: max_riser, rail_height: rail_height, well: well)
-    |> move(turn, 0m),
-  spiral: stairs.spiral(ground, upper, width: width, step: spiral_step, core: core,
-    max_riser: max_riser, rail_height: rail_height)
-    |> move(post, spiral_radius),
-  helix: stairs.helix(ground, upper, width: width, step: helix_step,
-    max_riser: max_riser, rail_height: rail_height, eye: eye)
-    |> move(centre, helix_radius))
-  |> project(levels: [ground, upper])
+  straight: stairs.straight(
+    ground,
+    upper,
+    width: width,
+    going: going,
+    max_riser: max_riser,
+    rail_height: rail_height
+  ),
+  dogleg: stairs.dogleg(
+    ground,
+    upper,
+    width: width,
+    going: going,
+    max_riser: max_riser,
+    rail_height: rail_height,
+    well: well
+  ) |> move(turn, 0m),
+  spiral: stairs.spiral(
+    ground,
+    upper,
+    width: width,
+    step: spiral_step,
+    core: core,
+    max_riser: max_riser,
+    rail_height: rail_height
+  ) |> move(post, spiral_radius),
+  helix: stairs.helix(
+    ground,
+    upper,
+    width: width,
+    step: helix_step,
+    max_riser: max_riser,
+    rail_height: rail_height,
+    eye: eye
+  ) |> move(centre, helix_radius)
+) |> project(levels: [ground, upper])

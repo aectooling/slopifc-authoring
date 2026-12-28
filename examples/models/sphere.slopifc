@@ -12,7 +12,12 @@ cast = material("Precast concrete", appearance: rgb(185, 178, 164))
 glass = material("Solar glass", appearance: rgb(98, 125, 139, opacity: 0.67))
 stone = material("Sandstone", appearance: rgb(203, 177, 149))
 roof = body -> part(kind: :slab, role: :roof, material: tile, body: body)
-pane = points -> part(kind: :plate, role: :curtain_panel, material: glass, body: panel(points, 30mm))
+pane = points -> part(
+  kind: :plate,
+  role: :curtain_panel,
+  material: glass,
+  body: panel(points, 30mm)
+)
 
 # The foot is the pole of the fan. Stop each meridian where it meets the ridge plane.
 shell = (bearing, span, lean, turn, first, spread) -> do
@@ -28,51 +33,100 @@ shell = (bearing, span, lean, turn, first, spread) -> do
       along = radius * sin(t) * sin(a)
       across = radius * (cos(lean) * (1 - cos(t)) + sin(lean) * sin(t) * cos(a))
       z = radius * (sin(lean) * (cos(t) - 1) + cos(lean) * sin(t) * cos(a))
-      (along * cos(turn) + across * sin(turn), side * (span + along * sin(turn) - across * cos(turn)), if(base, 0m, z))
+      (
+        along * cos(turn) + across * sin(turn),
+        side * (span + along * sin(turn) - across * cos(turn)),
+        if(base, 0m, z)
+      )
     end
     strip = i -> do
       facet = (a, b, c) -> panel(if(side == 1, [a, c, b], [a, b, c]), 240mm)
-      left = (0 .. courses - 1) |> map(j -> facet(point(i, j), point(i + 1, j + 1), point(i, j + 1)))
-      right = (1 .. courses - 1) |> map(j -> facet(point(i, j), point(i + 1, j), point(i + 1, j + 1)))
+      left = (0 .. courses - 1)
+        |> map(j -> facet(point(i, j), point(i + 1, j + 1), point(i, j + 1)))
+      right = (1 .. courses - 1)
+        |> map(j -> facet(point(i, j), point(i + 1, j), point(i + 1, j + 1)))
       roof(left <> right)
     end
-    rib = i -> part(kind: :beam, role: :beam, material: cast,
-      body: sweep(circle(320mm), arc(point(i, 0), point(i, courses / 2), point(i, courses))))
-      |> move(0m, 0m, -120mm)
+    rib = i ->
+      part(
+        kind: :beam,
+        role: :beam,
+        material: cast,
+        body: sweep(
+          circle(320mm),
+          arc(point(i, 0), point(i, courses / 2), point(i, courses))
+        )
+      ) |> move(0m, 0m, -120mm)
     # Hang glass from the first and last ribs down to the platform.
     end_wall = i -> repeat(courses, j -> do
       sill = point(i, j + 1, base: true)
       head = point(i, j + 1)
-      assemble(light: pane([point(i, j), head, sill] <> if(j == 0, [], [point(i, j, base: true)])),
-        bar: layout.member(sill, head, circle(160mm), cast, role: :mullion))
+      assemble(
+        light: pane(
+          [point(i, j), head, sill] <>
+            if(j == 0, [], [point(i, j, base: true)])
+        ),
+        bar: layout.member(sill, head, circle(160mm), cast, role: :mullion)
+      )
     end)
-    assemble(tiles: repeat(ribs, strip), beams: repeat(ribs + 1, rib), front: end_wall(0), back: end_wall(ribs))
+    assemble(
+      tiles: repeat(ribs, strip),
+      beams: repeat(ribs + 1, rib),
+      front: end_wall(0),
+      back: end_wall(ribs)
+    )
   end
-  assemble(left: hand(1), right: hand(-1)) |> aggregate(:roof, role: :freeform)
+  assemble(left: hand(1), right: hand(-1))
+    |> aggregate(:roof, role: :freeform)
     |> place(layout.polar(bay, bearing, 0m), turn: bearing - 90deg)
 end
 
 # Smaller fans lie flat between the shells, with a level eave.
 cap = (bearing, height, angle) -> do
-  point = (i, j) -> layout.polar(radius * sin(j * angle / 4), i * 10deg, height - radius * (1 - cos(j * angle / 4)))
+  point = (i, j) -> layout.polar(
+    radius * sin(j * angle / 4),
+    i * 10deg,
+    height - radius * (1 - cos(j * angle / 4))
+  )
   wedge = assemble(
     crown: roof(panel([point(0, 0), point(0, 1), point(1, 1)], 90mm)),
-    rings: repeat(3, j -> roof(panel([point(0, j + 1), point(0, j + 2), point(1, j + 2), point(1, j + 1)], 90mm))),
-    wall: pane([layout.polar(radius * sin(angle), 0deg, 0m), layout.polar(radius * sin(angle), 10deg, 0m), point(1, 4), point(0, 4)]))
+    rings: repeat(3, j -> roof(panel(
+      [point(0, j + 1), point(0, j + 2), point(1, j + 2), point(1, j + 1)],
+      90mm
+    ))),
+    wall: pane([
+      layout.polar(radius * sin(angle), 0deg, 0m),
+      layout.polar(radius * sin(angle), 10deg, 0m),
+      point(1, 4),
+      point(0, 4)
+    ])
+  )
   layout.around(wedge, 36) |> place(layout.polar(bay + 2m, bearing, 0m))
 end
 
 # Concentric treads descend to the quay.
 band = (inner, outer, depth) -> do
-  arc = (r, step) -> (-34 .. 34) |> map(i -> layout.polar(r, 198deg + i * step, -depth))
+  arc = (r, step) ->
+    (-34 .. 34) |> map(i -> layout.polar(r, 198deg + i * step, -depth))
   panel(arc(outer, 2deg) <> arc(inner, -2deg), depth)
 end
 lip = bay - 37m
-tread = i -> band(lip - i * 1.1m, lip - (i - 1) * 1.1m, terrace * (1 - i / (steps + 1)))
+tread = i ->
+  band(lip - i * 1.1m, lip - (i - 1) * 1.1m, terrace * (1 - i / (steps + 1)))
 assemble(
-  deck: part(kind: :slab, role: :floor, material: stone, body: band(lip, bay + 41m, terrace)),
-  steps: part(kind: :stair_flight, role: :curved, material: stone,
-    body: (1 .. steps) |> map(i -> tread(i) |> move(0m, 0m, -terrace * i / (steps + 1)))),
+  deck: part(
+    kind: :slab,
+    role: :floor,
+    material: stone,
+    body: band(lip, bay + 41m, terrace)
+  ),
+  steps: part(
+    kind: :stair_flight,
+    role: :curved,
+    material: stone,
+    body: (1 .. steps)
+      |> map(i -> tread(i) |> move(0m, 0m, -terrace * i / (steps + 1)))
+  ),
   school: shell(249deg, 12m, 26deg, -18deg, -31.6deg, 90deg),
   small_stage: shell(233.42deg, 22m, 17deg, -4.1deg, -51.2deg, 104.4deg),
   small_foyer: shell(214.87deg, 19m, 26deg, -7.4deg, -44.6deg, 97.2deg),
@@ -80,6 +134,8 @@ assemble(
   great_foyer: shell(185.46deg, 24m, 25deg, 8.2deg, -56.1deg, 100.8deg),
   great_stage: shell(162.71deg, 30m, 12.5deg, 4deg, -57.4deg, 111.6deg),
   restaurant: shell(144.17deg, 16m, 25deg, 20deg, -63.7deg, 93.6deg),
-  small_hall: cap(224.04deg, 12.1m, 21deg), south: cap(207.6deg, 8m, 12deg),
-  north: cap(194.19deg, 8m, 12deg), great_hall: cap(174.34deg, 15.9m, 21deg))
-  |> place(on: level("Platform", terrace))
+  small_hall: cap(224.04deg, 12.1m, 21deg),
+  south: cap(207.6deg, 8m, 12deg),
+  north: cap(194.19deg, 8m, 12deg),
+  great_hall: cap(174.34deg, 15.9m, 21deg)
+) |> place(on: level("Platform", terrace))

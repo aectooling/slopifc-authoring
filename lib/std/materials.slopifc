@@ -1,24 +1,42 @@
 # Illustrative stock for exchange tests. Use verified product data for design.
-brick = material("Demo facing brick", category: "Masonry",
-  density: 1800kg/m3, conductivity: 0.75W/mK, specific_heat: 840J/kgK,
-  appearance: rgb(173, 83, 57))
+brick = material(
+  "Demo facing brick",
+  category: "Masonry",
+  density: 1800kg/m3,
+  conductivity: 0.75W/mK,
+  specific_heat: 840J/kgK,
+  appearance: rgb(173, 83, 57)
+)
 
-wool = material("Demo mineral wool", category: "Insulation",
-  density: 45kg/m3, conductivity: 0.037W/mK, specific_heat: 840J/kgK,
-  appearance: rgb(222, 190, 113))
+wool = material(
+  "Demo mineral wool",
+  category: "Insulation",
+  density: 45kg/m3,
+  conductivity: 0.037W/mK,
+  specific_heat: 840J/kgK,
+  appearance: rgb(222, 190, 113)
+)
 
-concrete = material("Demo concrete", category: "Concrete",
-  density: 2400kg/m3, conductivity: 1.8W/mK, specific_heat: 900J/kgK,
-  appearance: rgb(163, 160, 151))
+concrete = material(
+  "Demo concrete",
+  category: "Concrete",
+  density: 2400kg/m3,
+  conductivity: 1.8W/mK,
+  specific_heat: 900J/kgK,
+  appearance: rgb(163, 160, 151)
+)
 
-board = material("Demo plasterboard", category: "Gypsum",
-  density: 800kg/m3, conductivity: 0.25W/mK, specific_heat: 1090J/kgK,
-  appearance: rgb(238, 234, 222))
+board = material(
+  "Demo plasterboard",
+  category: "Gypsum",
+  density: 800kg/m3,
+  conductivity: 0.25W/mK,
+  specific_heat: 1090J/kgK,
+  appearance: rgb(238, 234, 222)
+)
 
 # The wall runs from its exterior face to its interior lining.
 insulated_wall = (name, insulation) -> layers(name, [
-  layer(brick, 100mm),
-  layer(wool, insulation),
-  layer(concrete, 120mm),
+  layer(brick, 100mm), layer(wool, insulation), layer(concrete, 120mm),
   layer(board, 15mm)
 ])

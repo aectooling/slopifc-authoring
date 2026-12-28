@@ -17,7 +17,8 @@ concrete = material("Concrete", appearance: rgb(184, 180, 170))
 meadow = material("Meadow", appearance: rgb(150, 173, 112))
 wheat = material("Wheat", appearance: rgb(209, 198, 150))
 water = material("River", appearance: rgb(122, 156, 172))
-bar = (a, b, size, role: :brace) -> layout.member(a, b, sections.angle(size, size, size / 11), steel, role: role)
+bar = (a, b, size, role: :brace) ->
+  layout.member(a, b, sections.angle(size, size, size / 11), steel, role: role)
 
 # Hills rise to both sides of the river, which crosses under a span near the middle.
 bank = if(mod(towers, 2) == 0, 0m, -span / 2)
@@ -30,20 +31,30 @@ end
 waist = arm - 17.65m
 neck = arm + 13.6m
 peak = arm + 21.5m
-half = z -> if(z < waist, lerp(5m, 1.925m, z / waist),
-  if(z < neck, lerp(1.925m, 900mm, (z - waist) / (neck - waist)), lerp(900mm, 160mm, (z - neck) / (peak - neck))))
-corner = (i, z) -> (half(z) * if(i == 0 or i == 3, 1, -1), half(z) * if(i < 2, 1, -1), z)
+half = z -> if(z < waist,
+  lerp(5m, 1.925m, z / waist),
+  if(z < neck,
+    lerp(1.925m, 900mm, (z - waist) / (neck - waist)),
+    lerp(900mm, 160mm, (z - neck) / (peak - neck))
+  )
+)
+corner = (i, z) ->
+  (half(z) * if(i == 0 or i == 3, 1, -1), half(z) * if(i < 2, 1, -1), z)
 split = (a, b, n) -> (1 .. n) |> map(i -> lerp(a, b, i / n))
-heights = [0m] <> split(0m, waist, ceil_count(waist / 5m)) <> split(waist, arm, 6) <>
-  [arm + 3.1m] <> split(arm + 3.1m, arm + 11m, 3) <> [neck] <> split(neck, peak, 4)
+heights = [0m] <> split(0m, waist, ceil_count(waist / 5m)) <>
+  split(waist, arm, 6) <> [arm + 3.1m] <> split(arm + 3.1m, arm + 11m, 3) <>
+  [neck] <> split(neck, peak, 4)
 body = repeat(count(heights) - 1, k -> do
   low = heights[k]
   high = heights[k + 1]
   repeat(4, i -> do
     j = mod(i + 1, 4)
-    assemble(leg: bar(corner(i, low), corner(i, high), 150mm, role: :post),
-      up: bar(corner(i, low), corner(j, high), 80mm), down: bar(corner(j, low), corner(i, high), 80mm),
-      ring: bar(corner(i, high), corner(j, high), 80mm))
+    assemble(
+      leg: bar(corner(i, low), corner(i, high), 150mm, role: :post),
+      up: bar(corner(i, low), corner(j, high), 80mm),
+      down: bar(corner(j, low), corner(i, high), 80mm),
+      ring: bar(corner(i, high), corner(j, high), 80mm)
+    )
   end)
 end)
 
@@ -56,28 +67,69 @@ crossarm = (z, tip, depth) -> repeat(2, s -> do
   end
   repeat(2, c -> do
     x = 2 * c - 1
-    assemble(low: bar(chord(x, 0, 0m), chord(x, 1, 0m), 120mm, role: :chord),
+    assemble(
+      low: bar(chord(x, 0, 0m), chord(x, 1, 0m), 120mm, role: :chord),
       high: bar(chord(x, 0, depth), chord(x, 0.98, depth), 100mm, role: :chord),
-      posts: repeat(3, i -> bar(chord(x, (i + 1) / 4, 0m), chord(x, (i + 1) / 4, depth), 60mm)),
-      laces: repeat(3, i -> bar(chord(x, i / 4, depth), chord(x, (i + 1) / 4, 0m), 60mm)),
-      floor: repeat(4, i -> bar(chord(x, i / 4, 0m), chord(-x, (i + 1) / 4, 0m), 60mm)))
+      posts: repeat(3, i ->
+        bar(chord(x, (i + 1) / 4, 0m), chord(x, (i + 1) / 4, depth), 60mm)
+      ),
+      laces: repeat(3, i ->
+        bar(chord(x, i / 4, depth), chord(x, (i + 1) / 4, 0m), 60mm)
+      ),
+      floor: repeat(4, i ->
+        bar(chord(x, i / 4, 0m), chord(-x, (i + 1) / 4, 0m), 60mm)
+      )
+    )
   end)
 end)
 
 # A string of 24 glass caps. Four conductors hang from a yoke below it.
-cap = i -> [(20mm, i * 146mm), (140mm, i * 146mm + 30mm), (45mm, i * 146mm + 110mm)]
-outline = [(0mm, 0mm)] <> cap(0) <> cap(1) <> cap(2) <> cap(3) <> cap(4) <> cap(5) <> cap(6) <> cap(7) <> [(0mm, 1168mm)]
+cap = i ->
+  [(20mm, i * 146mm), (140mm, i * 146mm + 30mm), (45mm, i * 146mm + 110mm)]
+outline = [(0mm, 0mm)] <> cap(0) <> cap(1) <> cap(2) <> cap(3) <> cap(4) <>
+  cap(5) <> cap(6) <> cap(7) <> [(0mm, 1168mm)]
 string = assemble(
-  caps: repeat(3, i -> part(kind: :discrete_accessory, role: :insulator, material: glass,
-    body: revolve(profile(ring(outline)))) |> move(0m, 0m, i * 1168mm - 4.0m)),
-  link: part(kind: :discrete_accessory, role: :shackle, material: steel, body: extrude(circle(50mm), 500mm)) |> move(0m, 0m, -500mm),
-  yoke: part(kind: :discrete_accessory, role: :yoke, material: steel, body: box(60mm, 460mm, 460mm, centred: true)) |> move(0m, 0m, -4.45m))
-phases = [(-reach, 0m), (-reach * 0.58, 0m), (reach * 0.58, 0m), (reach, 0m), (-reach * 0.71, 11m), (reach * 0.71, 11m)]
-tower = assemble(body: body, lower: crossarm(arm, reach, 3.1m), upper: crossarm(arm + 11m, reach * 0.71, 2.6m),
-  strings: repeat(count(phases), i -> string |> move(0m, phases[i].x, arm + phases[i].y)),
-  feet: repeat(4, i -> part(kind: :footing, role: :pad_footing, material: concrete,
-    body: extrude(circle(1.2m), 3m)) |> place(corner(i, -2.6m))))
-  |> aggregate(:assembly, role: :truss)
+  caps: repeat(3, i ->
+    part(
+      kind: :discrete_accessory,
+      role: :insulator,
+      material: glass,
+      body: revolve(profile(ring(outline)))
+    ) |> move(0m, 0m, i * 1168mm - 4.0m)
+  ),
+  link: part(
+    kind: :discrete_accessory,
+    role: :shackle,
+    material: steel,
+    body: extrude(circle(50mm), 500mm)
+  ) |> move(0m, 0m, -500mm),
+  yoke: part(
+    kind: :discrete_accessory,
+    role: :yoke,
+    material: steel,
+    body: box(60mm, 460mm, 460mm, centred: true)
+  ) |> move(0m, 0m, -4.45m)
+)
+phases = [
+  (-reach, 0m), (-reach * 0.58, 0m), (reach * 0.58, 0m), (reach, 0m),
+  (-reach * 0.71, 11m), (reach * 0.71, 11m)
+]
+tower = assemble(
+  body: body,
+  lower: crossarm(arm, reach, 3.1m),
+  upper: crossarm(arm + 11m, reach * 0.71, 2.6m),
+  strings: repeat(count(phases), i ->
+    string |> move(0m, phases[i].x, arm + phases[i].y)
+  ),
+  feet: repeat(4, i ->
+    part(
+      kind: :footing,
+      role: :pad_footing,
+      material: concrete,
+      body: extrude(circle(1.2m), 3m)
+    ) |> place(corner(i, -2.6m))
+  )
+) |> aggregate(:assembly, role: :truss)
 
 # A wire hangs as a parabola, which differs from the catenary by millimetres here: sag = weight x span^2 / (8 pull).
 # The line goes on past the first and the last tower, so its end spans stop at their lowest point.
@@ -93,7 +145,12 @@ hang = (i, y, z, size, slack) -> do
     t = lerp(start, end_at, k / 32)
     lerp(stand(i - 1), stand(i), t) + (0m, y, z - slack * 4 * t * (1 - t))
   end)
-  part(kind: :cable_segment, role: :conductor_segment, material: wire, body: sweep(circle(size), polyline(points)))
+  part(
+    kind: :cable_segment,
+    role: :conductor_segment,
+    material: wire,
+    body: sweep(circle(size), polyline(points))
+  )
 end
 bundle = i -> repeat(count(phases), p -> repeat(4, c -> do
   y = phases[p].x + if(c < 2, -200mm, 200mm)
@@ -101,20 +158,41 @@ bundle = i -> repeat(count(phases), p -> repeat(4, c -> do
 end))
 
 # Fields change colour from strip to strip. The river lies between two of them.
-field = (a, b, y0, y1, mat) -> part(kind: :geographic_element, role: :terrain, material: mat,
-  body: surface((0 .. 4) |> map(j -> (0 .. 8) |> map(i -> do
-    x = lerp(a, b, i / 8)
-    y = lerp(y0, y1, j / 4)
-    (x, y, hill(x, y) - 2m)
-  end)), 2m))
+field = (a, b, y0, y1, mat) -> part(
+  kind: :geographic_element,
+  role: :terrain,
+  material: mat,
+  body: surface(
+    (0 .. 4) |> map(j ->
+      (0 .. 8) |> map(i -> do
+        x = lerp(a, b, i / 8)
+        y = lerp(y0, y1, j / 4)
+        (x, y, hill(x, y) - 2m)
+      end)
+    ),
+    2m
+  )
+)
 west = -towers * span / 2
-strips = (a, b, n) -> repeat(n, i -> repeat(2, j -> field(lerp(a, b, i / n), lerp(a, b, (i + 1) / n),
-  (j - 1) * 110m, j * 110m, if(mod(i + j, 2) == 0, meadow, wheat))))
+strips = (a, b, n) -> repeat(n, i -> repeat(2, j -> field(
+  lerp(a, b, i / n),
+  lerp(a, b, (i + 1) / n),
+  (j - 1) * 110m,
+  j * 110m,
+  if(mod(i + j, 2) == 0, meadow, wheat)
+)))
 fields = l -> max(1, ceil_count(l / 170m))
 assemble(
   towers: repeat(towers, i -> tower |> place(stand(i))),
-  wires: repeat(towers + 1, i -> assemble(phases: bundle(i), earth: hang(i, 0m, peak, 24mm, sag * 0.8))),
+  wires: repeat(towers + 1, i ->
+    assemble(phases: bundle(i), earth: hang(i, 0m, peak, 24mm, sag * 0.8))
+  ),
   west: strips(west, bank - river / 2, fields(bank - river / 2 - west)),
   east: strips(bank + river / 2, -west, fields(-west - bank - river / 2)),
-  river: part(kind: :geographic_element, role: :water, material: water,
-    body: box(river, 220m, 1.5m, centred: true)) |> move(bank, 0m, -2m))
+  river: part(
+    kind: :geographic_element,
+    role: :water,
+    material: water,
+    body: box(river, 220m, 1.5m, centred: true)
+  ) |> move(bank, 0m, -2m)
+)

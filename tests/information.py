@@ -320,7 +320,7 @@ try:
     refused("sprinklers", [('"storage/header/legs/start")', '"storage/header/legs/9")')], "feed: nothing is called storage/header/legs/9")
     refused("sprinklers", [('feed("tank/shell"', 'feed("tank"')], "feed: tank is a group of 8 products. Name one, such as tank/base")
     refused("sprinklers", [('"storage/header/legs/start")', '"posts/0/0")')], "feed: posts/0/0 is an IfcColumn. Only ducts, pipes, cables")
-    refused("sprinklers", [("(500mm, 100mm, axis)]),", "(500mm, 50mm, axis)]),")], "feed: plant/riser/legs/end stops 50 mm short of cross/legs/start")
+    refused("sprinklers", [("(500mm, 100mm, axis)\n", "(500mm, 50mm, axis)\n")], "feed: plant/riser/legs/end stops 50 mm short of cross/legs/start")
     refused("sprinklers", [('feed("tank/shell", "pumps/*/suction/legs/start")', 'feed("pumps/*/set", "pumps/*/suction/legs/start")')], "One side of a connection is one product")
     refused("sprinklers", [('|> feed("tank/shell", "pumps/*/suction/legs/start")', '|> feed("tank/shell", "pumps/*/suction/legs/start") |> feed("tank/shell", "pumps/*/suction/legs/start")')], "already feeds")
     refused("air", [('|> feed("supply/main", "*/supply/*/*/control")', '|> feed("flow/legs/start", "supply/main")')], "is a pipe and east/supply/main is a duct")
@@ -330,7 +330,7 @@ try:
     refused("library", [('removed: "old"', 'removed: "hall"')], 'stages: "Old library comes down" removes hall')
     refused("library", [('finish: "2028-09-01"', 'finish: "2028-13-01"')], "is a date as text")
     refused("library", [("|> stages(works)", "|> stages(works) |> stages(works)")], "a model has one list of stages")
-    refused("clinic", [("|> revision(issue,", '|> revision("",')], "revision: the label is nonempty text")
+    refused("clinic", [("revision(\n    issue,", 'revision(\n    "",')], "revision: the label is nonempty text")
     # A reference that holds with four storeys must not survive silently with two.
     stale = ('removed: "old"', 'removed: ["old", "reading/floors/3/posts"]')
     build("library", [stale], "stale")

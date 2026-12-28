@@ -21,9 +21,14 @@ angle = s -> s / radius * 180deg / 3.14159265
 half = angle(crest / 2)
 edge = angle(gates * bay / 2)
 point = (a, y, z) -> ((radius + y) * sin(a), (radius + y) * cos(a) - radius, z)
-bow = (shape, a, b) -> sweep(shape, arc(point(b, 0m, 0m), point((a + b) / 2, 0m, 0m), point(a, 0m, 0m)), x: :z)
+bow = (shape, a, b) -> sweep(
+  shape,
+  arc(point(b, 0m, 0m), point((a + b) / 2, 0m, 0m), point(a, 0m, 0m)),
+  x: :z
+)
 block = (w, d, h) -> extrude(rectangle(w, d), h)
-strip = (a, b, y, d, z, h) -> bow(profile(ring([(z, y), (z + h, y), (z + h, y + d), (z, y + d)])), a, b)
+strip = (a, b, y, d, z, h) ->
+  bow(profile(ring([(z, y), (z + h, y), (z + h, y + d), (z, y + d)])), a, b)
 
 # The upstream face bows out halfway down. The crown thickens from 7 to 24 m.
 sill = height - 15m
@@ -34,95 +39,257 @@ lift = i -> do
   top = (i + 1) * sill / lifts
   u = 1 - z / height
   v = 1 - top / height
-  shape = profile(ring([(z, back(u)), (top, back(v)), (top, front(v)), (z, front(u))]))
+  shape = profile(ring([
+    (z, back(u)), (top, back(v)), (top, front(v)), (z, front(u))
+  ]))
   # Each lift extends into both rock faces.
-  reach = atan2(60m + top / height * (radius * sin(half) - 60m), radius * cos(half))
-  part(kind: :slab, role: :lift, material: if(mod(i, 2) == 0, cast, shade), body: bow(shape, -reach, reach))
+  reach = atan2(
+    60m + top / height * (radius * sin(half) - 60m),
+    radius * cos(half)
+  )
+  part(
+    kind: :slab,
+    role: :lift,
+    material: if(mod(i, 2) == 0, cast, shade),
+    body: bow(shape, -reach, reach)
+  )
 end
 depth = 15m / height
-shoulder = profile(ring([(sill, back(depth)), (height - 1m, -7m), (height - 1m, 0m), (sill, front(depth))]))
-abutment = (a, b) -> part(kind: :slab, role: :lift, material: cast, body: bow(shoulder, a, b))
-parapet = y -> part(kind: :railing, role: :guardrail, material: pale, body: strip(-half, half, y, 300mm, height, 1.1m))
+shoulder = profile(ring([
+  (sill, back(depth)), (height - 1m, -7m), (height - 1m, 0m),
+  (sill, front(depth))
+]))
+abutment = (a, b) ->
+  part(kind: :slab, role: :lift, material: cast, body: bow(shoulder, a, b))
+parapet = y -> part(
+  kind: :railing,
+  role: :guardrail,
+  material: pale,
+  body: strip(-half, half, y, 300mm, height, 1.1m)
+)
 road = assemble(
-  east: abutment(edge, half), west: abutment(-half, -edge),
-  slab: part(kind: :slab, role: :floor, material: pale, body: strip(-half, half, -8.25m, 9.5m, height - 1m, 920mm)),
-  paving: part(kind: :covering, role: :pavement, material: tar, body: strip(-half, half, -8.25m, 9.5m, height - 80mm, 80mm)),
-  front: parapet(-8.25m), rear: parapet(950mm))
+  east: abutment(edge, half),
+  west: abutment(-half, -edge),
+  slab: part(
+    kind: :slab,
+    role: :floor,
+    material: pale,
+    body: strip(-half, half, -8.25m, 9.5m, height - 1m, 920mm)
+  ),
+  paving: part(
+    kind: :covering,
+    role: :pavement,
+    material: tar,
+    body: strip(-half, half, -8.25m, 9.5m, height - 80mm, 80mm)
+  ),
+  front: parapet(-8.25m),
+  rear: parapet(950mm)
+)
 
 # Curved spillway apron, gate blades and the projecting cheeks between them.
-chute = profile(ring([(sill - 11m, -6m), (sill - 3m, -14m), (sill, -14m), (sill, back(depth))]))
+chute = profile(ring([
+  (sill - 11m, -6m), (sill - 3m, -14m), (sill, -14m), (sill, back(depth))
+]))
 clear = angle(bay / 2 - 2m)
 gate = i -> do
   a = angle((i + 0.5 - gates / 2) * bay)
-  plate = (y, d, z, h, mat) -> part(kind: :plate, role: :gate, material: mat,
-    body: strip(a - clear, a + clear, y, d, sill + z, h))
+  plate = (y, d, z, h, mat) -> part(
+    kind: :plate,
+    role: :gate,
+    material: mat,
+    body: strip(a - clear, a + clear, y, d, sill + z, h)
+  )
   assemble(
     lip: plate(-14m, 17m, 0m, 3m, pale),
     blade: plate(-1m, 400mm, 3m, 9m, iron),
-    ribs: repeat(3, j -> plate(-1.6m, 600mm, 4m + j * 3m, 350mm, steel)))
+    ribs: repeat(3, j -> plate(-1.6m, 600mm, 4m + j * 3m, 350mm, steel))
+  )
 end
 cheek = j -> do
   a = angle(j * bay) - edge
-  part(kind: :column, role: :pier, material: pale, body: strip(max(-edge, a - angle(2m)),
-    min(edge, a + angle(2m)), -14m, 17m, sill, 14m))
+  part(
+    kind: :column,
+    role: :pier,
+    material: pale,
+    body: strip(
+      max(-edge, a - angle(2m)),
+      min(edge, a + angle(2m)),
+      -14m,
+      17m,
+      sill,
+      14m
+    )
+  )
 end
 crane = assemble(
-  legs: repeat(2, i -> repeat(2, j -> part(kind: :column, role: :column, material: gold,
-    body: block(350mm, 350mm, 8m)) |> move(i * 6m - 3m, j * 5m - 2.5m))),
-  beam: part(kind: :beam, role: :beam, material: gold, body: block(8m, 6m, 800mm)) |> move(0m, 0m, 8m))
-  |> place(point(-edge - 2deg, -3.5m, height), turn: edge + 2deg)
+  legs: repeat(2, i -> repeat(2, j ->
+    part(
+      kind: :column,
+      role: :column,
+      material: gold,
+      body: block(350mm, 350mm, 8m)
+    ) |> move(i * 6m - 3m, j * 5m - 2.5m)
+  )),
+  beam: part(
+    kind: :beam,
+    role: :beam,
+    material: gold,
+    body: block(8m, 6m, 800mm)
+  ) |> move(0m, 0m, 8m)
+) |> place(point(-edge - 2deg, -3.5m, height), turn: edge + 2deg)
 
 # One exposed penstock descends to the powerhouse. The two lower outlets face the pool.
 intake = -(gates / 2 + 1.5) * bay
-pipe = part(kind: :member, role: :penstock, material: steel,
-  body: sweep(circle(3.66m), polyline([(intake, -8m, height - 21m), (intake, -20m, height - 21m),
-    (intake, -26m, height - 27m), (intake, -29m, 20m), (intake, -35m, 14m), (intake, -133m, 14m)])))
+pipe = part(
+  kind: :member,
+  role: :penstock,
+  material: steel,
+  body: sweep(
+    circle(3.66m),
+    polyline([
+      (intake, -8m, height - 21m), (intake, -20m, height - 21m),
+      (intake, -26m, height - 27m), (intake, -29m, 20m), (intake, -35m, 14m),
+      (intake, -133m, 14m)
+    ])
+  )
+)
 floor = level("Powerhouse", 6m)
-lights = repeat(5, j -> win.window(3m, 8m, sill: 6m, panes: 2, material: steel) |> at(4.8m + j * 6m))
+lights = repeat(5, j ->
+  win.window(3m, 8m, sill: 6m, panes: 2, material: steel) |> at(4.8m + j * 6m)
+)
 plant = assemble(
-  walls: walls(rect(15.6m, 33.6m) |> move(-7.8m, -16.8m), 400mm, from: floor, to: floor + 18m, material: pale)
-    |> host(east: lights, south: {entry: win.door(4m, 6m, material: iron) |> at(7.8m)}),
-  roof: part(kind: :slab, role: :roof, material: steel, body: block(17m, 35m, 700mm)) |> move(0m, 0m, 18m))
-  |> place((intake, -150m, 0m), on: floor)
-supports = repeat(4, i -> part(kind: :column, role: :saddle, material: pale,
-  body: block(3m, 1.5m, 6.17m)) |> move(intake, -44m - i * 26m, 6m))
-pool = repeat(2, i -> part(kind: :beam, role: :side_wall, material: pale,
-  body: block(1.5m, 74m, 5m)) |> move((2 * i - 1) * 14m, -75m, 6m))
-outlets = repeat(2, i -> part(kind: :member, role: :outlet, material: steel,
-  body: sweep(chs(2.7m, wall: 90mm), line(((2 * i - 1) * 15m, -9m, 36m), ((2 * i - 1) * 15m, -19m, 36m)))))
+  walls: walls(
+    rect(15.6m, 33.6m) |> move(-7.8m, -16.8m),
+    400mm,
+    from: floor,
+    to: floor + 18m,
+    material: pale
+  )
+    |> host(
+      east: lights,
+      south: {entry: win.door(4m, 6m, material: iron) |> at(7.8m)}
+    ),
+  roof: part(
+    kind: :slab,
+    role: :roof,
+    material: steel,
+    body: block(17m, 35m, 700mm)
+  ) |> move(0m, 0m, 18m)
+) |> place((intake, -150m, 0m), on: floor)
+supports = repeat(4, i ->
+  part(
+    kind: :column,
+    role: :saddle,
+    material: pale,
+    body: block(3m, 1.5m, 6.17m)
+  ) |> move(intake, -44m - i * 26m, 6m)
+)
+pool = repeat(2, i ->
+  part(
+    kind: :beam,
+    role: :side_wall,
+    material: pale,
+    body: block(1.5m, 74m, 5m)
+  ) |> move((2 * i - 1) * 14m, -75m, 6m)
+)
+outlets = repeat(2, i -> part(
+  kind: :member,
+  role: :outlet,
+  material: steel,
+  body: sweep(
+    chs(2.7m, wall: 90mm),
+    line(((2 * i - 1) * 15m, -9m, 36m), ((2 * i - 1) * 15m, -19m, 36m))
+  )
+))
 
 # Follow the upstream face and the two banks with one body of water through a ring at every lift.
 bank = radius * sin(half)
-width = z -> if(z < 6m, 20m, if(z < 30m, 64m + (z - 6m) * (17 / 24),
-  if(z < 0.59 * height, 81m + 31m * ((z - 30m) / (height * 0.59 - 30m)),
-    112m + (bank - 117m) * ((z / height - 0.59) / 0.41))))
+width = z -> if(z < 6m,
+  20m,
+  if(z < 30m,
+    64m + (z - 6m) * (17 / 24),
+    if(z < 0.59 * height,
+      81m + 31m * ((z - 30m) / (height * 0.59 - 30m)),
+      112m + (bank - 117m) * ((z / height - 0.59) / 0.41)
+    )
+  )
+)
 level_z = height - 3m
-bank_line = [(20m, 0m), (20m, 6m), (64m, 6m),
-  (81m, 30m), (112m, height * 0.59), (width(level_z), level_z)]
-end_face = ring(bank_line <> [(-width(level_z), level_z), (-112m, height * 0.59),
-  (-81m, 30m), (-64m, 6m), (-20m, 6m), (-20m, 0m)])
-body = extrude(profile(end_face), 245m) |> place(frame((0m, 255m, 0m), z: (0, -1, 0), x: :x))
+bank_line = [
+  (20m, 0m),
+  (20m, 6m),
+  (64m, 6m),
+  (81m, 30m),
+  (112m, height * 0.59),
+  (width(level_z), level_z)
+]
+end_face = ring(
+  bank_line <> [
+    (-width(level_z), level_z),
+    (-112m, height * 0.59),
+    (-81m, 30m),
+    (-64m, 6m),
+    (-20m, 6m),
+    (-20m, 0m)
+  ]
+)
+body = extrude(profile(end_face), 245m)
+  |> place(frame((0m, 255m, 0m), z: (0, -1, 0), x: :x))
 shore = (0 .. lifts) |> map(i -> do
   z = i * level_z / lifts
   w = width(z)
   y = front(1 - z / height)
   r = radius + y
   a = atan2(w, sqrt(1 - (w / r) * (w / r)) * r)
-  ((0 .. 64) |> map(j -> point(a * (j / 32 - 1), y, z))) <> [(w, 10m, z), (-w, 10m, z)]
+  ((0 .. 64) |> map(j -> point(a * (j / 32 - 1), y, z))) <>
+    [(w, 10m, z), (-w, 10m, z)]
 end)
-lake = part(kind: :slab, role: :reservoir, material: water, body: [body, loft(shore)])
+lake = part(
+  kind: :slab,
+  role: :reservoir,
+  material: water,
+  body: [body, loft(shore)]
+)
 ridge = sign -> do
   side = 64m
-  outline = [(20m, 0m), (bank + 75m, 0m), (bank + 75m, height + 32m), (bank + 42m, height + 38m),
-    (bank + 9m, height + 6m), (bank - 5m, height), (side + 48m, 0.59 * height), (side + 17m, 30m),
-    (side, 6m), (20m, 6m)]
-  part(kind: :slab, role: :hillside, material: soil, body: extrude(profile(ring(outline)), 510m))
-    |> place(frame((0m, sign * 255m, 0m), z: (0, -sign, 0), x: (sign, 0, 0)))
+  outline = [
+    (20m, 0m), (bank + 75m, 0m), (bank + 75m, height + 32m),
+    (bank + 42m, height + 38m), (bank + 9m, height + 6m), (bank - 5m, height),
+    (side + 48m, 0.59 * height), (side + 17m, 30m), (side, 6m), (20m, 6m)
+  ]
+  part(
+    kind: :slab,
+    role: :hillside,
+    material: soil,
+    body: extrude(profile(ring(outline)), 510m)
+  ) |> place(frame((0m, sign * 255m, 0m), z: (0, -sign, 0), x: (sign, 0, 0)))
 end
 assemble(
-  wall: repeat(lifts, lift), crest: road, crane: crane,
-  spillway: assemble(apron: part(kind: :slab, role: :apron, material: cast, body: bow(chute, -edge, edge)),
-    gates: repeat(gates, gate), piers: repeat(gates + 1, cheek)),
-  penstock: pipe, supports: supports, plant: plant, outlets: outlets, pool: pool,
-  river: part(kind: :slab, role: :water, material: water, body: block(40m, 240m, 6m)) |> move(0m, -135m),
-  lake: lake, east: ridge(1), west: ridge(-1))
+  wall: repeat(lifts, lift),
+  crest: road,
+  crane: crane,
+  spillway: assemble(
+    apron: part(
+      kind: :slab,
+      role: :apron,
+      material: cast,
+      body: bow(chute, -edge, edge)
+    ),
+    gates: repeat(gates, gate),
+    piers: repeat(gates + 1, cheek)
+  ),
+  penstock: pipe,
+  supports: supports,
+  plant: plant,
+  outlets: outlets,
+  pool: pool,
+  river: part(
+    kind: :slab,
+    role: :water,
+    material: water,
+    body: block(40m, 240m, 6m)
+  ) |> move(0m, -135m),
+  lake: lake,
+  east: ridge(1),
+  west: ridge(-1)
+)

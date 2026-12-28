@@ -25,25 +25,52 @@ end
 # The cell across side k. Side 0 looks to the north-east, and the rest follow counterclockwise.
 across = (i, j, k) -> do
   odd = mod(i, 2)
-  [(i + 1, j + odd), (i, j + 1), (i - 1, j + odd), (i - 1, j + odd - 1), (i, j - 1), (i + 1, j + odd - 1)][k]
+  [
+    (i + 1, j + odd), (i, j + 1), (i - 1, j + odd), (i - 1, j + odd - 1),
+    (i, j - 1), (i + 1, j + odd - 1)
+  ][k]
 end
-built = cell -> cell.x >= 0 and cell.x < columns and cell.y >= 0 and cell.y < rows
+built = cell ->
+  cell.x >= 0 and cell.x < columns and cell.y >= 0 and cell.y < rows
 
 window = win.window(side - 1.4m, 1.6m, sill: 700mm, panes: 3, material: pine)
 door = win.door(1m, 2.1m, material: pine)
 cell = (i, j) -> do
   # A shared wall belongs to the cell that sees it as side 0, 1 or 2.
   own = (0 .. 5) |> filter(k -> k < 3 or not built(across(i, j, k)))
-  own |> map(k -> do
-    shared = built(across(i, j, k))
-    (text(k), wall(corner(i, j, k), corner(i, j, mod(k + 1, 6)), thick, from: ground, to: top, material: lime)
-        |> host(if(shared, {door: door |> at(side / 2)}, {window: window |> at(side / 2)})))
-  end) |> to_map()
+  own
+    |> map(k -> do
+      shared = built(across(i, j, k))
+      (
+        text(k),
+        wall(
+          corner(i, j, k),
+          corner(i, j, mod(k + 1, 6)),
+          thick,
+          from: ground,
+          to: top,
+          material: lime
+        )
+          |> host(
+            if(shared,
+              {door: door |> at(side / 2)},
+              {window: window |> at(side / 2)}
+            )
+          )
+      )
+    end)
+    |> to_map()
 end
 floor = (i, j) -> ring((0 .. 5) |> map(k -> corner(i, j, k)))
 
 assemble(
   walls: repeat(columns, i -> repeat(rows, j -> cell(i, j))) |> join(),
-  floors: repeat(columns, i -> repeat(rows, j -> floor(i, j) |> slab(200mm, top: ground, material: cork))),
+  floors: repeat(columns, i ->
+    repeat(rows, j -> floor(i, j) |> slab(200mm, top: ground, material: cork))
+  ),
   rooms: repeat(columns, i -> repeat(rows, j ->
-      floor(i, j) |> offset(-thick / 2) |> space("Room " <> text(i * rows + j + 1), from: ground, to: top))))
+    floor(i, j)
+      |> offset(-thick / 2)
+      |> space("Room " <> text(i * rows + j + 1), from: ground, to: top)
+  ))
+)

@@ -24,7 +24,8 @@ station = (s, y, z) -> do
   a = bend * (s / length - 1)
   frame(point(a, y, z), z: :z, x: (cos(a), sin(a), 0))
 end
-path = (y, z) -> arc(point(-bend, y, z), point(-bend / 2, y, z), point(0deg, y, z))
+path = (y, z) ->
+  arc(point(-bend, y, z), point(-bend / 2, y, z), point(0deg, y, z))
 strip = (y, w, z, t) -> sweep(rectangle(t, w), path(y, z + t / 2), x: :z)
 inside = 2.7m
 outside = inside + lanes * lane
@@ -32,13 +33,25 @@ edge = outside + shoulder
 fence = edge + 13m
 
 # Two half turns make one crown. Leave room for the stem down the centre.
-outline = profile(ring([(0m, 0m), (3.6m, 0m), (3.4m, 450mm), (2.6m, 1m),
-  (1.4m, 1.24m), (500mm, 840mm)]))
+outline = profile(ring([
+  (0m, 0m), (3.6m, 0m), (3.4m, 450mm), (2.6m, 1m), (1.4m, 1.24m),
+  (500mm, 840mm)
+]))
 turn = r -> sweep(outline, arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)), x: :z)
 tree = assemble(
-  stem: part(kind: :member, role: :trunk, material: wood, body: extrude(circle(120mm), 1.4m)),
-  crown: part(kind: :covering, role: :foliage, material: leaf,
-    body: [turn(60mm), turn(-60mm), extrude(circle(120mm), 3.6m)]) |> move(0m, 0m, 1.4m))
+  stem: part(
+    kind: :member,
+    role: :trunk,
+    material: wood,
+    body: extrude(circle(120mm), 1.4m)
+  ),
+  crown: part(
+    kind: :covering,
+    role: :foliage,
+    material: leaf,
+    body: [turn(60mm), turn(-60mm), extrude(circle(120mm), 3.6m)]
+  ) |> move(0m, 0m, 1.4m)
+)
 
 row = (spacing, f) -> do
   n = ceil_count(length / spacing)
@@ -47,55 +60,146 @@ end
 rail = (y, z, t, mat) -> do
   n = ceil_count(length / 2.4m)
   post = extrude(rectangle(100mm, 100mm), t)
-  posts = (0 .. n - 1) |> map(i -> post |> place(station((i + 0.5) * (length / n), y, z)))
-  part(kind: :railing, role: if(z == 0m, :guardrail, :fence), material: mat,
-    body: posts <> [strip(y, 120mm, z + t, 120mm)])
+  posts = (0 .. n - 1)
+    |> map(i -> post |> place(station((i + 0.5) * (length / n), y, z)))
+  part(
+    kind: :railing,
+    role: if(z == 0m, :guardrail, :fence),
+    material: mat,
+    body: posts <> [strip(y, 120mm, z + t, 120mm)]
+  )
 end
-line_mark = y -> part(kind: :covering, role: :line_marking, material: paint, body: strip(y, 200mm, 0m, 5mm))
+line_mark = y -> part(
+  kind: :covering,
+  role: :line_marking,
+  material: paint,
+  body: strip(y, 200mm, 0m, 5mm)
+)
 side = sign -> do
   verge = sign * (edge + 2m)
-  dash = part(kind: :covering, role: :line_marking, material: paint, body: extrude(rectangle(2m, 100mm), 5mm))
+  dash = part(
+    kind: :covering,
+    role: :line_marking,
+    material: paint,
+    body: extrude(rectangle(2m, 100mm), 5mm)
+  )
   assemble(
-    pavement: part(kind: :slab, role: :pavement, material: tar, body: strip(sign * (edge + 2m) / 2, edge - 2m, -875mm, 875mm)),
-    inner: line_mark(sign * inside), outer: line_mark(sign * outside),
-    lanes: repeat(lanes - 1, j -> row(9m, (s, i) -> dash |> place(station(s, sign * (inside + lane * (j + 1)), 0m)))),
-    verge: part(kind: :slab, role: :verge, material: earth, body: strip(verge, 4m, -875mm, 875mm)),
-    kerb: part(kind: :beam, role: :kerb, material: cast, body: strip(sign * (edge + 62.5mm), 125mm, 0m, 100mm)),
+    pavement: part(
+      kind: :slab,
+      role: :pavement,
+      material: tar,
+      body: strip(sign * (edge + 2m) / 2, edge - 2m, -875mm, 875mm)
+    ),
+    inner: line_mark(sign * inside),
+    outer: line_mark(sign * outside),
+    lanes: repeat(lanes - 1, j -> row(9m, (s, i) ->
+      dash |> place(station(s, sign * (inside + lane * (j + 1)), 0m))
+    )),
+    verge: part(
+      kind: :slab,
+      role: :verge,
+      material: earth,
+      body: strip(verge, 4m, -875mm, 875mm)
+    ),
+    kerb: part(
+      kind: :beam,
+      role: :kerb,
+      material: cast,
+      body: strip(sign * (edge + 62.5mm), 125mm, 0m, 100mm)
+    ),
     guard: rail(sign * (edge + 450mm), 0m, 720mm, steel),
     boundary: rail(sign * fence, -3m, 1.2m, wood),
-    trees: row(trees, (s, i) -> tree |> place(station(s, sign * (fence + 8m + mod(i * 7, 5) * 900mm), -3m))))
+    trees: row(trees, (s, i) ->
+      tree
+        |> place(station(s, sign * (fence + 8m + mod(i * 7, 5) * 900mm), -3m))
+    )
+  )
 end
 
 # Chords and diagonals span between two posts beyond the hard shoulders.
 reach = edge + 1.5m
 bays = ceil_count(2 * reach / 1.5m)
 pitch = 2 * reach / bays
-chord = z -> part(kind: :member, role: :chord, material: steel,
-  body: extrude(rectangle(200mm, 2 * reach), 150mm)) |> move(0m, 0m, z)
+chord = z ->
+  part(
+    kind: :member,
+    role: :chord,
+    material: steel,
+    body: extrude(rectangle(200mm, 2 * reach), 150mm)
+  ) |> move(0m, 0m, z)
 support = sign -> assemble(
-  post: part(kind: :column, role: :column, material: steel,
-    body: extrude(circle(400mm), 6.6m)) |> move(0m, sign * reach),
-  board: part(kind: :plate, role: :sign, material: blue,
-    body: extrude(rectangle(150mm, 4.5m), 1.2m)) |> move(-sign * 175mm, sign * (inside + outside) / 2, 6.75m),
-  signals: repeat(lanes, j -> part(kind: :plate, role: :signal, material: black,
-    body: extrude(rectangle(300mm, 1.2m), 1.2m)) |> move(-sign * 250mm, sign * (inside + (j + 0.5) * lane), 5.55m)))
+  post: part(
+    kind: :column,
+    role: :column,
+    material: steel,
+    body: extrude(circle(400mm), 6.6m)
+  ) |> move(0m, sign * reach),
+  board: part(
+    kind: :plate,
+    role: :sign,
+    material: blue,
+    body: extrude(rectangle(150mm, 4.5m), 1.2m)
+  ) |> move(-sign * 175mm, sign * (inside + outside) / 2, 6.75m),
+  signals: repeat(lanes, j ->
+    part(
+      kind: :plate,
+      role: :signal,
+      material: black,
+      body: extrude(rectangle(300mm, 1.2m), 1.2m)
+    ) |> move(-sign * 250mm, sign * (inside + (j + 0.5) * lane), 5.55m)
+  )
+)
 gantry = assemble(
-  left: support(1), right: support(-1), lower: chord(6.6m), upper: chord(7.95m),
+  left: support(1),
+  right: support(-1),
+  lower: chord(6.6m),
+  upper: chord(7.95m),
   web: repeat(bays, i -> do
     y = i * pitch - reach
     a = if(mod(i, 2) == 0, 6.75m, 7.95m)
-    part(kind: :member, role: :brace, material: steel,
-      body: sweep(rectangle(100mm, 100mm), line((0m, y, a), (0m, y + pitch, 14.7m - a)), x: :x))
-  end)) |> aggregate(:assembly, role: :truss)
+    part(
+      kind: :member,
+      role: :brace,
+      material: steel,
+      body: sweep(
+        rectangle(100mm, 100mm),
+        line((0m, y, a), (0m, y + pitch, 14.7m - a)),
+        x: :x
+      )
+    )
+  end)
+) |> aggregate(:assembly, role: :truss)
 
 top = edge + 4m
 toe = top + 4.25m
 fill = profile(ring([(-3m, -toe), (-875mm, -top), (-875mm, top), (-3m, toe)]))
 road = assemble(
-  left: side(1), right: side(-1),
-  centre: part(kind: :slab, role: :median, material: tar, body: strip(0m, 4m, -875mm, 875mm)),
-  barrier: part(kind: :railing, role: :guardrail, material: cast, body: strip(0m, 540mm, 0m, 900mm)),
+  left: side(1),
+  right: side(-1),
+  centre: part(
+    kind: :slab,
+    role: :median,
+    material: tar,
+    body: strip(0m, 4m, -875mm, 875mm)
+  ),
+  barrier: part(
+    kind: :railing,
+    role: :guardrail,
+    material: cast,
+    body: strip(0m, 540mm, 0m, 900mm)
+  ),
   gantry: gantry |> place(station(length / 4, 0m, 0m)),
-  bank: part(kind: :slab, role: :embankment, material: earth, body: sweep(fill, path(0m, 0m), x: :z)),
-  field: part(kind: :slab, role: :ground, material: grass, body: strip(0m, 2 * (edge + 36m), -3.2m, 200mm)))
+  bank: part(
+    kind: :slab,
+    role: :embankment,
+    material: earth,
+    body: sweep(fill, path(0m, 0m), x: :z)
+  ),
+  field: part(
+    kind: :slab,
+    role: :ground,
+    material: grass,
+    body: strip(0m, 2 * (edge + 36m), -3.2m, 200mm)
+  )
+)
 assemble(west: road, east: road |> place(turn: 180deg))

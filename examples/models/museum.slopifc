@@ -11,7 +11,10 @@ well = 8m
 panels = 22
 
 stone = material("Sandstone", appearance: rgb(225, 205, 171))
-glass = material("Low iron glass", appearance: rgb(148, 180, 191, opacity: 0.24))
+glass = material(
+  "Low iron glass",
+  appearance: rgb(148, 180, 191, opacity: 0.24)
+)
 wood = material("Oak", appearance: rgb(167, 120, 76))
 steel = material("Bronze", appearance: rgb(108, 94, 79))
 cast = material("Concrete", appearance: rgb(192, 187, 175))
@@ -27,73 +30,171 @@ height = t -> crown - wave * sin(t * 540deg) * (1 - t)
 arch = (i, j, inset: 0mm) -> do
   t = i / strips
   a = 180deg * j / panels
-  (length * t, -(span(t) - inset) * cos(a) * (1 + 0.25 * sin(a) * sin(a)),
-    (height(t) - inset) * sin(a) * (1 + 0.26 * cos(a) * cos(a)))
+  (
+    length * t,
+    -(span(t) - inset) * cos(a) * (1 + 0.25 * sin(a) * sin(a)),
+    (height(t) - inset) * sin(a) * (1 + 0.26 * cos(a) * cos(a))
+  )
 end
 rib = i -> do
   outside = (0 .. panels) |> map(j -> arch(i, j))
   inside = (0 .. panels) |> map(j -> arch(i, panels - j, inset: 600mm))
-  part(kind: :beam, role: :beam, material: wood, body: panel(outside <> inside, 250mm)) |> move(125mm, 0m)
+  part(
+    kind: :beam,
+    role: :beam,
+    material: wood,
+    body: panel(outside <> inside, 250mm)
+  ) |> move(125mm, 0m)
 end
 # Four stone skins leave a roof light of six strips by six panels above the atrium.
-skin = (i, to_i, j, to_j, finish) -> part(kind: :slab, role: :roof, material: finish,
-  body: surface((j .. to_j) |> map(v -> (i .. to_i) |> map(u -> arch(u, v))), 65mm))
+skin = (i, to_i, j, to_j, finish) -> part(
+  kind: :slab,
+  role: :roof,
+  material: finish,
+  body: surface(
+    (j .. to_j) |> map(v -> (i .. to_i) |> map(u -> arch(u, v))),
+    65mm
+  )
+)
 west = floor_count(centre * 3 / pitch - 3.5) + 1
 south = floor_count(panels / 2 - 3.5) + 1
-cover = assemble(west: skin(0, west, 0, panels, stone), east: skin(west + 6, strips, 0, panels, stone),
-  south: skin(west, west + 6, 0, south, stone), north: skin(west, west + 6, south + 6, panels, stone),
-  light: skin(west, west + 6, south, south + 6, glass))
-joint = i -> part(kind: :member, role: :rafter, material: steel,
-  body: sweep(circle(32mm), polyline((0 .. panels) |> map(j -> arch(i, j, inset: -63mm)))))
-roof = assemble(cover: cover,
-  arches: repeat(bays - 1, i -> rib(3 * (i + 1))), joints: repeat(strips + 1, joint))
-  |> aggregate(:roof, role: :barrel_roof)
+cover = assemble(
+  west: skin(0, west, 0, panels, stone),
+  east: skin(west + 6, strips, 0, panels, stone),
+  south: skin(west, west + 6, 0, south, stone),
+  north: skin(west, west + 6, south + 6, panels, stone),
+  light: skin(west, west + 6, south, south + 6, glass)
+)
+joint = i -> part(
+  kind: :member,
+  role: :rafter,
+  material: steel,
+  body: sweep(
+    circle(32mm),
+    polyline((0 .. panels) |> map(j -> arch(i, j, inset: -63mm)))
+  )
+)
+roof = assemble(
+  cover: cover,
+  arches: repeat(bays - 1, i -> rib(3 * (i + 1))),
+  joints: repeat(strips + 1, joint)
+) |> aggregate(:roof, role: :barrel_roof)
 
 # Glazed west end, solid loading end. Both follow the roof's edge exactly.
-end_wall = (i, finish) -> part(kind: :plate, role: :curtain_panel, material: finish,
-  body: panel((0 .. panels) |> map(j -> arch(i, j)), 50mm))
+end_wall = (i, finish) -> part(
+  kind: :plate,
+  role: :curtain_panel,
+  material: finish,
+  body: panel((0 .. panels) |> map(j -> arch(i, j)), 50mm)
+)
 bar = j -> do
   point = arch(0, j)
-  base = [point] |> map((x, y, z) -> sweep(rectangle(80mm, 160mm), line((x, y, 0m), point), x: :y))
+  base = [point] |> map((x, y, z) ->
+    sweep(rectangle(80mm, 160mm), line((x, y, 0m), point), x: :y)
+  )
   part(kind: :member, role: :mullion, material: steel, body: base)
 end
 rail_at = j -> do
   edge = arch(0, j)
-  part(kind: :member, role: :transom, material: steel,
-    body: sweep(rectangle(100mm, 70mm), line(edge, arch(0, panels - j)), x: :x))
+  part(
+    kind: :member,
+    role: :transom,
+    material: steel,
+    body: sweep(rectangle(100mm, 70mm), line(edge, arch(0, panels - j)), x: :x)
+  )
 end
-front = assemble(rails: repeat(4, i -> rail_at(i + 1)), screen: end_wall(0, glass) |> move(50mm, 0m),
-  bars: repeat(panels - 1, i -> bar(i + 1))) |> aggregate(:curtain_wall)
+front = assemble(
+  rails: repeat(4, i -> rail_at(i + 1)),
+  screen: end_wall(0, glass) |> move(50mm, 0m),
+  bars: repeat(panels - 1, i -> bar(i + 1))
+) |> aggregate(:curtain_wall)
 
 # The ramp's outside edge also sets the circular opening in the upper floor.
 outer = well + 2.4m
 sectors = 48
-point = (r, i, z) -> (centre - r * cos(i * 360deg / sectors), -r * sin(i * 360deg / sectors), z)
+point = (r, i, z) ->
+  (centre - r * cos(i * 360deg / sectors), -r * sin(i * 360deg / sectors), z)
 # One slab through an upright section at each of the ramp's stations.
-ramp = part(kind: :slab, role: :ramp, material: cast, body: loft((0 .. 2 * sectors) |> map(i ->
-    [(well, -250mm), (outer, -250mm), (outer, 0mm), (well, 0mm)]
-    |> map((r, dz) -> point(r, i, rise * i / (2 * sectors) + dz)))))
-rail = r -> stairs.railing((0 .. 2 * sectors) |> map(i -> point(r, i, rise * i / (2 * sectors))), material: steel)
-post = i -> part(kind: :column, role: :column, material: steel,
-  body: extrude(circle(300mm), rise * (1 + i / 12) / 2 - 250mm)) |> place(point(well - 150mm, i * 4, 0m))
+ramp = part(
+  kind: :slab,
+  role: :ramp,
+  material: cast,
+  body: loft(
+    (0 .. 2 * sectors) |> map(i ->
+      [(well, -250mm), (outer, -250mm), (outer, 0mm), (well, 0mm)]
+        |> map((r, dz) -> point(r, i, rise * i / (2 * sectors) + dz))
+    )
+  )
+)
+rail = r -> stairs.railing(
+  (0 .. 2 * sectors) |> map(i -> point(r, i, rise * i / (2 * sectors))),
+  material: steel
+)
+post = i ->
+  part(
+    kind: :column,
+    role: :column,
+    material: steel,
+    body: extrude(circle(300mm), rise * (1 + i / 12) / 2 - 250mm)
+  ) |> place(point(well - 150mm, i * 4, 0m))
 start = centre - outer - 2.6m
 rear = centre + outer + 600mm
 gallery = rect(length - start - 1m, 28m) |> move(start, -14m)
 block = rect(length - rear - 1m, 28m) |> move(rear, -14m)
-hole = ring((0 .. sectors - 1) |> map(i -> (centre - outer * cos(i * 360deg / sectors), -outer * sin(i * 360deg / sectors))))
-room = (from, to) -> walls(block, 240mm, from: from, to: to, material: cast)
-  |> host(west: {entry: opening(3m, 3m) |> at(14m)})
+hole = ring(
+  (0 .. sectors - 1) |> map(i -> (
+    centre - outer * cos(i * 360deg / sectors),
+    -outer * sin(i * 360deg / sectors)
+  ))
+)
+room = (from, to) ->
+  walls(block, 240mm, from: from, to: to, material: cast)
+    |> host(west: {entry: opening(3m, 3m) |> at(14m)})
 assemble(
-  roof: roof, front: front, back: end_wall(strips, cast),
-  plaza: slab(rect(length + 14m, width + 16m) |> move(-7m, -width / 2 - 8m), 300mm, top: ground, material: cast),
-  supports: repeat(3, i -> repeat(2, j -> part(kind: :column, role: :column, material: cast,
-    body: extrude(circle(400mm), rise - 350mm)) |> move(start + 1m + i * (rear - start - 2m) / 2, 12m * (2 * j - 1)))),
-  ramp: ramp, inner: rail(well), outer: rail(outer), columns: repeat(12, post),
-  floor: slab(gallery, 350mm, top: upper, material: cast) |> cut({atrium: hole}),
-  rooms: room(ground, upper - 350mm), gallery: room(upper, upper + 4.6m),
+  roof: roof,
+  front: front,
+  back: end_wall(strips, cast),
+  plaza: slab(
+    rect(length + 14m, width + 16m) |> move(-7m, -width / 2 - 8m),
+    300mm,
+    top: ground,
+    material: cast
+  ),
+  supports: repeat(3, i -> repeat(2, j ->
+    part(
+      kind: :column,
+      role: :column,
+      material: cast,
+      body: extrude(circle(400mm), rise - 350mm)
+    ) |> move(start + 1m + i * (rear - start - 2m) / 2, 12m * (2 * j - 1))
+  )),
+  ramp: ramp,
+  inner: rail(well),
+  outer: rail(outer),
+  columns: repeat(12, post),
+  floor: slab(gallery, 350mm, top: upper, material: cast)
+    |> cut({atrium: hole}),
+  rooms: room(ground, upper - 350mm),
+  gallery: room(upper, upper + 4.6m),
   lid: slab(block, 250mm, top: upper + 4.85m, material: cast),
-  landing: part(kind: :slab, role: :landing, material: cast, body: panel(
-    [point(well, 0, rise - 250mm), point(outer, 0, rise - 250mm),
-      point(outer, 1, rise - 250mm), point(outer, 2, rise - 250mm), point(well, 2, rise - 250mm)], 250mm)),
+  landing: part(
+    kind: :slab,
+    role: :landing,
+    material: cast,
+    body: panel(
+      [
+        point(well, 0, rise - 250mm),
+        point(outer, 0, rise - 250mm),
+        point(outer, 1, rise - 250mm),
+        point(outer, 2, rise - 250mm),
+        point(well, 2, rise - 250mm)
+      ],
+      250mm
+    )
+  ),
   stair: stairs.straight(ground, upper, width: 2m, material: wood)
-    |> place((start - 280mm * (ceil_count(rise / 180mm) - 1), -10m, 0m), turn: -90deg))
+    |> place(
+      (start - 280mm * (ceil_count(rise / 180mm) - 1), -10m, 0m),
+      turn: -90deg
+    )
+)

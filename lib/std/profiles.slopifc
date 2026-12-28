@@ -14,8 +14,13 @@ C60 = RoundTube(diameter: 60mm, wall: 3mm)
 T100 = Tee(width: 100mm, height: 80mm, web: 8mm, flange: 10mm)
 
 # Polygon sections are drawn looking along the member toward its origin.
-_check = (name, t, limit) -> if(t > 0mm and t < limit, t,
-  fail(name <> " is " <> text(t) <> ". It must be greater than 0mm and less than " <> text(limit)))
+_check = (name, t, limit) -> if(t > 0mm and t < limit,
+  t,
+  fail(
+    name <> " is " <> text(t) <>
+      ". It must be greater than 0mm and less than " <> text(limit)
+  )
+)
 _rect = (x, y) -> ring([(-x, -y), (x, -y), (x, y), (-x, y)])
 rhs = (width, height, wall) -> do
   x = width / 2
@@ -29,7 +34,9 @@ tee = (width, height, web, flange) -> do
   y = height / 2
   w = _check("tee web", web, width) / 2
   a = y - _check("tee flange", flange, height)
-  profile(ring([(-w, -y), (w, -y), (w, a), (x, a), (x, y), (-x, y), (-x, a), (-w, a)]))
+  profile(ring([
+    (-w, -y), (w, -y), (w, a), (x, a), (x, y), (-x, y), (-x, a), (-w, a)
+  ]))
 end
 
 wide_flange = (width, height, web, flange) -> do
@@ -37,8 +44,10 @@ wide_flange = (width, height, web, flange) -> do
   y = height / 2
   w = _check("wide_flange web", web, width) / 2
   a = y - _check("wide_flange flange", flange, y)
-  profile(ring([(-x, -y), (x, -y), (x, -a), (w, -a), (w, a), (x, a),
-    (x, y), (-x, y), (-x, a), (-w, a), (-w, -a), (-x, -a)]))
+  profile(ring([
+    (-x, -y), (x, -y), (x, -a), (w, -a), (w, a), (x, a), (x, y), (-x, y),
+    (-x, a), (-w, a), (-w, -a), (-x, -a)
+  ]))
 end
 
 channel = (width, height, web, flange) -> do
@@ -46,13 +55,17 @@ channel = (width, height, web, flange) -> do
   y = height / 2
   w = _check("channel web", web, width)
   a = y - _check("channel flange", flange, y)
-  profile(ring([(-x, -y), (x, -y), (x, -a), (w - x, -a), (w - x, a),
-    (x, a), (x, y), (-x, y)]))
+  profile(ring([
+    (-x, -y), (x, -y), (x, -a), (w - x, -a), (w - x, a), (x, a), (x, y),
+    (-x, y)
+  ]))
 end
 
 angle = (width, height, thickness) -> do
   t = _check("angle thickness", thickness, min(width, height))
-  profile(ring([(0m, 0m), (width, 0m), (width, t), (t, t), (t, height), (0m, height)]))
+  profile(ring([
+    (0m, 0m), (width, 0m), (width, t), (t, t), (t, height), (0m, height)
+  ]))
 end
 
 zed = (width, height, web, flange) -> do
@@ -60,14 +73,21 @@ zed = (width, height, web, flange) -> do
   y = height / 2
   w = _check("zed web", web, width) / 2
   a = y - _check("zed flange", flange, y)
-  profile(ring([(-x, -y), (w, -y), (w, a), (x, a), (x, y), (-w, y), (-w, -a), (-x, -a)]))
+  profile(ring([
+    (-x, -y), (w, -y), (w, a), (x, a), (x, y), (-w, y), (-w, -a), (-x, -a)
+  ]))
 end
 
 rectangular = spec -> rhs(spec.width, spec.height, wall: spec.wall)
 circular = spec -> chs(spec.diameter, wall: spec.wall)
-flanged = spec -> tee(spec.width, spec.height, web: spec.web, flange: spec.flange)
+flanged = spec ->
+  tee(spec.width, spec.height, web: spec.web, flange: spec.flange)
 
 # Return an unplaced, sharp RHS mullion. One code identifies one finished length.
-mullion = (code, spec, span, material) -> part(code,
-  kind: :member, role: :mullion, material: material,
-  body: rectangular(spec) |> extrude(span))
+mullion = (code, spec, span, material) -> part(
+  code,
+  kind: :member,
+  role: :mullion,
+  material: material,
+  body: rectangular(spec) |> extrude(span)
+)

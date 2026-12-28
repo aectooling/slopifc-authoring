@@ -9,7 +9,10 @@ gap = 6m
 overhang = 700mm
 
 concept = issue == "A"
-reason = if(concept, "Concept plan for the practice", "Brick walls, doors, windows, stair and garden")
+reason = if(concept,
+  "Concept plan for the practice",
+  "Brick walls, doors, windows, stair and garden"
+)
 brick = material("Facing brick", appearance: rgb(169, 131, 108))
 plaster = material("Plaster", appearance: rgb(229, 226, 217))
 stone = material("Concrete", appearance: rgb(187, 183, 173))
@@ -23,57 +26,144 @@ half = wall_size / 2
 finish = if(concept, plaster, brick)
 ground = level("Ground", 0m)
 door = if(concept, opening(1m, 2.1m), win.door(1m, 2.1m))
-entry = if(concept, opening(1.8m, 2.1m), win.door(1.8m, 2.1m, role: :double_door_single_swing, material: frame))
+entry = if(concept,
+  opening(1.8m, 2.1m),
+  win.door(1.8m, 2.1m, role: :double_door_single_swing, material: frame)
+)
 light = win.window(1.8m, 1.5m, panes: 2, material: frame)
 windows = n -> if(concept, {}, repeat(n, i -> light |> at((i + 0.5) * bay)))
-deck = (w, d, top) -> slab(rect(w + wall_size, d + wall_size) |> move(-half, -half), 300mm, top: top, material: stone)
-roof = (w, d, top) -> if(concept, {}, part(kind: :slab, role: :roof, material: zinc,
-  body: box(w + 2 * overhang, d + 2 * overhang, 320mm)) |> place((-overhang, -overhang, 0m), on: top - 300mm))
+deck = (w, d, top) -> slab(
+  rect(w + wall_size, d + wall_size) |> move(-half, -half),
+  300mm,
+  top: top,
+  material: stone
+)
+roof = (w, d, top) -> if(concept,
+  {},
+  part(
+    kind: :slab,
+    role: :roof,
+    material: zinc,
+    body: box(w + 2 * overhang, d + 2 * overhang, 320mm)
+  ) |> place((-overhang, -overhang, 0m), on: top - 300mm)
+)
 
 # The first two consulting rooms merge upstairs. Keep each door with its room.
 floor = i -> do
   base = if(i == 0, ground, level("Level " <> text(i + 1), i * rise))
   head = base + rise - 300mm
-  partition = (a, b) -> wall(a, b, 120mm, from: base, to: head, material: plaster)
+  partition = (a, b) ->
+    wall(a, b, 120mm, from: base, to: head, material: plaster)
   rooms = (starts, y, end_y) -> do
     doors = repeat(count(starts), j -> door |> at(starts[j] + 950mm - half))
-    assemble(corridor: partition((half, y), (length - half, y)) |> host(doors),
+    assemble(
+      corridor: partition((half, y), (length - half, y)) |> host(doors),
       walls: repeat(count(starts) - 1, j -> do
         x = starts[j + 1]
         partition((x, y), (x, end_y))
-      end)) |> join()
+      end)
+    ) |> join()
   end
-  south = if(concept, [0m, 2 * bay, 3 * bay, 4 * bay, 6 * bay],
-    if(i == 0, [0m, 2 * bay, 3 * bay, 4 * bay, 6 * bay - 600mm], [0m, 2 * bay, 4 * bay, 6 * bay]))
+  south = if(concept,
+    [0m, 2 * bay, 3 * bay, 4 * bay, 6 * bay],
+    if(i == 0,
+      [0m, 2 * bay, 3 * bay, 4 * bay, 6 * bay - 600mm],
+      [0m, 2 * bay, 4 * bay, 6 * bay]
+    )
+  )
   slab_below = deck(length, 14.4m, base)
   assemble(
-    exterior: walls(rect(length, 14.4m), wall_size, from: base, to: head, material: finish)
-      |> host(south: windows(7), north: windows(7), east: {exit: if(i == 0, door, light) |> at(7.2m)},
-        west: {entrance: if(i == 0, entry, light) |> at(7.2m)}),
+    exterior: walls(
+      rect(length, 14.4m),
+      wall_size,
+      from: base,
+      to: head,
+      material: finish
+    )
+      |> host(
+        south: windows(7),
+        north: windows(7),
+        east: {exit: if(i == 0, door, light) |> at(7.2m)},
+        west: {entrance: if(i == 0, entry, light) |> at(7.2m)}
+      ),
     treatment: rooms(south, 6m, half),
     service: rooms([0m, bay, 2 * bay, 3 * bay, 5 * bay], 8.4m, 14.4m - half),
-    floor: if(i == 0 or concept, slab_below, slab_below |> cut({stair: rect(1.3m, 3m) |> move(250mm, 10.35m)})),
-    stairs: if(i == storeys - 1 or concept, {}, stairs.straight(base, base + rise, width: 1.2m,
-      going: 250mm, tread: 180mm, material: stone) |> move(300mm, 9.1m)))
+    floor: if(i == 0 or concept,
+      slab_below,
+      slab_below |> cut({stair: rect(1.3m, 3m) |> move(250mm, 10.35m)})
+    ),
+    stairs: if(i == storeys - 1 or concept,
+      {},
+      stairs.straight(
+        base,
+        base + rise,
+        width: 1.2m,
+        going: 250mm,
+        tread: 180mm,
+        material: stone
+      ) |> move(300mm, 9.1m)
+    )
+  )
 end
 
 width = 3 * bay
 x = length + gap
 divider = if(concept, 2 * bay, bay)
-inside = (a, b) -> wall(a, b, 120mm, from: ground, to: ground + 2.94m, material: plaster)
+inside = (a, b) ->
+  wall(a, b, 120mm, from: ground, to: ground + 2.94m, material: plaster)
 hall = assemble(
-  exterior: walls(rect(width, 9.6m), wall_size, from: ground, to: ground + 2.94m, material: finish)
-    |> host(south: if(concept, {entry: entry |> at(bay / 2)},
-      {entry: entry |> at(2.5 * bay), lobby: light |> at(1.5 * bay), store: win.window(900mm, 900mm,
-        sill: 1.5m, material: frame) |> at(bay / 2)}), north: windows(3)),
-  rooms: assemble(divider: inside((divider, half), (divider, 3.6m)),
+  exterior: walls(
+    rect(width, 9.6m),
+    wall_size,
+    from: ground,
+    to: ground + 2.94m,
+    material: finish
+  )
+    |> host(
+      south: if(concept,
+        {entry: entry |> at(bay / 2)},
+        {
+          entry: entry |> at(2.5 * bay),
+          lobby: light |> at(1.5 * bay),
+          store: win.window(900mm, 900mm, sill: 1.5m, material: frame)
+            |> at(bay / 2)
+        }
+      ),
+      north: windows(3)
+    ),
+  rooms: assemble(
+    divider: inside((divider, half), (divider, 3.6m)),
     hall: inside((half, 3.6m), (width - half, 3.6m))
-      |> host({left: door |> at(bay / 2 - half), right: door |> at(2.5 * bay - half)})) |> join(),
-  floor: deck(width, 9.6m, ground), roof: roof(width, 9.6m, ground + rise))
-assemble(clinic: repeat(storeys, floor), roof: roof(length, 14.4m, ground + storeys * rise),
+      |> host({
+        left: door |> at(bay / 2 - half),
+        right: door |> at(2.5 * bay - half)
+      })
+  ) |> join(),
+  floor: deck(width, 9.6m, ground),
+  roof: roof(width, 9.6m, ground + rise)
+)
+assemble(
+  clinic: repeat(storeys, floor),
+  roof: roof(length, 14.4m, ground + storeys * rise),
   pavilion: hall |> move(x, 2.4m),
-  site: if(concept, {}, part(kind: :geographic_element, role: :terrain, material: lawn,
-    body: box(x + width + 15m, 30m, 120mm)) |> move(-9m, -8m, -300mm)
-      |> cut({wing: rect(length + wall_size, 14.4m + wall_size) |> move(-half, -half),
-        hall: rect(width + wall_size, 9.6m + wall_size) |> move(x - half, 2.4m - half)})))
-  |> revision(issue, reason: reason, date: if(concept, "2026-09-14", "2026-12-07"))
+  site: if(concept,
+    {},
+    part(
+      kind: :geographic_element,
+      role: :terrain,
+      material: lawn,
+      body: box(x + width + 15m, 30m, 120mm)
+    )
+      |> move(-9m, -8m, -300mm)
+      |> cut({
+        wing: rect(length + wall_size, 14.4m + wall_size) |> move(-half, -half),
+        hall: rect(width + wall_size, 9.6m + wall_size)
+          |> move(x - half, 2.4m - half)
+      })
+  )
+)
+  |> revision(
+    issue,
+    reason: reason,
+    date: if(concept, "2026-09-14", "2026-12-07")
+  )

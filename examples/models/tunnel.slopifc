@@ -17,10 +17,14 @@ yellow = material("Conductor cover", appearance: rgb(223, 177, 54))
 red = material("Fire main", appearance: rgb(161, 51, 40))
 door = material("Painted steel", appearance: rgb(77, 100, 117))
 
-pairs = if(mod(rings, 2) == 0, rings / 2, fail("Use an even ring count to put the passage on a joint"))
+pairs = if(mod(rings, 2) == 0,
+  rings / 2,
+  fail("Use an even ring count to put the passage on a joint")
+)
 half = pairs * pitch
 outside = radius + lining
-along = (section, x, run) -> extrude(section, run) |> place(frame((x, 0m, 0m), z: :x, x: :y))
+along = (section, x, run) ->
+  extrude(section, run) |> place(frame((x, 0m, 0m), z: :x, x: :y))
 block = (w, d, h) -> extrude(rectangle(w, d), h)
 point = (r, a) -> (r * cos(a), r * sin(a))
 curve = (r, a, b) -> do
@@ -28,62 +32,133 @@ curve = (r, a, b) -> do
   (0 .. n) |> map(i -> point(r, a + (b - a) * i / n))
 end
 sector = (a, b) -> profile(ring(curve(outside, a, b) <> curve(radius, b, a)))
-piece = (shape, mat, x, w) -> part(kind: :member, role: :arch_segment, material: mat,
-  body: along(shape, x, w))
-course = (x, w, a) -> assemble(
-  key: piece(sector(a, a + 22.5deg), key, x, w),
-  blocks: repeat(5, j -> do
-    start = a + 22.5deg + j * 67.5deg
-    piece(sector(start, start + 67.5deg), stone, x, w)
-  end)) |> aggregate(:assembly, role: :ring)
+piece = (shape, mat, x, w) -> part(
+  kind: :member,
+  role: :arch_segment,
+  material: mat,
+  body: along(shape, x, w)
+)
+course = (x, w, a) ->
+  assemble(
+    key: piece(sector(a, a + 22.5deg), key, x, w),
+    blocks: repeat(5, j -> do
+      start = a + 22.5deg + j * 67.5deg
+      piece(sector(start, start + 67.5deg), stone, x, w)
+    end)
+  ) |> aggregate(:assembly, role: :ring)
 
 # Leave the opening in the two rings beside the passage. The sill meets the walkway.
 reach = (r, z) -> r * sqrt(1 - (z / r) * (z / r))
 angle = (r, z) -> atan2(z, reach(r, z))
 mouth = r -> curve(r, angle(r, 1.3m), 360deg + angle(r, -1m))
-jamb = profile(ring(mouth(outside) <> curve(radius, 360deg + angle(radius, -1m), angle(radius, 1.3m))))
+jamb = profile(ring(
+  mouth(outside) <>
+    curve(radius, 360deg + angle(radius, -1m), angle(radius, 1.3m))
+))
 shell = repeat(rings, i -> do
   x = i * pitch - half
   a = 78.75deg + mod(i, 4) * 67.5deg
   if(i == pairs - 1 or i == pairs,
-    assemble(frame: piece(jamb, cast, if(x < 0m, -900mm, 0m), 900mm),
-      side: course(if(x < 0m, -pitch, 900mm), pitch - 900mm, a)),
-    course(x, pitch, a))
+    assemble(
+      frame: piece(jamb, cast, if(x < 0m, -900mm, 0m), 900mm),
+      side: course(if(x < 0m, -pitch, 900mm), pitch - 900mm, a)
+    ),
+    course(x, pitch, a)
+  )
 end)
 
 # Fill below the rails, then raise one side to form the escape walk.
 invert = -2.45m
 low = angle(radius, invert)
 floor = curve(radius, 180deg - low, 360deg + low)
-walk = curve(radius, atan2(-sqrt(1 - (1.7m / radius) * (1.7m / radius)), 1.7m / radius), angle(radius, -1m))
-base = (points, role) -> part(kind: :slab, role: role, material: cast, body: along(profile(ring(points)), -half, 2 * half))
+walk = curve(
+  radius,
+  atan2(-sqrt(1 - (1.7m / radius) * (1.7m / radius)), 1.7m / radius),
+  angle(radius, -1m)
+)
+base = (points, role) -> part(
+  kind: :slab,
+  role: role,
+  material: cast,
+  body: along(profile(ring(points)), -half, 2 * half)
+)
 offset = gauge / 2 + 36mm
-rail = part(kind: :beam, role: :rail, material: iron,
-  body: along(steel.wide_flange(110mm, 172mm, 16mm, 24mm), -half, 2 * half))
+rail = part(
+  kind: :beam,
+  role: :rail,
+  material: iron,
+  body: along(steel.wide_flange(110mm, 172mm, 16mm, 24mm), -half, 2 * half)
+)
 seats = ceil_count(2 * half / 650mm)
 track = assemble(
-  invert: base(floor, :tunnel_invert), walk: base(walk <> [(1.7m, -1m)], :sidewalk),
-  bed: base([(-1.25m, invert), (1.25m, invert), (1.25m, -2.162m), (200mm, -2.162m),
-    (200mm, -2.35m), (-200mm, -2.35m), (-200mm, -2.162m), (-1.25m, -2.162m)], :track_slab),
-  rails: repeat(2, i -> assemble(
-    steel: rail |> move(0m, 0m, -2.036m),
-    pads: repeat(seats, j -> part(kind: :plate, role: :bearing, material: metal, body: block(180mm, 320mm, 40mm))
-        |> move((j + 0.5) * (2 * half / seats) - half, 0m, -2.162m))) |> move(0m, (2 * i - 1) * offset)),
-  cover: part(kind: :covering, role: :protection, material: yellow, body: block(2 * half, 170mm, 180mm))
-    |> move(0m, -1.42m, -1.95m),
-  stands: repeat(rings, i -> part(kind: :member, role: :post, material: metal,
-    body: block(100mm, 60mm, 500mm)) |> move((i + 0.5) * pitch - half, -1.42m, invert)))
+  invert: base(floor, :tunnel_invert),
+  walk: base(walk <> [(1.7m, -1m)], :sidewalk),
+  bed: base(
+    [
+      (-1.25m, invert), (1.25m, invert), (1.25m, -2.162m), (200mm, -2.162m),
+      (200mm, -2.35m), (-200mm, -2.35m), (-200mm, -2.162m), (-1.25m, -2.162m)
+    ],
+    :track_slab
+  ),
+  rails: repeat(2, i ->
+    assemble(
+      steel: rail |> move(0m, 0m, -2.036m),
+      pads: repeat(seats, j ->
+        part(
+          kind: :plate,
+          role: :bearing,
+          material: metal,
+          body: block(180mm, 320mm, 40mm)
+        ) |> move((j + 0.5) * (2 * half / seats) - half, 0m, -2.162m)
+      )
+    ) |> move(0m, (2 * i - 1) * offset)
+  ),
+  cover: part(
+    kind: :covering,
+    role: :protection,
+    material: yellow,
+    body: block(2 * half, 170mm, 180mm)
+  ) |> move(0m, -1.42m, -1.95m),
+  stands: repeat(rings, i ->
+    part(
+      kind: :member,
+      role: :post,
+      material: metal,
+      body: block(100mm, 60mm, 500mm)
+    ) |> move((i + 0.5) * pitch - half, -1.42m, invert)
+  )
+)
 
-pipe = (d, y, z, start, run, mat) -> part(kind: :member, role: :pipe, material: mat,
-  body: along(circle(d), start, run)) |> move(0m, y, z)
+pipe = (d, y, z, start, run, mat) ->
+  part(
+    kind: :member,
+    role: :pipe,
+    material: mat,
+    body: along(circle(d), start, run)
+  ) |> move(0m, y, z)
 rack = assemble(
   main: pipe(168mm, -2.55m, -1.05m, -half, 2 * half, red),
-  trays: repeat(4, j -> part(kind: :plate, role: :cable_tray, material: metal,
-    body: block(2 * half, 400mm, 60mm)) |> move(0m, -2.39m, 900mm - j * 350mm)),
-  brackets: repeat(rings, i -> part(kind: :member, role: :bracket, material: metal,
-    body: [block(60mm, 80mm, 1.4m) |> move(0m, -2.63m, -300mm),
-      block(60mm, 240mm, 60mm) |> move(0m, -2.77m), block(60mm, 360mm, 60mm) |> move(0m, -2.72m, -1.194m)])
-      |> move((i + 0.5) * pitch - half, 0m)))
+  trays: repeat(4, j ->
+    part(
+      kind: :plate,
+      role: :cable_tray,
+      material: metal,
+      body: block(2 * half, 400mm, 60mm)
+    ) |> move(0m, -2.39m, 900mm - j * 350mm)
+  ),
+  brackets: repeat(rings, i ->
+    part(
+      kind: :member,
+      role: :bracket,
+      material: metal,
+      body: [
+        block(60mm, 80mm, 1.4m) |> move(0m, -2.63m, -300mm),
+        block(60mm, 240mm, 60mm) |> move(0m, -2.77m),
+        block(60mm, 360mm, 60mm) |> move(0m, -2.72m, -1.194m)
+      ]
+    ) |> move((i + 0.5) * pitch - half, 0m)
+  )
+)
 # Flat ends for the passage follow the outside of the circular lining.
 face = outside + 250mm
 collar = (x, w, a, b) -> do
@@ -94,25 +169,73 @@ frame_wall = assemble(
   sill: collar(-900mm, 1.8m, -1.3m, -1m),
   head: collar(-900mm, 1.8m, 1.3m, 2.15m),
   left: collar(-1.65m, 750mm, -1.3m, 2.15m),
-  right: collar(900mm, 750mm, -1.3m, 2.15m))
-grip = part(kind: :railing, role: :handrail, material: metal, body: [
-  along(circle(42mm), 1m, half - 1m) |> move(0m, radius - 100mm),
-  block(40mm, 100mm, 30mm) |> move(1.2m, radius - 50mm, -15mm),
-  block(40mm, 100mm, 30mm) |> move(half - 200mm, radius - 50mm, -15mm)])
-tube = assemble(lining: shell, track: track, rack: rack, wall: frame_wall,
-  east: grip, west: grip |> move(-half - 1m, 0m)) |> move(0m, -spacing / 2)
+  right: collar(900mm, 750mm, -1.3m, 2.15m)
+)
+grip = part(
+  kind: :railing,
+  role: :handrail,
+  material: metal,
+  body: [
+    along(circle(42mm), 1m, half - 1m) |> move(0m, radius - 100mm),
+    block(40mm, 100mm, 30mm) |> move(1.2m, radius - 50mm, -15mm),
+    block(40mm, 100mm, 30mm) |> move(half - 200mm, radius - 50mm, -15mm)
+  ]
+)
+tube = assemble(
+  lining: shell,
+  track: track,
+  rack: rack,
+  wall: frame_wall,
+  east: grip,
+  west: grip |> move(-half - 1m, 0m)
+) |> move(0m, -spacing / 2)
 
 # The passage has a barrel roof, a flat floor and a sump below the hatch.
 clear = spacing - 2 * face
-tunnel = profile(ring([(1.65m, 0m)] <> (curve(1.65m, 0deg, 180deg) |> map((u, v) -> (u, v + 1.5m)))
-  <> [(-1.65m, 0m), (-1.2m, 0m)] <> (curve(1.2m, 180deg, 0deg) |> map((u, v) -> (u, v + 1.5m))) <> [(1.2m, 0m)]))
+tunnel = profile(ring(
+  [(1.65m, 0m)] <>
+    (curve(1.65m, 0deg, 180deg) |> map((u, v) -> (u, v + 1.5m))) <>
+    [(-1.65m, 0m), (-1.2m, 0m)] <>
+    (curve(1.2m, 180deg, 0deg) |> map((u, v) -> (u, v + 1.5m))) <> [(1.2m, 0m)]
+))
 passage = assemble(
-  roof: part(kind: :member, role: :arch_segment, material: cast, body: along(tunnel, -clear / 2, clear))
-    |> place(turn: 90deg),
-  doors: repeat(2, i -> assemble(
-    leaf: part(kind: :plate, role: :sheet, material: door, body: block(1.8m, 100mm, 2.3m)))
-      |> aggregate(:door, role: :single_swing_left) |> move(0m, (2 * i - 1) * (clear / 2 + 50mm))),
-  floor: part(kind: :slab, role: :floor, material: cast, body: block(3.3m, clear, 300mm)) |> move(0m, 0m, -300mm),
-  hatch: part(kind: :plate, role: :hatch, material: metal, body: block(1.7m, 2.1m, 40mm)),
-  sump: part(kind: :slab, role: :sump, material: cast, body: block(2.2m, 2.6m, 3.1m)) |> move(0m, 0m, -3.4m))
-assemble(south: tube, north: tube |> place(turn: 180deg), passage: passage |> move(0m, 0m, -1m))
+  roof: part(
+    kind: :member,
+    role: :arch_segment,
+    material: cast,
+    body: along(tunnel, -clear / 2, clear)
+  ) |> place(turn: 90deg),
+  doors: repeat(2, i ->
+    assemble(leaf: part(
+      kind: :plate,
+      role: :sheet,
+      material: door,
+      body: block(1.8m, 100mm, 2.3m)
+    ))
+      |> aggregate(:door, role: :single_swing_left)
+      |> move(0m, (2 * i - 1) * (clear / 2 + 50mm))
+  ),
+  floor: part(
+    kind: :slab,
+    role: :floor,
+    material: cast,
+    body: block(3.3m, clear, 300mm)
+  ) |> move(0m, 0m, -300mm),
+  hatch: part(
+    kind: :plate,
+    role: :hatch,
+    material: metal,
+    body: block(1.7m, 2.1m, 40mm)
+  ),
+  sump: part(
+    kind: :slab,
+    role: :sump,
+    material: cast,
+    body: block(2.2m, 2.6m, 3.1m)
+  ) |> move(0m, 0m, -3.4m)
+)
+assemble(
+  south: tube,
+  north: tube |> place(turn: 180deg),
+  passage: passage |> move(0m, 0m, -1m)
+)

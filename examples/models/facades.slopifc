@@ -21,81 +21,181 @@ wool = material("Mineral wool", appearance: rgb(221, 189, 123))
 clay = material("Terracotta", appearance: rgb(180, 97, 71))
 bronze = material("Bronze", appearance: rgb(113, 87, 58))
 
-piece = (kind, role, mat, w, d, h, x, y, z) -> part(kind: kind, role: role, material: mat,
-  body: box(w, d, h)) |> move(x, y, z)
+piece = (kind, role, mat, w, d, h, x, y, z) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h))
+    |> move(x, y, z)
 bar = (mat, w, d, h, x, y, z) -> piece(:member, :member, mat, w, d, h, x, y, z)
 pair = (part_, dx, dz) -> repeat(2, i -> part_ |> move(i * dx, 0m, i * dz))
-slab_at = (y, d, top) -> piece(:slab, :floor, cast, 3.3m, d, 220mm, -1.65m, y, top - 220mm)
-wall_at = (w, y, d, z, mat) -> wall((-w / 2, y), (w / 2, y), d, from: ground, to: ground + z, material: mat)
+slab_at = (y, d, top) ->
+  piece(:slab, :floor, cast, 3.3m, d, 220mm, -1.65m, y, top - 220mm)
+wall_at = (w, y, d, z, mat) ->
+  wall((-w / 2, y), (w / 2, y), d, from: ground, to: ground + z, material: mat)
 
 # The shaft, base and capital make up one Ionic column.
 edge = (0 .. 2 * flutes - 1) |> map(i -> do
   r = if(mod(i, 2) == 0, 279.5mm, 258mm)
   (r * cos(i * 180deg / flutes), r * sin(i * 180deg / flutes))
 end)
-column = part(kind: :column, role: :column, material: marble, body: [
-  extrude(circle(750mm), 120mm), extrude(circle(660mm), 136mm) |> move(0m, 0m, 120mm),
-  extrude(profile(ring(edge)), height - 572mm) |> move(0m, 0m, 256mm),
-  box(760mm, 600mm, 316mm) |> move(-380mm, -300mm, height - 316mm)])
-scroll = part(kind: :member, role: :volute, material: marble,
-  body: sweep(circle(280mm), line((0m, -340mm, 0m), (0m, -300mm, 0m))))
+column = part(
+  kind: :column,
+  role: :column,
+  material: marble,
+  body: [
+    extrude(circle(750mm), 120mm),
+    extrude(circle(660mm), 136mm) |> move(0m, 0m, 120mm),
+    extrude(profile(ring(edge)), height - 572mm) |> move(0m, 0m, 256mm),
+    box(760mm, 600mm, 316mm) |> move(-380mm, -300mm, height - 316mm)
+  ]
+)
+scroll = part(
+  kind: :member,
+  role: :volute,
+  material: marble,
+  body: sweep(circle(280mm), line((0m, -340mm, 0m), (0m, -300mm, 0m)))
+)
 temple = assemble(
-  step: piece(:slab, :base_slab, marble, 2.95m, 2.66m, 240mm, -1.7m, -1.26m, 0m),
-  columns: pair(assemble(shaft: column, scrolls: pair(scroll, 520mm, 0m)
-      |> move(-260mm, 0m, height - 158mm)), 1550mm, 0m) |> move(-1.15m, -700mm, 240mm),
-  beam: piece(:beam, :beam, marble, 2.95m, 580mm, 430mm, -1.7m, -990mm, height + 240mm),
+  step: piece(
+    :slab, :base_slab, marble, 2.95m, 2.66m, 240mm, -1.7m, -1.26m, 0m
+  ),
+  columns: pair(
+    assemble(
+      shaft: column,
+      scrolls: pair(scroll, 520mm, 0m) |> move(-260mm, 0m, height - 158mm)
+    ),
+    1550mm,
+    0m
+  ) |> move(-1.15m, -700mm, 240mm),
+  beam: piece(
+    :beam, :beam, marble, 2.95m, 580mm, 430mm, -1.7m, -990mm, height + 240mm
+  ),
   cornice: bar(marble, 3m, 770mm, 130mm, -1.725m, -1.085m, height + 670mm),
-  return: wall((920mm, -380mm), (920mm, 1.4m), 500mm, from: ground + 240mm, to: ground + height + 670mm, material: marble))
+  return: wall(
+    (920mm, -380mm),
+    (920mm, 1.4m),
+    500mm,
+    from: ground + 240mm,
+    to: ground + height + 670mm,
+    material: marble
+  )
+)
 
 # A shop in Ostia, half closed by loose boards.
 shop = assemble(
   boards: repeat(5, i -> bar(oak, 206mm, 65mm, 2.28m, i * 210mm, -32mm, 0m)),
-  lintel: bar(oak, 2.1m, 340mm, 220mm, 0m, -170mm, 2.28m)) |> aggregate(:door, role: :loose_boards)
+  lintel: bar(oak, 2.1m, 340mm, 220mm, 0m, -170mm, 2.28m)
+) |> aggregate(:door, role: :loose_boards)
 joint = (width, z) -> box(width, 6mm, 10mm) |> move(-1.4m, -301mm, z)
 insula = assemble(
-  joints: repeat(2, k -> part(kind: :plate, role: :bed_joint, material: material("Mortar", appearance: rgb(195, 143, 118)),
-    body: (1 .. 80) |> filter(i -> i < 53 or i > 54 and i < 79) |> map(i -> do
-      w = if(i < 46, 350mm, if(i > 55 and i < 69, 1m, 1.4m))
-      joint(w, i * 55mm) |> move(k * (2.8m - w), 0m)
-    end))),
-  front: wall_at(2.8m, 0m, 590mm, 4.47m, brick) |> host({
-    shop: opening(2.1m, 2.5m, fill: shop) |> at(1.4m),
-    loft: opening(800mm, 700mm, sill: 3.08m) |> at(1.4m)}),
+  joints: repeat(2, k -> part(
+    kind: :plate,
+    role: :bed_joint,
+    material: material("Mortar", appearance: rgb(195, 143, 118)),
+    body: (1 .. 80)
+      |> filter(i -> i < 53 or i > 54 and i < 79)
+      |> map(i -> do
+        w = if(i < 46, 350mm, if(i > 55 and i < 69, 1m, 1.4m))
+        joint(w, i * 55mm) |> move(k * (2.8m - w), 0m)
+      end)
+  )),
+  front: wall_at(2.8m, 0m, 590mm, 4.47m, brick)
+    |> host({
+      shop: opening(2.1m, 2.5m, fill: shop) |> at(1.4m),
+      loft: opening(800mm, 700mm, sill: 3.08m) |> at(1.4m)
+    }),
   floor: piece(:slab, :floor, oak, 2.8m, 1.2m, 150mm, -1.4m, 295mm, 2.8m),
   posts: pair(bar(oak, 130mm, 130mm, 2.8m, -1.4m, 1365mm, 0m), 2670mm, 0m),
-  bands: pair(bar(clay, 2.8m, 30mm, 60mm, -1.4m, -325mm, 2.92m), 0m, 1.43m))
+  bands: pair(bar(clay, 2.8m, 30mm, 60mm, -1.4m, -325mm, 2.92m), 0m, 1.43m)
+)
 
 # Mullions run through. Each bay owns its rails and panels.
-screen = (n, h, y, rows) -> win.screen(3.3m, h, columns: n, rows: rows, bar: 60mm,
-  depth: 130mm, material: steel, glass: glass, pane: 16mm, pane_y: -47mm)
-  |> move(-1.65m, y + 65mm) |> aggregate(:curtain_wall)
+screen = (n, h, y, rows) ->
+  win.screen(
+    3.3m,
+    h,
+    columns: n,
+    rows: rows,
+    bar: 60mm,
+    depth: 130mm,
+    material: steel,
+    glass: glass,
+    pane: 16mm,
+    pane_y: -47mm
+  )
+    |> move(-1.65m, y + 65mm)
+    |> aggregate(:curtain_wall)
 floors = pair(slab_at(-150mm, 1.55m, 600mm), 0m, 3.5m)
-post = part(kind: :column, role: :column, material: cast, body: [
-  extrude(circle(500mm), 380mm), extrude(circle(500mm), 3280mm) |> move(0m, 0m, 600mm)]) |> move(0m, 900mm)
-stick = assemble(frame: screen(bays, 4.6m, -280mm, 4), floors: floors, column: post,
-  spandrels: pair(bar(steel, 3.3m, 30mm, 480mm, -1.65m, -310mm, 300mm), 0m, 3.5m))
+post = part(
+  kind: :column,
+  role: :column,
+  material: cast,
+  body: [
+    extrude(circle(500mm), 380mm),
+    extrude(circle(500mm), 3280mm) |> move(0m, 0m, 600mm)
+  ]
+) |> move(0m, 900mm)
+stick = assemble(
+  frame: screen(bays, 4.6m, -280mm, 4),
+  floors: floors,
+  column: post,
+  spandrels: pair(
+    bar(steel, 3.3m, 30mm, 480mm, -1.65m, -310mm, 300mm),
+    0m,
+    3.5m
+  )
+)
 
 # Half a metre separates the concrete fins from the windows.
-blade = (angle, z) -> piece(:plate, :louvre, cement, 1590mm, 520mm, 25mm, 0m, -260mm, -12.5mm)
-  |> place((0m, -1120mm, z), turn: angle, about: :x)
+blade = (angle, z) ->
+  piece(:plate, :louvre, cement, 1590mm, 520mm, 25mm, 0m, -260mm, -12.5mm)
+    |> place((0m, -1120mm, z), turn: angle, about: :x)
 rio = assemble(
-  floors: floors, column: post, glass: screen(4, 3280mm, -150mm, 2) |> move(0m, 0m, 600mm),
-  fins: repeat(3, i -> assemble(
-    fin: bar(cast, 60mm, 900mm, 4.5m, 0m, -1550mm, 0m),
-    arms: pair(bar(cast, 60mm, 500mm, 140mm, 0m, -650mm, 420mm), 0m, 3.5m)) |> move(i * 1650mm - 1680mm, 0m)),
-  shades: repeat(2, i -> assemble(
-    shelves: pair(bar(cast, 1590mm, 900mm, 60mm, 0m, -1550mm, 540mm), 0m, 3.5m),
-    slats: repeat(slats, j -> blade(i * tilt, 1840mm + (j + 0.5) * 1860mm / slats)))
-      |> move(i * 1650mm - 1620mm, 0m)))
+  floors: floors,
+  column: post,
+  glass: screen(4, 3280mm, -150mm, 2) |> move(0m, 0m, 600mm),
+  fins: repeat(3, i ->
+    assemble(
+      fin: bar(cast, 60mm, 900mm, 4.5m, 0m, -1550mm, 0m),
+      arms: pair(bar(cast, 60mm, 500mm, 140mm, 0m, -650mm, 420mm), 0m, 3.5m)
+    ) |> move(i * 1650mm - 1680mm, 0m)
+  ),
+  shades: repeat(2, i ->
+    assemble(
+      shelves: pair(
+        bar(cast, 1590mm, 900mm, 60mm, 0m, -1550mm, 540mm),
+        0m,
+        3.5m
+      ),
+      slats: repeat(slats, j ->
+        blade(i * tilt, 1840mm + (j + 0.5) * 1860mm / slats)
+      )
+    ) |> move(i * 1650mm - 1620mm, 0m)
+  )
+)
 
 # The cladding stops short of the insulation and the support rails.
 rain = assemble(
   back: wall_at(3.3m, 100mm, 200mm, 4.3m, cast),
-  wool: piece(:covering, :insulation, wool, 2.245m, 150mm, 4m, -1.65m, -150mm, 300mm),
-  rails: repeat(6, i -> bar(steel, 45mm, 50mm, 4m, -1.65m + i * 550mm, -200mm, 300mm)),
-  brackets: repeat(4, j -> bar(steel, 45mm, 150mm, 60mm, 1.1m, -150mm, 600mm + j * 1m)),
-  planks: repeat(boards, i -> piece(:covering, :cladding, clay, if(i < boards / 3, 2.245m, 1.145m),
-    35mm, 4m / boards - 9mm, -1.65m, -235mm, 300mm + i * 4m / boards)))
+  wool: piece(
+    :covering, :insulation, wool, 2.245m, 150mm, 4m, -1.65m, -150mm, 300mm
+  ),
+  rails: repeat(6, i ->
+    bar(steel, 45mm, 50mm, 4m, -1.65m + i * 550mm, -200mm, 300mm)
+  ),
+  brackets: repeat(4, j ->
+    bar(steel, 45mm, 150mm, 60mm, 1.1m, -150mm, 600mm + j * 1m)
+  ),
+  planks: repeat(boards, i -> piece(
+    :covering,
+    :cladding,
+    clay,
+    if(i < boards / 3, 2.245m, 1.145m),
+    35mm,
+    4m / boards - 9mm,
+    -1.65m,
+    -235mm,
+    300mm + i * 4m / boards
+  ))
+)
 
 # Al Bahr. Six right triangles fold about a moving hub. Both legs keep their length.
 short = 2m / sqrt(3)
@@ -105,12 +205,25 @@ drop = stroke * (4 + sqrt(12 - 3 * t * t)) / (4 + 3 * t * t)
 inset = short * sqrt(1 - (drop / short) * (drop / short))
 hub = (-540mm, -800mm - stroke, 2250mm)
 # Measure in from all three edges. Each bronze frame holds one sheet of fabric.
-outline = e -> ring([(sqrt(3) * e, e), (short - e, e), (short - e, (short - e) * sqrt(3) - 2 * e)])
+outline = e -> ring([
+  (sqrt(3) * e, e),
+  (short - e, e),
+  (short - e, (short - e) * sqrt(3) - 2 * e)
+])
 leaf = assemble(
-  frame: part(kind: :member, role: :frame, material: bronze,
-    body: extrude(profile(outline(12mm), holes: [outline(62mm)]), 16mm)) |> move(0m, 0m, -8mm),
-  cloth: part(kind: :plate, role: :shade, material: material("Fabric", appearance: rgb(224, 211, 179)),
-    body: extrude(profile(outline(62mm)), 4mm)) |> move(0m, 0m, -2mm))
+  frame: part(
+    kind: :member,
+    role: :frame,
+    material: bronze,
+    body: extrude(profile(outline(12mm), holes: [outline(62mm)]), 16mm)
+  ) |> move(0m, 0m, -8mm),
+  cloth: part(
+    kind: :plate,
+    role: :shade,
+    material: material("Fabric", appearance: rgb(224, 211, 179)),
+    body: extrude(profile(outline(62mm)), 4mm)
+  ) |> move(0m, 0m, -2mm)
+)
 # X points to the fold. Cross it with the direction to the corner for the normal.
 wing = (a, b) -> do
   x = inset / short * cos(a)
@@ -121,14 +234,39 @@ wing = (a, b) -> do
   normal = (y * v - z * t, z * u - x * v, x * t - y * u)
   leaf |> place(frame(hub, z: normal, x: (x, y, z)))
 end
-fold = i -> assemble(left: wing(i * 120deg + 60deg, i * 120deg),
-  right: wing(i * 120deg + 60deg, i * 120deg + 120deg))
+fold = i -> assemble(
+  left: wing(i * 120deg + 60deg, i * 120deg),
+  right: wing(i * 120deg + 60deg, i * 120deg + 120deg)
+)
 tower = assemble(
   glass: screen(3, 4.5m, 1.3m, 1),
   shade: repeat(3, fold) |> aggregate(:shading_device, role: :sunshade),
-  drive: layout.member(hub, (-540mm, 1.3m, 2.25m), circle(60mm), bronze, role: :strut))
+  drive: layout.member(
+    hub,
+    (-540mm, 1.3m, 2.25m),
+    circle(60mm),
+    bronze,
+    role: :strut
+  )
+)
 
-base = slab(rect(4m, 3.6m), 150mm, top: ground, material: marble) |> move(-2m, -1.8m)
-floor = slab(rect(14.6m, 17.3m), 100mm, top: ground - 150mm, material: marble) |> move(-2.6m, -2.4m)
-merge({floor: floor}, layout.catalogue([("temple", temple), ("shop", insula), ("rio", rio),
-  ("stick", stick), ("rain", rain), ("tower", tower)], base, dx: 4.7m, dy: 12.5m))
+base = slab(rect(4m, 3.6m), 150mm, top: ground, material: marble)
+  |> move(-2m, -1.8m)
+floor = slab(rect(14.6m, 17.3m), 100mm, top: ground - 150mm, material: marble)
+  |> move(-2.6m, -2.4m)
+merge(
+  {floor: floor},
+  layout.catalogue(
+    [
+      ("temple", temple),
+      ("shop", insula),
+      ("rio", rio),
+      ("stick", stick),
+      ("rain", rain),
+      ("tower", tower)
+    ],
+    base,
+    dx: 4.7m,
+    dy: 12.5m
+  )
+)

@@ -17,104 +17,207 @@ steel = material("Steel", appearance: rgb(60, 66, 68))
 cast = material("Concrete", appearance: rgb(163, 161, 153))
 felt = material("Felt", appearance: rgb(156, 109, 84))
 
-bar = (mat, a, b, h, z) -> part(kind: :member, role: :member, material: mat,
-  body: box(a, b, h)) |> move(0m, 0m, z)
-cover = (mat, a, b, h, z) -> part(kind: :covering, role: :ceiling, material: mat,
-  body: box(a, b, h)) |> move(0m, 0m, z)
-deck = z -> part(kind: :slab, role: :floor, material: cast,
-  body: box(w + 100mm, d + 100mm, 150mm)) |> move(-50mm, -50mm, z)
+bar = (mat, a, b, h, z) ->
+  part(kind: :member, role: :member, material: mat, body: box(a, b, h))
+    |> move(0m, 0m, z)
+cover = (mat, a, b, h, z) ->
+  part(kind: :covering, role: :ceiling, material: mat, body: box(a, b, h))
+    |> move(0m, 0m, z)
+deck = z ->
+  part(
+    kind: :slab,
+    role: :floor,
+    material: cast,
+    body: box(w + 100mm, d + 100mm, 150mm)
+  ) |> move(-50mm, -50mm, z)
 pair = (piece, x, y) -> repeat(2, i -> piece |> move(i * x, i * y))
-wire = (a, b) -> part(kind: :member, role: :suspender, material: steel,
-  body: extrude(circle(12mm), b - a)) |> move(0m, 0m, a)
+wire = (a, b) ->
+  part(
+    kind: :member,
+    role: :suspender,
+    material: steel,
+    body: extrude(circle(12mm), b - a)
+  ) |> move(0m, 0m, a)
 
 # Each coffer has a deep blue reveal, a gilt lip and a raised boss.
 x = (w - 200mm) / coffers
 y = (d - 200mm) / 2
 case = assemble(
   sides: pair(bar(blue, 100mm, y, 200mm, 0m), x - 100mm, 0m),
-  ends: pair(bar(blue, x - 200mm, 100mm, 200mm, 0m), 0m, y - 100mm) |> move(100mm, 0m),
+  ends: pair(bar(blue, x - 200mm, 100mm, 200mm, 0m), 0m, y - 100mm)
+    |> move(100mm, 0m),
   trim: pair(cover(gold, 36mm, y, 20mm, -20mm), x - 36mm, 0m),
-  edge: pair(cover(gold, x - 72mm, 36mm, 20mm, -20mm), 0m, y - 36mm) |> move(36mm, 0m),
-  boss: part(kind: :covering, role: :ceiling, material: gold,
-    body: extrude(circle(200mm), 80mm)) |> move(x / 2, y / 2, 120mm))
+  edge: pair(cover(gold, x - 72mm, 36mm, 20mm, -20mm), 0m, y - 36mm)
+    |> move(36mm, 0m),
+  boss: part(
+    kind: :covering,
+    role: :ceiling,
+    material: gold,
+    body: extrude(circle(200mm), 80mm)
+  ) |> move(x / 2, y / 2, 120mm)
+)
 florence = assemble(
   ceiling: cover(oak, w + 100mm, d + 100mm, 70mm, 200mm) |> move(-50mm, -50mm),
-  boxes: repeat(coffers, i -> pair(case, 0m, y) |> move(100mm + i * x, 100mm)))
+  boxes: repeat(coffers, i -> pair(case, 0m, y) |> move(100mm + i * x, 100mm))
+)
 
 # Kyoto. Two open corners show the battens and the frame above.
 kyoto = assemble(
-  beams: pair(bar(pine, w + 100mm, 100mm, 140mm, 550mm), 0m, d) |> move(-50mm, -50mm),
-  drops: pair(pair(bar(oak, 36mm, 36mm, 514mm, 36mm), w - 36mm, 0m), 0m, d - 36mm),
+  beams: pair(bar(pine, w + 100mm, 100mm, 140mm, 550mm), 0m, d)
+    |> move(-50mm, -50mm),
+  drops: pair(
+    pair(bar(oak, 36mm, 36mm, 514mm, 36mm), w - 36mm, 0m),
+    0m,
+    d - 36mm
+  ),
   sides: pair(bar(pine, 36mm, d, 36mm, 0m), w - 36mm, 0m),
-  battens: repeat(5, i -> bar(oak, w - 72mm, 36mm, 36mm, 0m) |> move(36mm, 210mm + 455mm * i)),
+  battens: repeat(5, i ->
+    bar(oak, w - 72mm, 36mm, 36mm, 0m) |> move(36mm, 210mm + 455mm * i)
+  ),
   boards: repeat(boards, i -> do
     cutback = max(0, i - boards + 3) * 455mm
     pitch = (w - 72mm) / boards
-    cover(pine, pitch - 3mm, d - cutback, 9mm, 36mm) |> move(36mm + i * pitch, cutback)
-  end))
+    cover(pine, pitch - 3mm, d - cutback, 9mm, 36mm)
+      |> move(36mm + i * pitch, cutback)
+  end)
+)
 
 # The corner without plaster exposes the laths.
 london = assemble(
   deck: deck(227mm),
-  joists: repeat(7, i -> bar(oak, 65mm, d, 200mm, 27mm) |> move(i * (w - 65mm) / 6, 0m)),
+  joists: repeat(7, i ->
+    bar(oak, 65mm, d, 200mm, 27mm) |> move(i * (w - 65mm) / 6, 0m)
+  ),
   laths: repeat(57, i -> bar(pine, w, 32mm, 6mm, 21mm) |> move(0m, i * 40mm)),
-  plaster: cover(lime, w, d, 21mm, 0m) |> cut({corner: ring([(2m, -1mm), (3m, -1mm), (3m, 800mm), (2m, 800mm)])}),
-  cornice: pair(cover(lime, 95mm, d - 800mm, 70mm, -70mm), w - 95mm, 0m) |> move(0m, 800mm),
-  rose: part(kind: :covering, role: :ceiling, material: lime, body: [
-    extrude(circle(150mm), 90mm) |> move(0m, 0m, -90mm),
-    extrude(chs(460mm, wall: 35mm), 40mm) |> move(0m, 0m, -40mm),
-    extrude(chs(680mm, wall: 24mm), 25mm) |> move(0m, 0m, -25mm)]) |> move(w / 2, d / 2))
+  plaster: cover(lime, w, d, 21mm, 0m)
+    |> cut({corner: ring([(2m, -1mm), (3m, -1mm), (3m, 800mm), (2m, 800mm)])}),
+  cornice: pair(cover(lime, 95mm, d - 800mm, 70mm, -70mm), w - 95mm, 0m)
+    |> move(0m, 800mm),
+  rose: part(
+    kind: :covering,
+    role: :ceiling,
+    material: lime,
+    body: [
+      extrude(circle(150mm), 90mm) |> move(0m, 0m, -90mm),
+      extrude(chs(460mm, wall: 35mm), 40mm) |> move(0m, 0m, -40mm),
+      extrude(chs(680mm, wall: 24mm), 25mm) |> move(0m, 0m, -25mm)
+    ]
+  ) |> move(w / 2, d / 2)
+)
 
 # Donald Brown’s suspended grid, with tiles lifted out by the duct.
 dx = (w - 28mm) / 5
 dy = (d - 28mm) / 4
 grid = assemble(
   slab: deck(plenum),
-  runners: repeat(6, i -> assemble(
-    rail: bar(steel, 28mm, d, 20mm, 0m),
-    wires: pair(wire(20mm, plenum), 0m, d - 400mm) |> move(14mm, 200mm)) |> move(i * dx, 0m)),
-  bays: repeat(5, i -> assemble(
-    cross: repeat(5, j -> bar(steel, dx - 28mm, 28mm, 20mm, 0m) |> move(28mm, j * dy)),
-    tiles: repeat(min(4, 6 - i), j -> cover(lime, dx - 10mm, dy - 10mm, 18mm, 20mm)
-        |> move(19mm, d - 9mm - dy * (j + 1)))) |> move(i * dx, 0m)),
-  duct: part(kind: :member, role: :duct, material: cast,
-    body: sweep(chs(240mm, wall: 4mm), line((0m, 400mm, plenum / 2), (w, 400mm, plenum / 2)))),
-  straps: pair(bar(steel, 40mm, 40mm, plenum / 2 - 120mm, plenum / 2 + 120mm), w - 600mm, 0m)
-    |> move(280mm, 380mm))
+  runners: repeat(6, i ->
+    assemble(
+      rail: bar(steel, 28mm, d, 20mm, 0m),
+      wires: pair(wire(20mm, plenum), 0m, d - 400mm) |> move(14mm, 200mm)
+    ) |> move(i * dx, 0m)
+  ),
+  bays: repeat(5, i ->
+    assemble(
+      cross: repeat(5, j ->
+        bar(steel, dx - 28mm, 28mm, 20mm, 0m) |> move(28mm, j * dy)
+      ),
+      tiles: repeat(min(4, 6 - i), j ->
+        cover(lime, dx - 10mm, dy - 10mm, 18mm, 20mm)
+          |> move(19mm, d - 9mm - dy * (j + 1))
+      )
+    ) |> move(i * dx, 0m)
+  ),
+  duct: part(
+    kind: :member,
+    role: :duct,
+    material: cast,
+    body: sweep(
+      chs(240mm, wall: 4mm),
+      line((0m, 400mm, plenum / 2), (w, 400mm, plenum / 2))
+    )
+  ),
+  straps: pair(
+    bar(steel, 40mm, 40mm, plenum / 2 - 120mm, plenum / 2 + 120mm),
+    w - 600mm,
+    0m
+  ) |> move(280mm, 380mm)
+)
 
 # Rotate all six triangular sections about their own longitudinal axes.
 radius = 440mm / sqrt(3)
 prism = i -> do
   angle = j -> turn + 90deg + j * 120deg
-  corners = (0 .. 2) |> map(j -> (radius * cos(angle(j)), radius * sin(angle(j))))
-  part(kind: :covering, role: :ceiling, material: if(i < 3, pine, oak),
-    body: extrude(profile(ring(corners)), d - 280mm))
-    |> place(frame((275mm + i * 470mm, d - 140mm, radius), z: (0, -1, 0), x: :x))
+  corners = (0 .. 2)
+    |> map(j -> (radius * cos(angle(j)), radius * sin(angle(j))))
+  part(
+    kind: :covering,
+    role: :ceiling,
+    material: if(i < 3, pine, oak),
+    body: extrude(profile(ring(corners)), d - 280mm)
+  )
+    |> place(frame(
+      (275mm + i * 470mm, d - 140mm, radius),
+      z: (0, -1, 0),
+      x: :x
+    ))
 end
 paris = assemble(
-  beams: pair(bar(steel, w + 100mm, 190mm, 120mm, radius - 60mm), 0m, d - 90mm) |> move(-50mm, -50mm),
-  prisms: repeat(6, prism))
+  beams: pair(bar(steel, w + 100mm, 190mm, 120mm, radius - 60mm), 0m, d - 90mm)
+    |> move(-50mm, -50mm),
+  prisms: repeat(6, prism)
+)
 
 # A wave traced along the bottom of each felt blade.
 blade = i -> do
-  low = j -> 95mm - 95mm * cos(i * 22deg) * cos(j * 12deg) + 40mm * sin(j * 19deg + i * 12deg)
+  low = j ->
+    95mm - 95mm * cos(i * 22deg) * cos(j * 12deg) +
+      40mm * sin(j * 19deg + i * 12deg)
   edge = (0 .. 24) |> map(j -> (0m, d * j / 24, low(j)))
-  part(kind: :covering, role: :ceiling, material: if(mod(i, 3) == 0, felt, lime),
-    body: panel(edge <> [(0m, d, 420mm), (0m, 0m, 420mm)], 40mm))
-    |> move((i + 0.5) * w / blades - 20mm, 0m)
+  part(
+    kind: :covering,
+    role: :ceiling,
+    material: if(mod(i, 3) == 0, felt, lime),
+    body: panel(edge <> [(0m, d, 420mm), (0m, 0m, 420mm)], 40mm)
+  ) |> move((i + 0.5) * w / blades - 20mm, 0m)
 end
 wave = assemble(
-  deck: deck(640mm), fins: repeat(blades, blade),
-  rails: pair(bar(steel, w, 40mm, 40mm, 420mm), 0m, d - 440mm) |> move(0m, 200mm),
-  wires: pair(pair(wire(460mm, 640mm), w - 400mm, 0m), 0m, d - 440mm) |> move(200mm, 220mm))
+  deck: deck(640mm),
+  fins: repeat(blades, blade),
+  rails: pair(bar(steel, w, 40mm, 40mm, 420mm), 0m, d - 440mm)
+    |> move(0m, 200mm),
+  wires: pair(pair(wire(460mm, 640mm), w - 400mm, 0m), 0m, d - 440mm)
+    |> move(200mm, 220mm)
+)
 
-stand = (piece, top, i, j) -> assemble(
-  base: part(kind: :slab, role: :base_slab, material: lime,
-    body: box(w + 300mm, d + 300mm, 150mm)) |> move(-150mm, -150mm, -150mm),
-  posts: pair(pair(part(kind: :column, role: :column, material: steel,
-    body: box(50mm, 50mm, clear + top)), w + 50mm, 0m), 0m, d + 50mm) |> move(-50mm, -50mm),
-  ceiling: piece |> move(0m, 0m, clear)) |> move(i * 4m, j * 10.5m)
+stand = (piece, top, i, j) ->
+  assemble(
+    base: part(
+      kind: :slab,
+      role: :base_slab,
+      material: lime,
+      body: box(w + 300mm, d + 300mm, 150mm)
+    ) |> move(-150mm, -150mm, -150mm),
+    posts: pair(
+      pair(
+        part(
+          kind: :column,
+          role: :column,
+          material: steel,
+          body: box(50mm, 50mm, clear + top)
+        ),
+        w + 50mm,
+        0m
+      ),
+      0m,
+      d + 50mm
+    ) |> move(-50mm, -50mm),
+    ceiling: piece |> move(0m, 0m, clear)
+  ) |> move(i * 4m, j * 10.5m)
 assemble(
-  coffers: stand(florence, 200mm, 0, 0), boards: stand(kyoto, 550mm, 1, 0),
-  stucco: stand(london, 227mm, 2, 0), tiles: stand(grid, plenum, 0, 1),
-  prisms: stand(paris, radius - 60mm, 1, 1), baffles: stand(wave, 640mm, 2, 1))
+  coffers: stand(florence, 200mm, 0, 0),
+  boards: stand(kyoto, 550mm, 1, 0),
+  stucco: stand(london, 227mm, 2, 0),
+  tiles: stand(grid, plenum, 0, 1),
+  prisms: stand(paris, radius - 60mm, 1, 1),
+  baffles: stand(wave, 640mm, 2, 1)
+)

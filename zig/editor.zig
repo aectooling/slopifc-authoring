@@ -145,6 +145,41 @@ pub fn document(a: Allocator, uri: Text, file: Text, source: Text, version: ?i64
     return doc;
 }
 
+/// The statements that parse on their own, each in its place. The rest is blank.
+/// Only for hints and colours. Never compile or rename it.
+fn recover(a: Allocator, source: Text) !?*const parser.Node {
+    const text = try a.dupe(u8, source);
+    const blank = struct {
+        fn out(part: []u8) void {
+            for (part) |*c| if (c.* != '\n' and c.* != '\r') {
+                c.* = ' ';
+            };
+        }
+    }.out;
+    var diag: parser.Diagnostic = .{};
+    var value: ?[]u8 = null; // the expression at the end
+    var start: usize = 0;
+    while (start < text.len) {
+        // A statement begins with a name at the margin.
+        var end = start;
+        while (true) {
+            end = (std.mem.findScalarPos(u8, text, end, '\n') orelse text.len - 1) + 1;
+            if (end == text.len or ((std.ascii.isAlphabetic(text[end]) or text[end] == '_') and !std.mem.startsWith(u8, text[end..], "end"))) break;
+        }
+        const form = text[start..end];
+        start = end;
+        if (parser.parse(a, form, true, &diag)) |tree| {
+            if (tree.children.len == 0) continue;
+            if (value) |old| blank(old);
+            value = null;
+        } else |_| if (parser.parse(a, form, false, &diag)) |_| {
+            if (value) |old| blank(old);
+            value = form;
+        } else |_| blank(form);
+    }
+    return parser.parse(a, text, value == null, &diag) catch null;
+}
+
 // Immutable syntax and indexes live across snapshots. Only links, versions
 // and the choice of entry belong to the current graph.
 pub const Cache = struct {
@@ -195,16 +230,7 @@ pub const Cache = struct {
             }
             var check = infer.Check{ .a = mem, .file = d.path };
             var tree = d.tree;
-            // Recover a complete prefix only for hints. Never compile or rename it.
-            if (tree == null) {
-                var end = d.source.len;
-                for (0..8) |_| {
-                    end = std.mem.findScalarLast(u8, d.source[0..end], '\n') orelse break;
-                    var diag: parser.Diagnostic = .{};
-                    tree = parser.parse(mem, d.source[0..end], true, &diag) catch continue;
-                    break;
-                }
-            }
+            if (tree == null) tree = try recover(mem, d.source);
             const result = if (tree) |node| try check.module(node, imports) else infer.Type{};
             const saved = try mem.dupe(usize, deps[0..links.len]);
             if (item.types) |old| old.deinit();
@@ -451,4 +477,15 @@ test "LSP UTF-16, parser codepoints and escaped paths" {
     const a = arena.allocator();
     const name = if (windows) "C:\\A #😀%\\b.slopifc" else "/A #😀%/b.slopifc";
     try std.testing.expectEqualStrings(name, try fromUri(a, try toUri(a, name)));
+}
+
+test "unfinished statements do not hide the others" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const tree = (try recover(a, "a = 1m\nb = f(\n  2,\nc = a.\nfo\nd = [\n  a\n]\n# end\nassemble(\n  x: d\n)\nd.")).?;
+    try std.testing.expectEqual(3, tree.children.len);
+    try std.testing.expectEqualStrings("d", tree.children[1].value);
+    try std.testing.expectEqual(6, tree.children[1].line);
+    try std.testing.expectEqual(parser.Kind.call, tree.children[2].kind);
 }

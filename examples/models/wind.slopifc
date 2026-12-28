@@ -24,47 +24,134 @@ section = (at, chord, twist, thickness, bend) -> do
     t = i * 22.5deg
     x = chord * (cos(t) / 2 + 0.2 * (1 - thickness))
     y = chord / 2 * thickness * sin(t) * (1 - (1 - thickness) * cos(t) / 2)
-    (length * (x * cos(a) - y * sin(a)), length * (x * sin(a) + y * cos(a) - bend), 1.75m + length * at)
+    (
+      length * (x * cos(a) - y * sin(a)),
+      length * (x * sin(a) + y * cos(a) - bend),
+      1.75m + length * at
+    )
   end)
 end
-blade = part(kind: :member, role: :rotor_blade, material: white, body: loft([
-  section(0, 0.034, 14deg, 1, 0), section(0.05, 0.0348, 14deg, 0.92, 0),
-  section(0.14, 0.0478, 12.2deg, 0.51, 0.0006), section(0.23, 0.056, 9.2deg, 0.35, 0.0018),
-  section(0.38, 0.046, 5.2deg, 0.27, 0.0053), section(0.56, 0.0338, 2.3deg, 0.23, 0.013),
-  section(0.8, 0.0221, 0.1deg, 0.19, 0.0294), section(0.94, 0.0144, -0.3deg, 0.18, 0.0419),
-  section(1, 0.0036, 0.6deg, 0.18, 0.048)]))
+blade = part(
+  kind: :member,
+  role: :rotor_blade,
+  material: white,
+  body: loft([
+    section(0, 0.034, 14deg, 1, 0),
+    section(0.05, 0.0348, 14deg, 0.92, 0),
+    section(0.14, 0.0478, 12.2deg, 0.51, 0.0006),
+    section(0.23, 0.056, 9.2deg, 0.35, 0.0018),
+    section(0.38, 0.046, 5.2deg, 0.27, 0.0053),
+    section(0.56, 0.0338, 2.3deg, 0.23, 0.013),
+    section(0.8, 0.0221, 0.1deg, 0.19, 0.0294),
+    section(0.94, 0.0144, -0.3deg, 0.18, 0.0419),
+    section(1, 0.0036, 0.6deg, 0.18, 0.048)
+  ])
+)
 rotor = assemble(
-  hub: part(kind: :member, role: :hub, material: steel, body: solids.sphere(4.5m, sides: 16)),
-  blades: repeat(3, i -> blade |> place(turn: i * 120deg, about: :y)))
-nacelle = part(kind: :covering, role: :cladding, material: white, body: loft([
-  solids.rectangle_at(3.4m, 3.6m, 0m), solids.rectangle_at(4.2m, 4.2m, 1.5m),
-  solids.rectangle_at(4.2m, 4.2m, 9m), solids.rectangle_at(3.2m, 3m, 11.6m)]))
-  |> place(frame((0m, -3.1m, 0m), z: :y, x: :x))
-tower = part(kind: :column, role: :column, material: white, body: solids.cone(5.6m, 3.4m, hub - 2m))
-turbine = i -> assemble(tower: tower,
-  head: assemble(shell: nacelle, rotor: rotor |> place(turn: i * 37deg, about: :y)
-      |> place((0m, -5m, 0m), turn: -5deg, about: :x))
-    |> place((0m, 0m, hub), turn: yaw + i * 3deg))
-  |> aggregate(:electric_generator, role: :wind_turbine)
+  hub: part(
+    kind: :member,
+    role: :hub,
+    material: steel,
+    body: solids.sphere(4.5m, sides: 16)
+  ),
+  blades: repeat(3, i -> blade |> place(turn: i * 120deg, about: :y))
+)
+nacelle = part(
+  kind: :covering,
+  role: :cladding,
+  material: white,
+  body: loft([
+    solids.rectangle_at(3.4m, 3.6m, 0m),
+    solids.rectangle_at(4.2m, 4.2m, 1.5m),
+    solids.rectangle_at(4.2m, 4.2m, 9m),
+    solids.rectangle_at(3.2m, 3m, 11.6m)
+  ])
+) |> place(frame((0m, -3.1m, 0m), z: :y, x: :x))
+tower = part(
+  kind: :column,
+  role: :column,
+  material: white,
+  body: solids.cone(5.6m, 3.4m, hub - 2m)
+)
+turbine = i ->
+  assemble(
+    tower: tower,
+    head: assemble(
+      shell: nacelle,
+      rotor: rotor
+        |> place(turn: i * 37deg, about: :y)
+        |> place((0m, -5m, 0m), turn: -5deg, about: :x)
+    ) |> place((0m, 0m, hub), turn: yaw + i * 3deg)
+  ) |> aggregate(:electric_generator, role: :wind_turbine)
 
 # The land is measured along the track, so track and ground share their points.
 run = turbines * spacing
 steps = 12 * turbines
 ground = (x, side) -> do
   a = x / spacing * 100deg
-  (x, 60m * sin(a) + side, hills * (sin(a * 1.3 + 50deg) + side / 200m * cos(a) + side / 300m * (side / 300m)))
+  (
+    x,
+    60m * sin(a) + side,
+    hills * (
+      sin(a * 1.3 + 50deg) + side / 200m * cos(a) + side / 300m * (side / 300m)
+    )
+  )
 end
-strip = (sides, lift, thickness) -> surface(sides |> map(side ->
-    (0 .. steps) |> map(i -> ground(run * i / steps, side) + (0m, 0m, lift))), thickness)
-land = part(kind: :geographic_element, role: :terrain, material: grass,
-  body: strip([-260m, -160m, -80m, -30m, -7m, -2.5m, 2.5m, 7m, 60m, 130m, 210m, 300m], -1.5m, 1.5m))
-verge = part(kind: :geographic_element, role: :verge, material: earth, body: strip([-7m, -2.5m, 2.5m, 7m], 0m, 150mm))
-track = part(kind: :civil_element, role: :access_track, material: stone, body: strip([-2.5m, 2.5m], 150mm, 250mm))
+strip = (sides, lift, thickness) -> surface(
+  sides |> map(side ->
+    (0 .. steps) |> map(i -> ground(run * i / steps, side) + (0m, 0m, lift))
+  ),
+  thickness
+)
+land = part(
+  kind: :geographic_element,
+  role: :terrain,
+  material: grass,
+  body: strip(
+    [-260m, -160m, -80m, -30m, -7m, -2.5m, 2.5m, 7m, 60m, 130m, 210m, 300m],
+    -1.5m,
+    1.5m
+  )
+)
+verge = part(
+  kind: :geographic_element,
+  role: :verge,
+  material: earth,
+  body: strip([-7m, -2.5m, 2.5m, 7m], 0m, 150mm)
+)
+track = part(
+  kind: :civil_element,
+  role: :access_track,
+  material: stone,
+  body: strip([-2.5m, 2.5m], 150mm, 250mm)
+)
 
 pad = assemble(
-  bank: part(kind: :geographic_element, role: :embankment, material: earth, body: solids.taper(66m, 56m, 48m, 38m, 6m)) |> move(0m, 0m, -5m),
-  deck: part(kind: :slab, role: :base_slab, material: stone, body: box(46m, 36m, 300mm, centred: true)) |> move(0m, 0m, 1m),
-  plinth: part(kind: :footing, role: :pad_footing, material: cast, body: extrude(circle(9m), 500mm)) |> move(0m, 0m, 1.3m))
-assemble(land: land, verge: verge, track: track,
-  row: repeat(turbines, i -> assemble(pad: pad, turbine: turbine(i) |> move(0m, 0m, 1.8m))
-      |> place(ground((i + 0.5) * spacing, 32m))))
+  bank: part(
+    kind: :geographic_element,
+    role: :embankment,
+    material: earth,
+    body: solids.taper(66m, 56m, 48m, 38m, 6m)
+  ) |> move(0m, 0m, -5m),
+  deck: part(
+    kind: :slab,
+    role: :base_slab,
+    material: stone,
+    body: box(46m, 36m, 300mm, centred: true)
+  ) |> move(0m, 0m, 1m),
+  plinth: part(
+    kind: :footing,
+    role: :pad_footing,
+    material: cast,
+    body: extrude(circle(9m), 500mm)
+  ) |> move(0m, 0m, 1.3m)
+)
+assemble(
+  land: land,
+  verge: verge,
+  track: track,
+  row: repeat(turbines, i ->
+    assemble(pad: pad, turbine: turbine(i) |> move(0m, 0m, 1.8m))
+      |> place(ground((i + 0.5) * spacing, 32m))
+  )
+)

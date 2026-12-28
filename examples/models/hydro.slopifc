@@ -27,68 +27,216 @@ back = (units - 0.5) * bay
 bay_end = back + 21m
 half = i -> if(cutaway and i == 0, 180deg, 360deg)
 # A ring of the shaft: inner and outer radius, foot and head.
-hoop = (i, r, r2, z, z2, material, kind: :building_element_proxy, role: :machine) ->
-  part(kind: kind, role: role, material: material,
-    body: revolve(profile(ring([(r, z), (r2, z), (r2, z2), (r, z2)])), angle: half(i)))
-round = (d, points, material, role: :rigid_segment) -> part(kind: :pipe_segment, role: role, material: material,
-  body: sweep(circle(d), polyline(points)))
+hoop = (
+  i, r, r2, z, z2, material, kind: :building_element_proxy, role: :machine
+) -> part(
+  kind: kind,
+  role: role,
+  material: material,
+  body: revolve(
+    profile(ring([(r, z), (r2, z), (r2, z2), (r, z2)])),
+    angle: half(i)
+  )
+)
+round = (d, points, material, role: :rigid_segment) -> part(
+  kind: :pipe_segment,
+  role: role,
+  material: material,
+  body: sweep(circle(d), polyline(points))
+)
 block = (x, x2, y, y2, z, z2) -> box(x2 - x, y2 - y, z2 - z) |> move(x, y, z)
 
 # The water leaves downward, turns and widens, then runs to the gate shaft.
 # Each ring has X, Z, slope, width, height and how square it is.
-elbow = [(0m, -540mm, -90deg, 1.6m, 1.6m, 0), (0m, -2.7m, -90deg, 2.2m, 2.2m, 0)] <> ((1 .. 6) |> map(k ->
-    (2.5m - 2.5m * cos(k * 15deg), -2.7m - 2.5m * sin(k * 15deg), k * 15deg - 90deg, 2.2m + k * 370mm, 2.2m - k * 70mm, k / 6))) <>
-  [(9m, -5.2m, 0deg, 5m, 2.4m, 1)]
-tunnel = [(9m, -5.2m, 0deg, 5m, 2.4m, 1), (17m, -4.7m, 0deg, 3.8m, 3.8m, 0), (tail - 7m, -4.7m, 0deg, 3.8m, 3.8m, 0),
-  (tail, -4.7m, 0deg, 3.6m, 3.6m, 1)]
+elbow = [
+  (0m, -540mm, -90deg, 1.6m, 1.6m, 0), (0m, -2.7m, -90deg, 2.2m, 2.2m, 0)
+] <> (
+  (1 .. 6) |> map(k -> (
+    2.5m - 2.5m * cos(k * 15deg),
+    -2.7m - 2.5m * sin(k * 15deg),
+    k * 15deg - 90deg,
+    2.2m + k * 370mm,
+    2.2m - k * 70mm,
+    k / 6
+  ))
+) <> [(9m, -5.2m, 0deg, 5m, 2.4m, 1)]
+tunnel = [
+  (9m, -5.2m, 0deg, 5m, 2.4m, 1), (17m, -4.7m, 0deg, 3.8m, 3.8m, 0),
+  (tail - 7m, -4.7m, 0deg, 3.8m, 3.8m, 0), (tail, -4.7m, 0deg, 3.6m, 3.6m, 1)
+]
 clip = v -> max(-1, min(1, v * 1.42))
-rings = (rows, arc, n: 32) -> rows |> map((x, z, slope, w, h, square) -> (0 .. n) |> map(k -> do
-  a = arc * k / n - 90deg
-  up = lerp(sin(a), clip(sin(a)), square) * h / 2
-  (x - up * sin(slope), lerp(cos(a), clip(cos(a)), square) * w / 2, z + up * cos(slope))
-end))
-lining = (i, rows, thickness, material) -> part(kind: :pipe_segment, role: :culvert, material: material,
-  body: surface(rings(rows, half(i)), thickness))
+rings = (rows, arc, n: 32) ->
+  rows |> map((x, z, slope, w, h, square) ->
+    (0 .. n) |> map(k -> do
+      a = arc * k / n - 90deg
+      up = lerp(sin(a), clip(sin(a)), square) * h / 2
+      (
+        x - up * sin(slope),
+        lerp(cos(a), clip(cos(a)), square) * w / 2,
+        z + up * cos(slope)
+      )
+    end)
+  )
+lining = (i, rows, thickness, material) -> part(
+  kind: :pipe_segment,
+  role: :culvert,
+  material: material,
+  body: surface(rings(rows, half(i)), thickness)
+)
 
 # Spiral case: the pipe narrows as the water turns in. The section shows where it was cut.
 eye = 1.71m + inlet / 2
-spiral = (from, to) -> part(kind: :pump, role: :spiral_case, material: steel, body: surface((from .. to) |> map(i -> do
-  a = 90deg - i * 320deg / 24
-  r = inlet / 2 * sqrt(1 - 0.94 * i / 24)
-  (0 .. 16) |> map(k -> ((1.71m + r + r * cos(k * 22.5deg)) * cos(a), (1.71m + r + r * cos(k * 22.5deg)) * sin(a), r * sin(k * 22.5deg)))
-end), 40mm))
+spiral = (from, to) -> part(
+  kind: :pump,
+  role: :spiral_case,
+  material: steel,
+  body: surface(
+    (from .. to) |> map(i -> do
+      a = 90deg - i * 320deg / 24
+      r = inlet / 2 * sqrt(1 - 0.94 * i / 24)
+      (0 .. 16) |> map(k -> (
+        (1.71m + r + r * cos(k * 22.5deg)) * cos(a),
+        (1.71m + r + r * cos(k * 22.5deg)) * sin(a),
+        r * sin(k * 22.5deg)
+      ))
+    end),
+    40mm
+  )
+)
 # Runner blades twist between the crown and the band.
 blade = start -> do
-  crown = [(1.02m, 110mm), (780mm, 90mm), (560mm, 20mm), (400mm, -150mm), (310mm, -480mm)]
-  rim = [(1.02m, -110mm), (950mm, -130mm), (880mm, -190mm), (830mm, -300mm), (800mm, -480mm)]
-  surface((0 .. 4) |> map(k -> (0 .. 3) |> map(j -> do
-    p = lerp(crown[k], rim[k], j / 3)
-    (p.x * cos(start + k * k * 4deg), p.x * sin(start + k * k * 4deg), p.y)
-  end)), 18mm)
+  crown = [
+    (1.02m, 110mm), (780mm, 90mm), (560mm, 20mm), (400mm, -150mm),
+    (310mm, -480mm)
+  ]
+  rim = [
+    (1.02m, -110mm), (950mm, -130mm), (880mm, -190mm), (830mm, -300mm),
+    (800mm, -480mm)
+  ]
+  surface(
+    (0 .. 4) |> map(k ->
+      (0 .. 3) |> map(j -> do
+        p = lerp(crown[k], rim[k], j / 3)
+        (p.x * cos(start + k * k * 4deg), p.x * sin(start + k * k * 4deg), p.y)
+      end)
+    ),
+    18mm
+  )
 end
-vane = part(kind: :plate, role: :guide_vane, material: bright, body: loft([-110mm, 110mm]
-    |> map(z -> [(-200mm, 0mm, z), (-60mm, -28mm, z), (200mm, 0mm, z), (-60mm, 28mm, z)])))
+vane = part(
+  kind: :plate,
+  role: :guide_vane,
+  material: bright,
+  body: loft(
+    [-110mm, 110mm] |> map(z ->
+      [(-200mm, 0mm, z), (-60mm, -28mm, z), (200mm, 0mm, z), (-60mm, 28mm, z)]
+    )
+  )
+)
 
 turbine = i -> assemble(
-  case: if(half(i) == 360deg, spiral(0, 24), assemble(inlet: spiral(0, 6), tip: spiral(21, 24))),
-  vanes: repeat(vanes, k -> vane |> place(turn: 60deg) |> move(1.19m, 0m) |> place(turn: k * 360deg / vanes)),
-  stays: repeat(vanes, k -> vane |> place(turn: 40deg) |> move(1.55m, 0m) |> place(turn: (k + 0.5) * 360deg / vanes)),
-  blades: repeat(blades, k -> part(kind: :plate, role: :runner_blade, material: bright, body: blade(k * 360deg / blades))),
+  case: if(half(i) == 360deg,
+    spiral(0, 24),
+    assemble(inlet: spiral(0, 6), tip: spiral(21, 24))
+  ),
+  vanes: repeat(vanes, k ->
+    vane
+      |> place(turn: 60deg)
+      |> move(1.19m, 0m)
+      |> place(turn: k * 360deg / vanes)
+  ),
+  stays: repeat(vanes, k ->
+    vane
+      |> place(turn: 40deg)
+      |> move(1.55m, 0m)
+      |> place(turn: (k + 0.5) * 360deg / vanes)
+  ),
+  blades: repeat(blades, k -> part(
+    kind: :plate,
+    role: :runner_blade,
+    material: bright,
+    body: blade(k * 360deg / blades)
+  )),
   crown: hoop(i, 0m, 1.02m, 110mm, 230mm, bright, role: :runner),
   cover: hoop(i, 600mm, 1.7m, 260mm, 480mm, steel, role: :head_cover),
-  shaft: part(kind: :building_element_proxy, role: :shaft, material: bright, body: extrude(circle(800mm), 9.6m)) |> move(0m, 0m, 240mm),
-  throat: lining(i, elbow |> map((x, z, slope, w, h, square) -> (x, z, slope, w - 120mm, h - 120mm, square)), 50mm, steel),
-  tail: lining(i, tunnel, 250mm, cast))
+  shaft: part(
+    kind: :building_element_proxy,
+    role: :shaft,
+    material: bright,
+    body: extrude(circle(800mm), 9.6m)
+  ) |> move(0m, 0m, 240mm),
+  throat: lining(
+    i,
+    elbow |> map((x, z, slope, w, h, square) ->
+      (x, z, slope, w - 120mm, h - 120mm, square)
+    ),
+    50mm,
+    steel
+  ),
+  tail: lining(i, tunnel, 250mm, cast)
+)
 generator = i -> assemble(
-  rotor: hoop(i, 1m, 2m, 7.05m, 8.95m, iron, kind: :electric_generator, role: :rotor),
-  stator: hoop(i, 2.05m, 2.6m, 7.05m, 8.95m, iron, kind: :electric_generator, role: :stator),
-  windings: repeat(2, k -> hoop(i, 2.05m, 2.45m, 6.75m + k * 2.2m, 7.05m + k * 2.2m, copper, kind: :electric_generator, role: :winding)),
-  frame: hoop(i, 2.6m, 3m, 6.5m, 9.5m, green, kind: :electric_generator, role: :frame),
-  spider: hoop(i, 500mm, 3m, 9.5m, 9.8m, green, role: :bracket), bearing: hoop(i, 400mm, 1.5m, 6.1m, 6.5m, green, role: :bracket),
-  lid: hoop(i, 500mm, 3.7m, 11m, 11.05m, green, kind: :covering, role: :flooring),
-  exciter: part(kind: :electric_motor, role: :exciter, material: green, body: extrude(circle(1.5m), 1.9m)) |> move(0m, 0m, 11.05m),
+  rotor: hoop(
+    i,
+    1m,
+    2m,
+    7.05m,
+    8.95m,
+    iron,
+    kind: :electric_generator,
+    role: :rotor
+  ),
+  stator: hoop(
+    i,
+    2.05m,
+    2.6m,
+    7.05m,
+    8.95m,
+    iron,
+    kind: :electric_generator,
+    role: :stator
+  ),
+  windings: repeat(2, k -> hoop(
+    i,
+    2.05m,
+    2.45m,
+    6.75m + k * 2.2m,
+    7.05m + k * 2.2m,
+    copper,
+    kind: :electric_generator,
+    role: :winding
+  )),
+  frame: hoop(
+    i,
+    2.6m,
+    3m,
+    6.5m,
+    9.5m,
+    green,
+    kind: :electric_generator,
+    role: :frame
+  ),
+  spider: hoop(i, 500mm, 3m, 9.5m, 9.8m, green, role: :bracket),
+  bearing: hoop(i, 400mm, 1.5m, 6.1m, 6.5m, green, role: :bracket),
+  lid: hoop(
+    i,
+    500mm,
+    3.7m,
+    11m,
+    11.05m,
+    green,
+    kind: :covering,
+    role: :flooring
+  ),
+  exciter: part(
+    kind: :electric_motor,
+    role: :exciter,
+    material: green,
+    body: extrude(circle(1.5m), 1.9m)
+  ) |> move(0m, 0m, 11.05m),
   housing: hoop(i, 3.6m, 4m, 6.4m, 10.6m, cast, kind: :column, role: :housing),
-  pit: hoop(i, 1.9m, 3.1m, 2.2m, 6m, cast, kind: :column, role: :pedestal))
+  pit: hoop(i, 1.9m, 3.1m, 2.2m, 6m, cast, kind: :column, role: :pedestal)
+)
 
 # Steel pipes gather upstream into one shaft. A ball valve closes each machine.
 middle = (units - 1) * bay / 2 + eye
@@ -96,54 +244,239 @@ supply = i -> do
   y = i * bay + eye
   leg = (x, dx) -> block(x, x + dx, y - 1.2m, y + 1.2m, -2.4m, -800mm)
   assemble(
-    pipe: round(inlet, [(0m, y, 0m), (-12m, y, 0m), (-24m, middle, 0m), (-30m, middle, 0m)], steel),
-    sleeve: round(inlet + 1.3m, [(-9m, y, 0m), (-12m, y, 0m), (-14m, lerp(y, middle, 1 / 6), 0m)], cast, role: :lining),
-    valve: part(kind: :valve, role: :isolating, material: steel, body: [solids.sphere(inlet + 1.1m) |> move(-6.4m, y),
-      leg(-7m, 200mm), leg(-6m, 200mm)] <> ([-8m, -5m] |> map(x -> sweep(circle(inlet + 400mm), line((x, y, 0m), (x + 200mm, y, 0m)))))))
+    pipe: round(
+      inlet,
+      [(0m, y, 0m), (-12m, y, 0m), (-24m, middle, 0m), (-30m, middle, 0m)],
+      steel
+    ),
+    sleeve: round(
+      inlet + 1.3m,
+      [(-9m, y, 0m), (-12m, y, 0m), (-14m, lerp(y, middle, 1 / 6), 0m)],
+      cast,
+      role: :lining
+    ),
+    valve: part(
+      kind: :valve,
+      role: :isolating,
+      material: steel,
+      body: [
+        solids.sphere(inlet + 1.1m) |> move(-6.4m, y),
+        leg(-7m, 200mm),
+        leg(-6m, 200mm)
+      ] <> (
+        [-8m, -5m] |> map(x ->
+          sweep(circle(inlet + 400mm), line((x, y, 0m), (x + 200mm, y, 0m)))
+        )
+      )
+    )
+  )
 end
 
-outlet = (length, d: 6m) -> sweep(circle(d), line((tail + 5m, middle, -4.4m), (tail + 5m + length, middle, -4.4m)))
+outlet = (length, d: 6m) -> sweep(
+  circle(d),
+  line((tail + 5m, middle, -4.4m), (tail + 5m + length, middle, -4.4m))
+)
 # The machine hall, the transformer hall and the shaft of the draft tube gates.
-shell = (x, w, y, y2, z, spring, rise, t) -> part(kind: :slab, role: :rock_lining, material: cast,
-  body: extrude(profile(ring(solids.arch(w + 2 * t, spring - z + rise + 2 * t, rise: rise + t, sides: 20)),
-    holes: [ring(solids.arch(w, spring - z + rise, rise: rise, sides: 20)) |> move(t, t)]), y2 - y)
-    |> place(frame((x + w / 2 + t, y, z - t), z: :y, x: (-1, 0, 0))))
-gable = (x, w, y, z, spring, rise) -> part(kind: :slab, role: :rock_lining, material: cast,
-  body: extrude(profile(ring(solids.arch(w, spring - z + rise, rise: rise, sides: 20)),
-    holes: [ring(solids.arch(6m, 5.5m)) |> move(w / 2 - 3m, 11m - z)]), 400mm)
-    |> place(frame((x + w / 2, y, z), z: :y, x: (-1, 0, 0))))
-floor = (z, t) -> part(kind: :slab, role: :floor, material: cast, body: block(-span / 2, span / 2, front, back, z - t, z)
-    |> subtract((0 .. units - 1) |> map(i -> extrude(circle(7.4m), 1m) |> move(0m, i * bay, z - 700mm))))
-base = i -> part(kind: :footing, role: :machine_block, material: cast,
-  body: block(-4.2m, 9m, max(front, (i - 0.5) * bay), (i + 0.5) * bay, -7.4m, 2.2m)
-    |> subtract([loft(rings(elbow, 354deg, n: 59)) |> move(0m, i * bay), extrude(circle(6.6m), 3.4m) |> move(0m, i * bay, -1.15m),
-      block(-5m, 0m, i * bay + eye - 1.1m, i * bay + eye + 1.1m, -1.1m, 1.1m)]))
-post = (x, z, h) -> part(kind: :column, role: :column, material: cast, body: box(800mm, 800mm, h, centred: true)) |> move(x, front + 500mm, z)
+shell = (x, w, y, y2, z, spring, rise, t) -> part(
+  kind: :slab,
+  role: :rock_lining,
+  material: cast,
+  body: extrude(
+    profile(
+      ring(solids.arch(
+        w + 2 * t,
+        spring - z + rise + 2 * t,
+        rise: rise + t,
+        sides: 20
+      )),
+      holes: [
+        ring(solids.arch(w, spring - z + rise, rise: rise, sides: 20))
+          |> move(t, t)
+      ]
+    ),
+    y2 - y
+  ) |> place(frame((x + w / 2 + t, y, z - t), z: :y, x: (-1, 0, 0)))
+)
+gable = (x, w, y, z, spring, rise) -> part(
+  kind: :slab,
+  role: :rock_lining,
+  material: cast,
+  body: extrude(
+    profile(
+      ring(solids.arch(w, spring - z + rise, rise: rise, sides: 20)),
+      holes: [ring(solids.arch(6m, 5.5m)) |> move(w / 2 - 3m, 11m - z)]
+    ),
+    400mm
+  ) |> place(frame((x + w / 2, y, z), z: :y, x: (-1, 0, 0)))
+)
+floor = (z, t) -> part(
+  kind: :slab,
+  role: :floor,
+  material: cast,
+  body: block(-span / 2, span / 2, front, back, z - t, z)
+    |> subtract(
+      (0 .. units - 1)
+        |> map(i -> extrude(circle(7.4m), 1m) |> move(0m, i * bay, z - 700mm))
+    )
+)
+base = i -> part(
+  kind: :footing,
+  role: :machine_block,
+  material: cast,
+  body: block(
+    -4.2m,
+    9m,
+    max(front, (i - 0.5) * bay),
+    (i + 0.5) * bay,
+    -7.4m,
+    2.2m
+  )
+    |> subtract([
+      loft(rings(elbow, 354deg, n: 59)) |> move(0m, i * bay),
+      extrude(circle(6.6m), 3.4m) |> move(0m, i * bay, -1.15m),
+      block(-5m, 0m, i * bay + eye - 1.1m, i * bay + eye + 1.1m, -1.1m, 1.1m)
+    ])
+)
+post = (x, z, h) ->
+  part(
+    kind: :column,
+    role: :column,
+    material: cast,
+    body: box(800mm, 800mm, h, centred: true)
+  ) |> move(x, front + 500mm, z)
 rails = repeat(2, k -> do
   x = (2 * k - 1) * (span / 2 - 800mm)
-  assemble(posts: layout.row(post(x, 11m, 9m), (0m, 0m), (0m, bay_end - front - 1m), spacing: 6m),
-    beam: part(kind: :beam, role: :crane_beam, material: cast, body: block(x - 300mm, x + 300mm, front, bay_end, 20m, 20.8m)))
+  assemble(
+    posts: layout.row(
+      post(x, 11m, 9m),
+      (0m, 0m),
+      (0m, bay_end - front - 1m),
+      spacing: 6m
+    ),
+    beam: part(
+      kind: :beam,
+      role: :crane_beam,
+      material: cast,
+      body: block(x - 300mm, x + 300mm, front, bay_end, 20m, 20.8m)
+    )
+  )
 end)
-bar = (x, x2, y, y2, z, z2, material: yellow) -> part(kind: :transport_element, role: :lifting_gear, material: material,
-  body: block(x, x2, y, y2, z, z2))
+bar = (x, x2, y, y2, z, z2, material: yellow) -> part(
+  kind: :transport_element,
+  role: :lifting_gear,
+  material: material,
+  body: block(x, x2, y, y2, z, z2)
+)
 crane = assemble(
-  beams: repeat(2, i -> bar(600mm - span / 2, span / 2 - 600mm, i * 3.4m, i * 3.4m + 600mm, 20.8m, 22.4m)),
-  hoists: repeat(2, i -> assemble(trolley: bar(i * 4.4m - 3.1m, i * 4.4m - 1.3m, 200mm, 3.8m, 22.4m, 23.2m),
-    hook: bar(i * 4.4m - 2.4m, i * 4.4m - 2m, 1.8m, 2.2m, 16m, 22.4m, material: iron)))) |> move(0m, crane_at)
+  beams: repeat(2, i -> bar(
+    600mm - span / 2, span / 2 - 600mm, i * 3.4m, i * 3.4m + 600mm, 20.8m,
+    22.4m
+  )),
+  hoists: repeat(2, i -> assemble(
+    trolley: bar(i * 4.4m - 3.1m, i * 4.4m - 1.3m, 200mm, 3.8m, 22.4m, 23.2m),
+    hook: bar(
+      i * 4.4m - 2.4m,
+      i * 4.4m - 2m,
+      1.8m,
+      2.2m,
+      16m,
+      22.4m,
+      material: iron
+    )
+  ))
+) |> move(0m, crane_at)
 transformer = assemble(
-  tank: part(kind: :transformer, role: :voltage, material: green, body: block(36.4m, 40.4m, 2m, 7m, 11m, 14.2m)),
-  bushings: repeat(3, k -> part(kind: :transformer, role: :bushing, material: orange, body: extrude(circle(350mm), 2m)) |> move(38.4m, 3m + k * 1.5m, 14.2m)),
-  bus: repeat(3, k -> round(450mm, [(3m, 1m + k * 700mm, 8.4m), (37m, 1m + k * 700mm, 8.4m), (37m, 1m + k * 700mm, 11m)], bright, role: :busbar)))
+  tank: part(
+    kind: :transformer,
+    role: :voltage,
+    material: green,
+    body: block(36.4m, 40.4m, 2m, 7m, 11m, 14.2m)
+  ),
+  bushings: repeat(3, k ->
+    part(
+      kind: :transformer,
+      role: :bushing,
+      material: orange,
+      body: extrude(circle(350mm), 2m)
+    ) |> move(38.4m, 3m + k * 1.5m, 14.2m)
+  ),
+  bus: repeat(3, k -> round(
+    450mm,
+    [
+      (3m, 1m + k * 700mm, 8.4m), (37m, 1m + k * 700mm, 8.4m),
+      (37m, 1m + k * 700mm, 11m)
+    ],
+    bright,
+    role: :busbar
+  ))
+)
 gates = assemble(
-  shell: part(kind: :slab, role: :gate_shaft, material: cast, body: block(tail, tail + 6m, front, back, -7.6m, 11m) |> subtract(
-    [block(tail + 600mm, tail + 5.4m, if(cutaway, front - 1m, front + 600mm), back - 600mm, -7m, 12m), outlet(5m)] <>
-      ((0 .. units - 1) |> map(i -> block(tail - 1m, tail + 1m, i * bay - 1.8m, i * bay + 1.8m, -6.5m, -2.9m))))),
-  outlet: part(kind: :pipe_segment, role: :culvert, material: cast, body: outlet(7m) |> subtract(outlet(7.1m, d: 5m) |> move(-10mm, 0m))),
-  gates: repeat(units, i -> part(kind: :plate, role: :gate, material: orange, body: block(tail + 800mm, tail + 1.2m, i * bay + 100mm, i * bay + 2m, 9m, 14m))))
-machines = repeat(units, i -> assemble(turbine: turbine(i), generator: generator(i), transformer: transformer) |> move(0m, i * bay))
-assemble(machines: machines, supply: repeat(units, supply), blocks: repeat(units, base),
-  floors: assemble(turbine: floor(2.6m, 300mm), generator: floor(6.4m, 400mm), hall: floor(11m, 400mm)),
-  hall: shell(0m, span, front, back, -7.4m, 23m, 5.5m, 400mm), erection: shell(0m, span, back, bay_end, 10.6m, 23m, 5.5m, 400mm),
-  back: gable(0m, span, bay_end, 10.6m, 23m, 5.5m), end_wall: gable(37.5m, 13m, back + 4m, 6m, 18m, 4m),
+  shell: part(
+    kind: :slab,
+    role: :gate_shaft,
+    material: cast,
+    body: block(tail, tail + 6m, front, back, -7.6m, 11m)
+      |> subtract(
+        [
+          block(
+            tail + 600mm,
+            tail + 5.4m,
+            if(cutaway, front - 1m, front + 600mm),
+            back - 600mm,
+            -7m,
+            12m
+          ),
+          outlet(5m)
+        ] <> (
+          (0 .. units - 1) |> map(i -> block(
+            tail - 1m, tail + 1m, i * bay - 1.8m, i * bay + 1.8m, -6.5m, -2.9m
+          ))
+        )
+      )
+  ),
+  outlet: part(
+    kind: :pipe_segment,
+    role: :culvert,
+    material: cast,
+    body: outlet(7m) |> subtract(outlet(7.1m, d: 5m) |> move(-10mm, 0m))
+  ),
+  gates: repeat(units, i -> part(
+    kind: :plate,
+    role: :gate,
+    material: orange,
+    body: block(
+      tail + 800mm, tail + 1.2m, i * bay + 100mm, i * bay + 2m, 9m, 14m
+    )
+  ))
+)
+machines = repeat(units, i ->
+  assemble(
+    turbine: turbine(i),
+    generator: generator(i),
+    transformer: transformer
+  ) |> move(0m, i * bay)
+)
+assemble(
+  machines: machines,
+  supply: repeat(units, supply),
+  blocks: repeat(units, base),
+  floors: assemble(
+    turbine: floor(2.6m, 300mm),
+    generator: floor(6.4m, 400mm),
+    hall: floor(11m, 400mm)
+  ),
+  hall: shell(0m, span, front, back, -7.4m, 23m, 5.5m, 400mm),
+  erection: shell(0m, span, back, bay_end, 10.6m, 23m, 5.5m, 400mm),
+  back: gable(0m, span, bay_end, 10.6m, 23m, 5.5m),
+  end_wall: gable(37.5m, 13m, back + 4m, 6m, 18m, 4m),
   transformers: shell(37.5m, 13m, front, back + 4m, 6m, 18m, 4m, 300mm),
-  yard: part(kind: :slab, role: :floor, material: cast, body: block(31m, 44m, front, back + 4m, 10.6m, 11m)), rails: rails, crane: crane, gates: gates)
+  yard: part(
+    kind: :slab,
+    role: :floor,
+    material: cast,
+    body: block(31m, 44m, front, back + 4m, 10.6m, 11m)
+  ),
+  rails: rails,
+  crane: crane,
+  gates: gates
+)

@@ -19,12 +19,20 @@ steel = material("Steel", appearance: rgb(61, 67, 68))
 wool = material("Mineral wool", appearance: rgb(218, 189, 117))
 block = material("Blockwork", appearance: rgb(168, 163, 150))
 
-strip = (mat, w, d, h, x, y, z) -> part(kind: :plate, role: :sheet, material: mat,
-  body: box(w, d, h)) |> move(x, y, z)
-stick = (mat, role, w, d, h, x, y, z) -> part(kind: :member, role: role, material: mat,
-  body: box(w, d, h)) |> move(x, y, z)
-leaf = (mat, w, d, x, y, bottom, top) -> wall((x, y), (x + w, y), d,
-  material: mat, from: ground + bottom, to: ground + top)
+strip = (mat, w, d, h, x, y, z) ->
+  part(kind: :plate, role: :sheet, material: mat, body: box(w, d, h))
+    |> move(x, y, z)
+stick = (mat, role, w, d, h, x, y, z) ->
+  part(kind: :member, role: role, material: mat, body: box(w, d, h))
+    |> move(x, y, z)
+leaf = (mat, w, d, x, y, bottom, top) -> wall(
+  (x, y),
+  (x + w, y),
+  d,
+  material: mat,
+  from: ground + bottom,
+  to: ground + top
+)
 
 # The rear face is the centre of the rampart. The front steps back one in three.
 han = repeat(lifts, i -> do
@@ -32,12 +40,20 @@ han = repeat(lifts, i -> do
   d = 1.5m - z / 3
   w = 2.1m - max(0, i - lifts / 2) * 190mm
   n = ceil_count(w / 52mm) - 1
-  bundle = j -> sweep(circle(50mm), line((0m, -d, 0m), (0m, 0m, 0m)))
-    |> move(w * (j + 0.5) / n, 0m)
+  bundle = j ->
+    sweep(circle(50mm), line((0m, -d, 0m), (0m, 0m, 0m)))
+      |> move(w * (j + 0.5) / n, 0m)
   assemble(
     earth: leaf(gravel, w, d, 0m, -d / 2, z, z + 90mm),
-    reeds: repeat(3, k -> part(kind: :member, role: :reinforcement, material: reed,
-      body: (0 .. n - 1) |> map(bundle)) |> move(0m, 0m, z + 115mm + k * 50mm)))
+    reeds: repeat(3, k ->
+      part(
+        kind: :member,
+        role: :reinforcement,
+        material: reed,
+        body: (0 .. n - 1) |> map(bundle)
+      ) |> move(0m, 0m, z + 115mm + k * 50mm)
+    )
+  )
 end) |> move(0m, 750mm)
 
 # Oak frame. Leave half the daub off the right panels to show the rods.
@@ -45,66 +61,157 @@ bay = 830mm
 h = (height - 750mm) / 2
 frame_wall = assemble(
   foot: leaf(block, 2.2m, 240mm, 0m, 0m, 0m, 250mm),
-  posts: repeat(3, i -> stick(oak, :post, 180mm, 180mm, height - 250mm, i * 1010mm, -90mm, 250mm)),
-  bays: repeat(2, i -> assemble(
-    sill: stick(oak, :sill, bay, 180mm, 180mm, 0m, -90mm, 250mm),
-    rail: stick(oak, :member, bay, 180mm, 140mm, 0m, -90mm, 430mm + h),
-    head: stick(oak, :member, bay, 180mm, 180mm, 0m, -90mm, height - 180mm))
-      |> move(180mm + i * 1010mm, 0m)),
-  left: repeat(2, i -> leaf(lime, bay, 100mm, 180mm, 0m, 430mm + i * (h + 140mm), 430mm + h + i * (h + 140mm))),
-  right: repeat(2, i -> assemble(
-    sticks: repeat(stakes, j -> stick(oak, :stud, 32mm, 40mm, h, (j + 0.5) * bay / stakes - 16mm, -20mm, 0m)),
-    rods: repeat(12, j -> stick(reed, :batten, bay, 14mm, 20mm, 0m, -34mm, j * h / 12)),
-    coat: strip(clay, bay, 40mm, h / 2, 0m, -74mm, 0m)) |> move(1190mm, 0m, 430mm + i * (h + 140mm))),
-  brace: part(kind: :member, role: :brace, material: oak,
-    body: panel([(180mm, -50mm, 430mm + h), (180mm, -50mm, 280mm + h),
-      (860mm, -50mm, 430mm), (1010mm, -50mm, 430mm)], 40mm)))
+  posts: repeat(3, i ->
+    stick(oak, :post, 180mm, 180mm, height - 250mm, i * 1010mm, -90mm, 250mm)
+  ),
+  bays: repeat(2, i ->
+    assemble(
+      sill: stick(oak, :sill, bay, 180mm, 180mm, 0m, -90mm, 250mm),
+      rail: stick(oak, :member, bay, 180mm, 140mm, 0m, -90mm, 430mm + h),
+      head: stick(oak, :member, bay, 180mm, 180mm, 0m, -90mm, height - 180mm)
+    ) |> move(180mm + i * 1010mm, 0m)
+  ),
+  left: repeat(2, i -> leaf(
+    lime, bay, 100mm, 180mm, 0m, 430mm + i * (h + 140mm),
+    430mm + h + i * (h + 140mm)
+  )),
+  right: repeat(2, i ->
+    assemble(
+      sticks: repeat(stakes, j -> stick(
+        oak, :stud, 32mm, 40mm, h, (j + 0.5) * bay / stakes - 16mm, -20mm, 0m
+      )),
+      rods: repeat(12, j ->
+        stick(reed, :batten, bay, 14mm, 20mm, 0m, -34mm, j * h / 12)
+      ),
+      coat: strip(clay, bay, 40mm, h / 2, 0m, -74mm, 0m)
+    ) |> move(1190mm, 0m, 430mm + i * (h + 140mm))
+  ),
+  brace: part(
+    kind: :member,
+    role: :brace,
+    material: oak,
+    body: panel(
+      [
+        (180mm, -50mm, 430mm + h), (180mm, -50mm, 280mm + h),
+        (860mm, -50mm, 430mm), (1010mm, -50mm, 430mm)
+      ],
+      40mm
+    )
+  )
+)
 
 # In a crinkle-crankle wall each brick follows a short length of the wave.
 point = (i, y, z) -> (210mm * i, y - bow * sin(i * 36deg), z)
 course = k -> do
   odd = mod(k, 2)
-  bed = (a, b, d, z, t) -> panel([point(a, -d, z), point(b, -d, z), point(b, d, z), point(a, d, z)], t)
+  bed = (a, b, d, z, t) ->
+    panel([point(a, -d, z), point(b, -d, z), point(b, d, z), point(a, d, z)], t)
   assemble(
-    mortar: part(kind: :plate, role: :bed_joint, material: lime,
-      body: (0 .. 19) |> map(i -> bed(i / 2, (i + 1) / 2, 46mm, 0m, 10mm))),
-    joints: repeat(9 + odd, j -> part(kind: :plate, role: :perpend, material: lime,
-      body: bed(j + 0.975 - odd / 2, j + 1.025 - odd / 2, 40mm, 10mm, 65mm))),
-    bricks: repeat(10 + odd, j -> part(kind: :member, role: :brick, material: brick,
-      body: bed(max(0, j - odd / 2) + 0.025, min(10, j + 1 - odd / 2) - 0.025, 51mm, 10mm, 65mm))))
-    |> move(0m, 0m, k * 75mm)
+    mortar: part(
+      kind: :plate,
+      role: :bed_joint,
+      material: lime,
+      body: (0 .. 19) |> map(i -> bed(i / 2, (i + 1) / 2, 46mm, 0m, 10mm))
+    ),
+    joints: repeat(9 + odd, j -> part(
+      kind: :plate,
+      role: :perpend,
+      material: lime,
+      body: bed(j + 0.975 - odd / 2, j + 1.025 - odd / 2, 40mm, 10mm, 65mm)
+    )),
+    bricks: repeat(10 + odd, j -> part(
+      kind: :member,
+      role: :brick,
+      material: brick,
+      body: bed(
+        max(0, j - odd / 2) + 0.025,
+        min(10, j + 1 - odd / 2) - 0.025,
+        51mm,
+        10mm,
+        65mm
+      )
+    ))
+  ) |> move(0m, 0m, k * 75mm)
 end
 
 # Each steel frame encloses four columns of glass blocks.
 rise = rows * 210mm + 70mm
 panel_frame = assemble(
-  jambs: repeat(2, i -> stick(steel, :mullion, 35mm, 55mm, rise, i * 875mm, -27.5mm, 0m)),
-  rails: repeat(2, i -> stick(steel, :member, 840mm, 55mm, 35mm, 35mm, -27.5mm, i * (rise - 35mm))),
-  lights: repeat(4, i -> repeat(rows, j -> part(kind: :plate, role: :curtain_panel, material: glass,
-    body: box(200mm, 40mm, 200mm)) |> move(40mm + i * 210mm, -20mm, 40mm + j * 210mm))),
-  perpends: repeat(rows, j -> repeat(5, i -> strip(lime, if(i == 0 or i == 4, 5mm, 10mm), 30mm, 200mm,
-    if(i == 0, 35mm, 30mm + i * 210mm), -15mm, 40mm + j * 210mm))),
-  joints: repeat(rows + 1, j -> strip(lime, 840mm, 30mm, if(j == 0 or j == rows, 5mm, 10mm),
-    35mm, -15mm, if(j == 0, 35mm, 30mm + j * 210mm))))
-paris = repeat(2, i -> repeat(2, j -> panel_frame |> move(i * 910mm, 0m, j * rise)))
-  |> aggregate(:curtain_wall)
+  jambs: repeat(2, i ->
+    stick(steel, :mullion, 35mm, 55mm, rise, i * 875mm, -27.5mm, 0m)
+  ),
+  rails: repeat(2, i ->
+    stick(steel, :member, 840mm, 55mm, 35mm, 35mm, -27.5mm, i * (rise - 35mm))
+  ),
+  lights: repeat(4, i -> repeat(rows, j ->
+    part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: box(200mm, 40mm, 200mm)
+    ) |> move(40mm + i * 210mm, -20mm, 40mm + j * 210mm)
+  )),
+  perpends: repeat(rows, j -> repeat(5, i -> strip(
+    lime,
+    if(i == 0 or i == 4, 5mm, 10mm),
+    30mm,
+    200mm,
+    if(i == 0, 35mm, 30mm + i * 210mm),
+    -15mm,
+    40mm + j * 210mm
+  ))),
+  joints: repeat(rows + 1, j -> strip(
+    lime,
+    840mm,
+    30mm,
+    if(j == 0 or j == rows, 5mm, 10mm),
+    35mm,
+    -15mm,
+    if(j == 0, 35mm, 30mm + j * 210mm)
+  ))
+)
+paris = repeat(2, i ->
+  repeat(2, j -> panel_frame |> move(i * 910mm, 0m, j * rise))
+) |> aggregate(:curtain_wall)
 
 studs = assemble(
   back: leaf(lime, 2.2m, 25mm, 0m, 87.5mm, 0m, height),
-  frame: repeat(5, i -> stick(steel, :stud, 40mm, 75mm, height, i * 540mm, 0m, 0m)),
-  batts: repeat(3, i -> strip(wool, 500mm, 75mm, height, 40mm + i * 540mm, 0m, 0m)),
+  frame: repeat(5, i ->
+    stick(steel, :stud, 40mm, 75mm, height, i * 540mm, 0m, 0m)
+  ),
+  batts: repeat(3, i ->
+    strip(wool, 500mm, 75mm, height, 40mm + i * 540mm, 0m, 0m)
+  ),
   lining: leaf(lime, 1.43m, 12.5mm, 0m, -6.25mm, 0m, height),
-  face: leaf(lime, 900mm, 12.5mm, 0m, -18.75mm, 0m, height))
+  face: leaf(lime, 900mm, 12.5mm, 0m, -18.75mm, 0m, height)
+)
 notch = (mat, w, d, y) -> assemble(
   sill: leaf(mat, w, d, 2.1m - w, y, 0m, 900mm),
   jamb: leaf(mat, w - 750mm, d, 2.1m - w, y, 900mm, 1.8m),
-  head: leaf(mat, w, d, 2.1m - w, y, 1.8m, height))
-cavity = assemble(back: notch(block, 2.1m, 100mm, 140mm), insulation: notch(wool, 1.83m, 60mm, 60mm),
-  facing: notch(brick, 1.5m, 100mm, -50mm))
+  head: leaf(mat, w, d, 2.1m - w, y, 1.8m, height)
+)
+cavity = assemble(
+  back: notch(block, 2.1m, 100mm, 140mm),
+  insulation: notch(wool, 1.83m, 60mm, 60mm),
+  facing: notch(brick, 1.5m, 100mm, -50mm)
+)
 
-base = slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime) |> move(-1.2m, -800mm)
-gallery = slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime) |> move(-1.8m, -1.4m)
+base = slab(rect(2.4m, 1.6m), 150mm, top: ground, material: lime)
+  |> move(-1.2m, -800mm)
+gallery = slab(rect(9.6m, 11.8m), 100mm, top: ground - 150mm, material: lime)
+  |> move(-1.8m, -1.4m)
 sample = (key, piece, w) -> (key, piece |> move(-w / 2, 0m))
-merge({gallery: gallery}, layout.catalogue([
-  sample("han", han, 2.1m), sample("oak", frame_wall, 2.2m), sample("wave", repeat(courses, course), 2.1m),
-  sample("paris", paris, 1.82m), sample("partition", studs, 2.2m), sample("cavity", cavity, 2.1m)], base))
+merge(
+  {gallery: gallery},
+  layout.catalogue(
+    [
+      sample("han", han, 2.1m),
+      sample("oak", frame_wall, 2.2m),
+      sample("wave", repeat(courses, course), 2.1m),
+      sample("paris", paris, 1.82m),
+      sample("partition", studs, 2.2m),
+      sample("cavity", cavity, 2.1m)
+    ],
+    base
+  )
+)

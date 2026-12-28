@@ -19,11 +19,15 @@ edge = (girders - 1) * spacing / 2 + 1.1m
 road = edge - 1.9m
 angle = s -> 180deg * (s / radius) / 3.14159265
 station = i -> if(i == 0, -half, if(i == spans, half, (i - spans / 2) * span))
-point = (s, y, z) -> ((radius - y) * sin(angle(s)), radius - (radius - y) * cos(angle(s)), z)
-row = (s, y, z) -> frame(point(s, y, z), z: :z, x: (cos(angle(s)), sin(angle(s)), 0))
+point = (s, y, z) ->
+  ((radius - y) * sin(angle(s)), radius - (radius - y) * cos(angle(s)), z)
+row = (s, y, z) ->
+  frame(point(s, y, z), z: :z, x: (cos(angle(s)), sin(angle(s)), 0))
 strip = (y, w, z, t) -> do
   centre = z + t / 2
-  path = arc(point(-half, y, centre), point(0m, y, centre), point(half, y, centre))
+  path = arc(
+    point(-half, y, centre), point(0m, y, centre), point(half, y, centre)
+  )
   sweep(rectangle(t, w), path, x: :z)
 end
 block = (w, d, h) -> extrude(rectangle(w, d), h)
@@ -32,10 +36,18 @@ bottom = soffit - 1.8288m
 seat = bottom - 200mm
 
 # PCI BT-72 with the flared bulb and the wide, thin top flange.
-section = profile(ring([(-330mm, 0m), (330mm, 0m), (330mm, 152mm), (76mm, 266mm),
-  (76mm, 1.64m), (127mm, 1.69m), (533mm, 1.74m), (533mm, 1.8288m),
-  (-533mm, 1.8288m), (-533mm, 1.74m), (-127mm, 1.69m), (-76mm, 1.64m), (-76mm, 266mm), (-330mm, 152mm)]))
-pad = part(kind: :plate, role: :bearing, material: rubber, body: block(450mm, 450mm, 200mm))
+section = profile(ring([
+  (-330mm, 0m), (330mm, 0m), (330mm, 152mm), (76mm, 266mm), (76mm, 1.64m),
+  (127mm, 1.69m), (533mm, 1.74m), (533mm, 1.8288m), (-533mm, 1.8288m),
+  (-533mm, 1.74m), (-127mm, 1.69m), (-76mm, 1.64m), (-76mm, 266mm),
+  (-330mm, 152mm)
+]))
+pad = part(
+  kind: :plate,
+  role: :bearing,
+  material: rubber,
+  body: block(450mm, 450mm, 200mm)
+)
 bay = i -> do
   a = station(i)
   b = station(i + 1)
@@ -46,10 +58,21 @@ bay = i -> do
   repeat(girders, j -> do
     y = (j - (girders - 1) / 2) * spacing - shift
     run = (radius - y) * sin(turn)
-    girder = part(kind: :beam, role: :beam, material: precast, body: sweep(section,
-      line((150mm - run, 0m, 200mm), (run - 150mm, 0m, 200mm)), x: :y))
-    assemble(beam: girder, start: pad |> move(500mm - run, 0m), finish: pad |> move(run - 500mm, 0m))
-      |> place(row(mid, y + (radius - y) * (1 - cos(turn)), seat))
+    girder = part(
+      kind: :beam,
+      role: :beam,
+      material: precast,
+      body: sweep(
+        section,
+        line((150mm - run, 0m, 200mm), (run - 150mm, 0m, 200mm)),
+        x: :y
+      )
+    )
+    assemble(
+      beam: girder,
+      start: pad |> move(500mm - run, 0m),
+      finish: pad |> move(run - 500mm, 0m)
+    ) |> place(row(mid, y + (radius - y) * (1 - cos(turn)), seat))
   end)
 end
 
@@ -64,43 +87,137 @@ pier = i -> do
   x = radius * sin(angle(s))
   z = ground(x) - 750mm
   head = edge - 300mm
-  post = part(kind: :column, role: :column, material: cast, body: extrude(circle(1.5m), seat - 1.6m - z))
+  post = part(
+    kind: :column,
+    role: :column,
+    material: cast,
+    body: extrude(circle(1.5m), seat - 1.6m - z)
+  )
   assemble(
     columns: repeat(2, j -> post |> move(0m, (2 * j - 1) * edge / 2, z)),
-    cap: part(kind: :beam, role: :beam, material: cast,
-      body: panel([(-1m, -head, seat - 900mm), (-1m, -edge * 0.65, seat - 1.6m),
-        (-1m, edge * 0.65, seat - 1.6m), (-1m, head, seat - 900mm), (-1m, head, seat), (-1m, -head, seat)], 2m)))
-    |> aggregate(:assembly, role: :pier) |> place(row(s, 0m, 0m))
+    cap: part(
+      kind: :beam,
+      role: :beam,
+      material: cast,
+      body: panel(
+        [
+          (-1m, -head, seat - 900mm), (-1m, -edge * 0.65, seat - 1.6m),
+          (-1m, edge * 0.65, seat - 1.6m), (-1m, head, seat - 900mm),
+          (-1m, head, seat), (-1m, -head, seat)
+        ],
+        2m
+      )
+    )
+  )
+    |> aggregate(:assembly, role: :pier)
+    |> place(row(s, 0m, 0m))
 end
 
 lamp = assemble(
-  post: part(kind: :column, role: :column, material: steel,
-    body: sweep(circle(120mm), polyline([(0m, 0m, 0m), (0m, 0m, 8.5m), (0m, -500mm, 9m), (0m, -1.8m, 9m)]))),
-  light: part(kind: :plate, role: :lamp, material: steel, body: block(300mm, 800mm, 120mm)) |> move(0m, -2.2m, 9m))
+  post: part(
+    kind: :column,
+    role: :column,
+    material: steel,
+    body: sweep(
+      circle(120mm),
+      polyline([
+        (0m, 0m, 0m), (0m, 0m, 8.5m), (0m, -500mm, 9m), (0m, -1.8m, 9m)
+      ])
+    )
+  ),
+  light: part(
+    kind: :plate,
+    role: :lamp,
+    material: steel,
+    body: block(300mm, 800mm, 120mm)
+  ) |> move(0m, -2.2m, 9m)
+)
 side = sign -> do
   n = ceil_count(half * 2 / 2m)
   y = sign * (edge - 225mm)
   post = block(100mm, 100mm, 1.1m)
-  posts = (0 .. n - 1) |> map(i -> post |> place(row((i + 0.5) * (2 * half / n) - half, y, height + 300mm)))
-  rails = (1 .. 3) |> map(i -> strip(y - sign * 90mm, 80mm, height + 220mm + i * 360mm, 80mm))
+  posts = (0 .. n - 1) |> map(i ->
+    post |> place(row((i + 0.5) * (2 * half / n) - half, y, height + 300mm))
+  )
+  rails = (1 .. 3)
+    |> map(i -> strip(y - sign * 90mm, 80mm, height + 220mm + i * 360mm, 80mm))
   assemble(
-    path: part(kind: :slab, role: :footway, material: cast, body: strip(sign * (road + 725mm), 1.45m, height - 105mm, 225mm)),
-    kerb: part(kind: :beam, role: :edge_beam, material: cast, body: strip(y, 450mm, height - 105mm, 405mm)),
-    rail: part(kind: :railing, role: :guardrail, material: steel, body: posts <> rails))
+    path: part(
+      kind: :slab,
+      role: :footway,
+      material: cast,
+      body: strip(sign * (road + 725mm), 1.45m, height - 105mm, 225mm)
+    ),
+    kerb: part(
+      kind: :beam,
+      role: :edge_beam,
+      material: cast,
+      body: strip(y, 450mm, height - 105mm, 405mm)
+    ),
+    rail: part(
+      kind: :railing,
+      role: :guardrail,
+      material: steel,
+      body: posts <> rails
+    )
+  )
 end
 end_wall = assemble(
-  stem: part(kind: :column, role: :abutment, material: cast, body: block(8m, edge * 2, seat - rise + 3m))
-    |> move(3m, 0m, rise - 3m),
-  back: part(kind: :slab, role: :approach, material: cast, body: block(7m, edge * 2, height - seat))
-    |> move(3.5m, 0m, seat))
-valley = part(kind: :slab, role: :bank, material: grass,
-  body: panel([(river, 50m, -1m), (bank, 50m, -1m), (bank, 50m, rise), (river, 50m, 0m)], 100m))
+  stem: part(
+    kind: :column,
+    role: :abutment,
+    material: cast,
+    body: block(8m, edge * 2, seat - rise + 3m)
+  ) |> move(3m, 0m, rise - 3m),
+  back: part(
+    kind: :slab,
+    role: :approach,
+    material: cast,
+    body: block(7m, edge * 2, height - seat)
+  ) |> move(3.5m, 0m, seat)
+)
+valley = part(
+  kind: :slab,
+  role: :bank,
+  material: grass,
+  body: panel(
+    [(river, 50m, -1m), (bank, 50m, -1m), (bank, 50m, rise), (river, 50m, 0m)],
+    100m
+  )
+)
 assemble(
-  deck: part(kind: :slab, role: :floor, material: cast, body: strip(0m, 2 * edge, soffit, 260mm)),
-  surface: part(kind: :covering, role: :pavement, material: tar, body: strip(0m, 2 * road, height - 105mm, 105mm)),
-  north: side(1), south: side(-1),
-  lights: repeat(spans, i -> lamp |> place(row((station(i) + station(i + 1)) / 2, road + 800mm, height + 120mm))),
-  spans: repeat(spans, bay), piers: repeat(spans - 1, pier),
-  east: end_wall |> place(row(half, 0m, 0m)), west: end_wall |> place(turn: 180deg) |> place(row(-half, 0m, 0m)),
-  right: valley, left: valley |> place(turn: 180deg),
-  river: part(kind: :slab, role: :water, material: water, body: block(2 * river, 100m, 1m)) |> move(0m, 0m, -1m))
+  deck: part(
+    kind: :slab,
+    role: :floor,
+    material: cast,
+    body: strip(0m, 2 * edge, soffit, 260mm)
+  ),
+  surface: part(
+    kind: :covering,
+    role: :pavement,
+    material: tar,
+    body: strip(0m, 2 * road, height - 105mm, 105mm)
+  ),
+  north: side(1),
+  south: side(-1),
+  lights: repeat(spans, i ->
+    lamp
+      |> place(row(
+        (station(i) + station(i + 1)) / 2,
+        road + 800mm,
+        height + 120mm
+      ))
+  ),
+  spans: repeat(spans, bay),
+  piers: repeat(spans - 1, pier),
+  east: end_wall |> place(row(half, 0m, 0m)),
+  west: end_wall |> place(turn: 180deg) |> place(row(-half, 0m, 0m)),
+  right: valley,
+  left: valley |> place(turn: 180deg),
+  river: part(
+    kind: :slab,
+    role: :water,
+    material: water,
+    body: block(2 * river, 100m, 1m)
+  ) |> move(0m, 0m, -1m)
+)

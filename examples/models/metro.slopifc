@@ -13,91 +13,229 @@ cast = material("Concrete", appearance: rgb(168, 168, 163))
 stone = material("Granite", appearance: rgb(193, 191, 185))
 steel = material("Rail steel", appearance: rgb(71, 80, 85))
 blue = material("Enamel", appearance: rgb(45, 101, 116))
-glass = material("Laminated glass", appearance: rgb(141, 179, 194, opacity: 0.45))
+glass = material(
+  "Laminated glass",
+  appearance: rgb(141, 179, 194, opacity: 0.45)
+)
 wood = material("Oak", appearance: rgb(144, 104, 72))
 leaf = material("Linden", appearance: rgb(106, 134, 79))
 tree = (h, leaves) -> do
   r = h / 4
-  outline = (0 .. 8) |> map(i -> (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1)))
-  crown = sweep(profile(ring(outline)), arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)), x: :z)
-  assemble(trunk: part(kind: :geographic_element, role: :tree, material: wood, body: extrude(circle(h / 22), h * 0.45)),
-    crown: part(kind: :geographic_element, role: :tree, material: leaves,
-      body: [crown, crown |> place(turn: 180deg)]) |> move(0m, 0m, h * 0.72))
+  outline = (0 .. 8) |> map(i ->
+    (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1))
+  )
+  crown = sweep(
+    profile(ring(outline)),
+    arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)),
+    x: :z
+  )
+  assemble(
+    trunk: part(
+      kind: :geographic_element,
+      role: :tree,
+      material: wood,
+      body: extrude(circle(h / 22), h * 0.45)
+    ),
+    crown: part(
+      kind: :geographic_element,
+      role: :tree,
+      material: leaves,
+      body: [crown, crown |> place(turn: 180deg)]
+    ) |> move(0m, 0m, h * 0.72)
+  )
 end
-length = if(bays < 16, fail("The four stair banks need at least 16 bays"), bays * bay)
+length = if(bays < 16,
+  fail("The four stair banks need at least 16 bays"),
+  bays * bay
+)
 tunnel = rings * 1.4m
 track = 5.9m
 platform = level("Platform", -5.6m)
 hall = level("Ticket hall", 200mm)
 street = level("Street", 6m)
 rise = hall - platform
-both = piece -> assemble(west: piece, east: piece |> place((length, 0m), turn: 180deg))
-slab_at = (w, d, h, z, role, mat) -> part(kind: :slab, role: role, material: mat, body: box(w, d, h))
-  |> move(0m, -d / 2, z - h)
+both = piece ->
+  assemble(west: piece, east: piece |> place((length, 0m), turn: 180deg))
+slab_at = (w, d, h, z, role, mat) ->
+  part(kind: :slab, role: role, material: mat, body: box(w, d, h))
+    |> move(0m, -d / 2, z - h)
 
 # Two end panels meet on the centreline. Draw each bore at the origin of its panel.
 end_panel = side -> do
   low = if(side == 1, -track, track - 10m)
   outline = rect(10m, 24.4m) |> move(low, -14.9m)
-  part(kind: :civil_element, role: :diaphragm_wall, material: cast,
-    body: extrude(profile(outline, holes: [circle(5.5m)]), 1m))
-    |> place(frame((-1m, side * track, -5.1m), z: :x, x: :y))
+  part(
+    kind: :civil_element,
+    role: :diaphragm_wall,
+    material: cast,
+    body: extrude(profile(outline, holes: [circle(5.5m)]), 1m)
+  ) |> place(frame((-1m, side * track, -5.1m), z: :x, x: :y))
 end
-lining = part(kind: :civil_element, role: :tunnel_lining, material: cast, body: extrude(chs(5.5m, wall: 300mm), 1.39m))
-  |> place(turn: -90deg, about: :y)
-portal = assemble(north: end_panel(1), south: end_panel(-1),
-  tubes: layout.grid(rings, 2, -1.4m, 2 * track, lining) |> move(0m, -track, -5.1m))
+lining = part(
+  kind: :civil_element,
+  role: :tunnel_lining,
+  material: cast,
+  body: extrude(chs(5.5m, wall: 300mm), 1.39m)
+) |> place(turn: -90deg, about: :y)
+portal = assemble(
+  north: end_panel(1),
+  south: end_panel(-1),
+  tubes: layout.grid(rings, 2, -1.4m, 2 * track, lining)
+    |> move(0m, -track, -5.1m)
+)
 route = length + 2 * tunnel
-line_of_rail = part(kind: :civil_element, role: :rail, material: steel, body: box(route, 75mm, 172mm))
-trackway = assemble(rails: layout.row(line_of_rail, (0m, -791mm), (0m, 716mm), n: 2) |> move(0m, 0m, -6.822m),
-  bed: slab_at(route, 2.25m, 428mm, -6.822m, :base_slab, cast)) |> move(-tunnel, track)
-side_wall = layout.grid(bays, 1, bay, 0m, part(kind: :civil_element, role: :diaphragm_wall, material: cast,
-  body: box(bay - 10mm, 1m, 24.4m))) |> move(0m, 9m, -20m)
-pile = part(kind: :pile, role: :bored, material: cast, body: extrude(circle(900mm), 15m))
-base = assemble(walls: if(opened, side_wall, both(side_wall)),
-  ends: both(portal), tracks: both(trackway), raft: slab_at(length, 18m, 1.2m, -7.25m, :base_slab, cast),
+line_of_rail = part(
+  kind: :civil_element,
+  role: :rail,
+  material: steel,
+  body: box(route, 75mm, 172mm)
+)
+trackway = assemble(
+  rails: layout.row(line_of_rail, (0m, -791mm), (0m, 716mm), n: 2)
+    |> move(0m, 0m, -6.822m),
+  bed: slab_at(route, 2.25m, 428mm, -6.822m, :base_slab, cast)
+) |> move(-tunnel, track)
+side_wall = layout.grid(
+  bays,
+  1,
+  bay,
+  0m,
+  part(
+    kind: :civil_element,
+    role: :diaphragm_wall,
+    material: cast,
+    body: box(bay - 10mm, 1m, 24.4m)
+  )
+) |> move(0m, 9m, -20m)
+pile = part(
+  kind: :pile,
+  role: :bored,
+  material: cast,
+  body: extrude(circle(900mm), 15m)
+)
+base = assemble(
+  walls: if(opened, side_wall, both(side_wall)),
+  ends: both(portal),
+  tracks: both(trackway),
+  raft: slab_at(length, 18m, 1.2m, -7.25m, :base_slab, cast),
   piles: layout.grid(bays, 3, bay, 6m, pile) |> move(bay / 2, -6m, -23.45m),
-  supports: layout.row(part(kind: :civil_element, role: :plinth, material: cast, body: box(length, 300mm, 1.25m)),
-    (0m, -4m), (0m, 3.7m), n: 2) |> move(0m, 0m, -7.25m),
-  platform: slab_at(length, 9m, 400mm, -5.6m, :floor, stone))
+  supports: layout.row(
+    part(
+      kind: :civil_element,
+      role: :plinth,
+      material: cast,
+      body: box(length, 300mm, 1.25m)
+    ),
+    (0m, -4m),
+    (0m, 3.7m),
+    n: 2
+  ) |> move(0m, 0m, -7.25m),
+  platform: slab_at(length, 9m, 400mm, -5.6m, :floor, stone)
+)
 
 # A pair of escalators flanks each stair. The same run sets the hole and the top landing.
 run = 2 * bay - 3.2m
-belt = part(kind: :transport_element, role: :escalator, material: steel, body: panel([
-  (0m, 0m, 0m), (run, 0m, rise), (run, 0m, rise + 650mm), (0m, 0m, 650mm)], 1.55m))
+belt = part(
+  kind: :transport_element,
+  role: :escalator,
+  material: steel,
+  body: panel(
+    [(0m, 0m, 0m), (run, 0m, rise), (run, 0m, rise + 650mm), (0m, 0m, 650mm)],
+    1.55m
+  )
+)
 bank = (from, to) -> assemble(
-  stairs: stairs.straight(from, to, width: 1.8m, max_riser: 145mm, going: run / 39,
-    material: stone, tread: 145mm) |> place((0m, 900mm), turn: -90deg),
-  escalators: layout.row(belt, (0m, 2.55m), (0m, -1m), n: 2) |> place(on: from))
+  stairs: stairs.straight(
+    from,
+    to,
+    width: 1.8m,
+    max_riser: 145mm,
+    going: run / 39,
+    material: stone,
+    tread: 145mm
+  ) |> place((0m, 900mm), turn: -90deg),
+  escalators: layout.row(belt, (0m, 2.55m), (0m, -1m), n: 2) |> place(on: from)
+)
 lower = 3 * bay
 upper = 6 * bay
-at_ends = (piece, x, inward) -> both(if(inward, piece |> move(x + 1.6m, 0m),
-  piece |> place((x + 2 * bay - 1.6m, 0m), turn: 180deg)))
+at_ends = (piece, x, inward) -> both(
+  if(inward,
+    piece |> move(x + 1.6m, 0m),
+    piece |> place((x + 2 * bay - 1.6m, 0m), turn: 180deg)
+  )
+)
 hole = x -> rect(run, 5.6m) |> move(x + 1.6m, -2.8m)
 lift_x = 2.55 * bay
-lift = part(kind: :transport_element, role: :elevator, material: glass, body: box(2.4m, 2.4m, 14.2m, centred: true))
-  |> place((lift_x, 0m), on: platform)
+lift = part(
+  kind: :transport_element,
+  role: :elevator,
+  material: glass,
+  body: box(2.4m, 2.4m, 14.2m, centred: true)
+) |> place((lift_x, 0m), on: platform)
 # In section the two upper slabs stop just beyond the stair openings.
-deck = (x, thickness, mat, role) -> slab_at(length, if(opened, 12m, 18m), thickness, 0m, role, mat)
-  |> move(0m, if(opened, 3m, 0m))
-  |> cut({lift: rect(2.4m, 2.4m) |> move(lift_x - 1.2m, -1.2m), west: hole(x), east: hole(length - x - 2 * bay)})
+deck = (x, thickness, mat, role) ->
+  slab_at(length, if(opened, 12m, 18m), thickness, 0m, role, mat)
+    |> move(0m, if(opened, 3m, 0m))
+    |> cut({
+      lift: rect(2.4m, 2.4m) |> move(lift_x - 1.2m, -1.2m),
+      west: hole(x),
+      east: hole(length - x - 2 * bay)
+    })
 posts = (n, h) -> repeat(bays - 1, i -> do
   j = min(i + 1, bays - i - 1)
-  if(j == 4 or (n == 1 and j == 7), {}, part(kind: :column, role: :column, material: cast,
-    body: extrude(circle(800mm), h)) |> move((i + 1) * bay, 0m))
+  if(j == 4 or (n == 1 and j == 7),
+    {},
+    part(
+      kind: :column,
+      role: :column,
+      material: cast,
+      body: extrude(circle(800mm), h)
+    ) |> move((i + 1) * bay, 0m)
+  )
 end)
 screen = assemble(
-  panes: win.screen(bay, 2.5m, columns: 5, bar: 60mm, material: steel, glass: glass) |> aggregate(:curtain_wall),
-  fascia: part(kind: :covering, role: :cladding, material: blue, body: box(bay, 120mm, 350mm)) |> move(0m, -60mm, 2.5m))
+  panes: win.screen(
+    bay,
+    2.5m,
+    columns: 5,
+    bar: 60mm,
+    material: steel,
+    glass: glass
+  ) |> aggregate(:curtain_wall),
+  fascia: part(
+    kind: :covering,
+    role: :cladding,
+    material: blue,
+    body: box(bay, 120mm, 350mm)
+  ) |> move(0m, -60mm, 2.5m)
+)
 doors = layout.grid(bays, 1, bay, 0m, screen) |> move(0m, 4.35m)
 island = assemble(
   screens: if(opened, doors, both(doors)),
-  columns: posts(0, rise - 750mm)) |> place(on: platform)
-guard = part(kind: :railing, role: :guardrail, material: glass,
-  body: [box(run, 60mm, 2.4m), box(run, 60mm, 2.4m) |> move(0m, 5.66m)]) |> move(0m, -2.86m)
-assemble(lift: lift, substructure: base, island: island, lower: at_ends(bank(platform, hall), lower, false),
-  hall: assemble(columns: posts(1, 3.2m), slab: deck(lower, 750mm, stone, :floor)) |> place(on: hall),
+  columns: posts(0, rise - 750mm)
+) |> place(on: platform)
+guard = part(
+  kind: :railing,
+  role: :guardrail,
+  material: glass,
+  body: [box(run, 60mm, 2.4m), box(run, 60mm, 2.4m) |> move(0m, 5.66m)]
+) |> move(0m, -2.86m)
+assemble(
+  lift: lift,
+  substructure: base,
+  island: island,
+  lower: at_ends(bank(platform, hall), lower, false),
+  hall: assemble(
+    columns: posts(1, 3.2m),
+    slab: deck(lower, 750mm, stone, :floor)
+  ) |> place(on: hall),
   guards: at_ends(guard, upper, true) |> place(on: street),
   upper: at_ends(bank(hall, street), upper, true),
   roof: deck(upper, 2.6m, cast, :roof) |> place(on: street),
-  trees: layout.row(tree(6.5m, leaf), (2m, 6.5m), (length - 2m, 6.5m), spacing: tree_spacing) |> place(on: street))
+  trees: layout.row(
+    tree(6.5m, leaf),
+    (2m, 6.5m),
+    (length - 2m, 6.5m),
+    spacing: tree_spacing
+  ) |> place(on: street)
+)

@@ -27,7 +27,8 @@ lawn = material("Lawn", appearance: rgb(122, 146, 96))
 ground = level("Pool deck", 0m)
 upper = level("Gallery", 3.3m)
 cellar = level("Basement", -deep - 500mm)
-piece = (kind, role, finish, body) -> part(kind: kind, role: role, material: finish, body: body)
+piece = (kind, role, finish, body) ->
+  part(kind: kind, role: role, material: finish, body: body)
 twice = f -> [f(0), f(1)]
 
 # The hall takes whole bays: the swimmers' pool, the teaching pool and two round ones stand in a row.
@@ -39,111 +40,457 @@ far = near + lanes * lane
 north = depth + wing
 
 # A basin is known by its outline and its solid, both `g` larger all round. The deck is level with the water.
-basin = (outline, solid) -> assemble(water: piece(:building_element_proxy, :water, water, solid(0mm)),
+basin = (outline, solid) -> assemble(
+  water: piece(:building_element_proxy, :water, water, solid(0mm)),
   tiles: piece(:covering, :flooring, tile, solid(20mm) |> subtract(solid(0mm))),
   shell: piece(:slab, :base_slab, cast, solid(320mm) |> subtract(solid(20mm))),
-  grating: piece(:covering, :grating, steel, extrude(profile(ring(outline(270mm)), holes: [ring(outline(20mm))]), 15mm)))
+  grating: piece(
+    :covering,
+    :grating,
+    steel,
+    extrude(profile(ring(outline(270mm)), holes: [ring(outline(20mm))]), 15mm)
+  )
+)
 # A long basin is its section, listed as distances and depths, drawn right across.
-long_outline = (x0, x1) -> g -> [(x0 - g, near - g), (x1 + g, near - g), (x1 + g, far + g), (x0 - g, far + g)]
-long_solid = (x0, x1, bed) -> g -> panel([(x1 + g, far + g, 0m), (x0 - g, far + g, 0m)] <>
-    (bed |> map((x, d) -> (if(x == x0, x - g, if(x == x1, x + g, x)), far + g, -d - g))), far - near + 2 * g)
+long_outline = (x0, x1) ->
+  g -> [
+    (x0 - g, near - g), (x1 + g, near - g), (x1 + g, far + g),
+    (x0 - g, far + g)
+  ]
+long_solid = (x0, x1, bed) ->
+  g -> panel(
+    [(x1 + g, far + g, 0m), (x0 - g, far + g, 0m)] <> (
+      bed |> map((x, d) ->
+        (if(x == x0, x - g, if(x == x1, x + g, x)), far + g, -d - g)
+      )
+    ),
+    far - near + 2 * g
+  )
 # A round one is a radius for every angle.
-round_outline = (x, y, radius) -> g -> (0 .. 71) |> map(i -> layout.polar(radius(i * 5deg) + g, i * 5deg, 0m)) |> map(p -> (x + p.x, y + p.y))
-round_solid = (outline, d) -> g -> extrude(profile(ring(outline(g))), d + g) |> move(0m, 0m, -d - g)
+round_outline = (x, y, radius) ->
+  g ->
+    (0 .. 71)
+      |> map(i -> layout.polar(radius(i * 5deg) + g, i * 5deg, 0m))
+      |> map(p -> (x + p.x, y + p.y))
+round_solid = (outline, d) ->
+  g -> extrude(profile(ring(outline(g))), d + g) |> move(0m, 0m, -d - g)
 first = 3.5m
 last = first + swim
 teach = last + 6m
 stop = length - 12.5m
-bed = [(first, 1.8m), (first + 0.36 * swim, 1.8m), (first + 0.6 * swim, deep), (last, deep)]
+bed = [
+  (first, 1.8m), (first + 0.36 * swim, 1.8m), (first + 0.6 * swim, deep),
+  (last, deep)
+]
 spa = round_outline(length - 5.9m, near + 2m, a -> 2.2m)
-paddle = round_outline(length - 5.9m, depth - 6.5m, a -> 2.65m + 350mm * cos(2 * a) + 120mm * cos(3 * a + 40deg))
+paddle = round_outline(length - 5.9m, depth - 6.5m, a ->
+  2.65m + 350mm * cos(2 * a) + 120mm * cos(3 * a + 40deg)
+)
 plot = (x0, y0, x1, y1) -> ring([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
-block = i -> piece(:furniture, :starting_block, steel, [box(300mm, 300mm, 640mm, centred: true),
-  box(550mm, 500mm, 50mm, centred: true) |> place((0m, 0m, 640mm), turn: 6deg, about: :y)]) |> move(first - 600mm, near + (i + 0.5) * lane)
-mark = i -> piece(:covering, :flooring, navy, surface(bed |> map((x, d) -> [125mm, -125mm] |> map(y -> (x, near + (i + 0.5) * lane + y, -d))), 10mm))
-ladder = (x, y, hand) -> piece(:railing, :handrail, steel, twice(j -> sweep(circle(40mm), polyline(
-  [(-900mm, 0m), (-900mm, 850mm), (60mm, 850mm), (60mm, -1.2m)] |> map((d, z) -> (x + (j - 0.5) * 550mm, y + hand * d, z))))))
-basins = assemble(swimming: basin(long_outline(first, last), long_solid(first, last, bed)),
-  teaching: basin(long_outline(teach, stop), long_solid(teach, stop, [(teach, 900mm), (stop, 1.35m)])),
-  spa: basin(spa, round_solid(spa, 1m)), paddling: basin(paddle, round_solid(paddle, 200mm)),
-  ropes: layout.row(piece(:furniture, :lane_line, navy, sweep(circle(110mm), line((first, 0m, 0m), (last, 0m, 0m)))),
-    (0m, near + lane, 0m), (0m, far - lane, 0m), n: lanes - 1), marks: repeat(lanes, mark), blocks: repeat(lanes, block),
-  ladders: repeat(2, i -> assemble(south: ladder(first + 2.5m + i * (swim - 5m), near, 1), north: ladder(first + 2.5m + i * (swim - 5m), far, -1))))
+block = i ->
+  piece(:furniture, :starting_block, steel, [
+    box(300mm, 300mm, 640mm, centred: true),
+    box(550mm, 500mm, 50mm, centred: true)
+      |> place((0m, 0m, 640mm), turn: 6deg, about: :y)
+  ]) |> move(first - 600mm, near + (i + 0.5) * lane)
+mark = i -> piece(
+  :covering,
+  :flooring,
+  navy,
+  surface(
+    bed |> map((x, d) ->
+      [125mm, -125mm] |> map(y -> (x, near + (i + 0.5) * lane + y, -d))
+    ),
+    10mm
+  )
+)
+ladder = (x, y, hand) -> piece(
+  :railing,
+  :handrail,
+  steel,
+  twice(j -> sweep(
+    circle(40mm),
+    polyline(
+      [(-900mm, 0m), (-900mm, 850mm), (60mm, 850mm), (60mm, -1.2m)]
+        |> map((d, z) -> (x + (j - 0.5) * 550mm, y + hand * d, z))
+    )
+  ))
+)
+basins = assemble(
+  swimming: basin(long_outline(first, last), long_solid(first, last, bed)),
+  teaching: basin(
+    long_outline(teach, stop),
+    long_solid(teach, stop, [(teach, 900mm), (stop, 1.35m)])
+  ),
+  spa: basin(spa, round_solid(spa, 1m)),
+  paddling: basin(paddle, round_solid(paddle, 200mm)),
+  ropes: layout.row(
+    piece(
+      :furniture,
+      :lane_line,
+      navy,
+      sweep(circle(110mm), line((first, 0m, 0m), (last, 0m, 0m)))
+    ),
+    (0m, near + lane, 0m),
+    (0m, far - lane, 0m),
+    n: lanes - 1
+  ),
+  marks: repeat(lanes, mark),
+  blocks: repeat(lanes, block),
+  ladders: repeat(2, i -> assemble(
+    south: ladder(first + 2.5m + i * (swim - 5m), near, 1),
+    north: ladder(first + 2.5m + i * (swim - 5m), far, -1)
+  ))
+)
 
 # A springboard on four posts reaches 1.6 m over the deep end.
 board = h -> assemble(
-  posts: layout.grid(2, 2, 1.9m, 800mm, piece(:column, :post, steel, box(100mm, 100mm, h - 260mm, centred: true))) |> move(1.2m, -400mm),
-  stage: piece(:slab, :landing, steel, box(2.2m, 1m, 100mm)) |> move(1.05m, -500mm, h - 260mm),
-  board: piece(:furniture, :springboard, navy, box(4.8m, 500mm, 60mm)) |> move(-1.6m, -250mm, h - 60mm),
-  ladder: piece(:stair_flight, :ladder, steel, twice(j -> sweep(circle(40mm), line((3.3m, (j - 0.5) * 600mm, 0m), (3.3m, (j - 0.5) * 600mm, h + 1m))))
-    <> ((1 .. floor_count(h / 250mm)) |> map(i -> sweep(circle(30mm), line((3.3m, -300mm, i * 250mm - 60mm), (3.3m, 300mm, i * 250mm - 60mm)))))),
-  rails: repeat(2, j -> stairs.railing([1.2m, 2.2m, 3.2m] |> map(x -> (x, (2 * j - 1) * 450mm, h - 160mm)), height: 1.1m, material: steel)))
+  posts: layout.grid(
+    2,
+    2,
+    1.9m,
+    800mm,
+    piece(:column, :post, steel, box(100mm, 100mm, h - 260mm, centred: true))
+  ) |> move(1.2m, -400mm),
+  stage: piece(:slab, :landing, steel, box(2.2m, 1m, 100mm))
+    |> move(1.05m, -500mm, h - 260mm),
+  board: piece(:furniture, :springboard, navy, box(4.8m, 500mm, 60mm))
+    |> move(-1.6m, -250mm, h - 60mm),
+  ladder: piece(
+    :stair_flight,
+    :ladder,
+    steel,
+    twice(j -> sweep(
+      circle(40mm),
+      line((3.3m, (j - 0.5) * 600mm, 0m), (3.3m, (j - 0.5) * 600mm, h + 1m))
+    )) <> (
+      (1 .. floor_count(h / 250mm)) |> map(i -> sweep(
+        circle(30mm),
+        line((3.3m, -300mm, i * 250mm - 60mm), (3.3m, 300mm, i * 250mm - 60mm))
+      ))
+    )
+  ),
+  rails: repeat(2, j -> stairs.railing(
+    [1.2m, 2.2m, 3.2m] |> map(x -> (x, (2 * j - 1) * 450mm, h - 160mm)),
+    height: 1.1m,
+    material: steel
+  ))
+)
 
 # Beams with a flat soffit deepen toward the middle and make the fall of the roof.
 seat = eaves - 900mm
 fall = y -> eaves + 200mm + rise * (1 - abs(y - depth / 2) / (depth / 2))
-beam = piece(:beam, :beam, glulam, panel([(100mm, seat), (depth - 150mm, seat), (depth - 150mm, eaves), (depth / 2, eaves + rise), (100mm, eaves)]
-    |> map((y, z) -> (0m, y, z)), 200mm)) |> move(-100mm, 0m)
-frames = repeat(bays + 1, i -> assemble(beam: beam, columns: repeat(2, j ->
-    piece(:column, :column, cast, box(400mm, 400mm, seat, centred: true)) |> move(0m, if(j == 0, 300mm, depth - 350mm))))
-    |> move(min(max(i * bay, 350mm), length - 350mm), 0m))
+beam = piece(
+  :beam,
+  :beam,
+  glulam,
+  panel(
+    [
+      (100mm, seat), (depth - 150mm, seat), (depth - 150mm, eaves),
+      (depth / 2, eaves + rise), (100mm, eaves)
+    ] |> map((y, z) -> (0m, y, z)),
+    200mm
+  )
+) |> move(-100mm, 0m)
+frames = repeat(bays + 1, i ->
+  assemble(
+    beam: beam,
+    columns: repeat(2, j ->
+      piece(:column, :column, cast, box(400mm, 400mm, seat, centred: true))
+        |> move(0m, if(j == 0, 300mm, depth - 350mm))
+    )
+  ) |> move(min(max(i * bay, 350mm), length - 350mm), 0m)
+)
 purlins = ceil_count(depth / 2.2m)
-cover = (finish, role, z, thickness) -> piece(:slab, role, finish, surface([-600mm, depth / 2, depth + 600mm]
-    |> map(y -> [(-600mm, y, fall(y) + z), (length + 600mm, y, fall(y) + z)]), thickness))
-light_at = i -> (bay * (2 * floor_count(i / 2) + 1.5), depth * (0.3 + 0.4 * mod(i, 2)))
-roof = assemble(shell: assemble(deck: cover(glulam, :deck, 0mm, 60mm), skin: cover(felt, :roof, 60mm, 240mm))
-    |> cut(repeat(2 * floor_count(bays / 2), i -> plot(light_at(i).x - 700mm, light_at(i).y - 700mm, light_at(i).x + 700mm, light_at(i).y + 700mm))),
-  lights: repeat(2 * floor_count(bays / 2), i -> assemble(
-    kerb: piece(:member, :kerb, dark, extrude(profile(plot(-800mm, -800mm, 800mm, 800mm), holes: [plot(-700mm, -700mm, 700mm, 700mm)]), 400mm)),
-    dome: piece(:plate, :sheet, clear, box(1.6m, 1.6m, 60mm, centred: true)) |> move(0m, 0m, 400mm))
-      |> move(light_at(i).x, light_at(i).y, fall(light_at(i).y) + 200mm)),
-  purlins: repeat(purlins - 1, i -> piece(:member, :purlin, glulam, box(length, 120mm, 200mm))
-      |> move(0m, (i + 1) * depth / purlins - 60mm, fall((i + 1) * depth / purlins) - 200mm)),
-  baffles: layout.grid(bays, 4, bay, depth / 5, piece(:covering, :ceiling, steel, box(3.4m, 60mm, 600mm))) |> move(800mm, depth / 5 + 500mm, seat + 100mm))
+cover = (finish, role, z, thickness) -> piece(
+  :slab,
+  role,
+  finish,
+  surface(
+    [-600mm, depth / 2, depth + 600mm]
+      |> map(y -> [(-600mm, y, fall(y) + z), (length + 600mm, y, fall(y) + z)]),
+    thickness
+  )
+)
+light_at = i ->
+  (bay * (2 * floor_count(i / 2) + 1.5), depth * (0.3 + 0.4 * mod(i, 2)))
+roof = assemble(
+  shell: assemble(
+    deck: cover(glulam, :deck, 0mm, 60mm),
+    skin: cover(felt, :roof, 60mm, 240mm)
+  )
+    |> cut(repeat(2 * floor_count(bays / 2), i -> plot(
+      light_at(i).x - 700mm, light_at(i).y - 700mm, light_at(i).x + 700mm,
+      light_at(i).y + 700mm
+    ))),
+  lights: repeat(2 * floor_count(bays / 2), i ->
+    assemble(
+      kerb: piece(
+        :member,
+        :kerb,
+        dark,
+        extrude(
+          profile(
+            plot(-800mm, -800mm, 800mm, 800mm),
+            holes: [plot(-700mm, -700mm, 700mm, 700mm)]
+          ),
+          400mm
+        )
+      ),
+      dome: piece(:plate, :sheet, clear, box(1.6m, 1.6m, 60mm, centred: true))
+        |> move(0m, 0m, 400mm)
+    ) |> move(light_at(i).x, light_at(i).y, fall(light_at(i).y) + 200mm)
+  ),
+  purlins: repeat(purlins - 1, i ->
+    piece(:member, :purlin, glulam, box(length, 120mm, 200mm))
+      |> move(
+        0m,
+        (i + 1) * depth / purlins - 60mm,
+        fall((i + 1) * depth / purlins) - 200mm
+      )
+  ),
+  baffles: layout.grid(
+    bays,
+    4,
+    bay,
+    depth / 5,
+    piece(:covering, :ceiling, steel, box(3.4m, 60mm, 600mm))
+  ) |> move(800mm, depth / 5 + 500mm, seat + 100mm)
+)
 
 # Spectators sit in two rows on a gallery hung from the north columns.
 stand = last + 4m
 chairs = floor_count((stand - 1.5m) / 550mm)
-chair = piece(:furniture, :chair, steel, [box(450mm, 420mm, 50mm) |> move(0m, 0m, 400mm), box(450mm, 40mm, 450mm) |> move(0m, 420mm, 400mm),
-  box(60mm, 300mm, 400mm) |> move(195mm, 60mm)])
-gallery = assemble(floor: piece(:slab, :floor, cast, box(stand - 150mm, 3.3m, 200mm)) |> move(150mm, depth - 3.45m, -200mm),
-  riser: piece(:slab, :floor, glulam, box(stand - 1.4m, 1.1m, 400mm)) |> move(150mm, depth - 1.25m),
-  chairs: repeat(2, j -> layout.row(chair, (400mm, 0m, 0m), (400mm + (chairs - 1) * 550mm, 0m, 0m), n: chairs) |> move(0m, depth - 2.05m + j * 1.05m, j * 400mm)),
-  brackets: repeat(floor_count(stand / bay), i -> piece(:member, :bracket, cast, panel([(-3.3m, -350mm), (-550mm, -900mm), (-550mm, -200mm), (-3.3m, -200mm)]
-      |> map((y, z) -> ((i + 1) * bay - 150mm, depth + y, z)), 300mm))),
-  rail: stairs.railing((0 .. 24) |> map(i -> (lerp(200mm, stand - 50mm, i / 24), depth - 3.4m, 0m)), height: 1.1m, material: steel),
-  side: stairs.railing([2m, 1.2m, 300mm] |> map(y -> (stand - 50mm, depth - y, 0m)), height: 1.1m, material: steel)) |> place(on: upper)
-stair = stairs.straight(ground, upper, width: 1.2m, material: steel, rail: steel) |> place((stand + 5.04m, depth - 3.4m, 0m), turn: 90deg)
+chair = piece(:furniture, :chair, steel, [
+  box(450mm, 420mm, 50mm) |> move(0m, 0m, 400mm),
+  box(450mm, 40mm, 450mm) |> move(0m, 420mm, 400mm),
+  box(60mm, 300mm, 400mm) |> move(195mm, 60mm)
+])
+gallery = assemble(
+  floor: piece(:slab, :floor, cast, box(stand - 150mm, 3.3m, 200mm))
+    |> move(150mm, depth - 3.45m, -200mm),
+  riser: piece(:slab, :floor, glulam, box(stand - 1.4m, 1.1m, 400mm))
+    |> move(150mm, depth - 1.25m),
+  chairs: repeat(2, j ->
+    layout.row(
+      chair,
+      (400mm, 0m, 0m),
+      (400mm + (chairs - 1) * 550mm, 0m, 0m),
+      n: chairs
+    ) |> move(0m, depth - 2.05m + j * 1.05m, j * 400mm)
+  ),
+  brackets: repeat(floor_count(stand / bay), i -> piece(
+    :member,
+    :bracket,
+    cast,
+    panel(
+      [(-3.3m, -350mm), (-550mm, -900mm), (-550mm, -200mm), (-3.3m, -200mm)]
+        |> map((y, z) -> ((i + 1) * bay - 150mm, depth + y, z)),
+      300mm
+    )
+  )),
+  rail: stairs.railing(
+    (0 .. 24)
+      |> map(i -> (lerp(200mm, stand - 50mm, i / 24), depth - 3.4m, 0m)),
+    height: 1.1m,
+    material: steel
+  ),
+  side: stairs.railing(
+    [2m, 1.2m, 300mm] |> map(y -> (stand - 50mm, depth - y, 0m)),
+    height: 1.1m,
+    material: steel
+  )
+) |> place(on: upper)
+stair = stairs.straight(
+  ground,
+  upper,
+  width: 1.2m,
+  material: steel,
+  rail: steel
+) |> place((stand + 5.04m, depth - 3.4m, 0m), turn: 90deg)
 
 # Rendered walls with their outside to the right. Changing rooms fill a low wing along the north side.
-render = (a, b, top) -> wall(a, b, 300mm, from: ground, to: ground + top, material: plaster)
+render = (a, b, top) ->
+  wall(a, b, 300mm, from: ground, to: ground + top, material: plaster)
 hall_door = win.door(1.2m, 2.2m, material: dark)
-shell = assemble(hall: assemble(west: render((0m, depth), (0m, 0m), eaves), east: render((length, 0m), (length, depth), eaves),
-  north: render((length, depth), (0m, depth), eaves + 200mm) |> host(repeat(2 * bays, i -> if(i < bays,
-    win.window(3m, 2m, sill: 5.4m, panes: 3, material: dark, glass: clear), hall_door) |> at((mod(i, bays) + 0.5) * bay)))) |> join(),
-  gables: repeat(2, i -> piece(:covering, :cladding, plaster, panel([(0m, eaves), (depth, eaves), (depth, fall(depth)), (depth / 2, fall(depth / 2)), (0m, fall(0m))]
-      |> map((y, z) -> (0m, y, z)), 300mm)) |> move(i * length - 150mm, 0m)),
-  glass: repeat(bays, i -> win.screen(bay, fall(0m), columns: 2, rows: 3, bar: 70mm, depth: 140mm, material: dark, glass: clear) |> move(i * bay, 0m)))
-changing = assemble(walls: assemble(east: render((length, depth), (length, north), 4m), west: render((0m, north), (0m, depth), 4m),
-  north: render((length, north), (0m, north), 4m) |> host(repeat(bays, i -> (if(i == 1 or i == bays - 2,
-    win.door(2.2m, 2.4m, material: dark, role: :double_door_single_swing),
-    win.window(2m, 900mm, sill: 1.6m, panes: 2, material: dark, glass: clear))) |> at((i + 0.5) * bay)))) |> join(),
-  corridor: wall((length - 150mm, depth + 3m), (150mm, depth + 3m), 150mm, from: ground, to: ground + 3.1m, material: plaster)
-    |> host(repeat(bays, i -> hall_door |> at((i + 0.3) * bay))),
-  rooms: repeat(floor_count((bays - 1) / 2), i -> wall(((2 * i + 2) * bay, depth + 3.1m), ((2 * i + 2) * bay, north - 150mm), 150mm, from: ground, to: ground + 3.1m, material: plaster)),
-  roof: piece(:slab, :roof, cast, box(length - 300mm, wing - 300mm, 300mm)) |> move(150mm, depth + 150mm, 3.1m),
-  floor: piece(:slab, :floor, cast, box(length + 300mm, wing, 250mm)) |> move(-150mm, depth + 150mm, -250mm))
+shell = assemble(
+  hall: assemble(
+    west: render((0m, depth), (0m, 0m), eaves),
+    east: render((length, 0m), (length, depth), eaves),
+    north: render((length, depth), (0m, depth), eaves + 200mm)
+      |> host(repeat(2 * bays, i ->
+        if(i < bays,
+          win.window(
+            3m,
+            2m,
+            sill: 5.4m,
+            panes: 3,
+            material: dark,
+            glass: clear
+          ),
+          hall_door
+        ) |> at((mod(i, bays) + 0.5) * bay)
+      ))
+  ) |> join(),
+  gables: repeat(2, i ->
+    piece(
+      :covering,
+      :cladding,
+      plaster,
+      panel(
+        [
+          (0m, eaves),
+          (depth, eaves),
+          (depth, fall(depth)),
+          (depth / 2, fall(depth / 2)),
+          (0m, fall(0m))
+        ] |> map((y, z) -> (0m, y, z)),
+        300mm
+      )
+    ) |> move(i * length - 150mm, 0m)
+  ),
+  glass: repeat(bays, i ->
+    win.screen(
+      bay,
+      fall(0m),
+      columns: 2,
+      rows: 3,
+      bar: 70mm,
+      depth: 140mm,
+      material: dark,
+      glass: clear
+    ) |> move(i * bay, 0m)
+  )
+)
+changing = assemble(
+  walls: assemble(
+    east: render((length, depth), (length, north), 4m),
+    west: render((0m, north), (0m, depth), 4m),
+    north: render((length, north), (0m, north), 4m)
+      |> host(repeat(bays, i ->
+        (
+          if(i == 1 or i == bays - 2,
+            win.door(
+              2.2m,
+              2.4m,
+              material: dark,
+              role: :double_door_single_swing
+            ),
+            win.window(
+              2m,
+              900mm,
+              sill: 1.6m,
+              panes: 2,
+              material: dark,
+              glass: clear
+            )
+          )
+        ) |> at((i + 0.5) * bay)
+      ))
+  ) |> join(),
+  corridor: wall(
+    (length - 150mm, depth + 3m),
+    (150mm, depth + 3m),
+    150mm,
+    from: ground,
+    to: ground + 3.1m,
+    material: plaster
+  ) |> host(repeat(bays, i -> hall_door |> at((i + 0.3) * bay))),
+  rooms: repeat(floor_count((bays - 1) / 2), i -> wall(
+    ((2 * i + 2) * bay, depth + 3.1m),
+    ((2 * i + 2) * bay, north - 150mm),
+    150mm,
+    from: ground,
+    to: ground + 3.1m,
+    material: plaster
+  )),
+  roof: piece(:slab, :roof, cast, box(length - 300mm, wing - 300mm, 300mm))
+    |> move(150mm, depth + 150mm, 3.1m),
+  floor: piece(:slab, :floor, cast, box(length + 300mm, wing, 250mm))
+    |> move(-150mm, depth + 150mm, -250mm)
+)
 
 # The deck is cut for the basins and stands over a basement where the pipes run.
-site = assemble(deck: piece(:slab, :floor, floor, extrude(profile(plot(-150mm, -150mm, length + 150mm, depth + 150mm),
-  holes: [long_outline(first, last), long_outline(teach, stop), spa, paddle] |> map(outline -> ring(outline(320mm)))), 250mm)) |> move(0m, 0m, -250mm),
-  posts: repeat(2, i -> layout.row(piece(:column, :column, cast, box(400mm, 400mm, deep + 250mm, centred: true)),
-    (bay, 0m, 0m), (length - 2 * bay, 0m, 0m), n: bays - 2) |> move(0m, if(i == 0, 2m, far + 2.5m), -deep - 500mm)),
-  props: layout.grid(2, 2, bay, lanes * lane / 2, piece(:column, :column, cast, box(400mm, 400mm, deep - 1.62m, centred: true)))
-    |> move(first + 2m, near + lanes * lane / 4, -deep - 500mm),
-  cellar: walls(rect(length, depth), 300mm, from: cellar, to: ground - 250mm, material: cast),
-  base: piece(:slab, :base_slab, cast, box(length + 300mm, depth + 300mm, 400mm)) |> move(-150mm, -150mm, -deep - 900mm),
-  lawn: piece(:geographic_element, :terrain, lawn, extrude(profile(plot(-14m, -16m, length + 14m, north + 12m),
-    holes: [plot(-150mm, -150mm, length + 150mm, north + 150mm)]), 300mm)) |> move(0m, 0m, -350mm))
-assemble(basins: basins, boards: assemble(low: board(1m) |> move(last, near + 3.2m), high: board(3m) |> move(last, near + 8.7m)),
-  frames: frames, roof: roof, gallery: gallery, stair: stair, shell: shell, changing: changing, site: site)
+site = assemble(
+  deck: piece(
+    :slab,
+    :floor,
+    floor,
+    extrude(
+      profile(
+        plot(-150mm, -150mm, length + 150mm, depth + 150mm),
+        holes: [
+          long_outline(first, last),
+          long_outline(teach, stop),
+          spa,
+          paddle
+        ] |> map(outline -> ring(outline(320mm)))
+      ),
+      250mm
+    )
+  ) |> move(0m, 0m, -250mm),
+  posts: repeat(2, i ->
+    layout.row(
+      piece(
+        :column,
+        :column,
+        cast,
+        box(400mm, 400mm, deep + 250mm, centred: true)
+      ),
+      (bay, 0m, 0m),
+      (length - 2 * bay, 0m, 0m),
+      n: bays - 2
+    ) |> move(0m, if(i == 0, 2m, far + 2.5m), -deep - 500mm)
+  ),
+  props: layout.grid(
+    2,
+    2,
+    bay,
+    lanes * lane / 2,
+    piece(
+      :column,
+      :column,
+      cast,
+      box(400mm, 400mm, deep - 1.62m, centred: true)
+    )
+  ) |> move(first + 2m, near + lanes * lane / 4, -deep - 500mm),
+  cellar: walls(
+    rect(length, depth),
+    300mm,
+    from: cellar,
+    to: ground - 250mm,
+    material: cast
+  ),
+  base: piece(
+    :slab,
+    :base_slab,
+    cast,
+    box(length + 300mm, depth + 300mm, 400mm)
+  ) |> move(-150mm, -150mm, -deep - 900mm),
+  lawn: piece(
+    :geographic_element,
+    :terrain,
+    lawn,
+    extrude(
+      profile(
+        plot(-14m, -16m, length + 14m, north + 12m),
+        holes: [plot(-150mm, -150mm, length + 150mm, north + 150mm)]
+      ),
+      300mm
+    )
+  ) |> move(0m, 0m, -350mm)
+)
+assemble(
+  basins: basins,
+  boards: assemble(
+    low: board(1m) |> move(last, near + 3.2m),
+    high: board(3m) |> move(last, near + 8.7m)
+  ),
+  frames: frames,
+  roof: roof,
+  gallery: gallery,
+  stair: stair,
+  shell: shell,
+  changing: changing,
+  site: site
+)

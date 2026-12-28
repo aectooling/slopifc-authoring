@@ -3,12 +3,18 @@
 # A circle takes the sides the language gives a curve: 16, or more above 208 mm.
 _sides = d -> max(16, ceil_count(3.14159265 * sqrt(d / 8mm)))
 
-rectangle_at = (w, d, z) -> [(-w / 2, -d / 2, z), (w / 2, -d / 2, z), (w / 2, d / 2, z), (-w / 2, d / 2, z)]
+rectangle_at = (w, d, z) -> [
+  (-w / 2, -d / 2, z), (w / 2, -d / 2, z), (w / 2, d / 2, z),
+  (-w / 2, d / 2, z)
+]
 circle_at = (d, z, sides: _sides(d)) ->
-  (0 .. sides - 1) |> map(i -> (d / 2 * cos(i * 360deg / sides), d / 2 * sin(i * 360deg / sides), z))
+  (0 .. sides - 1) |> map(i ->
+    (d / 2 * cos(i * 360deg / sides), d / 2 * sin(i * 360deg / sides), z)
+  )
 
 # A body from one rectangle at the bottom to another at the top.
-taper = (w, d, top_w, top_d, h) -> loft([rectangle_at(w, d, 0m), rectangle_at(top_w, top_d, h)])
+taper = (w, d, top_w, top_d, h) ->
+  loft([rectangle_at(w, d, 0m), rectangle_at(top_w, top_d, h)])
 # A round one. A top of 0m ends in a tip.
 cone = (d, top_d, h, sides: _sides(d)) ->
   loft([circle_at(d, 0m, sides: sides), circle_at(top_d, h, sides: sides)])
@@ -29,7 +35,8 @@ end
 # The thickness is measured at each point square to the line between its neighbours.
 band = (points, thickness) -> do
   n = count(points) - 1
-  left = (0 .. n) |> map(i -> direction(points[min(n, i + 1)] - points[max(0, i - 1)]))
+  left = (0 .. n)
+    |> map(i -> direction(points[min(n, i + 1)] - points[max(0, i - 1)]))
     |> map((x, y) -> (-y * thickness, x * thickness))
   points <> ((0 .. n) |> map(i -> points[n - i] + left[n - i]))
 end
@@ -41,8 +48,11 @@ dome = (d, thickness, sides: ceil_count(_sides(d) / 4)) -> do
   inside = (0 .. sides) |> map(i -> quarter(d / 2 - thickness, sides - i))
   revolve(profile(ring(outside <> inside)))
 end
-sphere = (d, sides: ceil_count(_sides(d) / 2)) ->
-  revolve(profile(ring((0 .. sides) |> map(i -> (d / 2 * sin(i * 180deg / sides), -d / 2 * cos(i * 180deg / sides))))))
+sphere = (d, sides: ceil_count(_sides(d) / 2)) -> revolve(profile(ring(
+  (0 .. sides) |> map(i ->
+    (d / 2 * sin(i * 180deg / sides), -d / 2 * cos(i * 180deg / sides))
+  )
+)))
 
 # The other half of something symmetric about the YZ plane. Lofts and rings take either winding.
 mirror = points -> points |> map((x, y, z) -> (-x, y, z))

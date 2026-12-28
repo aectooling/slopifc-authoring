@@ -24,9 +24,17 @@ oak = material("Oak", appearance: rgb(176, 129, 78))
 paint = material("Painted steel", appearance: rgb(62, 79, 89))
 board = material("Plasterboard", appearance: rgb(244, 235, 217))
 concrete = material("Concrete", appearance: rgb(164, 156, 145))
-cavity = layers("Cavity", [layer(brick, 102.5mm), layer("Mineral wool", outer - 215mm),
-  layer("Block", 100mm), layer(board, 12.5mm)])
-stud = layers("Stud", [layer(board, 12.5mm), layer("Timber", 75mm), layer(board, 12.5mm)])
+cavity = layers("Cavity", [
+  layer(brick, 102.5mm),
+  layer("Mineral wool", outer - 215mm),
+  layer("Block", 100mm),
+  layer(board, 12.5mm)
+])
+stud = layers("Stud", [
+  layer(board, 12.5mm),
+  layer("Timber", 75mm),
+  layer(board, 12.5mm)
+])
 
 # Hall stays 2.5 m wide between partition axes. Share any extra width equally.
 axis = outer / 2

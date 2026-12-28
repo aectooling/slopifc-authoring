@@ -323,7 +323,7 @@ async function libraries() {
   spec.change(spec.original.replace('20mm', '-5mm'));
   await spec.symbols();
   assert.ok(spec.issues().some(d => /positive finite length/.test(d.message)));
-  spec.change(spec.original.replace('0.3, yield_strength', '0.8, yield_strength'));
+  spec.change(spec.original.replace('poisson_ratio: 0.3', 'poisson_ratio: 0.8'));
   await spec.symbols();
   assert.ok(spec.issues().some(d => /poisson_ratio/.test(d.message)));
   spec.change(spec.original);

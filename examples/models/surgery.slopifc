@@ -30,39 +30,73 @@ middle = theatre + 1.83m
 divider = (a, b) -> wall(a, b, 130mm, from: floor, to: head, material: mint)
 across = (x, end_x, y) -> divider((x + 65mm, y), (end_x - 65mm, y))
 up = (x, y, end_y) -> divider((x, y + 65mm), (x, end_y - 65mm))
-door = (s, w: 1m, role: :single_swing_left) -> win.door(w, 2.2m, material: enamel, role: role) |> at(s - 65mm)
+door = (s, w: 1m, role: :single_swing_left) ->
+  win.door(w, 2.2m, material: enamel, role: role) |> at(s - 65mm)
 slide = (s, w: 1.4m) -> door(s, w: w, role: :sliding_to_left)
-double = win.door(1.8m, 2.2m, role: :double_door_single_swing, material: mint) |> at(hall + corridor / 2)
+double = win.door(1.8m, 2.2m, role: :double_door_single_swing, material: mint)
+  |> at(hall + corridor / 2)
 outer = walls(rect(width, north), 130mm, from: floor, to: head, material: panel)
-  |> host(south: {waste: door(middle + 65mm)}, east: {exit: double}, west: {entry: double})
-shared = x -> up(x, 0m, hall) |> host({
-  waste: door(1.2m, w: 900mm), prep: slide(3.4m, w: 1m), scrub: slide(5.65m, w: 1m),
-  exit: door(depth + 680mm, w: 900mm)})
+  |> host(
+    south: {waste: door(middle + 65mm)},
+    east: {exit: double},
+    west: {entry: double}
+  )
+shared = x ->
+  up(x, 0m, hall)
+    |> host({
+      waste: door(1.2m, w: 900mm),
+      prep: slide(3.4m, w: 1m),
+      scrub: slide(5.65m, w: 1m),
+      exit: door(depth + 680mm, w: 900mm)
+    })
 partitions = assemble(
-  corridor: across(0m, width, hall) |> host({
-    anaesthetic: slide(1.18m), exit: slide(theatre - 1.13m, w: 1.3m),
-    electric: door(theatre + 840mm, w: 800mm), gas: door(east - 790mm, w: 700mm),
-    exit_two: slide(east + 1.19m), anaesthetic_two: slide(control - 1.81m), staff: door(control + 1.59m)}),
-  surgery: across(0m, theatre, depth) |> host({entry: slide(1.18m), exit: slide(theatre - 1.13m, w: 1.3m)}),
-  hybrid: across(east, control, depth) |> host({exit: slide(1.19m), entry: slide(hybrid - 1.81m)}),
-  left: shared(theatre), right: shared(east),
-  first: up(theatre - 2.89m, depth, hall), second: up(east + 2.86m, depth, hall),
+  corridor: across(0m, width, hall)
+    |> host({
+      anaesthetic: slide(1.18m),
+      exit: slide(theatre - 1.13m, w: 1.3m),
+      electric: door(theatre + 840mm, w: 800mm),
+      gas: door(east - 790mm, w: 700mm),
+      exit_two: slide(east + 1.19m),
+      anaesthetic_two: slide(control - 1.81m),
+      staff: door(control + 1.59m)
+    }),
+  surgery: across(0m, theatre, depth)
+    |> host({entry: slide(1.18m), exit: slide(theatre - 1.13m, w: 1.3m)}),
+  hybrid: across(east, control, depth)
+    |> host({exit: slide(1.19m), entry: slide(hybrid - 1.81m)}),
+  left: shared(theatre),
+  right: shared(east),
+  first: up(theatre - 2.89m, depth, hall),
+  second: up(east + 2.86m, depth, hall),
   disposal: across(theatre, east, 2.27m),
   prep: across(theatre, east, 4.94m) |> host({door: door(1.83m)}),
-  services: across(theatre, east, depth + 1.44m), gas: up(theatre + 2.36m, depth + 1.44m, hall),
-  control: up(control, 0m, hall) |> host({
-    glass: win.window(2m, 1m, sill: 1.1m, glass: glass) |> at(3.635m), door: door(5.5m)}),
-  equipment: across(control, width, 2.27m) |> host({door: door(1.59m, w: 900mm)}),
-  staff: across(control, width, depth) |> host({door: door(1.59m)}))
+  services: across(theatre, east, depth + 1.44m),
+  gas: up(theatre + 2.36m, depth + 1.44m, hall),
+  control: up(control, 0m, hall)
+    |> host({
+      glass: win.window(2m, 1m, sill: 1.1m, glass: glass) |> at(3.635m),
+      door: door(5.5m)
+    }),
+  equipment: across(control, width, 2.27m)
+    |> host({door: door(1.59m, w: 900mm)}),
+  staff: across(control, width, depth) |> host({door: door(1.59m)})
+)
 
-block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+block = (kind, role, mat, w, d, h) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
 device = (role, w, d, h) -> block(:medical_device, role, enamel, w, d, h)
-disc = (d, h) -> part(kind: :medical_device, role: :pivot, material: steel, body: extrude(circle(d), h))
+disc = (d, h) -> part(
+  kind: :medical_device,
+  role: :pivot,
+  material: steel,
+  body: extrude(circle(d), h)
+)
 table = assemble(
   foot: device(:base, 800mm, 550mm, 100mm),
   lift: device(:column, 380mm, 340mm, 710mm) |> move(0m, 0m, 100mm),
-  bed: block(:medical_device, :operating_table, black, 2.15m, 550mm, 120mm) |> move(0m, 0m, 810mm))
-  |> aggregate(:assembly, role: :operating_table)
+  bed: block(:medical_device, :operating_table, black, 2.15m, 550mm, 120mm)
+    |> move(0m, 0m, 810mm)
+) |> aggregate(:assembly, role: :operating_table)
 
 # The second link, fork and head turn together about the elbow.
 lamp = assemble(
@@ -71,63 +105,142 @@ lamp = assemble(
   spring: assemble(
     link: device(:spring_arm, 950mm, 85mm, 80mm) |> move(475mm, 0m, 2.56m),
     fork: disc(90mm, 320mm) |> move(950mm, 0m, 2.24m),
-    lamp: part(kind: :light_fixture, role: :direction_source, material: enamel, body: extrude(circle(720mm), 100mm))
-      |> move(950mm, 0m, 2.14m)) |> place((1m, 0m, 0m), turn: 115deg))
+    lamp: part(
+      kind: :light_fixture,
+      role: :direction_source,
+      material: enamel,
+      body: extrude(circle(720mm), 100mm)
+    ) |> move(950mm, 0m, 2.14m)
+  ) |> place((1m, 0m, 0m), turn: 115deg)
+)
 pendant = assemble(
   stem: disc(140mm, 1.55m) |> move(0m, 0m, 2.85m),
   arm: device(:arm, 1.4m, 150mm, 140mm) |> move(700mm, 0m, 2.71m),
   riser: disc(80mm, 610mm) |> move(1.4m, 0m, 2.1m),
   box: device(:supply, 350mm, 280mm, 1m) |> move(1.4m, 0m, 1.1m),
-  outlets: layout.grid(2, 1, 150mm, 0m, block(:outlet, :power_outlet, steel, 85mm, 20mm, 90mm))
-    |> move(1.325m, -150mm, 1.6m),
-  shelf: device(:tray, 600mm, 450mm, 40mm) |> move(1.4m, 0m, 1.06m))
+  outlets: layout.grid(
+    2,
+    1,
+    150mm,
+    0m,
+    block(:outlet, :power_outlet, steel, 85mm, 20mm, 90mm)
+  ) |> move(1.325m, -150mm, 1.6m),
+  shelf: device(:tray, 600mm, 450mm, 40mm) |> move(1.4m, 0m, 1.06m)
+)
 room = w -> assemble(
-  finish: block(:covering, :flooring, sheet, w - 130mm, depth - 130mm, 15mm) |> move(0m, 0m, -15mm),
+  finish: block(:covering, :flooring, sheet, w - 130mm, depth - 130mm, 15mm)
+    |> move(0m, 0m, -15mm),
   table: table |> place(turn: table_turn),
   mount: disc(260mm, 1.68m) |> move(0m, 0m, 2.72m),
   lamps: layout.around(lamp, 2, start: lights),
   supply: pendant |> move(-2.35m, -1.7m),
-  monitor: assemble(stem: disc(90mm, 2.1m) |> move(0m, 0m, 2.3m),
-    screen: block(:audio_visual_appliance, :display, black, 1.35m, 90mm, 700mm) |> move(0m, 0m, 1.6m))
-    |> place((600mm, 1.75m, 0m), turn: -18deg),
-  vent: layout.row(block(:air_terminal, :grille, steel, 540mm, 55mm, 540mm),
-    (450mm - w / 2, 92.5mm - depth / 2, 200mm), (w / 2 - 450mm, 92.5mm - depth / 2, 200mm), n: 2),
+  monitor: assemble(
+    stem: disc(90mm, 2.1m) |> move(0m, 0m, 2.3m),
+    screen: block(:audio_visual_appliance, :display, black, 1.35m, 90mm, 700mm)
+      |> move(0m, 0m, 1.6m)
+  ) |> place((600mm, 1.75m, 0m), turn: -18deg),
+  vent: layout.row(
+    block(:air_terminal, :grille, steel, 540mm, 55mm, 540mm),
+    (450mm - w / 2, 92.5mm - depth / 2, 200mm),
+    (w / 2 - 450mm, 92.5mm - depth / 2, 200mm),
+    n: 2
+  ),
   cart: device(:anaesthesia_machine, 740mm, 680mm, 1.1m) |> move(-2m, 450mm),
-  cart_screen: block(:audio_visual_appliance, :display, black, 500mm, 70mm, 350mm) |> move(-2m, 550mm, 1.1m),
+  cart_screen: block(
+    :audio_visual_appliance, :display, black, 500mm, 70mm, 350mm
+  ) |> move(-2m, 550mm, 1.1m),
   instruments: device(:trolley, 550mm, 900mm, 860mm) |> move(2.1m, -1.45m),
-  plate: device(:mounting_plate, 470mm, 470mm, 80mm) |> move(-2.35m, -1.7m, 4.32m),
-  cabinets: layout.row(device(:cabinet, 850mm, 520mm, 2m), (-1.5m, 330mm - depth / 2), (1.5m, 330mm - depth / 2), n: 4))
+  plate: device(:mounting_plate, 470mm, 470mm, 80mm)
+    |> move(-2.35m, -1.7m, 4.32m),
+  cabinets: layout.row(
+    device(:cabinet, 850mm, 520mm, 2m),
+    (-1.5m, 330mm - depth / 2),
+    (1.5m, 330mm - depth / 2),
+    n: 4
+  )
+)
 
 # A floor pivot carries the scanner around the long axis of the patient.
 arm = assemble(
   foot: disc(750mm, 140mm),
   base: device(:base, 1m, 350mm, 125mm) |> move(-500mm, 0m, 140mm),
   support: device(:support, 240mm, 300mm, 685mm) |> move(0m, 0m, 265mm),
-  bow: part(kind: :medical_device, role: :c_arm, material: enamel,
-    body: sweep(rectangle(240mm, 140mm), arc((-1m, 0m, 200mm), (-1m, 900mm, 1.1m),
-      (-1m, 0m, 2m)), x: :x)),
+  bow: part(
+    kind: :medical_device,
+    role: :c_arm,
+    material: enamel,
+    body: sweep(
+      rectangle(240mm, 140mm),
+      arc((-1m, 0m, 200mm), (-1m, 900mm, 1.1m), (-1m, 0m, 2m)),
+      x: :x
+    )
+  ),
   detector: device(:detector, 420mm, 400mm, 200mm) |> move(-1m, 0m, 1.73m),
-  source: device(:source, 300mm, 300mm, 230mm) |> move(-1m, 0m, 270mm))
-  |> aggregate(:assembly, role: :scanner)
+  source: device(:source, 300mm, 300mm, 230mm) |> move(-1m, 0m, 270mm)
+) |> aggregate(:assembly, role: :scanner)
 assemble(
-  slab: slab(rect(width + 130mm, north + 130mm), 400mm, top: floor - 15mm, material: panel) |> move(-65mm, -65mm),
-  floor: block(:covering, :flooring, steel, width, north - depth, 15mm) |> move(width / 2, (north + depth) / 2, -15mm),
-  centre: block(:covering, :flooring, steel, east - theatre, depth, 15mm) |> move((theatre + east) / 2, depth / 2, -15mm),
-  control: block(:covering, :flooring, sheet, width - control, depth, 15mm) |> move((control + width) / 2, depth / 2, -15mm),
-  perimeter: outer, rooms: partitions,
+  slab: slab(
+    rect(width + 130mm, north + 130mm),
+    400mm,
+    top: floor - 15mm,
+    material: panel
+  ) |> move(-65mm, -65mm),
+  floor: block(:covering, :flooring, steel, width, north - depth, 15mm)
+    |> move(width / 2, (north + depth) / 2, -15mm),
+  centre: block(:covering, :flooring, steel, east - theatre, depth, 15mm)
+    |> move((theatre + east) / 2, depth / 2, -15mm),
+  control: block(:covering, :flooring, sheet, width - control, depth, 15mm)
+    |> move((control + width) / 2, depth / 2, -15mm),
+  perimeter: outer,
+  rooms: partitions,
   first: room(theatre) |> move(theatre / 2, depth / 2),
   second: room(hybrid) |> move(east + hybrid / 2, depth / 2),
-  scanner: arm |> place((east + hybrid / 2 + 1.95m, depth / 2, 0m), turn: scanner),
-  sinks: layout.row(block(:sanitary_terminal, :wash_hand_basin, enamel, 700mm, 500mm, 850mm),
-    (theatre + 800mm, depth + 1.125m), (east - 800mm, depth + 1.125m), n: 3),
-  board: block(:electric_distribution_board, :switchboard, steel, 1.5m, 500mm, 2.1m)
-    |> move(theatre + 1.1m, depth + 1.755m),
-  gas_main: part(kind: :pipe_segment, role: :rigid_segment, material: steel, body: sweep(circle(48mm),
-    polyline([(east - 700mm, depth + 1.615m, 1.6m), (east - 700mm, depth + 1.615m, 4.1m),
-      (east - 700mm, depth + 950mm, 4.1m)]))),
-  branches: layout.row(part(kind: :pipe_segment, role: :rigid_segment, material: steel,
-    body: sweep(circle(38mm), line((0m, depth + 950mm, 4.1m), (0m, depth / 2 - 1.7m, 4.1m)))),
-    (theatre / 2 - 2.35m, 0m), (east + hybrid / 2 - 2.35m, 0m), n: 2),
-  manifold: layout.member((theatre / 2 - 2.35m, depth + 950mm, 4.1m),
-    (east + hybrid / 2 - 2.35m, depth + 950mm, 4.1m), circle(48mm), steel, kind: :pipe_segment, role: :rigid_segment),
-  gas: device(:valve_box, 900mm, 220mm, 500mm) |> move(east - 700mm, depth + 1.615m, 1.1m))
+  scanner: arm
+    |> place((east + hybrid / 2 + 1.95m, depth / 2, 0m), turn: scanner),
+  sinks: layout.row(
+    block(:sanitary_terminal, :wash_hand_basin, enamel, 700mm, 500mm, 850mm),
+    (theatre + 800mm, depth + 1.125m),
+    (east - 800mm, depth + 1.125m),
+    n: 3
+  ),
+  board: block(
+    :electric_distribution_board, :switchboard, steel, 1.5m, 500mm, 2.1m
+  ) |> move(theatre + 1.1m, depth + 1.755m),
+  gas_main: part(
+    kind: :pipe_segment,
+    role: :rigid_segment,
+    material: steel,
+    body: sweep(
+      circle(48mm),
+      polyline([
+        (east - 700mm, depth + 1.615m, 1.6m),
+        (east - 700mm, depth + 1.615m, 4.1m),
+        (east - 700mm, depth + 950mm, 4.1m)
+      ])
+    )
+  ),
+  branches: layout.row(
+    part(
+      kind: :pipe_segment,
+      role: :rigid_segment,
+      material: steel,
+      body: sweep(
+        circle(38mm),
+        line((0m, depth + 950mm, 4.1m), (0m, depth / 2 - 1.7m, 4.1m))
+      )
+    ),
+    (theatre / 2 - 2.35m, 0m),
+    (east + hybrid / 2 - 2.35m, 0m),
+    n: 2
+  ),
+  manifold: layout.member(
+    (theatre / 2 - 2.35m, depth + 950mm, 4.1m),
+    (east + hybrid / 2 - 2.35m, depth + 950mm, 4.1m),
+    circle(48mm),
+    steel,
+    kind: :pipe_segment,
+    role: :rigid_segment
+  ),
+  gas: device(:valve_box, 900mm, 220mm, 500mm)
+    |> move(east - 700mm, depth + 1.615m, 1.1m)
+)

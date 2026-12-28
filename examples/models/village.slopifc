@@ -13,31 +13,56 @@ cast = material("Board-marked concrete", appearance: rgb(180, 164, 143))
 pale = material("Precast concrete", appearance: rgb(217, 203, 181))
 wood = material("Oak", appearance: rgb(105, 80, 60))
 glass = material("Dark glass", appearance: rgb(56, 66, 67))
-colours = [material("Ochre", appearance: rgb(196, 161, 84)), material("Oxide", appearance: rgb(168, 82, 66)),
-  material("Green", appearance: rgb(84, 128, 111)), material("Blue", appearance: rgb(77, 103, 131))]
+colours = [
+  material("Ochre", appearance: rgb(196, 161, 84)),
+  material("Oxide", appearance: rgb(168, 82, 66)),
+  material("Green", appearance: rgb(84, 128, 111)),
+  material("Blue", appearance: rgb(77, 103, 131))
+]
 length = (bays + 3) * bay
 width = 5 * bay
 deep = 1.4 * recess  # The end wall has the deepest loggias.
-heights = (0 .. 16) |> map(i -> if(mod(i, 3) == 2 or i == 7, rise + 200mm, rise))
+heights = (0 .. 16)
+  |> map(i -> if(mod(i, 3) == 2 or i == 7, rise + 200mm, rise))
 z = scan(heights, pilotis, (a, h) -> a + h)
 top = z[17]
-slab_at = (w, d, t, role: :floor) -> part(kind: :slab, role: role, material: cast, body: box(w, d, t))
-panel_at = (w, d, h, finish: pale) -> part(kind: :building_element_part, role: :precast_panel,
-  material: finish, body: box(w, d, h))
+slab_at = (w, d, t, role: :floor) ->
+  part(kind: :slab, role: role, material: cast, body: box(w, d, t))
+panel_at = (w, d, h, finish: pale) -> part(
+  kind: :building_element_part,
+  role: :precast_panel,
+  material: finish,
+  body: box(w, d, h)
+)
 
 # Tapered legs carry a deep transfer floor.
 soffit = pilotis - 2.4m
-leg = part(kind: :column, role: :column, material: cast,
-  body: panel([(0m, 3.2m, 0m), (0m, 5.8m, 0m), (0m, 6.75m, soffit), (0m, 2.25m, soffit)], 1.3m))
+leg = part(
+  kind: :column,
+  role: :column,
+  material: cast,
+  body: panel(
+    [(0m, 3.2m, 0m), (0m, 5.8m, 0m), (0m, 6.75m, soffit), (0m, 2.25m, soffit)],
+    1.3m
+  )
+)
 pair = assemble(front: leg, back: leg |> place((1.3m, width, 0m), turn: 180deg))
 base = assemble(
   legs: layout.row(pair, (0.6m, 0m), (length - 1.9m, 0m), spacing: 2 * bay),
-  hull: slab_at(length + deep, width, 2.4m) |> move(0m, 0m, soffit))
+  hull: slab_at(length + deep, width, 2.4m) |> move(0m, 0m, soffit)
+)
 
 # Thick piers and slab edges make the grid. Colour stays on side walls inside the loggias.
 # A double-height living room and a single-height bedroom share each three-floor group.
-rail = part(kind: :railing, role: :balustrade, material: pale, body: [
-  box(bay - 2 * pier, 140mm, 850mm), box(bay - 2 * pier, 140mm, 135mm) |> move(0m, 0m, 1.025m)])
+rail = part(
+  kind: :railing,
+  role: :balustrade,
+  material: pale,
+  body: [
+    box(bay - 2 * pier, 140mm, 850mm),
+    box(bay - 2 * pier, 140mm, 135mm) |> move(0m, 0m, 1.025m)
+  ]
+)
 loggia = (j, i, floors) -> do
   h = z[i + floors] - z[i] - 200mm
   w = bay - 2 * pier
@@ -47,28 +72,60 @@ loggia = (j, i, floors) -> do
   pick = 7 * j + 3 * i + floor_count(j / 4)
   painted = mod(pick, 5) < if(end_wall, 4, 2)
   cheek = box(12mm, d - set_back - 120mm, h)
-  bars = (1 .. 3) |> map(k -> box(60mm, 65mm, h) |> move(k * w / 4 - 30mm, d - 110mm))
+  bars = (1 .. 3)
+    |> map(k -> box(60mm, 65mm, h) |> move(k * w / 4 - 30mm, d - 110mm))
   assemble(
     floor: slab_at(bay, d, 200mm) |> move(0m, 0m, -200mm),
-    left: panel_at(pier, d, h), right: panel_at(pier, d, h) |> move(bay - pier, 0m),
-    cheeks: if(painted, part(kind: :covering, role: :cladding, material: colours[mod(pick, 4)],
-      body: [cheek, cheek |> move(w - 12mm, 0m)]) |> move(pier, set_back), {}),
+    left: panel_at(pier, d, h),
+    right: panel_at(pier, d, h) |> move(bay - pier, 0m),
+    cheeks: if(painted,
+      part(
+        kind: :covering,
+        role: :cladding,
+        material: colours[mod(pick, 4)],
+        body: [cheek, cheek |> move(w - 12mm, 0m)]
+      ) |> move(pier, set_back),
+      {}
+    ),
     lintel: panel_at(w, 200mm, 200mm) |> move(pier, 0m, h - 200mm),
-    window: part(kind: :plate, role: :curtain_panel, material: glass, body: box(w, 45mm, h)) |> move(pier, d - 45mm),
-    bars: part(kind: :member, role: :mullion, material: wood, body: bars) |> move(pier, 0m),
+    window: part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: box(w, 45mm, h)
+    ) |> move(pier, d - 45mm),
+    bars: part(kind: :member, role: :mullion, material: wood, body: bars)
+      |> move(pier, 0m),
     rail: rail |> move(pier, 0m),
-    shade: if(floors == 1, {}, part(kind: :shading_device, role: :awning, material: pale,
-      body: box(w - 24mm, 1.2m, 240mm)) |> move(pier + 12mm, 0m, rise - 250mm)))
-    |> place(on: level("Level " <> text(i + 1), z[i]))
+    shade: if(floors == 1,
+      {},
+      part(
+        kind: :shading_device,
+        role: :awning,
+        material: pale,
+        body: box(w - 24mm, 1.2m, 240mm)
+      ) |> move(pier + 12mm, 0m, rise - 250mm)
+    )
+  ) |> place(on: level("Level " <> text(i + 1), z[i]))
 end
 shop = n -> do
   h = z[8] - z[6] - 200mm
-  blade = part(kind: :shading_device, role: :jalousie, material: cast, body: box(130mm, recess - 60mm, h))
+  blade = part(
+    kind: :shading_device,
+    role: :jalousie,
+    material: cast,
+    body: box(130mm, recess - 60mm, h)
+  )
   assemble(
     floor: slab_at(bay, recess, 200mm) |> move(0m, 0m, -200mm),
-    glass: part(kind: :plate, role: :curtain_panel, material: glass, body: box(bay, 60mm, h)) |> move(0m, recess - 60mm),
-    fins: layout.grid(n, 1, bay / n, 0m, blade) |> move(bay / n / 2 - 65mm, 0m))
-    |> place(on: level("Level 7", z[6]))
+    glass: part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: box(bay, 60mm, h)
+    ) |> move(0m, recess - 60mm),
+    fins: layout.grid(n, 1, bay / n, 0m, blade) |> move(bay / n / 2 - 65mm, 0m)
+  ) |> place(on: level("Level 7", z[6]))
 end
 stack = (j, up) -> assemble(
   groups: repeat(5, k -> do
@@ -76,35 +133,73 @@ stack = (j, up) -> assemble(
     first = if(up, 1, 2)
     assemble(lower: loggia(j, i, first), upper: loggia(j, i + first, 3 - first))
   end),
-  middle: if(j < 17, shop(fins), loggia(j, 6, 2)))
+  middle: if(j < 17, shop(fins), loggia(j, 6, 2))
+)
 long = east -> repeat(bays, j -> do
   x = if(east, bays - j - 1, j) * bay
-  piece = if(east and j >= 17 and j < 20, panel_at(bay, recess, top - pilotis) |> move(0m, 0m, pilotis - 200mm),
-    stack(j, east))
+  piece = if(east and j >= 17 and j < 20,
+    panel_at(bay, recess, top - pilotis) |> move(0m, 0m, pilotis - 200mm),
+    stack(j, east)
+  )
   piece |> move(x, 0m)
 end)
-finish = panel_at(3 * bay + deep, recess, top - pilotis) |> move(bays * bay, -recess, pilotis - 200mm)
+finish = panel_at(3 * bay + deep, recess, top - pilotis)
+  |> move(bays * bay, -recess, pilotis - 200mm)
 body = assemble(
-  west: long(false) |> move(0m, -recess), east: long(true) |> place((bays * bay, width + recess, 0m), turn: 180deg),
+  west: long(false) |> move(0m, -recess),
+  east: long(true) |> place((bays * bay, width + recess, 0m), turn: 180deg),
   cheeks: assemble(west: finish, east: finish |> move(0m, width + recess)),
-  south: repeat(5, j -> stack(j + bays, mod(j, 2) == 0) |> place((length + deep, j * bay, 0m), turn: 90deg)),
+  south: repeat(5, j ->
+    stack(j + bays, mod(j, 2) == 0)
+      |> place((length + deep, j * bay, 0m), turn: 90deg)
+  ),
   north: panel_at(200mm, width, top - pilotis - 200mm) |> move(0m, 0m, pilotis),
-  floors: repeat(16, i -> slab_at(length - 200mm, width, 200mm) |> move(200mm, 0m, z[i + 1] - 200mm)))
+  floors: repeat(16, i ->
+    slab_at(length - 200mm, width, 200mm) |> move(200mm, 0m, z[i + 1] - 200mm)
+  )
+)
 
 # The gymnasium vault sits between the chimneys and the lift tower.
-gym = part(kind: :slab, role: :roof, material: pale, body: sweep(rectangle(22.5m, 300mm),
-  arc((0m, -6m, 0m), (0m, 0m, 5.8m), (0m, 6m, 0m)), x: :x))
+gym = part(
+  kind: :slab,
+  role: :roof,
+  material: pale,
+  body: sweep(
+    rectangle(22.5m, 300mm),
+    arc((0m, -6m, 0m), (0m, 0m, 5.8m), (0m, 6m, 0m)),
+    x: :x
+  )
+)
 vent = assemble(
   base: slab_at(5.6m, 4.2m, 1.6m) |> move(-2.8m, -2.1m),
-  stack: part(kind: :chimney, material: cast, body: extrude(chs(3.1m, wall: 200mm), 8m)) |> move(0m, 0m, 1.6m),
-  cap: part(kind: :plate, role: :sheet, material: wood, body: extrude(circle(3.6m), 200mm)) |> move(0m, 0m, 9.6m))
+  stack: part(
+    kind: :chimney,
+    material: cast,
+    body: extrude(chs(3.1m, wall: 200mm), 8m)
+  ) |> move(0m, 0m, 1.6m),
+  cap: part(
+    kind: :plate,
+    role: :sheet,
+    material: wood,
+    body: extrude(circle(3.6m), 200mm)
+  ) |> move(0m, 0m, 9.6m)
+)
 garden = assemble(
-  deck: slab_at(length + deep, width + 2 * recess, 200mm, role: :roof) |> move(0m, -recess, -200mm),
-  rim: walls(rect(length + deep, width + 2 * recess) |> move(0m, -recess) |> offset(-100mm),
-    200mm, from: level("Garden", top), to: level("Garden", top) + 1.3m, material: pale),
+  deck: slab_at(length + deep, width + 2 * recess, 200mm, role: :roof)
+    |> move(0m, -recess, -200mm),
+  rim: walls(
+    rect(length + deep, width + 2 * recess)
+      |> move(0m, -recess)
+      |> offset(-100mm),
+    200mm,
+    from: level("Garden", top),
+    to: level("Garden", top) + 1.3m,
+    material: pale
+  ),
   gym: gym |> move(12.5 * bay, width / 2),
   vents: layout.row(vent, (8 * bay, 6m), ((bays - 5) * bay, 6m), n: 2),
-  tower: panel_at(2 * bay, 6.6m, 17m, finish: cast) |> move(18 * bay, width - 9m),
-  nursery: panel_at(3 * bay, 8m, 4.5m) |> move((bays - 5) * bay, width - 10m))
-  |> place(on: level("Garden", top))
+  tower: panel_at(2 * bay, 6.6m, 17m, finish: cast)
+    |> move(18 * bay, width - 9m),
+  nursery: panel_at(3 * bay, 8m, 4.5m) |> move((bays - 5) * bay, width - 10m)
+) |> place(on: level("Garden", top))
 assemble(base: base, body: body, garden: garden)

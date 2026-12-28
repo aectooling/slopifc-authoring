@@ -18,7 +18,8 @@ step = arc_span / (masts - 1)
 angle = i -> 180deg - arc_span / 2 + step * i
 oval = (a, r, z) -> (r * cos(a), (r + 23m) * sin(a), z)
 attach = i -> height * (0.68 + 0.32 * sin(i * 180deg / (masts - 1)))
-wire = (path, d) -> part(kind: :member, role: :tie, material: rope, body: sweep(circle(d), path))
+wire = (path, d) ->
+  part(kind: :member, role: :tie, material: rope, body: sweep(circle(d), path))
 
 # Approximate the hanging net from the high points and the sag between them.
 # At the back, the edge falls away to the anchors. The front cable bows over the track.
@@ -35,10 +36,17 @@ mast = i -> do
   head = oval(a, 139m, attach(i))
   tie = p -> wire(line(head, p), 320mm)
   assemble(
-    pole: part(kind: :column, role: :column, material: steel,
-      body: sweep(circle(2.4m), line(oval(a, 145m, 0m), head))),
-    front: tie(node(i, 2 / 3)), rear: tie(node(i, 1)),
-    left: tie(oval(a - 6deg, 178m, 0m)), right: tie(oval(a + 6deg, 178m, 0m)))
+    pole: part(
+      kind: :column,
+      role: :column,
+      material: steel,
+      body: sweep(circle(2.4m), line(oval(a, 145m, 0m), head))
+    ),
+    front: tie(node(i, 2 / 3)),
+    rear: tie(node(i, 1)),
+    left: tie(oval(a - 6deg, 178m, 0m)),
+    right: tie(oval(a + 6deg, 178m, 0m))
+  )
 end
 strips = (masts - 1) * divisions
 across = 12
@@ -51,54 +59,120 @@ strip = i -> assemble(
     b = p(i, j + 1)
     c = p(i + 1, j + 1)
     d = p(i + 1, j)
-    part(kind: :plate, role: :sheet, material: glass, body: [pane(a, b, c), pane(a, c, d)])
-  end))
+    part(
+      kind: :plate,
+      role: :sheet,
+      material: glass,
+      body: [pane(a, b, c), pane(a, c, d)]
+    )
+  end)
+)
 net = assemble(
   bays: repeat(strips, strip),
   end_rope: wire(polyline((0 .. across) |> map(j -> p(strips, j))), 250mm),
-  ropes: repeat(across + 1, j -> wire(polyline((0 .. strips) |> map(i -> p(i, j))),
-    if(j == 0 or j == across, 350mm, 105mm))),
+  ropes: repeat(across + 1, j -> wire(
+    polyline((0 .. strips) |> map(i -> p(i, j))),
+    if(j == 0 or j == across, 350mm, 105mm)
+  )),
   ends: repeat(2, k -> do
     i = k * (masts - 1)
-    wire(line(node(i, 1), oval(angle(i) + (2 * k - 1) * 14deg, 155m, 0m)), 300mm)
+    wire(
+      line(node(i, 1), oval(angle(i) + (2 * k - 1) * 14deg, 155m, 0m)),
+      300mm
+    )
   end),
-  stays: repeat(masts - 1, i -> wire(line(node(i + 0.5, 1), oval(angle(i + 0.5), 162m, 0m)), 240mm)))
-  |> aggregate(:roof)
+  stays: repeat(masts - 1, i ->
+    wire(line(node(i + 0.5, 1), oval(angle(i + 0.5), 162m, 0m)), 240mm)
+  )
+) |> aggregate(:roof)
 
 # More seats on the covered side. The running track has two straight legs and two semicircles.
-edge = i -> ring((0 .. 95) |> map(k -> do
-  a = k * 3.75deg
-  ((67m + i * 52m / rows) * cos(a) - i * 9m / rows, (92m + i * 47m / rows) * sin(a))
-end))
-tier = i -> part(kind: :slab, role: :floor, material: if(mod(i, 14) == 13, aisle, seats),
-  body: extrude(profile(edge(i + 1), holes: [edge(i)]), (i + 1) * 21m / rows))
-bend = (r, side) -> (0 .. 36) |> map(i ->
-    (side * r * cos(5deg * i), side * (42.195m + r * sin(5deg * i))))
+edge = i -> ring(
+  (0 .. 95) |> map(k -> do
+    a = k * 3.75deg
+    (
+      (67m + i * 52m / rows) * cos(a) - i * 9m / rows,
+      (92m + i * 47m / rows) * sin(a)
+    )
+  end)
+)
+tier = i -> part(
+  kind: :slab,
+  role: :floor,
+  material: if(mod(i, 14) == 13, aisle, seats),
+  body: extrude(profile(edge(i + 1), holes: [edge(i)]), (i + 1) * 21m / rows)
+)
+bend = (r, side) ->
+  (0 .. 36) |> map(i ->
+    (side * r * cos(5deg * i), side * (42.195m + r * sin(5deg * i)))
+  )
 lap = r -> ring(bend(r, 1) <> bend(r, -1))
-lanes = part(kind: :covering, role: :flooring, material: track,
-  body: extrude(profile(lap(46.26m), holes: [lap(36.5m)]), 70mm))
-stripe = (w, d) -> part(kind: :covering, role: :flooring, material: chalk, body: box(w, d, 10mm))
+lanes = part(
+  kind: :covering,
+  role: :flooring,
+  material: track,
+  body: extrude(profile(lap(46.26m), holes: [lap(36.5m)]), 70mm)
+)
+stripe = (w, d) ->
+  part(kind: :covering, role: :flooring, material: chalk, body: box(w, d, 10mm))
 field = assemble(
-  turf: part(kind: :covering, role: :flooring, material: grass, body: extrude(profile(edge(0), holes: [lap(46.26m)]), 60mm)),
-  infield: part(kind: :covering, role: :flooring, material: grass, body: extrude(profile(lap(36.5m)), 60mm)),
+  turf: part(
+    kind: :covering,
+    role: :flooring,
+    material: grass,
+    body: extrude(profile(edge(0), holes: [lap(46.26m)]), 60mm)
+  ),
+  infield: part(
+    kind: :covering,
+    role: :flooring,
+    material: grass,
+    body: extrude(profile(lap(36.5m)), 60mm)
+  ),
   track: lanes,
   running: repeat(7, i -> do
     r = 36.5m + (i + 1) * 1.22m
-    part(kind: :covering, role: :flooring, material: chalk,
-      body: extrude(profile(lap(r), holes: [lap(r - 90mm)]), 10mm)) |> move(0m, 0m, 70mm)
+    part(
+      kind: :covering,
+      role: :flooring,
+      material: chalk,
+      body: extrude(profile(lap(r), holes: [lap(r - 90mm)]), 10mm)
+    ) |> move(0m, 0m, 70mm)
   end),
-  touch: repeat(2, i -> stripe(120mm, 105m) |> move(i * 68m - 34m, -52.5m, 60mm)),
-  lines: repeat(3, i -> stripe(68m, 120mm) |> move(-34m, (i - 1) * 52.5m, 60mm)),
-  centre: part(kind: :covering, role: :flooring, material: chalk,
-    body: extrude(chs(18.3m, wall: 120mm), 10mm)) |> move(0m, 0m, 60mm))
+  touch: repeat(2, i ->
+    stripe(120mm, 105m) |> move(i * 68m - 34m, -52.5m, 60mm)
+  ),
+  lines: repeat(3, i ->
+    stripe(68m, 120mm) |> move(-34m, (i - 1) * 52.5m, 60mm)
+  ),
+  centre: part(
+    kind: :covering,
+    role: :flooring,
+    material: chalk,
+    body: extrude(chs(18.3m, wall: 120mm), 10mm)
+  ) |> move(0m, 0m, 60mm)
+)
 # The access stairs climb one tread per seating row.
 stair = j -> do
   a = j * 15deg
   tread = i -> do
-    foot = (k, side) -> ((67m + k * 52m / rows) * cos(a) - k * 9m / rows - side * 900mm * sin(a),
-      (92m + k * 47m / rows) * sin(a) + side * 900mm * cos(a), (i + 1) * 21m / rows)
+    foot = (k, side) -> (
+      (67m + k * 52m / rows) * cos(a) - k * 9m / rows - side * 900mm * sin(a),
+      (92m + k * 47m / rows) * sin(a) + side * 900mm * cos(a),
+      (i + 1) * 21m / rows
+    )
     panel([foot(i, -1), foot(i + 1, -1), foot(i + 1, 1), foot(i, 1)], 60mm)
   end
-  part(kind: :stair_flight, role: :straight, material: aisle, body: (0 .. rows - 1) |> map(tread))
+  part(
+    kind: :stair_flight,
+    role: :straight,
+    material: aisle,
+    body: (0 .. rows - 1) |> map(tread)
+  )
 end
-assemble(roof: net, stairs: repeat(24, stair), masts: repeat(masts, mast), terraces: repeat(rows, tier), field: field)
+assemble(
+  roof: net,
+  stairs: repeat(24, stair),
+  masts: repeat(masts, mast),
+  terraces: repeat(rows, tier),
+  field: field
+)

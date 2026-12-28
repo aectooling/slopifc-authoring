@@ -16,12 +16,18 @@ angle = atan2(radius / sphere, sqrt(1 - (radius / sphere) * (radius / sphere)))
 centre = rim - sphere * cos(angle)
 step = angle / (courses + 0.5)
 pitch = 2 * sphere * sin(step / 2)
-outline = size -> ring((0 .. 15) |> map(i -> do
-  r = size * if(mod(i, 2) == 0, 0.62, 0.34)
-  (r * cos(i * 22.5deg), r * sin(i * 22.5deg))
-end))
-star = finish -> part(kind: :plate, role: :sheet, material: finish,
-  body: extrude(profile(outline(pitch), holes: [outline(pitch * 0.70)]), 150mm))
+outline = size -> ring(
+  (0 .. 15) |> map(i -> do
+    r = size * if(mod(i, 2) == 0, 0.62, 0.34)
+    (r * cos(i * 22.5deg), r * sin(i * 22.5deg))
+  end)
+)
+star = finish -> part(
+  kind: :plate,
+  role: :sheet,
+  material: finish,
+  body: extrude(profile(outline(pitch), holes: [outline(pitch * 0.70)]), 150mm)
+)
 outer = star(steel)
 inner = star(alloy)
 ring_at = (i, depth, twist, plate) -> do
@@ -33,24 +39,44 @@ ring_at = (i, depth, twist, plate) -> do
   unit = plate |> place(turn: twist) |> place(seat)
   repeat(n, j -> unit |> place(turn: (j + i / 2) * 360deg / n))
 end
-layer_of_stars = (depth, twist, plate) -> repeat(courses + 1, i -> ring_at(i, depth, twist, plate))
+layer_of_stars = (depth, twist, plate) ->
+  repeat(courses + 1, i -> ring_at(i, depth, twist, plate))
 
 # The lower screen stops at the inner edge of the soffit. Radial arches meet over the centre.
 bearing = radius * 0.8667
 spring = rim - 500mm
-rib = part(kind: :beam, role: :beam, material: alloy,
-  body: sweep(rectangle(350mm, 600mm), arc((-radius, 0m, spring), (0m, 0m, centre + sphere - 1m),
-    (radius, 0m, spring)), x: :y))
-support = part(kind: :column, role: :column, material: white,
-  body: extrude(rectangle(5m, 1m), spring - 650mm)) |> move(bearing, 0m)
+rib = part(
+  kind: :beam,
+  role: :beam,
+  material: alloy,
+  body: sweep(
+    rectangle(350mm, 600mm),
+    arc(
+      (-radius, 0m, spring), (0m, 0m, centre + sphere - 1m),
+      (radius, 0m, spring)
+    ),
+    x: :y
+  )
+)
+support = part(
+  kind: :column,
+  role: :column,
+  material: white,
+  body: extrude(rectangle(5m, 1m), spring - 650mm)
+) |> move(bearing, 0m)
 dome = assemble(
   top: layer_of_stars(0m, 0deg, outer),
   lace: layer_of_stars(320mm, 22.5deg, inner) |> place(turn: turn),
-  lining: repeat(courses - 2, i -> ring_at(i, 1.35m, turn, inner)) |> place(turn: -turn),
+  lining: repeat(courses - 2, i -> ring_at(i, 1.35m, turn, inner))
+    |> place(turn: -turn),
   frame: repeat(28, i -> rib |> place(turn: i * 180deg / 28)),
-  edge: part(kind: :beam, role: :beam, material: steel,
-    body: extrude(chs(2 * radius, wall: radius - bearing + 1.2m), 650mm)) |> move(0m, 0m, spring - 650mm))
-  |> aggregate(:roof, role: :dome_roof)
+  edge: part(
+    kind: :beam,
+    role: :beam,
+    material: steel,
+    body: extrude(chs(2 * radius, wall: radius - bearing + 1.2m), 650mm)
+  ) |> move(0m, 0m, spring - 650mm)
+) |> aggregate(:roof, role: :dome_roof)
 
 # Low courts and alleys leave the four bearings free.
 ground = level("Water", 0m)
@@ -59,34 +85,73 @@ house = (x, y, w, d, h) -> do
   head = ground + h - 400mm
   slot = at(opening(2m, 4.5m, sill: 1m), w * 0.3)
   assemble(
-    walls: walls(plan, 400mm, from: ground, to: head, material: white) |> host(south: {light: slot}),
-    light: part(kind: :plate, role: :curtain_panel, material: glass,
-      body: box(2m, 40mm, 4.5m)) |> move(w * 0.3 - 1m, 0m, 1m),
-    roof: slab(rect(w + 400mm, d + 400mm) |> move(-200mm, -200mm), 400mm, top: ground + h, material: white),
-    curb: part(kind: :slab, role: :roof, material: white,
-      body: box(w / 2, d / 3, 350mm)) |> move(w / 4, d / 3, h),
-    skylight: part(kind: :plate, role: :sheet, material: glass,
-      body: box(w / 2 - 500mm, d / 3 - 500mm, 50mm)) |> move(w / 4 + 250mm, d / 3 + 250mm, h + 350mm))
-    |> move(x, y)
+    walls: walls(plan, 400mm, from: ground, to: head, material: white)
+      |> host(south: {light: slot}),
+    light: part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: box(2m, 40mm, 4.5m)
+    ) |> move(w * 0.3 - 1m, 0m, 1m),
+    roof: slab(
+      rect(w + 400mm, d + 400mm) |> move(-200mm, -200mm),
+      400mm,
+      top: ground + h,
+      material: white
+    ),
+    curb: part(
+      kind: :slab,
+      role: :roof,
+      material: white,
+      body: box(w / 2, d / 3, 350mm)
+    ) |> move(w / 4, d / 3, h),
+    skylight: part(
+      kind: :plate,
+      role: :sheet,
+      material: glass,
+      body: box(w / 2 - 500mm, d / 3 - 500mm, 50mm)
+    ) |> move(w / 4 + 250mm, d / 3 + 250mm, h + 350mm)
+  ) |> move(x, y)
 end
 town = assemble(
   exhibitions: house(-25m, -18m, 46m, 66m, 16.8m) |> place(turn: 6deg),
-  children: house(38m, 12m, 21m, 23m, 14.9m), store: house(73m, 12m, 26m, 26m, 11.8m),
-  east: house(101m, 10m, 40m, 24m, 12m), entrance: house(77m, 47m, 42m, 15m, 9.4m),
-  lounge: house(31m, -16m, 28m, 20m, 11.5m), library: house(53m, 55m, 23m, 39m, 11m),
-  restaurant: house(4m, 73m, 27m, 24m, 10m), court: house(-33m, 56m, 30m, 14m, 10m),
+  children: house(38m, 12m, 21m, 23m, 14.9m),
+  store: house(73m, 12m, 26m, 26m, 11.8m),
+  east: house(101m, 10m, 40m, 24m, 12m),
+  entrance: house(77m, 47m, 42m, 15m, 9.4m),
+  lounge: house(31m, -16m, 28m, 20m, 11.5m),
+  library: house(53m, 55m, 23m, 39m, 11m),
+  restaurant: house(4m, 73m, 27m, 24m, 10m),
+  court: house(-33m, 56m, 30m, 14m, 10m),
   west: repeat(3, i -> house(-70m, -43m + 34m * i, 29m, 30m, 12m + i * 1m)),
-  south: repeat(4, i -> house(-34m + i * 24m, -61m, 20m, 32m, 10m + mod(i, 3) * 2m)),
-  pier: house(-65m, -79m, 24m, 29m, 9.5m), quay: house(72m, -50m, 24m, 28m, 9m))
-island = ring([(-82m, -15m), (-74m, -50m), (-67m, -50m), (-67m, -81m),
-  (-39m, -81m), (-39m, -65m), (-11m, -65m), (-11m, -83m), (9m, -83m), (9m, -65m),
-  (64m, -65m), (64m, -54m), (98m, -54m), (98m, -19m), (84m, -19m), (84m, 8m),
-  (144m, 8m), (144m, 36m), (125m, 36m), (125m, 66m), (79m, 66m), (79m, 96m),
-  (50m, 96m), (50m, 70m), (34m, 70m), (34m, 99m), (1m, 99m), (1m, 83m),
-  (-12m, 83m), (-36m, 72m), (-72m, 58m), (-82m, 12m)])
-assemble(dome: dome, town: town,
+  south: repeat(4, i ->
+    house(-34m + i * 24m, -61m, 20m, 32m, 10m + mod(i, 3) * 2m)
+  ),
+  pier: house(-65m, -79m, 24m, 29m, 9.5m),
+  quay: house(72m, -50m, 24m, 28m, 9m)
+)
+island = ring([
+  (-82m, -15m), (-74m, -50m), (-67m, -50m), (-67m, -81m), (-39m, -81m),
+  (-39m, -65m), (-11m, -65m), (-11m, -83m), (9m, -83m), (9m, -65m), (64m, -65m),
+  (64m, -54m), (98m, -54m), (98m, -19m), (84m, -19m), (84m, 8m), (144m, 8m),
+  (144m, 36m), (125m, 36m), (125m, 66m), (79m, 66m), (79m, 96m), (50m, 96m),
+  (50m, 70m), (34m, 70m), (34m, 99m), (1m, 99m), (1m, 83m), (-12m, 83m),
+  (-36m, 72m), (-72m, 58m), (-82m, 12m)
+])
+assemble(
+  dome: dome,
+  town: town,
   piers: repeat(4, i -> support |> place(turn: 3.87deg + i * 90deg)),
-  plaza: part(kind: :slab, role: :base_slab, material: white, body: extrude(profile(island), 500mm))
-    |> move(0m, 0m, -500mm),
-  sea: part(kind: :covering, role: :water, material: water, body: box(270m, 224m, 100mm))
-    |> move(-120m, -112m, -600mm))
+  plaza: part(
+    kind: :slab,
+    role: :base_slab,
+    material: white,
+    body: extrude(profile(island), 500mm)
+  ) |> move(0m, 0m, -500mm),
+  sea: part(
+    kind: :covering,
+    role: :water,
+    material: water,
+    body: box(270m, 224m, 100mm)
+  ) |> move(-120m, -112m, -600mm)
+)
