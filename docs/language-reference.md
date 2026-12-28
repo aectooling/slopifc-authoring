@@ -73,6 +73,8 @@ assemble(
 - `catalogue([("oak", oak), ("steel", steel)], base)` places keyed samples on copies of a plinth. Set `columns:`, `dx:` and `dy:` to change the default three columns and 3 m by 9 m steps. Reordering the list preserves the sample keys.
 - `member(a, b, section, material)` sweeps between XYZ points. Choose `role:`, `kind:` and the direction `x:` across the section as needed.
 - `win.screen(width, height)` starts at the lower left in XZ, centred in depth. Choose `columns:`, `rows:`, `material:` and `bar:`. Rails default to the same width. Use `rail:` for another height. Set `glass:` for pane material, `pane:` for thickness (zero omits panes) and `pane_y:` for an offset from the centre.
+- `win.curtain(points, height)` is a glazed wall along a line of plan points, with one mitred mullion at each corner whatever its angle. Each side is divided evenly into bays of at most `spacing:`. `transoms:` lists the heights of the rails between bottom and top. `closed: true` joins the last point to the first, as for `outline.points`. `pane:` is a function `(width, height, side, bay, row)` that fills a cell: a panel, a door, or `{}` for nothing. The [showroom](../examples/showroom.slopifc) uses it.
+- `bow(a, b, c, spacing: 1m)` gives points on the arc from `a` through `b` to `c`. Panes and walls between them stay flat.
 
 ### Editing stairs and roofs
 

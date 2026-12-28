@@ -142,6 +142,8 @@ fn summary(name: Text) Text {
         .{ "project", "Attach grids, named storeys and one optional survey mapping to a complete model." },
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
         .{ "screen", "Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone." },
+        .{ "curtain", "Glazed wall along a line of plan points, with one mitred mullion at each corner. pane(width, height, side, bay, row) fills a cell." },
+        .{ "bow", "Points on the arc through three plan points, at most spacing apart." },
         .{ "gable", "Build a gable roof with a ridge along X and plumb panel edges." },
         .{ "over", "Roof any rect or ring. Give one pitch or a list with one for each edge, 90deg for a gable, and the same for the overhang." },
         .{ "hip", "Build a roof with a slope from every side." },

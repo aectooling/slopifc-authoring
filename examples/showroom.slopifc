@@ -1,0 +1,44 @@
+# A showroom behind a bowed glass front. One line of glass runs round three sides, with one mullion at each corner.
+# Change the bow or the spacing and the bays are divided again.
+import "std:layout" as layout
+import "std:windows" as win
+
+width = 18m in 10m .. 30m
+depth = 8m in 5m .. 14m
+bow = 3m in 0.5m .. 5m
+spacing = 1.5m in 1.1m .. 2.4m
+height = 4m in 3m .. 6m
+overhang = 1.2m in 0m .. 2m
+thick = 300mm
+
+steel = material("Dark steel", appearance: rgb(58, 62, 66))
+glass = material("Glass", appearance: rgb(150, 190, 205, opacity: 0.3))
+panel_ = material("Enamelled panel", appearance: rgb(96, 104, 108))
+oak = material("Oak", appearance: rgb(188, 148, 102))
+cast = material("Concrete", appearance: rgb(186, 184, 178))
+brick = material("Brick", appearance: rgb(168, 104, 82))
+
+ground = level("Ground", 0m)
+top = ground + height
+bar = 60mm
+
+# From the back wall along the east side, the bow and the west side, counterclockwise.
+front = layout.bow((0m, 0m), (width / 2, -bow), (width, 0m), spacing: spacing)
+line = [(0m, depth - bar / 2)] <> front <> [(width, depth - bar / 2)]
+plan = ring(front <> [(width, depth), (0m, depth)])
+
+# A door in the middle of the front, closed panels along the short sides, and glass everywhere else.
+head = 2.4m
+middle = floor_count(count(line) / 2) - 1
+sheet = (w, h, thickness, material, role) -> part(kind: :plate, role: role, material: material,
+  body: box(w, thickness, h) |> move(0m, -thickness / 2))
+cell = (w, h, side, bay, row) -> if(side == middle and row == 0,
+  assemble(leaf: sheet(w, h, 60mm, oak, :leaf)) |> aggregate(:door, role: :single_swing_left),
+  if(side == 0 or side == count(line) - 2, sheet(w, h, 60mm, panel_, :curtain_panel), sheet(w, h, 28mm, glass, :curtain_panel)))
+
+assemble(
+  floor: plan |> offset(300mm) |> slab(300mm, top: ground, material: cast),
+  front: line |> win.curtain(height, spacing: spacing, transoms: [head], bar: bar, depth: 150mm, material: steel, pane: cell)
+    |> place(on: ground),
+  back: wall((width, depth), (0m, depth), thick, from: ground, to: top, line: :inside, material: brick),
+  roof: plan |> offset(overhang) |> slab(350mm, top: top + 350mm, material: cast))

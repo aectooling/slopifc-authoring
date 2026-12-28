@@ -13,6 +13,7 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 | [Pipe and duct runs](https://github.com/aectooling/slopifc/issues/233) | `std:runs`: legs, bends and tees along a line with a fall, joined end to end |
 | [Wall layers and the line they grow from](https://github.com/aectooling/slopifc/issues/192) | `layers(…)` as the thickness and `line:` for the face that stays |
 | [Joints of three and more walls](https://github.com/aectooling/slopifc/issues/194) | `join`: any number of walls that end on one point. Curved walls are left out |
+| [Curtain walls round corners](https://github.com/aectooling/slopifc/issues/198) | `std:windows.curtain` along any line, with one mullion at each corner. `std:layout.bow` gives an arc as short sides |
 | Outlines from outlines ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)) | `offset(outline, by)`: slab, floor, skirting, ceiling and room from the line the walls use |
 | Tiles, ceilings and joists in an outline ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)) | `std:fill`: tiles, lines and joists cut to any outline with holes, with a frame round each |
 | [Several buildings on a site](https://github.com/aectooling/slopifc/issues/263) | `building(component, name)`: its own storeys, counted from where it stands |
@@ -24,7 +25,7 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
 1. **More for roofs**: falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
-2. **Walls** ([198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Run a curtain wall round corners, and only then lean.
+2. **Leaning walls** ([195](https://github.com/aectooling/slopifc/issues/195)), with openings in their own plane.
 3. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
 ## In between
