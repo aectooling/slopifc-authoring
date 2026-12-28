@@ -6,5 +6,14 @@
     ["span = 10.8m", "span = 12.4m"],
     ["minaret = 35m", "minaret = 44m"],
     ["star = 600mm", "star = 900mm"]
+  ],
+  "stadium": [
+    ["bays = 52", "bays = 64"],
+    ["bays = 52", "bays = 44"],
+    ["lower_rows = 20", "lower_rows = 26"],
+    ["upper_rows = 11", "upper_rows = 7"],
+    ["\nsight = 90mm", "\nsight = 120mm"],
+    ["long_axis = 136m", "long_axis = 150m"],
+    ["bulge = 900mm", "bulge = 1.6m"]
   ]
 }
