@@ -202,6 +202,7 @@ const hover = hoverTooltip(
   { hoverTime: 450 },
 );
 const reading = () => [
+  EditorView.darkTheme.of(true),
   history(),
   highlightActiveLine(),
   colours(text),

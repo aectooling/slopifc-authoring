@@ -117,8 +117,8 @@
   height: 24px;
   margin: 0;
   background:
-    linear-gradient(#111 0 0) no-repeat 0 50% / var(--at) 2px,
-    linear-gradient(#cfcfcf 0 0) no-repeat 0 50% / 100% 1px;
+    linear-gradient(var(--ink, #111) 0 0) no-repeat 0 50% / var(--at) 2px,
+    linear-gradient(var(--track, #cfcfcf) 0 0) no-repeat 0 50% / 100% 1px;
   cursor: ew-resize;
   touch-action: pan-y;
 }
@@ -127,16 +127,16 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #111;
+  background: var(--ink, #111);
 }
 .slider::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border: 0;
   border-radius: 50%;
-  background: #111;
+  background: var(--ink, #111);
 }
 .slider:focus-visible {
-  outline: 2px solid #111;
+  outline: 2px solid var(--ink, #111);
   outline-offset: 2px;
 }

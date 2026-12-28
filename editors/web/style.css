@@ -13,9 +13,6 @@
   --mid: #6b6b6b;
   --soft: #767676;
   --line: #e2e2e2;
-  --wash: #f4f4f4;
-  --blue: #2c5282;
-  --green: #44683f;
   --sans: "Host Grotesk", system-ui, sans-serif;
   --mono: "Fragment Mono", Consolas, monospace;
 }
@@ -40,7 +37,24 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border-right: 1px solid var(--line);
+  /* Always dark, whatever the system prefers. The model beside it stays light. */
+  color-scheme: dark;
+  --paper: #1b1b1b;
+  --raised: #282828;
+  --ink: #e6e6e3;
+  --mid: #b4b4b0;
+  --soft: #979793;
+  --line: #333;
+  --track: #555;
+  --blue: #8fb0d3;
+  --green: #a3b98c;
+  --red: #c98b7c;
+  background: var(--paper);
+  color: var(--ink);
+}
+#left * {
+  scrollbar-width: thin;
+  scrollbar-color: #4a4a4a transparent;
 }
 #top {
   flex: none;
@@ -149,11 +163,10 @@ body:not(.choosing) :is(#title, #close, #list, #about),
   color: var(--soft);
 }
 #list [aria-selected="true"] {
-  background: var(--ink);
-  color: #fff;
+  background: var(--raised);
 }
-#list [aria-selected="true"] small {
-  color: #bbb;
+#list button:not([aria-selected="true"]) span {
+  color: var(--mid);
 }
 
 /* Lines of code in the list */
@@ -262,7 +275,7 @@ button:focus-visible {
 }
 .row [role="switch"][aria-checked="true"]::before {
   margin-left: 17px;
-  background: #fff;
+  background: var(--paper);
 }
 #sliders .err {
   margin: -6px 0 18px;
@@ -292,15 +305,19 @@ button:focus-visible {
   text-indent: -2ch;
 }
 .cm-editor .cm-activeLine {
-  background: var(--wash);
+  background: #ffffff0a;
 }
 .cm-editor .cm-content ::selection,
 .cm-editor .cm-content::selection {
-  background: #d6d6d6;
+  background: #45515e;
 }
 .cm-editor .cm-matchingBracket,
 .cm-editor.cm-focused .cm-matchingBracket {
-  background: #ddd;
+  background: #454545;
+}
+.cm-editor .cm-nonmatchingBracket,
+.cm-editor.cm-focused .cm-nonmatchingBracket {
+  background: none;
 }
 .t-comment {
   color: var(--soft);
@@ -320,15 +337,15 @@ button:focus-visible {
   white-space: nowrap; /* no line break inside -> */
 }
 .wrong {
-  text-decoration: underline wavy var(--ink) 1px;
+  text-decoration: underline wavy var(--red) 1px;
   text-underline-offset: 4px;
 }
 .unused,
 .unused * {
-  color: #999;
+  color: #868682;
 }
 .num {
-  text-decoration: underline #bdbdbd 1px;
+  text-decoration: underline #6a6a67 1px;
   text-underline-offset: 4px;
   cursor: ew-resize;
   touch-action: none;
@@ -336,9 +353,12 @@ button:focus-visible {
 .num:hover {
   text-decoration: underline var(--ink) 2px;
 }
+.held,
+.held * {
+  color: var(--paper);
+}
 .held {
   background: var(--ink);
-  color: #fff;
   padding: 2px 5px;
   margin: 0 -5px;
 }
@@ -355,17 +375,31 @@ button:focus-visible {
   max-width: min(460px, 88vw);
   max-height: 40vh;
   overflow: auto;
-  background: #fff;
+  background: var(--raised);
   color: var(--ink);
-  border: 1px solid var(--ink);
+  border: 1px solid #4a4a4a;
 }
-.cm-editor .cm-tooltip-autocomplete ul li {
-  font-family: var(--mono);
-  padding: 3px 8px;
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul {
+  font: 13px/1.5 var(--mono);
+  max-width: 440px;
 }
-.cm-editor .cm-tooltip-autocomplete ul li[aria-selected] {
-  background: var(--ink);
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li {
+  padding: 3px 10px;
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected] {
+  background: #454545;
+  color: var(--ink);
+}
+.cm-editor .cm-completionMatchedText {
+  text-decoration: none;
   color: #fff;
+}
+.cm-editor .cm-completionDetail {
+  font-style: normal;
+  color: var(--soft);
+}
+.cm-editor li[aria-selected] .cm-completionDetail {
+  color: var(--mid);
 }
 .cm-completionIcon {
   display: none;
@@ -379,14 +413,15 @@ button:focus-visible {
 /* Errors and questions */
 .err,
 #note {
-  background: var(--ink);
-  color: #fff;
+  background: var(--raised);
+  border-left: 2px solid var(--soft);
   padding: 10px 14px;
   font: 14px/1.45 var(--sans);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .err {
+  border-color: var(--red);
   margin: 4px 0 8px;
 }
 #note {
@@ -394,27 +429,23 @@ button:focus-visible {
 }
 .err div,
 #note div {
-  color: #bbb;
+  color: var(--mid);
 }
 .err button,
 #note button {
-  color: #fff;
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 #note input {
   font: 13px var(--mono);
   background: none;
-  color: #fff;
+  color: var(--ink);
   border: 0;
-  border-bottom: 1px solid #fff;
+  border-bottom: 1px solid var(--ink);
   outline: 0;
   margin-right: 12px;
   padding: 2px 0;
-}
-.err button:focus-visible,
-#note button:focus-visible {
-  outline-color: #fff;
 }
 
 @media (max-width: 800px) {
@@ -423,7 +454,5 @@ button:focus-visible {
   }
   #left {
     order: 2;
-    border: 0;
-    border-top: 1px solid var(--line);
   }
 }
