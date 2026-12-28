@@ -1290,7 +1290,7 @@ test "two point registration derives heading without fitting scale or tilt" {
     for (result.tuple, [3]f64{ 104, 197, 10 }) |n, x| try std.testing.expectApproxEqAbs(x, n.length, 1e-10);
     for ([_]Text{ "203m", "205m" }) |n| {
         try std.testing.expectError(error.EvaluationFailed, runTest(a, try std.mem.replaceOwned(u8, a, src, "204m", n), &diag));
-        try std.testing.expect(std.mem.find(u8, diag.message, "tolerance") != null);
+        try std.testing.expect(std.mem.find(u8, diag.message, "surveyed position") != null);
     }
     try std.testing.expectError(error.EvaluationFailed, runTest(a, try std.mem.replaceOwned(u8, a, src, "12m", "12.1m"), &diag));
 }

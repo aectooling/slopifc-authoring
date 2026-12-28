@@ -423,7 +423,7 @@ try {
   assert.ok(gridDoc.issues().some(d => /angle/.test(d.message)));
   gridDoc.change(gridDoc.original.replace('2003.625231m', '2003.6m'));
   await gridDoc.symbols();
-  assert.ok(gridDoc.issues().some(d => /A2.*tolerance/.test(d.message)));
+  assert.ok(gridDoc.issues().some(d => /A2.*surveyed position/.test(d.message)));
   gridDoc.change(gridDoc.original);
   await gridDoc.symbols();
   assert.deepEqual(gridDoc.issues().filter(d => d.severity === 1), []);

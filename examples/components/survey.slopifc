@@ -1,4 +1,5 @@
-# Survey grid. Set out a frame and check it against a surveyed mark. Changing depth moves A2 off its mark, so the check stops it.
+# Survey grid. A frame set out on a site, with corner A2 measured there.
+# If the model puts A2 anywhere else, e.g. with another depth, the check fails.
 bay = 4m
 depth = 4m
 axes = grid(

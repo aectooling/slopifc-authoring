@@ -111,6 +111,22 @@ fn angle(v: V, msg: *Text) !f64 {
     if (v != .angle or !std.math.isFinite(v.angle)) return bad(msg, "Expected an angle in degrees");
     return v.angle;
 }
+/// In millimetres, without a tail of zeros.
+fn mm(metres: f64) f64 {
+    return @round(@abs(metres) * 1e5) / 100;
+}
+fn strayed(a: Alloc, name: Text, d: XYZ, off: f64, tol: f64) !Text {
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, try std.fmt.allocPrint(a, "Survey check: '{s}' in the model is {d} mm away from its surveyed position (", .{ name, mm(off) }));
+    const ways = [3][2]Text{ .{ "east", "west" }, .{ "north", "south" }, .{ "too high", "too low" } };
+    var first = true;
+    for (d, ways) |n, way| if (mm(n) > 0) {
+        try out.appendSlice(a, try std.fmt.allocPrint(a, "{s}{d} mm {s}", .{ if (first) "" else ", ", mm(n), way[@intFromBool(n < 0)] }));
+        first = false;
+    };
+    try out.appendSlice(a, try std.fmt.allocPrint(a, "). Only {d} mm is allowed. Move it back, or change the surveyed position.", .{mm(tol)}));
+    return out.items;
+}
 fn survey(a: Alloc, v: V, msg: *Text) !Survey {
     if (!is(v, "survey_map")) return bad(msg, "Expected survey_map(...)");
     const anchor = try point(field(v, "anchor").?, msg);
@@ -147,7 +163,8 @@ fn survey(a: Alloc, v: V, msg: *Text) !Survey {
         for (checks[0..i]) |prev| if (eq(m.name, prev.name)) return bad(msg, "Duplicate control mark name");
         for (&m.residual, result.map(m.point), m.surveyed) |*r, p, t| r.* = p - t;
         const d = m.residual;
-        if (!(std.math.hypot(std.math.hypot(d[0], d[1]), d[2]) <= tol)) return bad(msg, try std.fmt.allocPrint(a, "Survey mark '{s}' exceeds {d} m tolerance. Residual E {d:.6}, N {d:.6}, H {d:.6} m", .{ m.name, tol, d[0], d[1], d[2] }));
+        const off = std.math.hypot(std.math.hypot(d[0], d[1]), d[2]);
+        if (!(off <= tol)) return bad(msg, try strayed(a, m.name, d, off, tol));
     }
     return result;
 }
