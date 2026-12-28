@@ -44,5 +44,15 @@
     ["flown = 35", "flown = 47"],
     ["opening_width = 14m", "opening_width = 16m"],
     ["tower = 26m", "tower = 30m"]
+  ],
+  "cathedral": [
+    ["width = 12m", "width = 9m"],
+    ["width = 12m", "width = 14m"],
+    ["nave_bays = 7", "nave_bays = 4"],
+    ["choir_bays = 3", "choir_bays = 1"],
+    ["choir_bays = 3", "choir_bays = 5"],
+    ["pitch = 55deg", "pitch = 45deg"],
+    ["flyers = 2", "flyers = 1"],
+    ["point = 1.15", "point = 1.5"]
   ]
 }
