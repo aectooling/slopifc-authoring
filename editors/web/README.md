@@ -12,7 +12,7 @@ npm start --prefix editors/web -- C:/work/models
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one there are only the examples and nothing can be saved. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
 - **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens. A project opens at its entry, or if that has no line such as `width = 11m`, at the file with the most of them.
-- **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor.
+- **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor. The model follows when you let go or hold still.
 - **Sliders** shows the same numbers as sliders, and `true` and `false` as switches. It takes the lines at the left margin that are only a number, such as `width = 11m`. Moving one changes the number in the text, so undo, save and errors work as in **Code**. A comment after the number is shown beside its name.
 - **Limits** are written after the number: `storeys = 20 in 4 .. 40`. Without them a slider goes from half the number to twice the number. Let go at one end and it moves on from there.
 - **Code** is checked as you type, by the same language server as in VS Code. It completes names and units, explains the name under the mouse and shows the arguments of a call below the text. A wavy line marks what is wrong. A name that nothing uses is faded.
