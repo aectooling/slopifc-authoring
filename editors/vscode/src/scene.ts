@@ -13,6 +13,7 @@ export type Product = {
   height?: number | null;
   built?: number | null; // the stages that build and remove it, by index
   removed?: number | null;
+  parent?: number | null; // the whole it is part of, by index
 };
 export type Stage = {
   name: string;
@@ -57,6 +58,7 @@ interface Header {
   meshes: [number, number, number, number, number, number][];
   products: Product[];
   stages: Stage[];
+  feeds: import("./flow").Feed[];
   fallbacks: number;
 }
 export function header(data: ArrayBuffer): Header {
@@ -152,6 +154,7 @@ export function decode(data: ArrayBuffer) {
     coordinates: h.coordinates,
     products: h.products,
     stages: h.stages,
+    feeds: h.feeds,
     fallbacks: h.fallbacks,
     dispose: () => geometries.forEach((g) => g.dispose()),
   };

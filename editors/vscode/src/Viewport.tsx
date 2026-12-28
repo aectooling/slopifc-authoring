@@ -9,6 +9,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as THREE from "three";
 import type { Scene } from "./scene";
+import { drawFlow, type Arrows } from "./flow";
 import { drawGuides, type Guides, type XYZ } from "./datums";
 type Props = {
   guides: Guides;
@@ -18,6 +19,8 @@ type Props = {
   cut?: number;
   hidden: Set<string>; // products that do not stand at the chosen stage
   selected: string[];
+  chain?: Set<string>; // what is upstream and downstream, drawn dark
+  arrows: Arrows; // what feeds what, drawn over the model
   pick: (guid?: string, point?: XYZ) => void;
   rendered?: (camera: number[]) => void;
 };
@@ -54,6 +57,7 @@ const counts = [
     }),
 );
 const pale = new THREE.Color("#f2f2f2");
+const ink = new THREE.Color("#111111");
 
 // Equal parts share one mesh, so that thousands of them are one draw call.
 type Part = Scene["parts"][number];
@@ -70,12 +74,14 @@ function groupsOf(scene: Scene) {
 function Copies({
   parts: all,
   hidden,
+  chain,
   selected,
   cut,
   pick,
 }: {
   parts: Part[];
   hidden: Set<string>;
+  chain?: Set<string>;
   selected: Set<string>;
   cut: boolean;
   pick: Props["pick"];
@@ -107,12 +113,14 @@ function Copies({
     const color = new THREE.Color();
     parts.forEach((part, i) => {
       color.copy(part.color);
-      if (selected.size && !selected.has(part.product.guid))
-        color.lerp(pale, 0.72);
+      const { guid } = part.product;
+      if (selected.has(guid)) return mesh.setColorAt(i, color);
+      if (chain?.has(guid)) color.lerp(ink, 0.75);
+      else if (selected.size) color.lerp(pale, 0.72);
       mesh.setColorAt(i, color);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [parts, selected]);
+  }, [parts, selected, chain]);
   return (
     <>
       <instancedMesh
@@ -182,6 +190,8 @@ function View({
   cut,
   hidden,
   selected,
+  chain,
+  arrows,
   pick,
   rendered,
   guides,
@@ -241,7 +251,7 @@ function View({
   }, [scene, center, model, fit, camera, invalidate]);
   useLayoutEffect(() => {
     invalidate();
-  }, [guides, hidden, invalidate]);
+  }, [guides, hidden, arrows, invalidate]);
   useFrame(() => {
     // Keep the depth range tight, or thin boards show their dark insides.
     const lens = camera as THREE.PerspectiveCamera;
@@ -249,7 +259,10 @@ function View({
     lens.near = Math.max(radius / 5000, 0.9 * (distance - radius));
     lens.far = distance + 2 * radius;
     lens.updateProjectionMatrix();
-    if (overlay.current) drawGuides(overlay.current, camera, scene, guides);
+    if (overlay.current) {
+      drawGuides(overlay.current, camera, scene, guides);
+      drawFlow(overlay.current, camera, arrows);
+    }
     if (!report.current) return;
     report.current = false;
     const pose = [
@@ -282,6 +295,7 @@ function View({
           key={key}
           parts={parts}
           hidden={hidden}
+          chain={chain}
           selected={chosen}
           cut={cut != null}
           pick={pick}

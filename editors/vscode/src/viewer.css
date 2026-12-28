@@ -71,6 +71,10 @@
   margin-left: 10px;
   white-space: pre;
 }
+.viewer .tools span button {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .viewer .tools [aria-pressed="true"] {
   color: #111;
   text-decoration: underline;

@@ -8,7 +8,7 @@ const mesh = @import("mesh.zig");
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 const Span = c.SlopIfcSpan;
-const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, caller: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null, built: ?usize = null, removed: ?usize = null };
+const Product = struct { id: u64, guid: Text, name: Text, kind: Text, source: ?eval.Source, caller: ?eval.Source, exact: bool, width: ?f64 = null, height: ?f64 = null, built: ?usize = null, removed: ?usize = null, parent: ?usize = null };
 const Stage = struct { name: Text, days: ?f64, start: ?Text, finish: ?Text };
 pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     var buf: [8192]u8 = undefined;
@@ -94,6 +94,8 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
     const products = try a.alloc(Product, ids.items.len);
     var made: std.AutoHashMapUnmanaged(u64, *const @import("assembly.zig").Product) = .empty;
     for (assembly.products.items) |p| try made.put(a, p.id, p);
+    var places: std.AutoHashMapUnmanaged(u64, usize) = .empty;
+    for (ids.items, 0..) |id, i| try places.put(a, id, i);
     for (products, ids.items) |*p, id| {
         const guid = try model.get(.text, id, "GlobalId");
         if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
@@ -114,6 +116,7 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
         if (made.get(id)) |own| {
             p.built = own.built;
             p.removed = own.removed;
+            if (own.parent) |whole| p.parent = places.get(whole.id);
         }
     }
     const meshes = try a.alloc([6]u32, d.*.geometry_count);
@@ -126,9 +129,16 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
     for (blocks.items, lengths) |sp, *len| len.* = sp.len;
     const stages = try a.alloc(Stage, assembly.stages.len);
     for (stages, assembly.stages) |*to, s| to.* = .{ .name = s.name, .days = s.days, .start = s.start, .finish = s.finish };
+    // What feeds what, as places in the products.
+    var feeds: std.ArrayList([2]usize) = .empty;
+    for (assembly.links.items) |link| {
+        const from = places.get(link.from.id) orelse continue;
+        const to = places.get(link.to.id) orelse continue;
+        try feeds.append(a, .{ from, to });
+    }
     var coordinates = project;
     coordinates.levels = try @import("coordinate_ifc.zig").readLevels(a, model);
-    const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
+    const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .feeds = feeds.items, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
     const out = std.Io.File.stdout();
     const pad = (4 - header.len % 4) % 4;
     const len: u32 = @intCast(header.len + pad);
