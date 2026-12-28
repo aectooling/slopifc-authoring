@@ -42,7 +42,8 @@ pub fn guid(ns: Text, slot: Text, path: Path) [22]u8 {
     return ifc.globalId(seed(ns, slot, path));
 }
 const displayName = @import("diagnostic.zig").displayName;
-const Storey = struct { level: values.Level, gid: [22]u8, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
+/// What holds products: a storey, a building or the site, with its place in the model.
+const Holder = struct { storeys: []const usize = &.{}, level: Text = "", pose: Frame = .{}, gid: [22]u8, id: Id, base: Id, contained: List(Id) = .empty, spaces: List(Id) = .empty };
 
 // All component and material entities share one sequence. Check the predicted
 // references at every block boundary before publishing the transaction.
@@ -76,7 +77,9 @@ const Writer = struct {
     tx: *Batch,
     a: Alloc,
     ns: Text,
-    levels: []Storey,
+    holders: List(Holder) = .empty,
+    /// The holder of each building. Null is what stands in none.
+    bases: std.AutoHashMapUnmanaged(?*model_api.Building, usize) = .empty,
     names: ifc.Names = .{ .schema = .IFC4 },
     emitted: std.AutoHashMapUnmanaged(*Product, Entity) = .empty,
     types: std.AutoArrayHashMapUnmanaged(*Definition, Type) = .empty,
@@ -96,11 +99,10 @@ const Writer = struct {
 
     const Entity = struct { id: Id, loc: Id, gid: [22]u8 };
     const Type = struct { gid: [22]u8, id: Id, map: Id, members: List(Id) = .empty };
-    fn storey(w: *Writer, key: ?Text) *Storey {
-        if (key) |k| for (w.levels) |*s| {
-            if (values.eq(s.level.name, k)) return s;
-        };
-        return &w.levels[0];
+    fn holder(w: *Writer, p: *const Product) *Holder {
+        const own = &w.holders.items[w.bases.get(p.building).?];
+        if (p.level) |key| for (own.storeys) |i| if (eq(w.holders.items[i].level, key)) return &w.holders.items[i];
+        return own;
     }
     fn stackId(w: *Writer, stack: @import("layers.zig").Stack) !Id {
         const entry = try w.stacks.getOrPut(w.a, stack.name);
@@ -322,9 +324,9 @@ const Writer = struct {
         return w.shape("SweptSolid", &.{try w.bodyItem(s)}, null);
     }
     fn product(w: *Writer, p: *Product) !void {
-        const store = w.storey(p.level);
+        const store = w.holder(p);
         const parent = p.parent orelse p.fill orelse if (p.opening) |o| o.host else null;
-        const relative = if (parent) |q| q.pose else Frame{ .origin = .{ 0, 0, store.level.elevation } };
+        const relative = if (parent) |q| q.pose else store.pose;
         const loc = try w.place(if (parent) |q| w.emitted.get(q).?.loc else store.base, relative.inverse().compose(p.pose));
         const shape_id = if (p.definition) |def| try w.mapped(def) else if (p.host) |h| try w.hostShape(h, p.pose.origin[2]) else if (p.opening) |o| try w.openingShape(o) else @as(Id, 0);
         const gid = guid(w.ns, p.class, p.path);
@@ -500,7 +502,7 @@ const Writer = struct {
         for (w.types.values()) |t| {
             _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{&t.gid}), null, null, null, t.members.items, t.id });
         }
-        for (w.levels) |s| {
+        for (w.holders.items) |s| {
             if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
             if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
         }
@@ -524,27 +526,54 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     const zero = try transaction.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
     var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
     const tx = &batch;
-    var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
+    var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
     w.project = ids.project;
     w.title = project;
     w.staged = m.stages.len > 0;
     const site_loc = try w.place(0, .{});
     const site_gid = guid(identity, "site", &.{});
     const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = site_gid, .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
-    const building_loc = try w.place(site_loc, .{});
-    const building_gid = guid(identity, "building", &.{});
-    const building = try tx.createNamed(&w.names, "IfcBuilding", .{ .GlobalId = building_gid, .Name = project, .ObjectPlacement = building_loc, .CompositionType = .ELEMENT });
-    try w.aggregate(ifc.globalId(bytes), ids.project, &.{site});
-    try w.aggregate(site_gid, site, &.{building});
-    w.levels[0] = .{ .gid = building_gid, .id = building, .base = building_loc, .level = .{ .name = "", .elevation = 0 } };
-    const levels = try a.alloc(Id, m.levels.items.len);
-    for (m.levels.items, levels, w.levels[1..]) |l, *id, *s| {
-        const loc = try w.place(building_loc, .{ .origin = .{ 0, 0, l.elevation } });
-        const gid = guid(identity, "level", &.{ "levels", l.name });
-        id.* = try tx.create("IfcBuildingStorey", .{ gid, null, l.name, null, null, loc, null, null, .ELEMENT, l.elevation });
-        s.* = .{ .gid = gid, .id = id.*, .base = loc, .level = l };
+    // Without a building of its own, the model is one.
+    var whole = model_api.Building{ .name = project, .path = &.{}, .pose = .{} };
+    const declared = m.buildings.items.len > 0;
+    const buildings: []const *model_api.Building = if (declared) m.buildings.items else &.{&whole};
+    try w.bases.put(a, null, 0);
+    if (declared) try w.holders.append(a, .{ .gid = site_gid, .id = site, .base = site_loc });
+    const first = w.holders.items.len;
+    const standing = try a.alloc(Id, buildings.len);
+    for (buildings, standing) |b, *id| {
+        const loc = try w.place(site_loc, b.pose);
+        const gid = guid(identity, "building", b.path);
+        id.* = try tx.createNamed(&w.names, "IfcBuilding", .{ .GlobalId = gid, .Name = b.name, .ObjectPlacement = loc, .CompositionType = .ELEMENT });
+        if (declared) try w.bases.put(a, b, w.holders.items.len);
+        try w.holders.append(a, .{ .pose = b.pose, .gid = gid, .id = id.*, .base = loc });
     }
-    try w.aggregate(building_gid, building, levels);
+    try w.aggregate(ifc.globalId(bytes), ids.project, &.{site});
+    try w.aggregate(site_gid, site, standing);
+    for (buildings, first..) |b, i| {
+        const own = w.holders.items[i];
+        var storeys: List(Id) = .empty;
+        var places: List(usize) = .empty;
+        for (m.levels.items) |l| {
+            if (l.building != if (declared) b else null) continue;
+            const rise = Frame{ .origin = .{ 0, 0, l.elevation } };
+            const loc = try w.place(own.base, rise);
+            const gid = guid(identity, "level", try std.mem.concat(a, Text, &.{ b.path, &.{ "levels", l.name } }));
+            const id = try tx.create("IfcBuildingStorey", .{ gid, null, l.name, null, null, loc, null, null, .ELEMENT, l.elevation });
+            try storeys.append(a, id);
+            try places.append(a, w.holders.items.len);
+            try w.holders.append(a, .{ .level = l.name, .pose = b.pose.compose(rise), .gid = gid, .id = id, .base = loc });
+        }
+        w.holders.items[i].storeys = places.items;
+        try w.aggregate(own.gid, own.id, storeys.items);
+        for (b.sets) |set| {
+            const path: Path = &.{ &own.gid, set.name };
+            const props = try a.alloc(Id, set.value.map.len);
+            for (props, set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            const pset = try tx.create("IfcPropertySet", .{ guid(identity, "properties", path), null, set.name, null, props });
+            _ = try tx.create("IfcRelDefinesByProperties", .{ guid(identity, "defines", path), null, null, null, .{own.id}, pset });
+        }
+    }
     try w.writeModel(m);
     try tx.flush();
     try transaction.publish();

@@ -93,6 +93,10 @@
   gap: 36px;
   padding: 5px 14px;
 }
+.viewer .levels b {
+  padding: 10px 14px 3px;
+  font-weight: 600;
+}
 .viewer .levels [aria-pressed="true"] {
   background: #111;
   color: #fff;

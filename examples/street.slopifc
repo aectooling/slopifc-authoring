@@ -1,0 +1,72 @@
+# A street up a hill. Each house is a building of its own, with its own storeys, and the village hall stands across the road.
+# Change the slope and every house climbs with the ground.
+import "std:roofs" as roofs
+import "std:windows" as win
+
+houses = 6 in 2 .. 14
+slope = 9 in 0 .. 15
+plot = 11m in 9m .. 16m
+hall_turn = 12deg in -30deg .. 30deg
+wide = 7.2m
+deep = 8.4m
+thick = 300mm
+
+render = material("Lime render", appearance: rgb(232, 224, 206))
+brick = material("Brick", appearance: rgb(172, 104, 80))
+clay = material("Clay tile", appearance: rgb(158, 84, 60))
+zinc = material("Zinc", appearance: rgb(120, 130, 134))
+pine = material("Pine", appearance: rgb(206, 174, 126))
+stone = material("Stone", appearance: rgb(168, 163, 152))
+grass = material("Grass", appearance: rgb(150, 172, 112))
+tar = material("Asphalt", appearance: rgb(92, 93, 94))
+
+# Heights count from the floor of each building, wherever it stands.
+ground = level("Ground", 0m)
+first = level("First", 2.9m)
+eaves = first + 2.3m
+upper = level("Gallery", 3.4m)
+
+plinth = (w, d) -> part(kind: :footing, role: :strip_footing, material: stone, body: box(w, d, 1.8m)) |> move(0m, 0m, -1.8m)
+light = win.window(1.2m, 1.4m, panes: 2, material: pine)
+door = win.door(1m, 2.2m, material: pine)
+house = (wall, tile) -> do
+  plan = rect(wide, deep) |> offset(-thick / 2)
+  roof = roofs.gable(rect(wide, deep), eaves, 38deg, overhang: 350mm, material: tile)
+  assemble(plinth: plinth(wide, deep),
+    low: plan |> walls(thick, from: ground, to: first, material: wall)
+      |> host(south: {door: door |> at(1.6m), light: light |> at(4.8m)}, north: {light: light |> at(3.4m)}),
+    floor: plan |> slab(250mm, top: first, material: pine),
+    high: plan |> walls(thick, from: first, to: roof, material: wall)
+      |> host(south: {a: light |> at(1.6m), b: light |> at(4.8m)}, north: {light: light |> at(3.4m)}),
+    living: plan |> offset(-thick / 2) |> space("Living room", from: ground, to: first - 250mm),
+    roof: roof)
+end
+hall = (w, d) -> do
+  plan = rect(w, d) |> offset(-thick / 2)
+  roof = roofs.shed(rect(w, d), upper + 2.4m, 8deg, overhang: 600mm, material: zinc)
+  assemble(plinth: plinth(w, d),
+    walls: plan |> walls(thick, from: ground, to: roof, material: brick)
+      |> host(north: repeat(5, i -> win.window(2.2m, 2.6m, sill: 300mm, panes: 2, material: pine) |> at(2.4m + i * 3.2m)),
+        west: {door: win.door(2m, 2.4m, material: pine, role: :double_door_single_swing) |> at(4.8m)}),
+    gallery: rect(5m, d) |> offset(-thick) |> slab(250mm, top: upper, material: pine), roof: roof)
+end
+
+# What stands in no building belongs to the site: the ground, the road and the trees.
+rise = slope / 100
+long = houses * plot + 24m
+ramp = (y0, y1, z, t, mat, kind, role) -> part(kind: kind, role: role, material: mat,
+  body: panel([(0m, y0), (long, y0), (long, y1), (0m, y1)] |> map((x, y) -> (x, y, z + x * rise)), t, edges: :plumb))
+  |> move(-12m, 0m, -12m * rise)
+tree = assemble(trunk: part(kind: :geographic_element, role: :tree, material: pine, body: extrude(circle(240mm), 2.4m)),
+  crown: part(kind: :geographic_element, role: :tree, material: grass, body: extrude(circle(3m), 3.4m)) |> move(0m, 0m, 2m))
+site = assemble(
+  land: ramp(-34m, 18m, -400mm, 400mm, grass, :geographic_element, :terrain),
+  road: ramp(-11m, -5m, 0m, 60mm, tar, :civil_element, :paving),
+  trees: repeat(houses, i -> tree |> move(i * plot - 1.6m, -3m, i * plot * rise)))
+
+assemble(site: site,
+  houses: repeat(houses, i -> house(if(mod(i, 3) == 1, brick, render), if(mod(i, 2) == 0, clay, zinc))
+      |> building("House " <> text(i + 1))
+      |> move(i * plot, 0m, (i * plot + wide) * rise)),
+  hall: hall(18m, 10m) |> building("Village hall")
+    |> place((houses * plot / 2 - 9m, -27m, (houses * plot / 2 + 9m) * rise), turn: hall_turn))

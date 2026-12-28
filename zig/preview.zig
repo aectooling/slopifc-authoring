@@ -136,8 +136,16 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
         const to = places.get(link.to.id) orelse continue;
         try feeds.append(a, .{ from, to });
     }
-    var coordinates = project;
-    coordinates.levels = try @import("coordinate_ifc.zig").readLevels(a, model);
+    // Heights in the model. A level counts from its building's base.
+    const Height = struct { name: Text, elevation: f64, building: ?usize = null };
+    var heights: std.ArrayList(Height) = .empty;
+    const buildings = try a.alloc(Text, assembly.buildings.items.len);
+    for (assembly.buildings.items, buildings, 0..) |b, *name, i| {
+        name.* = b.name;
+        for (assembly.levels.items) |l| if (l.building == b) try heights.append(a, .{ .name = l.name, .elevation = b.pose.origin[2] + l.elevation, .building = i });
+    }
+    if (buildings.len == 0) for (try @import("coordinate_ifc.zig").readLevels(a, model)) |l| try heights.append(a, .{ .name = l.name, .elevation = l.elevation });
+    const coordinates = .{ .grids = project.grids, .buildings = buildings, .levels = heights.items, .survey = project.survey };
     const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .feeds = feeds.items, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
     const out = std.Io.File.stdout();
     const pad = (4 - header.len % 4) % 4;

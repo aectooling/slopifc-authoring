@@ -3,6 +3,12 @@ import type { Scene } from "./scene";
 
 type Axis = { tag: string; offset: number };
 export type XYZ = [number, number, number];
+// `building` counts in the list of buildings. Null where the model names none.
+export type Level = {
+  name: string;
+  elevation: number;
+  building?: number | null;
+};
 export interface Coordinates {
   grids: {
     name: string;
@@ -13,7 +19,8 @@ export interface Coordinates {
     extension: number;
     elevation: number;
   }[];
-  levels: { name: string; elevation: number }[];
+  buildings: string[];
+  levels: Level[];
   survey: null | {
     crs: string;
     vertical_datum: string | null;
@@ -27,15 +34,15 @@ export interface Coordinates {
 export type Guides = { grids: boolean; survey: boolean };
 
 // Cut 1.2 m above a level, as a plan does. Where less than twice that is left
-// below the next level or the top of the model, cut halfway.
+// below the building's next level or the top of the model, cut halfway.
 export function cutHeight(
-  levels: Coordinates["levels"],
-  name: string | undefined,
+  levels: Level[],
+  level: Level | undefined,
   top: number,
 ) {
-  const level = levels.find((l) => l.name === name);
   if (!level) return;
   const above = levels
+    .filter((l) => l.building === level.building)
     .map((l) => l.elevation)
     .filter((z) => z > level.elevation);
   const room = Math.min(top, ...above) - level.elevation;

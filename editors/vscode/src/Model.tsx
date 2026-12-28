@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { cutHeight, toSurvey, type XYZ } from "./datums";
+import { cutHeight, toSurvey, type Level, type XYZ } from "./datums";
 import { chainOf, linkedOf, arrowsOf, withParts, type Arrows } from "./flow";
 import { stands, type Product, type Scene } from "./scene";
 import { Viewport } from "./Viewport";
@@ -37,9 +37,12 @@ function Model(props: Props) {
     setDone(undefined);
   }, [model]);
   useEffect(() => setPoint(undefined), [scene]);
+  const buildings = scene?.coordinates?.buildings ?? [];
   const levels = [...(scene?.coordinates?.levels ?? [])].sort(
-    (a, b) => b.elevation - a.elevation,
+    (a, b) =>
+      (a.building ?? 0) - (b.building ?? 0) || b.elevation - a.elevation,
   );
+  const keyOf = (l: Level) => `${l.building ?? ""}/${l.name}`;
   const map = scene?.coordinates?.survey;
   const mapped = survey && map ? map : undefined;
   const stages = scene?.stages ?? [];
@@ -91,13 +94,15 @@ function Model(props: Props) {
         )}
       </span>
     );
-  const cut = scene && cutHeight(levels, level, scene.bounds.max.z);
-  const row = (name: string | undefined, text: string, height: string) => (
-    <button
-      key={text}
-      aria-pressed={name === level}
-      onClick={() => setLevel(name)}
-    >
+  const cut =
+    scene &&
+    cutHeight(
+      levels,
+      levels.find((l) => keyOf(l) === level),
+      scene.bounds.max.z,
+    );
+  const row = (key: string | undefined, text: string, height: string) => (
+    <button aria-pressed={key === level} onClick={() => setLevel(key)}>
       {text}
       <i>{height}</i>
     </button>
@@ -223,15 +228,22 @@ function Model(props: Props) {
       {levels.length > 0 && (
         <div className="levels">
           {row(undefined, "Whole model", "")}
-          {levels.map((l) =>
-            row(
-              l.name,
-              l.name,
-              metres(
-                mapped ? toSurvey([0, 0, l.elevation], mapped)[2] : l.elevation,
-              ),
-            ),
-          )}
+          {levels.map((l, i) => (
+            <Fragment key={keyOf(l)}>
+              {l.building != null && l.building !== levels[i - 1]?.building && (
+                <b>{buildings[l.building]}</b>
+              )}
+              {row(
+                keyOf(l),
+                l.name,
+                metres(
+                  mapped
+                    ? toSurvey([0, 0, l.elevation], mapped)[2]
+                    : l.elevation,
+                ),
+              )}
+            </Fragment>
+          ))}
         </div>
       )}
     </div>

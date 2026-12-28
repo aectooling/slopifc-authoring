@@ -96,5 +96,6 @@ site = assemble(
   south: layout.grid(13, 1, 11m, 0m, tree(6m, lime)) |> move(6m, 1.5m),
   west: layout.grid(1, 4, 0m, 8m, tree(7m, maple)) |> move(26m, 16m),
   east: layout.grid(1, 10, 0m, 8m, tree(7m, maple)) |> move(143m, 16m))
-assemble(site: site, office: office |> move(30m, 60m), canteen: canteen |> place((54m, 17.5m), turn: turn),
-  bridge: link |> move(95m, 68.1m, rise), garage: garage |> move(east, 48.1m))
+assemble(site: site, office: office |> building("Office") |> move(30m, 60m),
+  canteen: canteen |> building("Canteen") |> place((54m, 17.5m), turn: turn),
+  bridge: link |> move(95m, 68.1m, rise), garage: garage |> building("Parking deck") |> move(east, 48.1m))

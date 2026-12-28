@@ -111,11 +111,13 @@ Geometry says where a thing is. Three more facts are stated about products that 
 
 ## Levels and storeys
 
-`level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey. There is one site and one building.
+`level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey.
 
-`place(x, where?, on: level)`: z in `where` counts from the level, and everything in `x` belongs to its storey unless it names a level itself. An inner `on:` wins. A product's storey is the level of its own `from:` or `top:` (its `to:` if `from:` is a roof), else the nearest `on:` around it. With neither it is contained in the building.
+`place(x, where?, on: level)`: z in `where` counts from the level, and everything in `x` belongs to its storey unless it names a level itself. An inner `on:` wins. A product's storey is the level of its own `from:` or `top:` (its `to:` if `from:` is a roof), else the nearest `on:` around it. With neither it is contained in the building, or in the site if it stands in none.
 
 A level fixes height. A group that holds anything fixed to a level (`on:`, `from:`, `to:`, `top:`) can be moved and turned in plan, never lifted or tilted.
+
+**Buildings.** `building(component, name)` makes the component a building on the site. Its pose is the base: its levels count from there, so the whole can be lifted, and one value stands at any height on a slope without a change to its walls or types. It turns about the vertical only. Each building has its own storeys, one for each level used in it; the same name in two buildings is two storeys. What stands in no building belongs to the site. A model that names none is one building. The name is a label: identity is the key path, and a building adds no key. Buildings do not nest and are not part of an aggregate.
 
 ## Walls, floors, rooms
 
@@ -163,6 +165,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `opening`, `cut` | IfcOpeningElement and IfcRelVoidsElement; a fill adds IfcRelFillsElement |
 | `slab` | IfcSlab FLOOR, IfcMaterialLayerSetUsage on AXIS3 |
 | `space` | IfcSpace, Name from the key, LongName from `name`, aggregated under its storey |
+| `building` | IfcBuilding under the one IfcSite, placed where it stands, with its IfcBuildingStoreys, whose Elevation counts from its base. Without one, a single IfcBuilding with the project's name |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
 | `feed` | an IfcDistributionPort on each end (SOURCE, then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
@@ -198,6 +201,10 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `from:` is neither | `place: from: needs a point or a frame in the object's own axes` |
 | Frame on a level | `place: a frame belongs to no storey and takes no on:. Place the component on the level` |
 | Lift or tilt around a level | `garage/front: Ground fixes this wall's height, but the move around it lifts it 300 mm` |
+| Building in a building | `homes/0/shed: building "Shed" stands inside building "House". Put them side by side` |
+| Building in a product | `stair/core: building "Core" is part of another product. A building stands on the site` |
+| Building tilted | `barn: building "Barn" is tilted. Turn it about :z only` |
+| Storeys listed twice | `project: each building has its own storeys, from the levels used in it. Leave levels: out` |
 | Roof does not cover the wall | `walls/west: the roof stops 150 mm short of the wall's outer face` |
 | Top crosses the base | `dormer/left: the wall top is 40 mm below its base, 1.3 m along the wall` |
 | Roof part is not a panel | `walls/east: roof/vault is a sweep. Only panels can trim a wall.` |

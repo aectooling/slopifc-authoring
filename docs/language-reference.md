@@ -409,11 +409,34 @@ Each side is a program or an `.ifc` file that was issued. Both programs are comp
 
 ## Levels and storeys
 
-`level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey. There is one site and one building.
+`level("Name", z)` is an absolute height. `level ± length` is a height in the same storey; `level - level` is a length. Each named level the model uses is one storey.
 
-`place(x, where?, on: level)`: z in `where` counts from the level, and everything in `x` belongs to its storey unless it names a level itself. An inner `on:` wins. A product's storey is the level of its own `from:` or `top:` (its `to:` if `from:` is a roof), else the nearest `on:` around it. With neither it is contained in the building.
+`place(x, where?, on: level)`: z in `where` counts from the level, and everything in `x` belongs to its storey unless it names a level itself. An inner `on:` wins. A product's storey is the level of its own `from:` or `top:` (its `to:` if `from:` is a roof), else the nearest `on:` around it. With neither it is contained in the building, or in the site if it stands in none.
 
 Use `place(turn: 30deg, about: :x) |> place(on: ground)` to orient a free part before anchoring it. A level fixes height. A group that holds anything fixed to a level (`on:`, `from:`, `to:`, `top:`) can be moved and turned in plan, never lifted or tilted.
+
+### Several buildings
+
+`building(component, "Office")` makes the component a building of its own on the site. Without it the whole model is one building, named after the project.
+
+~~~slopifc
+ground = level("Ground", 0m)
+first = level("First", 3m)
+house = walls(rect(8m, 6m), 300mm, from: ground, to: first)
+assemble(
+  low: house |> building("House 1"),
+  high: house |> building("House 2") |> place((12m, 0m, 1.5m), turn: 20deg),
+  tree: part(kind: :geographic_element, role: :tree, body: extrude(circle(300mm), 5m)) |> move(10m, -4m))
+~~~
+
+- Each building has a storey for each level used in it. Levels count from where the building stands, so a `move` or `place` around it can lift it, unlike a group outside a building. Here "First" of House 2 is 4.5 m up. A building turns about the vertical only.
+- What stands in no building belongs to the site: ground, roads, trees, a bridge between two buildings. A level there is only a height, and `on:` around a building sets the height it stands on.
+- `properties` around a building describes the building, as `"Pset_BuildingCommon"` does. The products in it are not reached.
+- Keys are identity as everywhere. Naming a building changes no key, so its products keep their GlobalIds. The name is a label, and two buildings can share it.
+- Buildings stand side by side. One cannot be inside another, in an aggregate or in an opening.
+- With `project`, grids belong to the site once a building is named, and `levels:` is refused, because every building has its own storeys. Grids, `grid.at` and `survey_map` keep model heights: `grid.at` with a level inside a lifted building does not count from its base.
+
+[A street up a hill](../examples/street.slopifc) puts six houses and a hall on one site.
 
 ## Walls, floors, rooms
 
@@ -502,6 +525,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `opening`, `cut` | IfcOpeningElement and IfcRelVoidsElement; a fill adds IfcRelFillsElement |
 | `slab` | IfcSlab FLOOR, IfcMaterialLayerSetUsage on AXIS3 |
 | `space` | IfcSpace, Name from the key, LongName from `name`, aggregated under its storey |
+| `building` | IfcBuilding under the one IfcSite, placed where it stands, with its IfcBuildingStoreys, whose Elevation counts from its base. Without one, a single IfcBuilding with the project's name |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
 | `feed` | an IfcDistributionPort on each end (SOURCE then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |

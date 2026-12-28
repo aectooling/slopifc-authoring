@@ -419,7 +419,7 @@ test "every language reference block authors IFC4" {
         const model = try components.author(a, raw, "Example", "Example");
         defer model.close();
         const data = try @import("coordinates.zig").parse(a, raw, &diag.message);
-        try @import("coordinate_ifc.zig").attach(a, model, "Example", data);
+        try @import("coordinate_ifc.zig").attach(a, model, "Example", data, false);
         const saved = try ifc.Model.openBytes(a, try model.bytes());
         defer saved.close();
         try @import("coordinate_ifc.zig").verify(saved, data);
@@ -1302,4 +1302,99 @@ test "layout uses global stations, outgoing tangents and unique corners" {
     try std.testing.expectEqualDeep(f.V{ 0, 9, 0 }, (try product(m, "samples/c/sample")).pose.origin);
     try std.testing.expectEqualDeep(f.V{ 1.5, 0, 0 }, (try product(m, "row/1")).pose.origin);
     try std.testing.expectEqualDeep(f.V{ 0, 2, 0 }, (try product(m, "arc/1")).pose.origin);
+}
+
+const homes =
+    \\first = level("First", 3m)
+    \\home = assemble(walls: walls(rect(6m, 4m), 200mm, from: ground, to: first), room: space(rect(6m, 4m), "Room", from: ground, to: first),
+    \\  step: part(kind: :slab, body: box(1m, 1m, 100mm)), post: part(kind: :column, body: box(1m, 1m, 1m)) |> place(on: first))
+    \\
+;
+
+test "each building holds its own storeys and the site holds the rest" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const model = try components.author(a, try evaluate(a, homes ++
+        \\tree = part(kind: :geographic_element, role: :tree, body: box(1m, 1m, 5m))
+        \\assemble(low: home |> building("House") |> properties("Pset_BuildingCommon", {NumberOfStoreys: 2}), high: home |> building("House") |> place((9m, 0m), turn: 90deg, on: level("Terrace", 2m)),
+        \\  tree: tree |> place((0m, 9m), on: level("Lawn", 1m)), yard: space(rect(2m, 2m) |> move(0m, 20m), "Yard", from: ground, to: first), none: {} |> building("Empty"))
+    ), "Site", "test");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    try std.testing.expectEqual(2, (try saved.ofType("IfcBuilding")).len);
+    // Ground and First of each. The terrace and the lawn are heights on the site.
+    try std.testing.expectEqual(4, (try saved.ofType("IfcBuildingStorey")).len);
+    try std.testing.expectEqual(1, (try saved.ofType("IfcPropertySet")).len);
+    const site = (try saved.ofType("IfcSite"))[0];
+    var held: usize = 0;
+    for (try saved.ofType("IfcRelContainedInSpatialStructure")) |id| {
+        const whole = try saved.get(.ref, id, "RelatingStructure");
+        const inside = (try saved.read(struct { RelatedElements: []const u64 }, &.{id}))[0].RelatedElements;
+        const class = try saved.typeName(whole);
+        // The step names no level, so the building holds it. The site holds the tree.
+        const count: usize = if (std.ascii.eqlIgnoreCase(class, "IfcBuildingStorey")) (if (std.mem.eql(u8, try saved.get(.text, whole, "Name"), "Ground")) 4 else 1) else 1;
+        try std.testing.expectEqual(count, inside.len);
+        if (whole == site) try std.testing.expect(std.ascii.eqlIgnoreCase(try saved.typeName(inside[0]), "IfcGeographicElement"));
+        held += 1;
+    }
+    try std.testing.expectEqual(7, held);
+}
+
+test "a building stands anywhere with all that is in it" {
+    // The same program as it is, and as a building that is turned and lifted.
+    const base = try f.Frame.basis(.{ 7, -4, 3.3 }, f.Z, .{ @cos(0.7), @sin(0.7), 0 });
+    for ([_]Text{ "house", "office", "roofs", "pipes", "fill", "outline", "alder/house", "models/school", "models/clinic" }) |name| {
+        errdefer std.debug.print("{s}\n", .{name});
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const path = try std.fmt.allocPrint(a, "examples/{s}.slopifc", .{name});
+        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .unlimited);
+        const angle = std.math.radiansToDegrees(@as(f64, 0.7));
+        const tail = try std.fmt.allocPrint(a, "\n  |> building(\"B\") |> place((7m, -4m, 3.3m), turn: {d}deg)\n", .{angle});
+        var d: eval.Diagnostic = .{};
+        const plain = try assembly.resolveWith(a, try eval.evaluateWithOverlays(a, io, path, &d, &.{.{ .path = path, .source = source }}), &d, null);
+        const moved = try assembly.resolveWith(a, try eval.evaluateWithOverlays(a, io, path, &d, &.{.{ .path = path, .source = try std.mem.concat(a, u8, &.{ source, tail }) }}), &d, null);
+        try std.testing.expectEqual(plain.products.items.len, moved.products.items.len);
+        try std.testing.expectEqual(plain.joins.items.len, moved.joins.items.len);
+        try std.testing.expectEqual(plain.defs.count(), moved.defs.count());
+        try std.testing.expect(moved.levels.items.len == plain.levels.items.len);
+        for (plain.products.items, moved.products.items) |p, q| {
+            const want = base.compose(p.pose);
+            inline for (.{ "origin", "x", "z" }) |axis| for (@field(want, axis), @field(q.pose, axis)) |x, y| try std.testing.expectApproxEqAbs(x, y, 1e-6);
+            if (p.host) |h| try std.testing.expectApproxEqAbs(h.height, q.host.?.height, 1e-6);
+            if (p.opening) |o| try std.testing.expectApproxEqAbs(o.height, q.opening.?.height, 1e-6);
+            try std.testing.expect(q.building != null);
+        }
+    }
+}
+
+test "a building in the wrong place is refused" {
+    inline for (.{
+        .{ "assemble(a: assemble(b: home |> building(\"Shed\")) |> building(\"House\"))", "a/b: building \"Shed\" stands inside building \"House\"" },
+        .{ "assemble(a: assemble(b: home |> building(\"Core\")) |> aggregate(:assembly))", "a/b: building \"Core\" is part of another product" },
+        .{ "assemble(a: home |> building(\"Barn\") |> place(turn: 5deg, about: :x))", "a: building \"Barn\" is tilted" },
+        .{ "assemble(a: home |> move(0m, 0m, 1m) |> building(\"Barn\"))", "lifts it 1000 mm" },
+        .{ "assemble(a: home |> building(\"Barn\")) |> project(levels: [ground])", "each building has its own storeys" },
+    }) |case| try refuse(homes ++ case[0], case[1]);
+}
+
+test "the street follows its numbers" {
+    for ([_][2]Text{
+        .{ "houses = 6", "houses = 2" },  .{ "houses = 6", "houses = 14" },
+        .{ "slope = 9", "slope = 0" },    .{ "slope = 9", "slope = 15" },
+        .{ "plot = 11m", "plot = 9m" },   .{ "hall_turn = 12deg", "hall_turn = -30deg" },
+        .{ "deep = 8.4m", "deep = 10m" },
+    }) |edit| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const m = try editExample(arena.allocator(), "street", edit[0], edit[1]);
+        // The second house stands one plot further up the hill than the first.
+        const low = (try product(m, "houses/0/low/south")).pose.origin;
+        const high = (try product(m, "houses/1/low/south")).pose.origin;
+        const rise: f64 = if (std.mem.eql(u8, edit[1], "slope = 0")) 0 else if (std.mem.eql(u8, edit[1], "slope = 15")) 0.15 else 0.09;
+        try std.testing.expectApproxEqAbs((high[0] - low[0]) * rise, high[2] - low[2], 1e-9);
+    }
 }

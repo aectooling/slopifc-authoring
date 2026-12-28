@@ -10,7 +10,7 @@ Install the local Windows x64 VSIX from [the extension build](editors/vscode/REA
 
 For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
-Each example has its parameters at the top: the [Farnsworth House](examples/farnsworth.slopifc), an [office](examples/office.slopifc), a [warehouse](examples/warehouse.slopifc), a [diagrid tower](examples/diagrid.slopifc), a [ribbed dome](examples/dome.slopifc), a [timber lattice](examples/lattice.slopifc), [four stairs](examples/stairs.slopifc), [seven roofs](examples/roofs.slopifc), the [pipes and ducts of a washroom](examples/pipes.slopifc), a [studio drawn from one line](examples/outline.slopifc) and a [room with joists, boards and tiles](examples/fill.slopifc). [83 sample models](examples/models) cover everything from a door to a cathedral, a harbour and a roller coaster. For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
+Each example has its parameters at the top: the [Farnsworth House](examples/farnsworth.slopifc), an [office](examples/office.slopifc), a [warehouse](examples/warehouse.slopifc), a [diagrid tower](examples/diagrid.slopifc), a [ribbed dome](examples/dome.slopifc), a [timber lattice](examples/lattice.slopifc), [four stairs](examples/stairs.slopifc), [seven roofs](examples/roofs.slopifc), the [pipes and ducts of a washroom](examples/pipes.slopifc), a [studio drawn from one line](examples/outline.slopifc), a [room with joists, boards and tiles](examples/fill.slopifc) and a [street of houses up a hill](examples/street.slopifc). [83 sample models](examples/models) cover everything from a door to a cathedral, a harbour and a roller coaster. For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
 
 ## Native Zig compiler
 
@@ -52,7 +52,6 @@ Only `fmt --write` edits source files. Node is used for the protocol test and VS
 ## Limitations
 
 - **IFC4 only.** IFC4 has no types for roads, railways, bridges, tunnels, harbours or earthworks. Models of these are written with the right shapes, but as general elements such as slabs, beams, civil elements and proxies. Software that looks for a road or a bridge will not find one. IFC4X3 has these types and is not written yet.
-- **One building for each file.** A campus or a town is written as one building.
 - **Design, not calculation.** Connections, construction stages and revisions are recorded as stated. Flow, structure, cost and dates are not calculated.
 - **Far from the origin.** A shape with a hole can be missing from the live preview when it stands kilometres from the origin. The exported IFC is complete.
 
