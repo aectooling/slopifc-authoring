@@ -254,7 +254,7 @@ pub const Check = struct {
         if (one(name, "sweep extrude box panel")) return named("solid");
         if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc path")) return named("path");
-        if (eq(name, "move") and args.len > 0) return args[0].ty;
+        if (one(name, "move feed system stages revision") and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");

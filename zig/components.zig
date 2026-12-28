@@ -11,6 +11,7 @@ const Frame = f.Frame;
 const g = @import("geometry.zig");
 const plan = @import("plan.zig");
 const eq = values.eq;
+const kinds = @import("kinds.zig");
 const Definition = model_api.Definition;
 pub const check = model_api.check;
 
@@ -87,6 +88,11 @@ const Writer = struct {
     axis_context: Id,
     materials: @import("material_ifc.zig").Writer,
     stacks: std.StringHashMapUnmanaged(Id) = .empty,
+    project: Id = 0,
+    title: Text = "",
+    /// With stages every product says whether it is new, existing, temporary or to be demolished.
+    staged: bool = false,
+    statuses: Id = 0,
 
     const Entity = struct { id: Id, loc: Id, gid: [22]u8 };
     const Type = struct { gid: [22]u8, id: Id, map: Id, members: List(Id) = .empty };
@@ -344,13 +350,121 @@ const Writer = struct {
             if (space) try store.spaces.append(w.a, id) else try store.contained.append(w.a, id);
         }
         if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", &.{&gid}), null, null, null, w.emitted.get(o).?.id, id });
+        const status = if (w.staged and p.opening == null) try kinds.statusSet(w.a, p.class) else null;
+        var stated = false;
         for (p.sets) |set| {
+            const own = status != null and eq(status.?, set.name);
+            stated = stated or own;
             const path: Path = &.{ &gid, set.name };
-            const props = try w.a.alloc(Id, set.value.map.len);
-            for (props, set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            const props = try w.a.alloc(Id, set.value.map.len + @intFromBool(own));
+            for (props[0..set.value.map.len], set.value.map) |*prop, field| prop.* = try w.materials.custom(field);
+            if (own) props[set.value.map.len] = try w.statusOf(p);
             const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set.name, null, props });
             _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
         }
+        if (status) |set| if (!stated) {
+            const path: Path = &.{ &gid, set };
+            const pset = try w.tx.create("IfcPropertySet", .{ guid(w.ns, "properties", path), null, set, null, .{try w.statusOf(p)} });
+            _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
+        };
+    }
+    fn statusOf(w: *Writer, p: *const Product) !Id {
+        const words = [_]Text{ "NEW", "EXISTING", "DEMOLISH", "TEMPORARY", "OTHER", "NOTKNOWN", "UNSET" };
+        if (w.statuses == 0) {
+            var labels: [words.len]@TypeOf(ifc.typed("IFCLABEL", @as(Text, ""))) = undefined;
+            for (&labels, words) |*label, word| label.* = ifc.typed("IFCLABEL", word);
+            w.statuses = try w.tx.create("IfcPropertyEnumeration", .{ "PEnum_ElementStatus", labels, null });
+        }
+        const word = words[if (p.built != null) (if (p.removed != null) @as(usize, 3) else 0) else if (p.removed != null) @as(usize, 2) else 1];
+        return w.tx.create("IfcPropertyEnumeratedValue", .{ "Status", null, .{ifc.typed("IFCLABEL", word)}, w.statuses });
+    }
+    /// Ports, systems, stages and the revision follow everything else, so a model without them is written as before.
+    fn information(w: *Writer, m: model_api.Assembly) !void {
+        var ports: std.AutoArrayHashMapUnmanaged(*Product, List(Id)) = .empty;
+        for (m.links.items) |l| {
+            const ends = [_]*Product{ l.from, l.to };
+            var ids: [2]Id = undefined;
+            const kind = ifc.Value{ .enumeration = switch (l.medium) {
+                .any => "NOTDEFINED",
+                .duct => "DUCT",
+                .pipe => "PIPE",
+                .cable => "CABLE",
+                .carrier => "CABLECARRIER",
+            } };
+            const a = w.emitted.get(l.from).?;
+            const b = w.emitted.get(l.to).?;
+            for (ends, &ids, 0..) |p, *id, i| {
+                const other = try ends[1 - i].name(w.a);
+                id.* = try w.tx.createNamed(&w.names, "IfcDistributionPort", .{
+                    .GlobalId = guid(w.ns, "port", &.{ &a.gid, &b.gid, if (i == 0) "out" else "in" }),
+                    .Name = try std.fmt.allocPrint(w.a, "{s} {s}", .{ if (i == 0) "to" else "from", other }),
+                    .FlowDirection = ifc.Value{ .enumeration = if (i == 0) "SOURCE" else "SINK" },
+                    .PredefinedType = kind,
+                });
+                const slot = try ports.getOrPut(w.a, p);
+                if (!slot.found_existing) slot.value_ptr.* = .empty;
+                try slot.value_ptr.append(w.a, id.*);
+            }
+            _ = try w.tx.create("IfcRelConnectsPorts", .{ guid(w.ns, "feed", &.{ &a.gid, &b.gid }), null, null, null, ids[0], ids[1], null });
+        }
+        for (ports.keys(), ports.values()) |p, list| {
+            const owner = w.emitted.get(p).?;
+            _ = try w.tx.create("IfcRelNests", .{ guid(w.ns, "ports", &.{&owner.gid}), null, null, null, owner.id, list.items });
+        }
+        for (m.systems.values()) |s| {
+            const id = try w.tx.createNamed(&w.names, "IfcDistributionSystem", .{ .GlobalId = guid(w.ns, "system", &.{s.name}), .Name = s.name, .ObjectType = s.role.custom, .PredefinedType = ifc.Value{ .enumeration = s.role.predefined } });
+            const members = try w.a.alloc(Id, s.members.count());
+            for (members, s.members.keys()) |*member, p| member.* = w.emitted.get(p).?.id;
+            _ = try w.tx.create("IfcRelAssignsToGroup", .{ guid(w.ns, "system members", &.{s.name}), null, null, null, members, null, id });
+        }
+        if (m.stages.len > 0) {
+            var begin: Text = created[0..10];
+            for (m.stages) |s| if (s.start) |day| {
+                begin = day;
+                break;
+            };
+            const schedule = try w.tx.createNamed(&w.names, "IfcWorkSchedule", .{ .GlobalId = guid(w.ns, "stages", &.{}), .Name = "Stages", .CreationDate = @as(Text, created[0..19]), .StartTime = try moment(w.a, begin), .PredefinedType = .PLANNED });
+            _ = try w.tx.create("IfcRelDeclares", .{ guid(w.ns, "declares stages", &.{}), null, null, null, w.project, .{schedule} });
+            const tasks = try w.a.alloc(Id, m.stages.len);
+            for (m.stages, tasks, 0..) |s, *task, i| {
+                const timed = s.days != null or s.start != null or s.finish != null;
+                const time: ?Id = if (timed) try w.tx.createNamed(&w.names, "IfcTaskTime", .{
+                    .ScheduleDuration = if (s.days) |days| try std.fmt.allocPrint(w.a, "P{d}D", .{days}) else @as(?Text, null),
+                    .ScheduleStart = if (s.start) |day| try moment(w.a, day) else @as(?Text, null),
+                    .ScheduleFinish = if (s.finish) |day| try moment(w.a, day) else @as(?Text, null),
+                }) else null;
+                const builds = s.built.items.len > 0;
+                const removes = s.removed.items.len > 0;
+                task.* = try w.tx.createNamed(&w.names, "IfcTask", .{
+                    .GlobalId = guid(w.ns, "stage", &.{s.name}),
+                    .Name = s.name,
+                    .Identification = try std.fmt.allocPrint(w.a, "{d}", .{i + 1}),
+                    .IsMilestone = !builds and !removes and s.days == null,
+                    .TaskTime = time,
+                    .PredefinedType = ifc.Value{ .enumeration = if (builds and removes) "RENOVATION" else if (builds) "CONSTRUCTION" else if (removes) "DEMOLITION" else "NOTDEFINED" },
+                });
+                for (s.built.items) |p| {
+                    const made = w.emitted.get(p).?;
+                    _ = try w.tx.create("IfcRelAssignsToProduct", .{ guid(w.ns, "built", &.{&made.gid}), null, null, null, .{task.*}, null, made.id });
+                }
+                if (removes) {
+                    const gone = try w.a.alloc(Id, s.removed.items.len);
+                    for (gone, s.removed.items) |*id, p| id.* = w.emitted.get(p).?.id;
+                    _ = try w.tx.create("IfcRelAssignsToProcess", .{ guid(w.ns, "removed", &.{s.name}), null, null, null, gone, null, task.*, null });
+                }
+                if (i > 0) _ = try w.tx.create("IfcRelSequence", .{ guid(w.ns, "then", &.{ m.stages[i - 1].name, s.name }), null, null, null, tasks[i - 1], task.*, null, .FINISH_START, null });
+            }
+            _ = try w.tx.create("IfcRelAssignsToControl", .{ guid(w.ns, "staged", &.{}), null, null, null, tasks, null, schedule });
+        }
+        if (m.revision) |r| {
+            const name = w.title;
+            const doc = try w.tx.createNamed(&w.names, "IfcDocumentInformation", .{ .Identification = name, .Name = name, .Description = r.reason, .Revision = r.label, .LastRevisionTime = if (r.date) |day| try moment(w.a, day) else @as(?Text, null) });
+            _ = try w.tx.create("IfcRelAssociatesDocument", .{ guid(w.ns, "revision", &.{}), null, null, null, .{w.project}, doc });
+        }
+    }
+    const created = "2026-01-01T00:00:00Z";
+    fn moment(a: Alloc, day: Text) !Text {
+        return std.fmt.allocPrint(a, "{s}T00:00:00", .{day});
     }
     fn aggregate(w: *Writer, owner: [22]u8, id: Id, children: []const Id) !void {
         if (children.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "aggregate", &.{&owner}), null, null, null, id, children });
@@ -379,6 +493,7 @@ const Writer = struct {
             if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
             if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
         }
+        try w.information(m);
     }
 };
 pub fn write(arena: Alloc, root: Value, project: Text, identity: Text, output: Text) !void {
@@ -390,7 +505,7 @@ pub fn author(a: Alloc, root: Value, project: Text, identity: Text) !ifc.Model {
     return emit(a, try model_api.resolve(a, root), project, identity);
 }
 pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc.Model {
-    const model = try ifc.Model.create(a, .IFC4, "2026-01-01T00:00:00Z");
+    const model = try ifc.Model.create(a, .IFC4, Writer.created);
     errdefer model.close();
     const bytes = seed(identity, "project", &.{});
     const ids = try model.bootstrap(.{ .project_name = project, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = &bytes });
@@ -399,6 +514,9 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
     const tx = &batch;
     var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .levels = try a.alloc(Storey, m.levels.items.len + 1), .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
+    w.project = ids.project;
+    w.title = project;
+    w.staged = m.stages.len > 0;
     const site_loc = try w.place(0, .{});
     const site_gid = guid(identity, "site", &.{});
     const site = try tx.createNamed(&w.names, "IfcSite", .{ .GlobalId = site_gid, .Name = "Site", .ObjectPlacement = site_loc, .CompositionType = .ELEMENT });
