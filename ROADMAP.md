@@ -12,17 +12,17 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 | [A railing along a line](https://github.com/aectooling/slopifc/issues/182) | `std:stairs.railing` through points in space |
 | [Pipe and duct runs](https://github.com/aectooling/slopifc/issues/233) | `std:runs`: legs, bends and tees along a line with a fall, joined end to end |
 | Outlines from outlines ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)) | `offset(outline, by)`: slab, floor, skirting, ceiling and room from the line the walls use |
+| Tiles, ceilings and joists in an outline ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)) | `std:fill`: tiles, lines and joists cut to any outline with holes, with a frame round each |
 | [Solids from a surface and a thickness](https://github.com/aectooling/slopifc/issues/210) | `surface(rows, thickness)` |
 
 ## Next, in this order
 
 Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
-1. **Fill an outline** ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)). Cut lines and cells to an outline with holes. Tiles, ceilings, joists, rafters and paving are then short library functions.
-2. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
-3. **Roofs from any footprint** ([207](https://github.com/aectooling/slopifc/issues/207)), a pitch or a gable for each edge. Then falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
-4. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
-5. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
+1. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
+2. **Roofs from any footprint** ([207](https://github.com/aectooling/slopifc/issues/207)), a pitch or a gable for each edge. Then falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
+3. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
+4. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
 ## In between
 

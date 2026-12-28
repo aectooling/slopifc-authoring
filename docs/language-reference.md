@@ -42,6 +42,7 @@ Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:leng
 | `std:layout` | [Rows, grids, circles, path stations, posts, catalogues and members](../lib/std/layout.slopifc) |
 | `std:solids` | [Rings for lofts, tapers, cones, arches, domes, a thickened outline and a mirror](../lib/std/solids.slopifc), each a few lines over `loft` and `revolve` |
 | `std:runs` | [Pipes and ducts](../lib/std/runs.slopifc) along a line, with bends, tees and joined ends, and [a washroom](../examples/pipes.slopifc) that uses them |
+| `std:fill` | [Tiles, lines and joists](../lib/std/fill.slopifc) cut to an outline, and [a room](../examples/fill.slopifc) that uses them |
 | `std:profiles` | [RectTube, RoundTube and Tee](../lib/std/profiles.slopifc), section constructors and a mullion factory. |
 | `std:windows` | [Casement and Station](../lib/std/windows.slopifc), stock sizes and a keyed schedule. [Casements](../examples/components/windows.slopifc) merge custom sizes into the catalogue. |
 | `std:fittings` | [Bolt, Washer and Nut](../lib/std/fittings.slopifc). [Fixings](../examples/components/bolts.slopifc) place a bolt and washer assembly and an individual nut. Native bodies are schematic and unthreaded. |
@@ -433,6 +434,30 @@ assemble(
 ~~~
 
 A distance that closes an edge up, or makes the outline meet itself, is an error that states the furthest it can move. [One line](../examples/outline.slopifc) gives a studio its slab, floor, skirting, ceiling, roof and room.
+
+`outline.points` lists the corners of a `rect` or `ring`, counterclockwise.
+
+### Filling an outline
+
+~~~slopifc
+import "std:fill" as fill
+import "std:layout" as layout
+
+room = ring([(0m, 0m), (6m, 0m), (6m, 3m), (3m, 3m), (3m, 5m), (0m, 5m)])
+flue = rect(600mm, 500mm) |> move(2m, 1m)
+tile = (section, column, row) -> part(kind: :covering, role: :flooring, material: "Stone", body: extrude(section, 10mm))
+joist = (a, b) -> layout.member(a, b, circle(80mm), "Pine", kind: :beam, role: :joist)
+assemble(
+  tiles: room |> fill.tiles(600mm, 300mm, tile, joint: 4mm, holes: [flue], turn: 45deg, shift: 0.5),
+  joists: room |> fill.joists(500mm, 80mm, joist, holes: [flue], clear: 50mm) |> move(0m, 0m, -50mm))
+~~~
+
+- `fill.tiles(outline, width, depth, piece)` calls `piece(section, column, row)` for each cell and cuts the section at the edges and holes. Without `from:`, a corner of any tile, opposite edges of the outline's box are cut alike and to at least half a tile. `shift:` moves each row by part of a tile. A cell that falls apart gives several pieces.
+- `fill.lines(outline, every, piece)` calls `piece(a, b)` for each stretch of a line inside the outline: battens, bars, rafters in plan. `first:` is the distance of the first line from the edge.
+- `fill.joists(outline, every, width, piece, holes:, clear:)` also frames each hole, `clear` away from it: a full joist on both sides and a trimmer at both ends. The joists between stop at the trimmers. Holes count as the rectangle around them.
+- All three take `holes:`, a list of rects or rings, and `turn:`. Rows run along X before the turn. Equal pieces share one type.
+
+They are built on `clip(piece, outline, holes:)`, which also works by itself. A `rect` or `ring` gives the list of sections that are left of it, a pair of points the list of pairs.
 
 Several storeys and several separate volumes are normal. There is no shell with a built-in floor and roof.
 

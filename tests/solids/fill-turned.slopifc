@@ -1,0 +1,5 @@
+# volume: 5.8 tol 0.00001
+# Turned tiles with a hole and no joints cover the floor less the hole: 3 * 2 - 0.5 * 0.4 = 5.8 m2, 1 m thick.
+import "std:fill" as fill
+rect(3m, 2m) |> fill.tiles(400mm, 300mm, (s, i, j) -> part(kind: :plate, body: extrude(s, 1m)),
+  turn: 30deg, shift: 0.5, holes: [rect(500mm, 400mm) |> move(1m, 1m)])

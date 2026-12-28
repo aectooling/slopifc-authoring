@@ -193,6 +193,16 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
             result.documentation = pair[1];
         };
     }
+    if (values.eq(module, "std:fill")) {
+        const descriptions = .{
+            .{ "tiles", "Cover an outline with cells and cut them at its edges and holes. piece(section, column, row) makes each one." },
+            .{ "lines", "Parallel lines inside an outline, every apart. piece(a, b) makes each stretch between two XYZ points." },
+            .{ "joists", "Parallel lines with a frame around each hole: a full joist on both sides and a trimmer at both ends." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
     if (values.eq(module, "std:layout")) {
         const descriptions = .{
             .{ "row", "Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point." },
