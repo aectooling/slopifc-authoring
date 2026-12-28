@@ -1,0 +1,9 @@
+{
+  "ground": [
+    ["gap = 9m", "gap = 3m"],
+    ["throw = 7m", "throw = 4m"],
+    ["dip = 65deg", "dip = 72deg"],
+    ["bank = 26m", "bank = 40m"],
+    ["slices = 30", "slices = 36"]
+  ]
+}
