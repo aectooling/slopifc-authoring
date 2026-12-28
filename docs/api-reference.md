@@ -46,16 +46,16 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `move(body, dx, dy?, dz?)` — Translate a plan, section, solid, component or frame by dx, dy and dz, or by one pair or triple of lengths.
   - `dx` — Length along X, or the whole shift as a pair or triple of lengths.
 - `rect(width, depth)` — A footprint with fields x, y, width and depth.
-- `walls(footprint, thickness, from:, to:, material:?)` — Make four counterclockwise joined walls around a rectangle.
+- `walls(footprint, thickness, from:, to:, material:?, line:?)` — Make one joined wall for each edge of a rect or ring, counterclockwise. line: is the part of the wall on the outline: :outside, :middle (default), :inside or a distance from the outside.
   - `thickness` — Positive length or a layers(...) definition.
   - `material` — Assign a single material only when thickness is a length.
-- `wall(start, end, thickness, from:, to:, material:?)` — Draw a wall centred on two points between levels or roofs. Layers run right to left.
+- `wall(start, end, thickness, from:, to:, material:?, line:?)` — Draw a wall through two points between levels or roofs. Layers run right to left and the right side is the outside. line: is the part of the wall on the points: :outside, :middle (default), :inside or a distance from the outside.
   - `thickness` — Positive length or a layers(...) definition.
   - `material` — Assign a single material only when thickness is a length.
 - `join(group)` — Join wall ends at corners and T junctions.
 - `slab(plan, thickness, top:, material:?)` — Build a slab below the top level, with layers bottom to top.
 - `space(plan, name, from:, to:)` — Bound a room by a plan and two levels or roofs.
-- `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, or supply schedules by wall key.
+- `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, a list of maps to a group in the order of its walls, or maps by wall key.
 - `at(opening, station)` — Locate the opening centre along the wall from its start.
 - `opening(width, height?, sill:?, fill:?)` — Define an opening by width and height, or by one section drawn with X along the wall and Y up, and an optional single product to fill it.
 - `circle(diameter)` — Draw a circular section by diameter.

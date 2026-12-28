@@ -125,15 +125,17 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 
 | Function | Meaning |
 |---|---|
-| `wall(a, b, thickness or layers, from:, to:, material:?)` | Straight and vertical, centred on the line from `a` to `b`. Layers are listed from the right of that direction to the left. |
-| `walls(rect, …)` | Exactly `assemble(south:, east:, north:, west:) \|> join()`, each wall running counterclockwise, so the first layer is outside. Other plans are written as named walls. |
+| `wall(a, b, thickness or layers, from:, to:, material:?, line: :middle)` | Straight and vertical, on the line from `a` to `b`. Layers are listed from the right of that direction to the left. |
+| `walls(outline, …)` | One wall for each edge of a rect or ring, joined, each running counterclockwise, so the first layer is outside. Keys are `south east north west` for a rect and `"0"`, `"1"` … for a ring. |
 | `join(group)` | Joins the walls in the group, at any depth. Everything else is left alone. |
 | `opening(width, height, sill: 0m, fill: component?)` | A rectangular hole through a wall. |
 | `opening(section, sill: 0m, fill: component?)` | A hole of any section, drawn with X along the wall and Y up. Where the section is drawn does not matter: its box takes the place of width and height. |
-| `at(opening, s)` | Puts the opening's centre `s` along the centreline from `a`; for `walls`, from the plan corner where that side starts. Joins do not move it. |
-| `host(wall, {key: opening})`, `host(group, wall_key: {…}, …)` | Adds openings by key. |
+| `at(opening, s)` | Puts the opening's centre `s` along the line from `a`; for `walls`, from the plan corner where that side starts. Joins do not move it. |
+| `host(wall, {key: opening})`, `host(group, wall_key: {…}, …)` | Adds openings by key. `host(group, [{…}, {}, …])` takes one map for each wall, in the order of the group. |
 | `slab(plan, thickness or layers, top:, material:?)` | A floor below `top:`. Layers are listed bottom to top. |
 | `space(plan, name, from:, to:)` | A room. Its plan is drawn, never guessed from walls. |
+
+**The line of a wall.** The two points say where one part of the wall lies: `line: :outside` puts its right face there, `:inside` its left face, `:middle` the middle, and a length counts from the outside, so `line: 102.5mm` is the back of a facing brick. That part stays where it is when the thickness changes. Corners are cut again, and openings keep their places. The file records it as the offset of the layers from the wall's axis.
 
 **Joins.** Two ends on one point make a corner: both walls run to the line through the crossing of their right faces and the crossing of their left faces. Equal walls give a mitre; unequal walls and layered walls use the same line. An end on another wall's centreline makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height. Walls with disjoint height ranges are left alone. Parallel overlaps and angled ends that overlap a face are errors.
 
@@ -214,7 +216,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Opening in a join | `walls/south/door: the opening starts 60 mm inside the corner with walls/west` |
 | Opening in a wall that starts on a roof | `dormer/left/light: an opening needs a wall that starts on a level` |
 | Walls cross | `join: kitchen and hall cross at (4 m, 2 m). End one of them there.` |
-| End inside another wall | `join: kitchen ends 40 mm inside hall. End it on hall's centreline or at its face.` |
+| End inside another wall | `join: kitchen ends 40 mm inside hall. End it on hall's line or at its face.` |
 | Three ends on one point | `join: three walls end at (0 m, 0 m). A corner takes two.` |
 | Cut misses | `floors/first: cut "stair" overlaps no product` |
 | Fill is a group | `walls/south/door: a fill is one product. Wrap the group in aggregate(…, :door).` |

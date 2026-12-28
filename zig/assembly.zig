@@ -311,7 +311,7 @@ pub const Assembly = struct {
         if (points) |ends| {
             const a = c.pose.pointAt(.{ ends[0][0], ends[0][1], 0 });
             const z = c.pose.pointAt(.{ ends[1][0], ends[1][1], 0 });
-            b.wall = try plan.Wall.init(a[0..2].*, z[0..2].*, section.thickness);
+            b.wall = try plan.Wall.init(a[0..2].*, z[0..2].*, section.thickness, try m.lineOf(v, path, section.thickness));
             const axis = b.wall.?.axis;
             p.pose = .{ .origin = a, .x = .{ axis[0], axis[1], 0 } };
             local = c.pose.inverse().compose(p.pose);
@@ -328,6 +328,20 @@ pub const Assembly = struct {
             b.to = try m.limit(v, path, "to", local, c);
         }
     }
+    /// The right face of a wall, measured from its line toward the left.
+    fn lineOf(m: *Assembly, v: Value, path: Path, thickness: f64) !f64 {
+        const line = field(v, "line") orelse return -thickness / 2;
+        if (line == .symbol) {
+            if (eq(line.symbol, "outside")) return 0;
+            if (eq(line.symbol, "middle")) return -thickness / 2;
+            if (eq(line.symbol, "inside")) return -thickness;
+        }
+        if (line == .length) {
+            if (line.length >= -eps and line.length <= thickness + eps) return -line.length;
+            return m.diag.fail(v, path, "line: {d} mm from the outside is beyond this wall, which is {d} mm thick", .{ g.mm(line.length), g.mm(thickness) });
+        }
+        return m.diag.fail(v, path, "line: is :outside, :middle, :inside or a distance from the outside face", .{});
+    }
     fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
         const list = m.products.items;
         for (list[start..], start..) |p, i| {
@@ -342,12 +356,12 @@ pub const Assembly = struct {
                     try y_host.to.extent(m.a, b.*, true) <= try x_host.from.extent(m.a, a.*, false) + eps) continue;
                 switch (contact) {
                     .none => unreachable,
-                    .overlap => return m.diag.fail(v, path, "join: {s} and {s} overlap. Separate parallel walls or end a T on the other wall's centreline.", .{ try p.name(m.a), try q.name(m.a) }),
+                    .overlap => return m.diag.fail(v, path, "join: {s} and {s} overlap. Separate parallel walls or end a T on the other wall's line.", .{ try p.name(m.a), try q.name(m.a) }),
                     .crossing => |pt| return m.diag.fail(v, path, "join: {s} and {s} cross at ({d} m, {d} m). End one of them there.", .{ try p.name(m.a), try q.name(m.a), g.metres(pt[0]), g.metres(pt[1]) }),
                     .penetration => |hit| {
                         const x = try p.name(m.a);
                         const y = try q.name(m.a);
-                        return m.diag.fail(v, path, "join: {s} ends {d} mm inside {s}. End it on {s}'s centreline or at its face.", .{ if (hit.first) x else y, g.mm(hit.depth), if (hit.first) y else x, if (hit.first) y else x });
+                        return m.diag.fail(v, path, "join: {s} ends {d} mm inside {s}. End it on {s}'s line or at its face.", .{ if (hit.first) x else y, g.mm(hit.depth), if (hit.first) y else x, if (hit.first) y else x });
                     },
                     .connection => |hit| {
                         if ((hit.a != null and a.ends[hit.a.?].neighbour == j) or (hit.b != null and b.ends[hit.b.?].neighbour == i)) continue;
@@ -459,15 +473,30 @@ pub const Assembly = struct {
             if (m.revision != null) return m.diag.fail(v, path, "revision: a file is one issue. Name it once", .{});
             m.revision = .{ .label = try g.label(v, "1"), .reason = if (field(v, "reason")) |r| r.text else null, .date = if (field(v, "date")) |d| d.text else null };
         } else if (is(v, "wall")) try m.host(v, path, c, .{ try g.point(try arg(v, "0")), try g.point(try arg(v, "1")) }) else if (is(v, "walls")) {
-            const rect = try arg(v, "0");
-            if (!is(rect, "rect")) return m.diag.fail(v, path, "walls: use rect(width, depth) or join individual walls", .{});
-            const pts = try g.outline(m.a, rect);
-            for ([_]Text{ "south", "east", "north", "west" }, 0..) |key, i| try m.host(v, try m.keyed(v, path, .{ .name = key, .value = v }), c, .{ pts[i], pts[(i + 1) % 4] });
+            const around = try arg(v, "0");
+            if (!val.isOutline(around)) return m.diag.fail(v, path, "walls: give a rect or a ring, or join individual walls", .{});
+            const pts = try g.outline(m.a, around);
+            for (pts, 0..) |p, i| try m.host(v, try m.keyed(v, path, .{ .name = try val.sideKey(m.a, around, i), .value = v }), c, .{ p, pts[(i + 1) % pts.len] });
             try m.connect(v, path, start);
         } else if (is(v, "slab") or is(v, "space")) try m.host(v, path, c, null) else if (is(v, "host")) {
             try m.visit(try arg(v, "0"), path, c);
             for (v.record.fields) |item| {
                 if (eq(item.name, "0")) continue;
+                if (item.value == .list) {
+                    // One map for each wall, in the order of the group.
+                    var n: usize = 0;
+                    for (m.products.items[start..]) |p| {
+                        if (p.host == null or p.host.?.wall == null or p.path.len != path.len + 1) continue;
+                        if (n < item.value.list.len) {
+                            const maps = item.value.list[n];
+                            if (maps != .map) return m.diag.fail(v, path, "host: the list holds a map of openings for each wall, {{}} for none", .{});
+                            for (maps.map) |light| try p.host.?.lights.append(m.a, .{ .field = light });
+                        }
+                        n += 1;
+                    }
+                    if (n != item.value.list.len) return m.diag.fail(v, path, "host: the list has {d} maps and the group {d} walls. Give one for each, {{}} for none", .{ item.value.list.len, n });
+                    continue;
+                }
                 if (item.value != .map) return m.diag.fail(v, path, "host: supply a map of openings for each wall", .{});
                 const single = eq(item.name, "1");
                 for (m.products.items[start..]) |p| {
@@ -616,9 +645,8 @@ pub const Assembly = struct {
         const h = p.host orelse return;
         if (eq(p.class, "IfcSlab")) return;
         if (h.wall) |w| {
-            const pts = w.outline(-w.width / 2, w.width);
-            if (pts[1][0] - pts[0][0] <= eps or pts[2][0] - pts[3][0] <= eps) return m.diag.fail(p.source, p.path, "the joins consume this wall. Increase its length or reduce the thickness", .{});
-            h.ring = try m.a.dupe(Point, &pts);
+            for ([_]f64{ w.right, 0, w.left() }) |y| if (y > w.right - eps and y < w.left() + eps and w.ends[1].at(y) - w.ends[0].at(y) <= eps) return m.diag.fail(p.source, p.path, "the joins consume this wall. Increase its length or reduce the thickness", .{});
+            h.ring = try w.outline(m.a, w.right, w.width);
         }
         try h.from.select(m.a, h.ring, null);
         try h.to.select(m.a, h.ring, h.from.level);
@@ -659,14 +687,14 @@ pub const Assembly = struct {
         const lift = (Context{ .building = p.building }).lift();
         if (sill < -eps) return m.diag.fail(win, path, "sill is {d} mm below the wall base", .{g.mm(-sill)});
         for (w.ends, 0..) |end, i| {
-            const inset = @abs(end.slope) * w.width / 2;
-            const depth = if (i == 0) end.station + inset - x else x + width - end.station + inset;
+            const stops = [_]f64{ end.at(w.right), end.at(w.left()), end.at(std.math.clamp(0, w.right, w.left())) };
+            const depth = if (i == 0) std.mem.max(f64, &stops) - x else x + width - std.mem.min(f64, &stops);
             if (depth > eps) {
                 if (end.neighbour) |n| return m.diag.fail(v, path, "the opening {s} {d} mm inside the corner with {s}", .{ if (i == 0) "starts" else "ends", g.mm(depth), try m.products.items[n].name(m.a) });
                 return m.diag.fail(v, path, "the opening extends {d} mm beyond the wall", .{g.mm(depth)});
             }
         }
-        const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, -w.width / 2, width, w.width), h.from, h.to);
+        const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, w.right, width, w.width), h.from, h.to);
         if (head > limits.low + eps) {
             if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head - lift), g.mm(head - top), g.metres(top - lift) });
             const sign: f64 = if (limits.at[0] < x + width / 2) -1 else 1;
@@ -679,7 +707,7 @@ pub const Assembly = struct {
             const at = p.pose.inverse().pointAt(prev.pose.origin);
             if (x < at[0] + hole.width - eps and x + width > at[0] + eps and sill < at[2] + hole.height - eps and sill + height > at[2] + eps) return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(@min(x + width, at[0] + hole.width) - @max(x, at[0])) });
         }
-        const pose = p.pose.compose(.{ .origin = .{ x, 0, sill } });
+        const pose = p.pose.compose(.{ .origin = .{ x, w.middle(), sill } });
         const opening = try m.add(win, path, .{ .pose = pose, .building = p.building }, "IfcOpeningElement");
         opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width, .section = section };
         if (field(win, "fill")) |fill| {

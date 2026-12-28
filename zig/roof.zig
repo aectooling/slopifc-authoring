@@ -67,7 +67,7 @@ pub const Limit = struct {
     }
     pub fn extent(l: Limit, a: std.mem.Allocator, wall: plan.Wall, high: bool) !f64 {
         if (l.level) |z| return z;
-        const ring = plan.rect(0, -wall.width / 2, wall.length, wall.width);
+        const ring = plan.rect(0, wall.right, wall.length, wall.width);
         var result: f64 = if (high) -std.math.inf(f64) else std.math.inf(f64);
         for (l.panels.items) |p| {
             const z = try p.extreme(a, &ring, high);

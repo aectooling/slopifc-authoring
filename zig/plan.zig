@@ -101,31 +101,58 @@ pub fn furthest(a: Alloc, r: Ring, d: f64) !f64 {
     return good;
 }
 
+/// Where a wall stops: at `station` on its line, from there along one slope
+/// toward its right face and along another toward its left face.
 pub const End = struct {
     station: f64,
-    slope: f64 = 0,
+    slopes: [2]f64 = .{ 0, 0 },
     neighbour: ?usize = null,
     pub fn at(e: End, y: f64) f64 {
-        return e.station + y * e.slope;
+        return e.station + y * e.slopes[@intFromBool(y > 0)];
+    }
+    fn bent(e: End) bool {
+        return @abs(e.slopes[0] - e.slopes[1]) > 1e-9;
     }
 };
+/// A wall drawn from a to b. Its right face lies at y = right, its left face
+/// a width further, so the line may be a face, the middle or any other layer.
 pub const Wall = struct {
     a: Point,
     b: Point,
     axis: Point,
     length: f64,
     width: f64,
+    right: f64,
     ends: [2]End,
-    pub fn init(a: Point, b: Point, width: f64) !Wall {
+    pub fn init(a: Point, b: Point, width: f64, right: f64) !Wall {
         const d = sub(b, a);
         const l = len(d);
         if (!(l > eps) or !std.math.isFinite(l)) return error.InvalidWallLength;
-        return .{ .a = a, .b = b, .axis = .{ d[0] / l, d[1] / l }, .length = l, .width = width, .ends = .{ .{ .station = 0 }, .{ .station = l } } };
+        return .{ .a = a, .b = b, .axis = .{ d[0] / l, d[1] / l }, .length = l, .width = width, .right = right, .ends = .{ .{ .station = 0 }, .{ .station = l } } };
     }
-    pub fn outline(w: Wall, y: f64, t: f64) [4]Point {
+    pub fn left(w: Wall) f64 {
+        return w.right + w.width;
+    }
+    pub fn middle(w: Wall) f64 {
+        return w.right + w.width / 2;
+    }
+    /// The outline of the slice from y to y + t.
+    pub fn outline(w: Wall, a: Alloc, y: f64, t: f64) !Ring {
         const s = w.ends[0];
         const e = w.ends[1];
-        return .{ .{ s.at(y), y }, .{ e.at(y), y }, .{ e.at(y + t), y + t }, .{ s.at(y + t), y + t } };
+        const across = y < -eps and y + t > eps;
+        var out: std.ArrayList(Point) = .empty;
+        try out.appendSlice(a, &.{ .{ s.at(y), y }, .{ e.at(y), y } });
+        if (across and e.bent()) try out.append(a, .{ e.station, 0 });
+        try out.appendSlice(a, &.{ .{ e.at(y + t), y + t }, .{ s.at(y + t), y + t } });
+        if (across and s.bent()) try out.append(a, .{ s.station, 0 });
+        return out.items;
+    }
+    fn centred(w: Wall) Wall {
+        var c = w;
+        c.a = along(w.a, .{ -w.axis[1], w.axis[0] }, w.middle());
+        c.b = along(w.b, .{ -w.axis[1], w.axis[0] }, w.middle());
+        return c;
     }
     fn endpoint(w: Wall, t: f64) ?usize {
         return if (@abs(t) <= eps) 0 else if (@abs(t - w.length) <= eps) 1 else null;
@@ -143,14 +170,26 @@ fn face(a: Wall, b: Wall, at: usize, other: ?usize) End {
     const c = dot(a.axis, b.axis);
     const x: f64 = if (at == 0) 0 else a.length;
     if (@abs(s) < 1e-10) return .{ .station = x };
-    // For two ends intersect like sides if one starts and the other ends.
-    // For a T solve the same face equation at the nearer face only.
-    if (other) |j| return .{ .station = x, .slope = (c + (if (at == j) b.width else -b.width) / a.width) / s };
-    return .{ .station = x + (if (at == 0) b.width else -b.width) / (2 * @abs(s)), .slope = c / s };
+    // At a corner a face of a meets the face of b that carries on from it. The
+    // cut runs from there to the point where both lines end and on to the
+    // other pair of faces.
+    if (other) |j| {
+        var end = End{ .station = x };
+        const faces = if (at == j) [2]f64{ b.left(), b.right } else [2]f64{ b.right, b.left() };
+        for (&end.slopes, [_]f64{ a.right, a.left() }, faces) |*slope, y, f| {
+            if (@abs(y) > eps) slope.* = (c * y - f) / s / y;
+        }
+        return end;
+    }
+    // At a T stop at the nearer face only.
+    const near = if ((s < 0) == (at == 0)) b.left() else b.right;
+    return .{ .station = x - near / s, .slopes = .{ c / s, c / s } };
 }
 // Project both unjoined rectangles on each wall's length and width axes.
-// This also finds overlaps where neither centreline enters the other wall.
-fn separated(a: Wall, b: Wall) bool {
+// This also finds overlaps where neither line enters the other wall.
+fn separated(first: Wall, second: Wall) bool {
+    const a = first.centred();
+    const b = second.centred();
     const u = sub(b.a, a.a);
     const v = sub(b.b, a.a);
     const dx = @abs(cross(a.axis, b.axis)) * b.width / 2;
@@ -182,7 +221,8 @@ pub fn contact(a: Wall, b: Wall) Contact {
     for ([_]Wall{ a, b }, [_]Wall{ b, a }, 0..) |w, v, i| for ([_]Point{ w.a, w.b }) |p| {
         const off = sub(p, v.a);
         const x = dot(off, v.axis);
-        const depth = v.width / 2 - @abs(cross(v.axis, off));
+        const y = cross(v.axis, off);
+        const depth = @min(y - v.right, v.left() - y);
         if (x > eps and x < v.length - eps and depth > eps) return .{ .penetration = .{ .first = i == 0, .depth = depth } };
     };
     return if (separated(a, b) or separated(b, a)) .none else .overlap;
@@ -280,12 +320,12 @@ pub fn overlaps(a: Alloc, r: Ring, other: Ring) !bool {
     return false;
 }
 test "unequal mitres and a tee meet on both faces" {
-    const a = try Wall.init(.{ 0, 0 }, .{ 4, 0 }, 0.2);
-    const b = try Wall.init(.{ 4, 0 }, .{ 4, 3 }, 0.4);
+    const a = try Wall.init(.{ 0, 0 }, .{ 4, 0 }, 0.2, -0.1);
+    const b = try Wall.init(.{ 4, 0 }, .{ 4, 3 }, 0.4, -0.2);
     const c = contact(a, b).connection;
     try std.testing.expectApproxEqAbs(4.2, c.first.at(-0.1), eps);
     try std.testing.expectApproxEqAbs(-0.1, c.second.at(-0.2), eps);
-    const t = contact(a, try Wall.init(.{ 1, 2 }, .{ 1, 0 }, 0.2)).connection;
+    const t = contact(a, try Wall.init(.{ 1, 2 }, .{ 1, 0 }, 0.2, -0.1)).connection;
     try std.testing.expectApproxEqAbs(1.9, t.second.at(0), eps);
 }
 test "concave footprint and boundary contact" {
