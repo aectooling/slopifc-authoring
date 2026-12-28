@@ -19,7 +19,7 @@ sheet = (a, b, c, d) -> part(kind: :covering, role: :cladding, material: metal,
 block = (w, d, h, finish, role: :floor) -> part(kind: :slab, role: role, material: finish, body: box(w, d, h))
 ground = level("Quay", 0m)
 room = (w, d, h) -> assemble(
-  walls: walls(rect(w - 400mm, d - 400mm) |> move(200mm, 200mm), 400mm,
+  walls: walls(rect(w, d) |> offset(-200mm), 400mm,
     from: ground, to: ground + h - 300mm, material: stone),
   cap: slab(rect(w, d), 300mm, top: ground + h, material: stone))
 

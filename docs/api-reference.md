@@ -66,6 +66,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `x` — Direction as :x, :y, :z or a triple of scalars.
 - `rectangle(width, depth)` — Draw a centred rectangular section.
 - `ring(points)` — Close a simple polygon of 2D points.
+- `offset(outline, by)` — Move every edge of a rect or ring out by a distance, or in by a negative one. A rect stays a rect.
 - `line(start, end)` — Directed segment between two 3D points.
 - `arc(start, through, end)` — Circular bend through three points in order.
 - `polyline(points)` — Connect 3D points with straight segments and mitred corners. Repeat the first point to close the loop.

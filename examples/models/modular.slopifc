@@ -82,7 +82,7 @@ shop = n -> do
   panes = (count_, span) -> repeat(count_, i -> light(span - 300mm, base - 550mm, 50mm, 2) |> at((i + 0.5) * span))
   assemble(
     base: slab(rect(w, length), 60mm, top: ground, material: stone),
-    glass: walls(rect(w - t, length - t) |> move(t / 2, t / 2), t, from: ground, to: ground + base - 260mm, material: stone)
+    glass: walls(rect(w, length) |> offset(-t / 2), t, from: ground, to: ground + base - 260mm, material: stone)
       |> host(south: panes(n, (w - t) / n), north: panes(n, (w - t) / n),
         east: panes(4, (length - t) / 4), west: panes(4, (length - t) / 4)))
 end
@@ -93,7 +93,7 @@ wing = (n, floors, mat, stepped: false) -> do
   assemble(
     shops: shop(n), floors: repeat(floors, i -> row(n, mat, i, stepped and i == floors - 1)),
     roof: roofs.flat(rect(roof_width, length), top - 260mm, overhang: 0m, thickness: 300mm, material: sedum),
-    parapet: walls(rect(roof_width - 100mm, length - 100mm) |> move(50mm, 50mm), 100mm,
+    parapet: walls(rect(roof_width, length) |> offset(-50mm), 100mm,
       from: top + 40mm, to: top + 360mm, material: mat),
     lift: repeat(if(n == 9, 2, 1), i -> part(kind: :covering, role: :roofing, material: iron, body: box(2m, 2.7m, 1m))
         |> place(((if(n == 6, 3, 2) + 3 * i) * bay + half - 1m, length - 4m, 40mm), on: top)),

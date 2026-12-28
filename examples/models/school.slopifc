@@ -40,8 +40,8 @@ shell = (p, from, to, entry, sill: 1m, wide: 2.1m) -> do
   walls(p, thick, from: from, to: to, material: brick)
     |> host(south: lights(p.width, sill, entry: entry, wide: wide), north: row, east: ends, west: ends)
 end
-court_opening = rect(yard.width - thick, court - thick) |> move(wing + 150mm, wing + 150mm)
-base = p -> rect(p.width + thick, p.depth + thick) |> move(-150mm, -150mm)
+court_opening = yard |> offset(-thick / 2)
+base = p -> rect(p.width, p.depth) |> offset(thick / 2)
 teaching = i -> do
   start = floor(i)
   stop = start + rise - 250mm

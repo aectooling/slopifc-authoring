@@ -100,7 +100,7 @@ vent = assemble(
   cap: part(kind: :plate, role: :sheet, material: wood, body: extrude(circle(3.6m), 200mm)) |> move(0m, 0m, 9.6m))
 garden = assemble(
   deck: slab_at(length + deep, width + 2 * recess, 200mm, role: :roof) |> move(0m, -recess, -200mm),
-  rim: walls(rect(length + deep - 200mm, width + 2 * recess - 200mm) |> move(100mm, 100mm - recess),
+  rim: walls(rect(length + deep, width + 2 * recess) |> move(0m, -recess) |> offset(-100mm),
     200mm, from: level("Garden", top), to: level("Garden", top) + 1.3m, material: pale),
   gym: gym |> move(12.5 * bay, width / 2),
   vents: layout.row(vent, (8 * bay, 6m), ((bays - 5) * bay, 6m), n: 2),

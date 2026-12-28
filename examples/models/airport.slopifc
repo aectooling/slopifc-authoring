@@ -78,7 +78,7 @@ end) |> aggregate(:curtain_wall)
 hall = assemble(
   floor: slab(rect(length, depth), 400mm, top: ground, material: cast),
   deck: slab(rect(length, depth), 600mm, top: upper, material: cast),
-  base: walls(rect(length - 200mm, depth - 200mm) |> move(100mm, 100mm), 200mm,
+  base: walls(rect(length, depth) |> offset(-100mm), 200mm,
     from: ground, to: upper - 600mm, material: zinc)
     |> host(south: repeat(2 * gates, i -> win.door(4m, 3m, role: :double_door_sliding, material: glass)
         |> at((i + 0.5) * bay - 100mm))),

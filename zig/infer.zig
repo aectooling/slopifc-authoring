@@ -71,7 +71,7 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (one(name, "sin cos tan")) return .angle;
     if ((eq(name, "place") and eq(key, "turn")) or (eq(name, "revolve") and eq(key, "angle"))) return .angle;
     if (one(name, "extrude surface") and index == 1) return .length;
-    if (eq(name, "move") and index > 0) return .length;
+    if (one(name, "move offset") and index > 0) return .length;
     // The first argument of an opening is a width or a section.
     if (eq(name, "opening") and ((key.len == 0 and index == 1) or eq(key, "sill"))) return .length;
     if (eq(name, "box") and eq(key, "centred")) return null;
@@ -262,7 +262,7 @@ pub const Check = struct {
         if (one(name, "sweep extrude box panel loft surface revolve subtract")) return named("solid");
         if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc polyline curve path")) return named("path");
-        if (one(name, "move place feed system stages revision") and args.len > 0) return args[0].ty;
+        if (one(name, "move offset place feed system stages revision") and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");

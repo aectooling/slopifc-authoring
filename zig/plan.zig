@@ -69,6 +69,38 @@ pub fn validate(r: Ring) !void {
     }
 }
 
+/// The outline with every edge moved out by d, or in where d is negative.
+/// Edges keep their direction and corners meet in a mitre. Null where an
+/// edge has no length left or the outline meets itself.
+pub fn offset(a: Alloc, r: Ring, d: f64) !?Ring {
+    const out = try a.alloc(Point, r.len);
+    for (out, r, 0..) |*q, p, i| {
+        const u = unit(sub(p, r[(i + r.len - 1) % r.len]));
+        const v = unit(sub(r[(i + 1) % r.len], p));
+        // The outside of a counterclockwise outline is on the right.
+        q.* = along(p, .{ u[1] + v[1], -u[0] - v[0] }, d / (1 + dot(u, v)));
+    }
+    for (r, out, 0..) |p, q, i| {
+        const j = (i + 1) % r.len;
+        if (dot(sub(r[j], p), sub(out[j], q)) <= 0) return null;
+    }
+    validate(out) catch return null;
+    return out;
+}
+fn unit(v: Point) Point {
+    return .{ v[0] / len(v), v[1] / len(v) };
+}
+/// The largest distance toward d that offset can still move the outline.
+pub fn furthest(a: Alloc, r: Ring, d: f64) !f64 {
+    var good: f64 = 0;
+    var bad = d;
+    for (0..40) |_| {
+        const mid = (good + bad) / 2;
+        if (try offset(a, r, mid) != null) good = mid else bad = mid;
+    }
+    return good;
+}
+
 pub const End = struct {
     station: f64,
     slope: f64 = 0,

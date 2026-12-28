@@ -416,7 +416,25 @@ Use `place(turn: 30deg, about: :x) |> place(on: ground)` to orient a free part b
 
 ## Walls, floors, rooms
 
-`rect(w, d)` has its south-west corner on the origin and fields `x y width depth`. `ring([points])` is any counterclockwise outline. Several storeys and several separate volumes are normal. There is no shell with a built-in floor and roof.
+`rect(w, d)` has its south-west corner on the origin and fields `x y width depth`. `ring([points])` is any counterclockwise outline.
+
+`offset(outline, by)` moves every edge of an outline by the same distance: out with `150mm`, in with `-150mm`. Edges stay parallel, corners stay sharp, and a `rect` stays a `rect`, so its fields and `walls` still work. One outline then gives all the others:
+
+~~~slopifc
+ground = level("Ground", 0m)
+plan = rect(8m, 5m)
+inside = plan |> offset(-150mm)
+assemble(
+  walls: plan |> walls(300mm, from: ground, to: ground + 2.6m, material: "Brick"),
+  base: plan |> offset(250mm) |> slab(200mm, top: ground, material: "Concrete"),
+  skirting: part(kind: :covering, role: :skirtingboard, material: "Oak",
+    body: extrude(profile(inside, holes: [inside |> offset(-15mm)]), 100mm)) |> place(on: ground),
+  room: inside |> space("Room", from: ground, to: ground + 2.6m))
+~~~
+
+A distance that closes an edge up, or makes the outline meet itself, is an error that states the furthest it can move. [One line](../examples/outline.slopifc) gives a studio its slab, floor, skirting, ceiling, roof and room.
+
+Several storeys and several separate volumes are normal. There is no shell with a built-in floor and roof.
 
 | Function | Meaning |
 |---|---|

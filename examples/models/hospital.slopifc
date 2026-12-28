@@ -55,7 +55,7 @@ wing = (n, west) -> do
   end
   assemble(levels: repeat(n, storey), roof: assemble(
     cover: slab_at(length, depth, sedum, role: :roof),
-    rim: walls(rect(length - 200mm, depth - 200mm) |> move(100mm, 100mm), 200mm,
+    rim: walls(rect(length, depth) |> offset(-100mm), 200mm,
       from: floor(n), to: floor(n) + 820mm, material: zinc)) |> place(on: floor(n)))
 end
 

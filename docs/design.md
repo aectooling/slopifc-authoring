@@ -119,7 +119,7 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 
 ## Walls, floors, rooms
 
-`rect(w, d)` has its south-west corner on the origin and fields `x y width depth`. `ring([points])` is any counterclockwise outline. Several storeys and several separate volumes are normal. There is no shell with a built-in floor and roof.
+`rect(w, d)` has its south-west corner on the origin and fields `x y width depth`. `ring([points])` is any counterclockwise outline. `offset(outline, by)` moves its edges out, or in with a negative distance. Several storeys and several separate volumes are normal. There is no shell with a built-in floor and roof.
 
 | Function | Meaning |
 |---|---|
