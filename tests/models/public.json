@@ -1,0 +1,10 @@
+{
+  "mosque": [
+    ["side_bays = 4", "side_bays = 6"],
+    ["front_bays = 2", "front_bays = 1"],
+    ["dome = 21.4m", "dome = 17m"],
+    ["span = 10.8m", "span = 12.4m"],
+    ["minaret = 35m", "minaret = 44m"],
+    ["star = 600mm", "star = 900mm"]
+  ]
+}
