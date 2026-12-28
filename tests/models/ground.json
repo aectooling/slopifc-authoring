@@ -23,5 +23,14 @@
     ["inlet = 1.7m", "inlet = 1.4m"],
     ["tail = 58m", "tail = 66m"],
     ["cutaway = true", "cutaway = false"]
+  ],
+  "crossing": [
+    ["span = 112m", "span = 128m"],
+    ["rise = 17m", "rise = 23m"],
+    ["hangers = 22", "hangers = 14"],
+    ["lean = 27deg", "lean = 0deg"],
+    ["side_spans = 2", "side_spans = 3"],
+    ["side_spans = 2", "side_spans = 1"],
+    ["old_bridge = true", "old_bridge = false"]
   ]
 }
