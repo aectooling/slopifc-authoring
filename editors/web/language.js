@@ -220,11 +220,16 @@ export const findingMarks = StateField.define({
       const text = tr.newDoc.toString();
       marks = Decoration.set(
         value
-          .map(({ range, severity, message }) => ({
+          .map(({ range, severity, code, message }) => ({
             from: offsetOf(text, range.start),
             to: offsetOf(text, range.end),
             value: Decoration.mark({
-              class: severity === 1 ? "wrong" : "unused",
+              class:
+                severity === 1
+                  ? "wrong"
+                  : code === "W_UNUSED"
+                    ? "unused"
+                    : "doubt",
               message,
             }),
           }))

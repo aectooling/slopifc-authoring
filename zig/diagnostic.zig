@@ -20,11 +20,15 @@ pub fn displayName(a: Alloc, path: Path) !Text {
     return output.written();
 }
 
+pub const Warning = struct { file: Text, line: usize, column: usize, message: Text };
+
 pub const Diagnostic = struct {
     file: Text = "",
     line: usize = 1,
     column: usize = 1,
     message: Text = "",
+    /// What is worth a second look, though it builds.
+    warnings: std.ArrayList(Warning) = .empty,
 
     pub fn locate(d: *Diagnostic, a: Alloc, at: values.Span) void {
         const primary = at.primary();

@@ -45,10 +45,11 @@ The formatter has one layout for a program, as Prettier has. It depends on the w
 2. **What does not fit breaks from the outside in**, with two more spaces for each level.
 3. **A chain** puts every step on its own line. All `|>` of one chain stand below each other, one level under the value that the chain starts from. A chain of three steps or more does this from 60 characters on. If there is only one step, it stays behind the closing bracket of a value that is broken, as in `) |> join()`.
 4. **A call, list or record** breaks after its opening bracket, with one item on each line, and closes on a line of its own. The condition of an `if` stays behind the bracket.
-5. **Plain values fill the lines** instead: numbers, names, sums and points, such as the corners of an outline. Parameters with plain defaults do too.
-6. **The last item can open on the line of the call** if it is a function or a list or record in brackets, as in `repeat(3, i -> do` or `host({`.
-7. **A function** has its body on the next line if it fits there. Otherwise the body begins after the arrow.
-8. **A sum** that is too long moves below its name, or else goes on after an operator.
+5. **A labelled record of plain values** inside a broken call, such as the lines of a grid, puts one entry on each line, below the first one, and its bracket below them.
+6. **Plain values fill the lines** instead: numbers, names, sums and points, such as the corners of an outline. Parameters with plain defaults do too.
+7. **The last item can open on the line of the call** if it is a function or a list or record in brackets, as in `repeat(3, i -> do` or `host({`.
+8. **A function** has its body on the next line if it fits there. Otherwise the body begins after the arrow.
+9. **A sum** that is too long moves below its name, or else goes on after an operator.
 
 Before:
 
@@ -74,6 +75,10 @@ assemble(
 ```
 
 Comments and texts are never broken, so a line can be longer than 80 characters. A file takes the line endings of its first line.
+
+## Order of grid lines and levels
+
+`W_ORDER` marks the first line of a `grid`, or level of a `project`, that turns back: `{A: 0m, B: 4m, C: 8m, D: 7m}` goes east and then west again at `D`. The program still builds, since the order does not change the model. Any one direction is fine, also from high to low. The check uses the computed values, so it sees through names and sums.
 
 ## What the colours mean
 

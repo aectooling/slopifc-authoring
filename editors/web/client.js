@@ -639,6 +639,7 @@ function showFindings() {
     return (findingsTimer = setTimeout(showFindings, wait));
   if (list.text === editor.state.doc.toString())
     editor.dispatch({ effects: setFindings.of(list) });
+  foot();
 }
 let findingsTimer;
 function receiveFindings(file, seen, list) {
@@ -919,6 +920,16 @@ function withActive({ label, parameters = [] }, active) {
   }
   return [label];
 }
+// What the server doubts on the line of the cursor.
+function doubts() {
+  if (!editor) return [];
+  const { from, to } = editor.state.doc.lineAt(cursor());
+  const found = [];
+  editor.state.field(findingMarks).between(from, to, (a, b, { spec }) => {
+    if (spec.class === "doubt") found.push(spec.message);
+  });
+  return found;
+}
 function foot() {
   const content = menu
     ? [menu.hint]
@@ -926,8 +937,10 @@ function foot() {
       ? [panel.hint(hinted)]
       : over || document.body.classList.contains("dragging")
         ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
-        : signature.length
-          ? signature
+        : doubts().length
+          ? doubts()
+          : signature.length
+            ? signature
           : current?.active in library
             ? ["read-only  ·  Save copy to change it"]
             : ["F12 definition  ·  Shift+F12 uses  ·  F2 rename"];

@@ -397,6 +397,10 @@ button:focus-visible {
   text-decoration: underline wavy var(--red) 1px;
   text-underline-offset: 4px;
 }
+.doubt {
+  text-decoration: underline wavy var(--amber) 1px;
+  text-underline-offset: 4px;
+}
 .unused,
 .unused * {
   color: #8c8c88;

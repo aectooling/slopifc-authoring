@@ -600,7 +600,42 @@ const Engine = struct {
                 i += 1;
             }
         }
-        return self.invoke(n, target, args[0..i], kwargs[0..j]);
+        const result = try self.invoke(n, target, args[0..i], kwargs[0..j]);
+        if (target == .builtin and (eq(target.builtin, "grid") or eq(target.builtin, "project"))) try self.inOrder(n, kwargs[0..j]);
+        return result;
+    }
+
+    /// Grid lines and levels read best in the order in which they stand.
+    fn inOrder(self: *Engine, n: *const Node, kwargs: []const Field) !void {
+        for (kwargs) |kw| {
+            const levels = eq(n.value, "project") and eq(kw.name, "levels");
+            if (!levels and !(eq(n.value, "grid") and values.known(kw.name, "x y"))) continue;
+            const count = if (levels) kw.value.list.len else kw.value.map.len;
+            var up = true;
+            var last: Field = undefined;
+            for (0..count) |i| {
+                const item: Field = if (levels) .{ .name = kw.value.list[i].level.name, .value = .{ .length = kw.value.list[i].level.elevation } } else kw.value.map[i];
+                defer last = item;
+                if (i == 0) continue;
+                const rises = item.value.length > last.value.length;
+                if (i == 1) up = rises;
+                if (rises == up) continue;
+                const arg = for (n.children) |arg| {
+                    if (arg.named and eq(arg.value, kw.name)) break arg;
+                } else n;
+                const list = arg.children[0];
+                const at = if (list.children.len == count and (list.kind == .map or list.kind == .list)) list.children[i] else arg;
+                try self.diag.warnings.append(self.a, .{ .file = self.file, .line = at.line, .column = at.column, .message = try std.fmt.allocPrint(
+                    self.a,
+                    "{s} '{s}' at {d}m comes after '{s}' at {d}m, so the order turns back. List them in one direction.",
+                    .{ if (levels) "Level" else "Grid line", item.name, rounded(item.value.length), last.name, rounded(last.value.length) },
+                ) });
+                break;
+            }
+        }
+    }
+    fn rounded(metres: f64) f64 {
+        return @round(metres * 1e4) / 1e4;
     }
 
     fn bind(self: *Engine, n: *const Node, params: []const Text, args: []const Value, kwargs: []const Field) ![]const Field {

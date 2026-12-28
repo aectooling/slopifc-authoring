@@ -4,8 +4,13 @@ bay = 4m
 depth = 4m
 axes = grid(
   "Frame",
-  x: {A: 0m, B: bay, C: 2 * bay},
-  y: {"1": 0m, "2": depth},
+  x: {A: 0m,
+      B: bay,
+      C: 2 * bay
+      },
+  y: {"1": 0m,
+      "2": depth
+      },
   extension: 750mm
 )
 ground = level("Ground", 0m)
