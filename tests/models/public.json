@@ -15,5 +15,14 @@
     ["\nsight = 90mm", "\nsight = 120mm"],
     ["long_axis = 136m", "long_axis = 150m"],
     ["bulge = 900mm", "bulge = 1.6m"]
+  ],
+  "glasshouse": [
+    ["nave_bays = 10", "nave_bays = 14"],
+    ["wing_bays = 6", "wing_bays = 3"],
+    ["half = 7.6m", "half = 6.4m"],
+    ["half = 7.6m", "half = 9m"],
+    ["palm = 13m", "palm = 10m"],
+    ["dome_bays = 6", "dome_bays = 8"],
+    ["panes = 16", "panes = 10"]
   ]
 }
