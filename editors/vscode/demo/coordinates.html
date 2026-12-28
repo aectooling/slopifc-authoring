@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steel frame · Coordinate proposal</title>
+<style>
+*{box-sizing:border-box}
+body{color:var(--foreground,#203441);font:14px var(--font-sans,system-ui);margin:0}
+nav{display:flex;gap:6px;padding:0 0 10px}
+button{flex:1;cursor:pointer;color:var(--foreground,#203441);background:var(--secondary,#ecf0f1);font:600 13px var(--font-sans,system-ui);border:1px solid var(--border,#bcd);border-radius:var(--radius,8px);padding:9px 4px}
+button[aria-pressed=true]{color:var(--primary-foreground,white);background:var(--primary,#12766c)}
+video{width:min(100%,302px);display:block;margin:auto;aspect-ratio:9/16;border-radius:var(--radius,8px)}
+[hidden]{display:none!important}
+#idea{max-width:530px;margin:auto}
+svg{display:block;width:100%;max-height:288px;color:var(--foreground,#203441);font:600 14px var(--font-sans,system-ui)}
+label{display:flex;justify-content:space-between;gap:6px;align-items:center;font-weight:600}
+input{display:block;width:100%;margin:10px 0 15px;accent-color:var(--primary,#12766c)}
+.line{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 14px;padding:8px 0;border-top:1px solid var(--border,#ccd)}
+code{font:13px var(--font-mono,monospace)}
+p{color:var(--muted-foreground,#566872);font-size:13px;line-height:1.45;margin:6px 0}
+</style>
+<body>
+<!--TOUR-->
+<section id="idea">
+<svg viewBox="0 0 364 280" role="img" aria-label="The proposed survey mapping rotates a six-post frame about fixed control point A1">
+<defs><pattern id="mesh" width="19" height="19" patternUnits="userSpaceOnUse" x="85" y="155"><path d="M19 0H0V19" fill="none" stroke="currentColor" opacity=".17"/></pattern></defs>
+<rect width="364" height="280" rx="9" fill="url(#mesh)"/>
+<g stroke="currentColor" fill="currentColor"><path d="M85 155V34" stroke-dasharray="5 3"/><path d="M85 28l-5 9h10z"/></g>
+<text x="85" y="21" text-anchor="middle" fill="currentColor">Grid north</text>
+<g id="building" transform="rotate(25 85 155)">
+<path d="M85 155V79H237V155Z M161 155V79" stroke="#159a89" fill="#159a89" fill-opacity=".13" stroke-width="3"/>
+<path d="M85 155V51" fill="none" stroke="#159a89" stroke-width="2"/><path d="M85 46l-6 10h12z" fill="#159a89"/>
+<text x="95" y="59" fill="currentColor">+Y</text>
+<g fill="#159a89"><circle cx="85" cy="79" r="5"/><circle cx="161" cy="79" r="5"/><circle cx="161" cy="155" r="5"/><circle cx="237" cy="155" r="5"/></g>
+<circle cx="237" cy="79" r="6" fill="#e78a31"/>
+</g>
+<circle cx="85" cy="155" r="7" fill="#e78a31"/>
+<text x="71" y="159" text-anchor="end" fill="currentColor">A1</text>
+<text id="c2" fill="currentColor">C2</text>
+<text x="12" y="265" fill="currentColor" font-size="12" font-weight="400">Proposed survey view · 1 m grid · illustrative coordinates</text>
+</svg>
+<label for="bearing">Project +Y clockwise from grid north <output id="value">25°</output></label>
+<input type="range" min="0" max="35" value="25" id="bearing">
+<div class="line"><b>A1 · Ground</b><code>E 1000.000 &nbsp; N 2000.000 &nbsp; H 12.500</code></div>
+<div class="line"><b>C2 · Model</b><code>X 8.000 &nbsp; Y 4.000 &nbsp; Z 0.000</code></div>
+<div class="line"><b>C2 · Survey</b><code id="survey"></code></div>
+<p>Drag the angle to see C2’s surveyed position change. The local frame stays 8 × 4 m. Ground stays at local zero and at survey height 12.5 m.</p>
+</section>
+<script>
+const el=id=>document.getElementById(id);
+function update(){
+ const a=Number(el('bearing').value),t=a*Math.PI/180,x=8*Math.cos(t)+4*Math.sin(t),y=4*Math.cos(t)-8*Math.sin(t);
+ el('value').value=a+'°';
+ el('building').setAttribute('transform','rotate('+a+' 85 155)');
+ el('c2').setAttribute('x',85+19*x+12);el('c2').setAttribute('y',155-19*y+5);
+ el('survey').textContent='E '+(1000+x).toFixed(3)+'  N '+(2000+y).toFixed(3)+'  H 12.500';
+}
+el('bearing').oninput=update;update();
+if(el('film')){
+ const show=movie=>{
+ el('film').hidden=!movie;el('idea').hidden=movie;
+ el('tour').setAttribute('aria-pressed',String(movie));el('proposal').setAttribute('aria-pressed',String(!movie));
+ if(!movie)el('film').pause();
+ };
+ el('tour').onclick=()=>show(true);el('proposal').onclick=()=>show(false);show(true);
+}
+</script></body></html>

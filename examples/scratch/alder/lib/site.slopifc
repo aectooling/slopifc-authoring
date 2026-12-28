@@ -1,0 +1,11 @@
+import "std:residential" as kit
+import "./datums.slopifc" as d
+import "std:schedules" as sch
+
+plot = kit.plot("Alder Lane", frontage: 18m, depth: 26.5m, setback: 6m,
+  identity: "M01-house", location: ((51, 45, 7), (-1, -15, -28), 64.5m),
+  trees: {
+    tree1: sch.Tree(species: :maple, position: (1.8m, -3.2m), scale: 0.7),
+    tree2: sch.Tree(species: :maple, position: (2.2m, 16.6m), scale: 1.0),
+    tree3: sch.Tree(species: :birch, position: (d.width + d.garage_width - 2.6m, 17m), scale: 1.1)
+  })

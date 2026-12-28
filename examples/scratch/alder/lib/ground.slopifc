@@ -1,0 +1,43 @@
+# Alder family plan. Partition axes meet at the full centrelines.
+import "./datums.slopifc" as d
+import "std:schedules" as sch
+import "./openings.slopifc" as op
+
+_east_axis = d.width - d.axis
+partitions = [
+  sch.Partition(mark: "g-p1", title: "Partition, living room",
+    start: (d.x1, d.axis), finish: (d.x1, d.depth - d.axis)),
+  sch.Partition(mark: "g-p2", title: "Partition, hall",
+    start: (d.x2, d.axis), finish: (d.x2, d.kitchen)),
+  sch.Partition(mark: "g-k", title: "Partition, kitchen",
+    start: (d.x1, d.kitchen), finish: (_east_axis, d.kitchen)),
+  sch.Partition(mark: "g-s", title: "Partition, study",
+    start: (d.x2, d.study), finish: (_east_axis, d.study)),
+  sch.Partition(mark: "g-u", title: "Partition, utility",
+    start: (d.utility, d.study), finish: (d.utility, d.kitchen))
+]
+
+# Each pair connects a partition end to its host wall.
+joins = [
+  ("g-p1", "front"), ("g-p1", "back"),
+  ("g-p2", "front"), ("g-k", "g-p1"), ("g-k", "right"),
+  ("g-p2", "g-k"), ("g-s", "g-p2"), ("g-s", "right"),
+  ("g-u", "g-s"), ("g-u", "g-k")
+]
+
+# Centres are plan coordinates along X or Y, independent of wall direction.
+openings = {
+  W01: op.light("front", :W18, 2.3m, 750mm),
+  D01: op.entry("front", :front, d.x1 + 1.4m, :left),
+  W02: op.light("front", :W12, d.x2 + 2m, 900mm),
+  W03: op.light("back", :WK, d.width - 1.815m, 1.05m),
+  D02: op.entry("back", :patio, d.x1 + 1.4m, :left),
+  W04: op.light("back", :W18, 2.3m, 750mm),
+  D03: op.entry("g-p1", :internal, 760mm, :left),
+  D04: op.entry("g-p1", :double, 6.95m, :left),
+  D05: op.entry("g-p2", :internal, 1.9m, :right),
+  D06: op.entry("g-p2", :internal, 3.7m, :left),
+  D07: op.entry("g-k", :internal, d.x1 + 1.7m, :left),
+  D08: op.entry("g-k", :internal, d.x2 + 2m, :right),
+  D09: op.entry("right", :fire, 4.5m, :left)
+}

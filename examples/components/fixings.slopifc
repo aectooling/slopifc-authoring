@@ -1,0 +1,12 @@
+# Native IFC export keeps the bolt, washer and nut as separate fasteners.
+import "std:fittings" as fix
+
+pair = fix.pair(fix.M12x40, fix.W13, "steel")
+# The joint leaves 20 mm for clamped parts after the washer.
+nut_z = fix.W13.thickness + 20mm
+joint = assemble(
+  head_end: pair,
+  nut: fix.nut(fix.N12, "steel") |> place((0mm, 0mm, nut_z))
+)
+points = {A: (0mm, 0mm, 0mm), B: (100mm, 0mm, 0mm)}
+assemble(points |> map(point -> joint |> place(point)))

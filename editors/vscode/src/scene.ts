@@ -1,0 +1,120 @@
+import * as THREE from "three";
+
+export type Source = { path: string; line: number; column: number };
+export type Product = {
+  id: number;
+  guid: string;
+  name: string;
+  kind: string;
+  source: Source | null;
+  exact: boolean;
+  width?: number | null;
+  height?: number | null;
+};
+interface Header {
+  coordinates?: import("./datums").Coordinates;
+  version: number;
+  vertices: number;
+  indices: number;
+  lengths: number[];
+  meshes: [number, number, number, number, number, number][];
+  products: Product[];
+  fallbacks: number;
+}
+export function header(data: ArrayBuffer): Header {
+  const size = new DataView(data).getUint32(0, true);
+  const h: Header = JSON.parse(
+    new TextDecoder().decode(new Uint8Array(data, 4, size)),
+  );
+  if (
+    h.version !== 1 ||
+    size % 4 ||
+    h.lengths.length !== h.vertices + h.indices + 5 ||
+    4 + size + h.lengths.reduce((sum, n) => sum + 4 * n, 0) !== data.byteLength
+  )
+    throw Error("Invalid preview frame");
+  return h;
+}
+
+// SDK geometry is shared across placements. Its triangle indices are absolute
+// within each chunk, while a Three.js attribute begins at the mesh offset.
+export function decode(data: ArrayBuffer) {
+  const h = header(data);
+  let offset = 4 + new DataView(data).getUint32(0, true);
+  const blocks = h.lengths.map((n) => {
+    const start = offset;
+    offset += n * 4;
+    return start;
+  });
+  const uint = (i: number) => new Uint32Array(data, blocks[i], h.lengths[i]);
+  const floats = (i: number) => new Float32Array(data, blocks[i], h.lengths[i]);
+  const base = h.vertices + h.indices;
+  const geo = uint(base),
+    mat = uint(base + 1),
+    entity = uint(base + 2),
+    transforms = floats(base + 3),
+    rgba = floats(base + 4);
+  if (
+    geo.length !== entity.length ||
+    geo.length !== mat.length ||
+    geo.length * 16 !== transforms.length
+  )
+    throw Error("Invalid instance data");
+  const geometries = h.meshes.map(([vc, v, n, ic, i, count]) => {
+    const vertices = floats(vc).subarray(6 * v, 6 * (v + n));
+    const indices = uint(h.vertices + ic).slice(i, i + count);
+    if (vertices.length !== n * 6 || count !== indices.length || count % 3)
+      throw Error("Invalid mesh");
+    for (let k = 0; k < indices.length; k++) {
+      indices[k] -= v;
+      if (indices[k] >= n) throw Error("Index outside mesh");
+    }
+    const g = new THREE.BufferGeometry();
+    const buffer = new THREE.InterleavedBuffer(vertices, 6);
+    g.setAttribute(
+      "position",
+      new THREE.InterleavedBufferAttribute(buffer, 3, 0),
+    );
+    g.setAttribute(
+      "normal",
+      new THREE.InterleavedBufferAttribute(buffer, 3, 3),
+    );
+    g.setIndex(new THREE.BufferAttribute(indices, 1));
+    g.computeBoundingBox();
+    return g;
+  });
+  const bounds = new THREE.Box3();
+  const parts = Array.from(geo, (mesh, i) => {
+    const geometry = geometries[mesh],
+      product = h.products[entity[i]];
+    if (!product || !geometry) throw Error("Missing IFC product or geometry");
+    const matrix = new THREE.Matrix4().fromArray(transforms, i * 16);
+    bounds.union(geometry.boundingBox!.clone().applyMatrix4(matrix));
+    const k = mat[i] * 4;
+    const color =
+      k + 3 < rgba.length
+        ? new THREE.Color().setRGB(
+            rgba[k],
+            rgba[k + 1],
+            rgba[k + 2],
+            THREE.SRGBColorSpace,
+          )
+        : new THREE.Color(0xbfc6cb);
+    const opacity = rgba[k + 3] ?? 1;
+    return { geometry, product, matrix, color, opacity };
+  });
+  if (
+    bounds.isEmpty() ||
+    !Number.isFinite(bounds.getSize(new THREE.Vector3()).length())
+  )
+    throw Error("No finite bounds");
+  return {
+    parts,
+    bounds,
+    coordinates: h.coordinates,
+    products: h.products,
+    fallbacks: h.fallbacks,
+    dispose: () => geometries.forEach((g) => g.dispose()),
+  };
+}
+export type Scene = ReturnType<typeof decode>;

@@ -10,4 +10,6 @@ dist/
 .env
 .env.*
 out/
+.zig-cache/
+zig-out/
 .DS_Store

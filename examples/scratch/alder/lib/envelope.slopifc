@@ -1,0 +1,9 @@
+import "std:residential" as kit
+import "./datums.slopifc" as d
+
+cover = kit.gable(pitch: 40deg, tile: :slate, dormer: true,
+  chimney: (d.chimney_y, d.chimney_width, d.chimney_depth))
+garage = kit.garage(width: d.garage_width, start: d.garage_start,
+  finish: d.garage_end, floor: d.garage_floor, pitch: 15deg)
+flight = kit.straight_stair(risers: d.risers, going: d.going, start: d.stair_start,
+  well: ((d.well_left, d.well_start), (d.well_right, d.well_end)))

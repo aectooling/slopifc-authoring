@@ -1,0 +1,161 @@
+import * as THREE from "three";
+import type { Scene } from "./scene";
+
+type Axis = { tag: string; offset: number };
+export type XYZ = [number, number, number];
+export interface Coordinates {
+  grids: {
+    name: string;
+    x: Axis[];
+    y: Axis[];
+    origin: [number, number];
+    x_axis: [number, number];
+    extension: number;
+    elevation: number;
+  }[];
+  levels: { name: string; elevation: number }[];
+  survey: null | {
+    crs: string;
+    vertical_datum: string | null;
+    grid_bearing: number;
+    scale: number;
+    origin: XYZ;
+    x_axis: [number, number];
+    checks: { name: string; residual: XYZ }[];
+  };
+}
+export type Guides = { grids: boolean; levels: boolean; survey: boolean };
+export function toSurvey(
+  [x, y, z]: XYZ,
+  s: NonNullable<Coordinates["survey"]>,
+): XYZ {
+  const [u, v] = s.x_axis,
+    [e, n, h] = s.origin;
+  return [
+    e + s.scale * (u * x - v * y),
+    n + s.scale * (v * x + u * y),
+    h + s.scale * z,
+  ];
+}
+
+// The canvas sits outside the picking scene. Redraw only on demand with the
+// same camera as the IFC geometry, including when the viewport is resized.
+export function drawGuides(
+  canvas: HTMLCanvasElement,
+  camera: THREE.Camera,
+  scene: Scene,
+  flags: Guides,
+) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight,
+    dpr = Math.min(2, window.devicePixelRatio);
+  if (!w || !h) return;
+  if (
+    canvas.width !== Math.round(w * dpr) ||
+    canvas.height !== Math.round(h * dpr)
+  ) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const data = scene.coordinates;
+  if (!data || (!flags.grids && !flags.levels)) return;
+  camera.updateMatrixWorld();
+  const project = (x: number, y: number, z: number) => {
+    const p = new THREE.Vector3(x, y, z).project(camera);
+    return {
+      x: ((1 + p.x) * w) / 2,
+      y: ((1 - p.y) * h) / 2,
+      visible: p.z >= -1 && p.z <= 1,
+    };
+  };
+  const boxes: { x: number; y: number; width: number }[] = [];
+  const line = (
+    a: ReturnType<typeof project>,
+    b: ReturnType<typeof project>,
+    label: string,
+    tint: string,
+  ) => {
+    if (!a.visible || !b.visible) return;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#ffffff99";
+    ctx.stroke();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = tint;
+    ctx.stroke();
+    ctx.font = "600 12px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const width = Math.max(23, ctx.measureText(label).width + 14);
+    if (boxes.length > 150 || width > w - 4) return;
+    for (const p of [a, b]) {
+      if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) continue;
+      const x = Math.min(w - width / 2 - 2, Math.max(width / 2 + 2, p.x)),
+        y = Math.min(h - 13, Math.max(13, p.y));
+      if (
+        boxes.some(
+          (q) =>
+            Math.abs(q.x - x) < (q.width + width) / 2 + 2 &&
+            Math.abs(q.y - y) < 24,
+        )
+      )
+        continue;
+      boxes.push({ x, y, width });
+      ctx.fillStyle = tint;
+      ctx.beginPath();
+      ctx.roundRect(x - width / 2, y - 11, width, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(label, x, y);
+      break;
+    }
+  };
+  if (flags.grids)
+    for (const g of data.grids) {
+      const { x, y, extension: e, elevation: z } = g;
+      const [u, v] = g.x_axis;
+      const planar = (x: number, y: number) =>
+        project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
+      const tag = (a: Axis) =>
+        data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
+      for (const a of x)
+        line(
+          planar(a.offset, y[0].offset - e),
+          planar(a.offset, y[y.length - 1].offset + e),
+          tag(a),
+          "#11615f",
+        );
+      for (const a of y)
+        line(
+          planar(x[0].offset - e, a.offset),
+          planar(x[x.length - 1].offset + e, a.offset),
+          tag(a),
+          "#11615f",
+        );
+    }
+  if (flags.levels) {
+    const { min, max } = scene.bounds;
+    const span = max.x - min.x;
+    for (const l of data.levels) {
+      const mapped = flags.survey && data.survey;
+      const height = mapped
+        ? toSurvey([0, 0, l.elevation], mapped)[2]
+        : l.elevation;
+      const label =
+        l.name + " · " + (mapped ? "H " : "Z ") + height.toFixed(3) + " m";
+      line(
+        project(min.x - 0.08 * span, max.y, l.elevation),
+        project(max.x + 0.08 * span, max.y, l.elevation),
+        label,
+        "#81421d",
+      );
+    }
+  }
+}

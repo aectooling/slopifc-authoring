@@ -1,0 +1,40 @@
+# Schematic, unthreaded components. Origin at bearing face, shank along local +Z.
+Bolt = record(
+  code: :text, diameter: :length, length: :length,
+  head_diameter: :length, head_height: :length
+)
+Washer = record(code: :text, bore: :length, outside: :length, thickness: :length)
+Nut = record(code: :text, bore: :length, flats: :length, thickness: :length)
+
+M12x40 = Bolt(code: "M12x40", diameter: 12mm, length: 40mm,
+  head_diameter: 20mm, head_height: 8mm)
+W13 = Washer(code: "W13", bore: 13mm, outside: 24mm, thickness: 2mm)
+N12 = Nut(code: "N12", bore: 12mm, flats: 18mm, thickness: 10mm)
+
+_key = (spec, material) -> material_name(material) <> "/" <> spec.code
+
+bolt = (spec, material) -> do
+  shank = circle(spec.diameter) |> extrude(spec.length)
+  head = circle(spec.head_diameter)
+    |> extrude(spec.head_height)
+    |> move(0mm, 0mm, -spec.head_height)
+  part(_key(spec, material), kind: :fastener, role: :bolt, material: material,
+    diameter: spec.diameter, length: spec.length, bodies: {head: head, shank: shank})
+end
+
+washer = (spec, material) -> part(_key(spec, material),
+  kind: :fastener, role: :washer, material: material,
+  body: chs(spec.outside, wall: (spec.outside - spec.bore) / 2) |> extrude(spec.thickness))
+
+nut = (spec, material) -> do
+  outline = regular_polygon(6, across_flats: spec.flats)
+  bore = hole((0mm, 0mm), spec.bore)
+  blank = profile(outline, holes: [bore]) |> extrude(spec.thickness)
+  part(_key(spec, material), kind: :fastener, role: :nut, material: material, body: blank)
+end
+
+# Each placed pair retains separate, countable bolt and washer occurrences.
+pair = (pin, ring_spec, material) -> assemble(
+  bolt: bolt(pin, material) |> place((0mm, 0mm, 0mm)),
+  washer: washer(ring_spec, material) |> place((0mm, 0mm, 0mm))
+)

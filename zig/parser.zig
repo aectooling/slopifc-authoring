@@ -1,0 +1,501 @@
+//! Native .slopifc syntax. Allocate one tree per module in the compilation arena.
+//! Names, decoded strings, spans and all child lists have that arena's lifetime.
+const std = @import("std");
+const Text = []const u8;
+const Allocator = std.mem.Allocator;
+const Nodes = std.ArrayList(*const Node);
+const max_depth = 96;
+const max_source = 1 << 20;
+const max_tokens = 100_000;
+
+pub const Kind = enum {
+    program,
+    import,
+    bind,
+    block,
+    lambda,
+    binary,
+    unary,
+    number,
+    string,
+    boolean,
+    symbol,
+    conditional,
+    name,
+    tuple,
+    list,
+    map,
+    call,
+    arg,
+};
+
+pub const Node = struct {
+    kind: Kind,
+    value: Text = "",
+    children: []const *const Node = &.{},
+    params: []const Text = &.{},
+    alias: Text = "",
+    member_columns: [2]usize = .{ 0, 0 },
+    named: bool = false,
+    line: usize,
+    column: usize,
+    depth: usize = 0,
+};
+
+pub const Diagnostic = struct {
+    line: usize = 1,
+    column: usize = 1,
+    message: Text = "",
+
+    fn fail(self: *Diagnostic, t: Token, message: Text) error{Syntax} {
+        self.* = .{ .line = t.line, .column = t.column, .message = message };
+        return error.Syntax;
+    }
+};
+
+const Token = struct {
+    tag: enum { id, number, string, word, eol, eof } = .word,
+    value: Text = "",
+    line: usize = 1,
+    column: usize = 1,
+
+    fn is(self: Token, s: Text) bool {
+        return self.tag == .word and eq(self.value, s);
+    }
+
+    fn precedence(self: Token) u8 {
+        if (self.tag != .word) return 0;
+        if (self.is("or")) return 1;
+        if (self.is("and")) return 2;
+        if (oneOf(self.value, &.{ "==", "!=", "<", "<=", ">", ">=" })) return 4;
+        if (self.is("|>")) return 5;
+        if (self.is("..")) return 6;
+        if (self.is("<>")) return 7;
+        if (self.is("+") or self.is("-")) return 8;
+        if (self.is("*") or self.is("/")) return 9;
+        return 0;
+    }
+
+    fn continues(self: Token) bool {
+        return self.precedence() != 0 or self.is("=") or self.is("->") or self.is("not");
+    }
+};
+
+fn eq(a: Text, b: Text) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+fn oneOf(s: Text, choices: []const Text) bool {
+    for (choices) |v| if (eq(s, v)) return true;
+    return false;
+}
+
+fn ident(c: u8) bool {
+    return c == '_' or std.ascii.isAlphabetic(c);
+}
+
+fn codepoints(bytes: Text) usize {
+    var n: usize = 0;
+    for (bytes) |b| n += @intFromBool((b & 0xc0) != 0x80);
+    return n;
+}
+
+fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
+    if (!std.unicode.utf8ValidateSlice(src)) return diagnostic.fail(.{}, "Invalid UTF-8");
+    var tokens: std.ArrayList(Token) = .empty;
+    var i: usize = 0;
+    var line: usize = 1;
+    var col: usize = 1;
+    var pending: ?Token = null;
+    // Inside (...) or [...] a newline is normally whitespace. A do block
+    // temporarily restores line-sensitive forms, even inside a function call.
+    var regions: std.ArrayList(usize) = .empty;
+    var nesting: usize = 0;
+    while (i < src.len) {
+        const start = i;
+        const c = src[i];
+        var t: Token = .{ .line = line, .column = col };
+        i += 1;
+        switch (c) {
+            ' ', '\t' => {
+                col += 1;
+                continue;
+            },
+            '#' => {
+                while (i < src.len and src[i] != '\n' and src[i] != '\r') : (i += 1) {
+                    if (src[i] == 0) return diagnostic.fail(.{ .line = line, .column = col + codepoints(src[start..i]) }, "Invalid source character");
+                }
+                col += codepoints(src[start..i]);
+                continue;
+            },
+            '\r', '\n' => {
+                if (c == '\r') {
+                    if (i >= src.len or src[i] != '\n') return diagnostic.fail(t, "Bare carriage return");
+                    i += 1;
+                }
+                if (nesting == 0 and pending == null and tokens.items.len > 0 and !tokens.items[tokens.items.len - 1].continues()) {
+                    pending = .{ .tag = .eol, .line = line, .column = col };
+                }
+                line += 1;
+                col = 1;
+                continue;
+            },
+            'a'...'z', 'A'...'Z', '_' => {
+                while (i < src.len and (ident(src[i]) or std.ascii.isDigit(src[i]))) i += 1;
+                t.value = src[start..i];
+                if (!oneOf(t.value, &.{ "import", "as", "true", "false", "if", "do", "end", "and", "or", "not" })) t.tag = .id;
+            },
+            '0'...'9' => {
+                const unit = @import("units.zig").suffixStart(src, start);
+                i = @import("units.zig").suffixEnd(src, unit);
+                if (unit != i and @import("units.zig").lookup(src[unit..i]) == null) return diagnostic.fail(t, "Unknown unit");
+                t.tag = .number;
+                t.value = src[start..i];
+            },
+            '"' => {
+                while (i < src.len and src[i] != '"') : (i += 1) {
+                    if (src[i] == '\\' and i + 1 < src.len) i += 1;
+                }
+                if (i >= src.len) return diagnostic.fail(t, "Unterminated string");
+                i += 1;
+                t.tag = .string;
+                t.value = std.json.parseFromSliceLeaky(Text, a, src[start..i], .{}) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => return diagnostic.fail(t, "Invalid JSON string literal"),
+                };
+            },
+            else => {
+                if (i < src.len and oneOf(src[start .. i + 1], &.{ "->", "|>", "..", "<>", "==", "!=", "<=", ">=" })) {
+                    i += 1;
+                } else if (std.mem.indexOfScalar(u8, "+*/=.,:(){}[]<>-", c) == null) return diagnostic.fail(t, "Unexpected character");
+                t.value = src[start..i];
+            },
+        }
+        if (pending) |eol| {
+            if (!t.is("|>")) try tokens.append(a, eol);
+            pending = null;
+        }
+        if (t.is("do")) {
+            try regions.append(a, nesting);
+            nesting = 0;
+        } else if (t.is("end")) {
+            nesting = regions.pop() orelse return diagnostic.fail(t, "Unexpected end");
+        } else if (t.is("(") or t.is("[") or t.is("{")) {
+            nesting += 1;
+        } else if (t.is(")") or t.is("]") or t.is("}")) {
+            if (nesting == 0) return diagnostic.fail(t, "Unexpected closing delimiter");
+            nesting -= 1;
+        }
+        if (tokens.items.len >= max_tokens) return diagnostic.fail(t, "Too many tokens");
+        try tokens.append(a, t);
+        col += codepoints(src[start..i]);
+    }
+    if (tokens.items.len != 0) try tokens.append(a, pending orelse .{ .tag = .eol, .line = line, .column = col });
+    try tokens.append(a, .{ .tag = .eof, .line = line, .column = col });
+    return tokens.items;
+}
+
+const ParseError = error{ Syntax, OutOfMemory };
+const Parser = struct {
+    a: Allocator,
+    tokens: []const Token,
+    diagnostic: *Diagnostic,
+    pos: usize = 0,
+    depth: usize = 0,
+
+    fn current(p: *Parser) Token {
+        return p.tokens[p.pos];
+    }
+
+    fn accept(p: *Parser, word: Text) bool {
+        if (!p.current().is(word)) return false;
+        p.pos += 1;
+        return true;
+    }
+
+    fn expect(p: *Parser, comptime word: Text) ParseError!void {
+        if (!p.accept(word)) return p.diagnostic.fail(p.current(), "Expected '" ++ word ++ "'");
+    }
+
+    fn id(p: *Parser) ParseError!Text {
+        const t = p.current();
+        if (t.tag != .id) return p.diagnostic.fail(t, "Expected an identifier");
+        p.pos += 1;
+        return t.value;
+    }
+
+    fn node(p: *Parser, t: Token, kind: Kind, value: Text, children: []const *const Node) ParseError!*Node {
+        var depth: usize = 0;
+        for (children) |child| depth = @max(depth, child.depth + 1);
+        if (depth > max_depth) return p.diagnostic.fail(t, "Expression is nested too deeply");
+        const n = try p.a.create(Node);
+        n.* = .{ .kind = kind, .value = value, .line = t.line, .column = t.column, .children = try p.a.dupe(*const Node, children), .depth = depth };
+        return n;
+    }
+
+    fn endLine(p: *Parser) ParseError!void {
+        if (p.current().tag != .eol) return p.diagnostic.fail(p.current(), "Expected a line break");
+        p.pos += 1;
+    }
+
+    fn program(p: *Parser, library: bool) ParseError!*const Node {
+        const start = p.current();
+        var forms: Nodes = .empty;
+        while (p.current().is("import")) {
+            const t = p.current();
+            p.pos += 1;
+            const path = p.current();
+            if (path.tag != .string) return p.diagnostic.fail(path, "Expected a quoted import path");
+            p.pos += 1;
+            try p.expect("as");
+            const n = try p.node(t, .import, path.value, &.{});
+            n.alias = try p.id();
+            try p.endLine();
+            try forms.append(p.a, n);
+        }
+        try p.readForms(&forms, library);
+        if (p.current().tag != .eof) return p.diagnostic.fail(p.current(), if (library) "Expected a library binding" else "Unexpected input after final expression");
+        return p.node(start, .program, "", forms.items);
+    }
+
+    fn readForms(p: *Parser, forms: *Nodes, library: bool) ParseError!void {
+        while (p.current().tag == .id and p.tokens[p.pos + 1].is("=")) {
+            const t = p.current();
+            p.pos += 2;
+            try forms.append(p.a, try p.node(t, .bind, t.value, &.{try p.expression(1)}));
+            try p.endLine();
+        }
+        if (!library) {
+            try forms.append(p.a, try p.expression(1));
+            if (p.current().tag == .eol) p.pos += 1;
+        }
+    }
+
+    // Look ahead without consuming the opening paren. A parenthesized
+    // expression is a parameter list only if followed by an arrow.
+    fn parameterCount(p: *Parser) usize {
+        var i = p.pos;
+        if (p.current().tag == .id and p.tokens[i + 1].is("->")) return 1;
+        if (!p.current().is("(")) return 0;
+        i += 1;
+        var count: usize = 0;
+        while (p.tokens[i].tag == .id) {
+            count += 1;
+            i += 1;
+            if (p.tokens[i].is(")") and p.tokens[i + 1].is("->")) return count;
+            if (!p.tokens[i].is(",")) return 0;
+            i += 1;
+        }
+        return 0;
+    }
+
+    fn function(p: *Parser, count: usize) ParseError!*const Node {
+        const t = p.current();
+        const params = try p.a.alloc(Text, count);
+        var seen: std.StringHashMapUnmanaged(void) = .empty;
+        const parens = p.accept("(");
+        for (params, 0..) |*param, i| {
+            if (i > 0) try p.expect(",");
+            const here = p.current();
+            param.* = try p.id();
+            if ((try seen.getOrPut(p.a, param.*)).found_existing) return p.diagnostic.fail(here, "Duplicate parameter");
+        }
+        if (parens) try p.expect(")");
+        try p.expect("->");
+        const start = p.current();
+        const body = if (p.accept("do")) blk: {
+            try p.endLine();
+            var forms: Nodes = .empty;
+            try p.readForms(&forms, false);
+            try p.expect("end");
+            break :blk try p.node(start, .block, "", forms.items);
+        } else try p.expression(1);
+        const n = try p.node(t, .lambda, "", &.{body});
+        n.params = params;
+        return n;
+    }
+
+    fn expression(p: *Parser, minimum: u8) ParseError!*const Node {
+        if (p.depth >= max_depth) return p.diagnostic.fail(p.current(), "Expression is nested too deeply");
+        p.depth += 1;
+        defer p.depth -= 1;
+        if (minimum == 1) {
+            const count = p.parameterCount();
+            if (count != 0) return p.function(count);
+        }
+        var left = try p.prefix(minimum);
+        var previous: u8 = 10;
+        while (p.current().precedence() >= minimum) {
+            const t = p.current();
+            const rank = t.precedence();
+            if (rank > previous) return p.diagnostic.fail(t, "Parenthesize the pipeline first");
+            if (rank == previous and (rank == 4 or rank == 6)) return p.diagnostic.fail(t, "Comparisons and ranges cannot be chained");
+            p.pos += 1;
+            const right = if (t.is("|>")) try p.name(true) else try p.expression(rank + 1);
+            left = try p.node(t, .binary, t.value, &.{ left, right });
+            previous = rank;
+        }
+        return left;
+    }
+
+    fn prefix(p: *Parser, minimum: u8) ParseError!*const Node {
+        const t = p.current();
+        switch (t.tag) {
+            .number, .string => {
+                p.pos += 1;
+                return p.node(t, if (t.tag == .number) .number else .string, t.value, &.{});
+            },
+            .id => return p.name(false),
+            else => {},
+        }
+        if (p.accept("-") or (minimum <= 3 and p.accept("not"))) {
+            return p.node(t, .unary, t.value, &.{try p.expression(if (t.is("-")) 10 else 3)});
+        }
+        if (p.accept("true") or p.accept("false")) return p.node(t, .boolean, t.value, &.{});
+        if (p.accept(":")) return p.node(t, .symbol, try p.id(), &.{});
+        if (p.accept("if")) {
+            try p.expect("(");
+            const condition = try p.expression(1);
+            try p.expect(",");
+            const yes = try p.expression(1);
+            try p.expect(",");
+            const no = try p.expression(1);
+            try p.expect(")");
+            return p.node(t, .conditional, "", &.{ condition, yes, no });
+        }
+        if (p.accept("(")) {
+            const first = try p.expression(1);
+            if (p.accept(")")) return first;
+            var items: Nodes = .empty;
+            try items.append(p.a, first);
+            while (p.accept(",")) try items.append(p.a, try p.expression(1));
+            try p.expect(")");
+            return p.node(t, .tuple, "", items.items);
+        }
+        if (p.accept("[")) {
+            var items: Nodes = .empty;
+            while (!p.current().is("]")) {
+                try items.append(p.a, try p.expression(1));
+                if (!p.accept(",")) break;
+            }
+            try p.expect("]");
+            return p.node(t, .list, "", items.items);
+        }
+        if (p.accept("{")) return p.node(t, .map, "", try p.arguments(null));
+        return p.diagnostic.fail(t, "Expected an expression");
+    }
+
+    fn name(p: *Parser, require_call: bool) ParseError!*const Node {
+        const t = p.current();
+        var callee = try p.id();
+        var columns: [2]usize = .{ 0, 0 };
+        for (&columns) |*column| {
+            if (!p.accept(".")) break;
+            column.* = p.current().column;
+            callee = try std.mem.concat(p.a, u8, &.{ callee, ".", try p.id() });
+        }
+        const result = if (!require_call and !p.current().is("(")) try p.node(t, .name, callee, &.{}) else blk: {
+            try p.expect("(");
+            break :blk try p.node(t, .call, callee, try p.arguments(callee));
+        };
+        result.member_columns = columns;
+        return result;
+    }
+
+    fn arguments(p: *Parser, callee: ?Text) ParseError![]const *const Node {
+        var labels: std.StringHashMapUnmanaged(void) = .empty;
+        var args: Nodes = .empty;
+        const quoted = callee == null or oneOf(callee.?, &.{ "assemble", "host" });
+        while (!p.current().is(if (callee == null) "}" else ")")) {
+            const t = p.current();
+            const named = (t.tag == .id or t.tag == .string) and p.tokens[p.pos + 1].is(":");
+            if (named) {
+                if (t.tag == .string and !quoted) return p.diagnostic.fail(t, "Quoted argument name is not allowed here");
+                if ((try labels.getOrPut(p.a, t.value)).found_existing) return p.diagnostic.fail(t, "Duplicate label");
+                p.pos += 2;
+            } else if (callee == null) {
+                return p.diagnostic.fail(t, "Expected a map key and ':'");
+            } else if (labels.count() != 0) {
+                return p.diagnostic.fail(t, "Positional argument after a named argument");
+            }
+            const arg = try p.node(t, .arg, if (named) t.value else "", &.{try p.expression(1)});
+            arg.named = named;
+            try args.append(p.a, arg);
+            if (!p.accept(",")) break;
+        }
+        if (callee == null) try p.expect("}") else try p.expect(")");
+        return args.items;
+    }
+};
+
+pub fn parse(a: Allocator, source: Text, library: bool, diagnostic: *Diagnostic) !*const Node {
+    diagnostic.* = .{};
+    if (source.len > max_source) return diagnostic.fail(.{}, "Source file is too large");
+    const tokens = try lex(a, try a.dupe(u8, source), diagnostic);
+    var p: Parser = .{ .a = a, .tokens = tokens, .diagnostic = diagnostic };
+    return p.program(library);
+}
+
+test "imports, typed records, field access, nested map and pipeline continuation" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const tree = try parse(arena.allocator(),
+        \\import "std:schedules" as rows
+        \\Width = record(width: :length)
+        \\spec = Width(width: rows.item.width)
+        \\members = {"a-1": spec, b: Width(width: 2m)}
+        \\members
+        \\  |> map(item -> item.width)
+    , false, &diag);
+    try std.testing.expectEqual(Kind.program, tree.kind);
+    try std.testing.expectEqualStrings("rows", tree.children[0].alias);
+    try std.testing.expectEqualStrings("rows.item.width", tree.children[2].children[0].children[0].children[0].value);
+    try std.testing.expectEqualStrings("a-1", tree.children[3].children[0].children[0].value);
+    const pipe = tree.children[4];
+    try std.testing.expectEqualStrings("|>", pipe.value);
+    try std.testing.expectEqual(@as(usize, 6), pipe.line);
+    try std.testing.expectEqualStrings("item", pipe.children[1].children[0].children[0].params[0]);
+}
+
+test "library bodies, CRLF, JSON escapes, operators and do blocks" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const lib = try parse(arena.allocator(), "t = \"\\uD83D\\uDEAA\"\r\n", true, &diag);
+    try std.testing.expectEqualStrings("🚪", lib.children[0].children[0].value);
+    const tree = try parse(arena.allocator(),
+        \\map(xs, (w, h) -> do
+        \\    dims = (w, h)
+        \\    if(not w < 1m, dims, (2m, 2m))
+        \\end)
+    , false, &diag);
+    const function_node = tree.children[0].children[1].children[0];
+    try std.testing.expectEqualStrings("h", function_node.params[1]);
+    const condition = function_node.children[0].children[1].children[0];
+    try std.testing.expectEqualStrings("not", condition.value);
+    try std.testing.expectEqualStrings("<", condition.children[0].value);
+}
+
+test "diagnostics and parser limits" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    var nested: [201]u8 = undefined;
+    @memset(nested[0..100], '(');
+    nested[100] = 'x';
+    @memset(nested[101..], ')');
+    var chain: [201]u8 = undefined;
+    for (&chain, 0..) |*c, i| c.* = if (i % 2 == 0) '1' else '+';
+    for ([_]Text{
+        "1e3",     "2ft",           "x\rx",    "{}",           "f(x:1,2)",            "1 |> f",      "1 |> f() + 2",
+        "a.b.c.d", "x < y < z",     "1..2..3", "(a,a) -> a",   "f(,)",                "(1,)",        "()",
+        "x = 1",   "x -> do x end", "[:do]",   "f(\"key\":1)", "{a:1,\"\\u0061\":2}", "\"\\udfff\"", &nested,
+        &chain,
+    }, 0..) |src, idx| {
+        try std.testing.expectError(error.Syntax, parse(arena.allocator(), src, idx == 3, &diag));
+        try std.testing.expect(diag.message.len > 0);
+    }
+    try std.testing.expectError(error.Syntax, parse(arena.allocator(), "\"🚪\" @", false, &diag));
+    try std.testing.expectEqual(@as(usize, 5), diag.column);
+}

@@ -1,0 +1,15 @@
+{
+  "name": "slopifc-demo",
+  "private": true,
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node check.cjs",
+    "record": "node live.cjs",
+    "film": "node render.cjs --film",
+    "samples": "node render.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.55.0",
+    "prettier": "3.6.2"
+  }
+}

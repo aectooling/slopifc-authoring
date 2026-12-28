@@ -1,0 +1,27 @@
+# Setting out with named coordinates. These maps do not export an IfcGrid.
+bay = 3m
+depth = 4m
+xs = {A: 0m, B: bay, C: 2 * bay}
+ys = {"1": 0m, "2": depth}
+pt = (col, row) -> (lookup(xs, col), lookup(ys, row), 0m)
+ground = level("Ground", 0m)
+head = level("Head", 3m)
+rise = head - ground
+
+blue = material("Petrol") |> appearance(rgb(26, 93, 110))
+red = material("Vermilion") |> appearance(rgb(197, 79, 44))
+post = part("Post", kind: :member, role: :mullion, material: blue,
+  body: rectangle(220mm, 220mm) |> extrude(rise))
+beam = (code, span) -> part(code, kind: :member, role: :member, material: red,
+  body: rectangle(200mm, 300mm) |> extrude(span))
+
+row = key -> assemble(
+  A: post |> place(pt("A", key)),
+  B: post |> place(pt("B", key)),
+  C: post |> place(pt("C", key)))
+rail = y -> beam("Rail", 2 * bay) |> place(frame((0m, y, rise + 150mm), z: (1, 0, 0), x: (0, 1, 0)))
+tie = x -> beam("Tie", depth - 200mm) |> place(frame((x, 100mm, rise + 150mm), z: (0, 1, 0), x: (-1, 0, 0)))
+assemble(
+  front: row("1"), back: row("2"),
+  south: rail(lookup(ys, "1")), north: rail(lookup(ys, "2")),
+  west: tie(lookup(xs, "A")), centre: tie(lookup(xs, "B")), east: tie(lookup(xs, "C")))

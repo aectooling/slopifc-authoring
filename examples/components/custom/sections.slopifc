@@ -1,0 +1,5 @@
+# Project catalogue. Reuse the bundled section type and its IFC member factory.
+import "std:profiles" as steel
+
+R90 = steel.RectTube(width: 90mm, height: 140mm, wall: 5mm)
+post = (code, span) -> steel.mullion(code, R90, span, "Steel")

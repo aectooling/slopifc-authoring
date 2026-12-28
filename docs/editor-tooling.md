@@ -1,0 +1,128 @@
+# Editor tooling for .slopifc
+
+**Native Zig tools · 0.6.0 · December 2026**
+
+## Try the tools
+
+Run `zig build tools` with Zig 0.17.1 to build `slopifc` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
+
+~~~powershell
+.\zig-out\bin\slopifc.exe fmt examples/components/custom/frame.slopifc
+.\zig-out\bin\slopifc.exe fmt --check examples/components/materials
+.\zig-out\bin\slopifc.exe lint --json examples/components lib/std
+.\zig-out\bin\slopifc.exe reference --json
+~~~
+
+`fmt` prints one file. Pass `--write` to replace files after an equivalence check, or `--check` to detect drift. Both flags and `lint` accept directories recursively. Use `-` for stdin with read-only commands. Lint checks syntax, names, duplicate bindings and unused private bindings or imports. Diagnostics use one-based display coordinates and zero-based UTF-8 byte offsets. Exit 1 indicates findings or formatting drift. Usage and I/O failures return 2. The SDK-linked compiler exposes the same three commands.
+
+## Editing a project
+
+Open [Alder Lane](../examples/scratch/alder/house.slopifc) and its [materials](../examples/scratch/alder/lib/materials.slopifc). Hover over `210GPa` to see its value in pascals. Replace it with `210G` and request completion with Ctrl+Space. Accepting `210GPa` replaces the whole literal. Try `7.85g/cm3` in the modulus field to see a diagnostic on the incompatible value. See [material units](language-reference.md#material-units) for all supported spellings.
+
+Set `SLOPIFC_BENCH=1` when running `node tests/lsp.mjs` to measure 40 warm completions and unsaved catalogue edits. The edit timing includes a document symbol request after the diagnostic refresh. These local timings include stdio and exclude UI rendering.
+
+Start with a single edit to [Alder Lane](../examples/scratch/alder/house.slopifc). Open [ground.slopifc](../examples/scratch/alder/lib/ground.slopifc), type `d.st`, select `study`, then jump to its definition in [datums.slopifc](../examples/scratch/alder/lib/datums.slopifc). Change `3.1m` to `3.3m` without saving. Find every use across partitions, rooms and furniture. See which checks fail and where. Formatting and completing this edit should never generate an IFC file.
+
+Open [materials.slopifc](../examples/scratch/alder/lib/materials.slopifc) alone to discover its importing house. Open [datums.slopifc](../examples/scratch/alder/lib/datums.slopifc) alone to try the choice between house and preset. A single open importing entry is preferred unless you select another. Discovery tests actual transitive imports in the nearest matching directory, looking at the containing directory and up to five ancestors inside the LSP root. Without a workspace root it checks only the containing directory. Discovery stops at 64 .slopifc candidates or 4096 directory items. Open an entry directly for larger or unconventional layouts.
+
+The entry directory is the import boundary. The editor and compiler resolve canonical paths, reject escapes and prefer unsaved text, including new files with existing parents. F12 follows declarations and imports. Public rename refreshes disk text first and checks sibling consumers discovered for the target. Review workspace edits for external consumers beyond this search. Unresolved entry choices, incomplete documents, collisions, parameters, bundled symbols and occurrence keys restrict rename.
+
+The server uses full-document synchronization, versioned edits and UTF-16 positions. It drops old versions. VS Code sends file watcher events for external changes. Other clients should send `workspace/didChangeWatchedFiles`. Query `slopifc/project` with `{textDocument:{uri}}` and use `slopifc/selectEntry` with the same parameters plus an absolute `entry` from the returned `entries`. Counters report parsed documents, inferred modules and evaluated entries in the last refresh.
+
+Syntax trees and lexical indexes are cached by canonical path and exact text. An ordered vector of dependency revisions invalidates each affected module's inferred exports and its importers. Independent entry diagnostics are reused. A dirty entry still runs full bounded evaluation and validation synchronously, with a 64-module compiler budget, 128-document editor graph and 1 MiB per source. The editor tolerates unfinished tokens and tries up to eight preceding line breaks for a complete prefix to supply hints. Only strict trees drive compilation.
+
+The compiler and editor infer the six measurement dimensions, scalar arithmetic, level offsets, record fields and function results at known call sites, including pipes and imported definitions. Both arms of a conditional are checked where types are known. Only the selected arm runs. Higher-order collections, unknown values and general constraints can still require evaluation. Some assembly errors point to the final call. See the [native geometry limits](language-reference.md#native-member-geometry).
+
+Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/components/casements.slopifc). Completion and signature help work on incomplete calls. A typed record slot can suggest a matching unit, and a misspelled member can suggest a unique nearby name. See the [generated API reference](api-reference.md).
+
+## Coordinates in the viewer
+
+Open [the survey frame](../examples/components/survey-frame.slopifc) and start the preview. **Grids** draws axes on the model. **Levels** labels storey heights. **Survey** switches labels and picked surface coordinates from XYZ to easting, northing and height without moving the camera. Letters and numbers are axis tags. Labels may hide on collision at low zoom. The point readout clears after a geometry refresh.
+
+Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change the bearing from 25deg to 35deg to trigger an A2 control error. The preview keeps its last valid scene until the edit is corrected. See [project coordinates](language-reference.md#project-coordinates) for limits and conventions.
+
+## Live IFC preview
+
+Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IFC Preview** from the Command Palette or use the preview icon in the editor title. Opening a library also works. If two entries import it, choose **slopifc: Select Project Entry**. A selection lasts until the server restarts.
+
+1. Open `examples/scratch/alder/house.slopifc` and start preview. In `lib/datums.slopifc`, change `storey_height` from `2.7m` to `2.9m` without saving.
+2. Drag to orbit, right-drag to pan, scroll to zoom and choose **Fit model** to reframe. Click a product to see its IFC class, name, GlobalId and colour. Windows and doors show overall dimensions when supplied.
+3. **Go to source** opens a matching occurrence key, schedule row or partition title. **Go to assembly** opens the entry call for generated products without a unique source match.
+4. Try `2.9deg` for the storey height. The panel warns you and retains the last valid model. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
+5. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+
+Try `examples/components/slanted.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
+
+### Local protocol and verification
+
+The extension reuses esbuild to bundle TypeScript, React, React Three Fiber and Three.js. One panel previews one project. It debounces edits for 200 ms, cancels older processes and rejects late responses by revision. Each refresh starts the SDK-linked compiler in `preview FILE` mode. It reads a JSON array of `{path, source}` overlays on stdin, authors IFC in memory and reopens it through the SDK. A little-endian 32-bit byte count precedes padded UTF-8 JSON metadata and tightly packed vertex, index, instance, transform and colour arrays. Geometry ABI v2 is required. The host limits inputs to 16 MiB and frames to 128 MiB. A full scene replaces the previous one only after successful decoding. `build-buffers FILE -o NEW_DIRECTORY` takes the same input and uses the normal verified export path. Neither command communicates with the SDK-free LSP.
+
+Run `zig build`, `zig build test` and `node tests/lsp.mjs`. In [editors/vscode](../editors/vscode), run `npm ci`, `npm test` and `npm run package`. The tests exercise real worker output, ray picking, source matches, revisions, GlobalIds, explicit export and both sweep fixtures. The [extension-host test](../editors/vscode/integration/preview.cjs) takes the examples folder as its VS Code workspace. Run with a fresh user data directory, the extension folder as `--extensionDevelopmentPath` and the test file as `--extensionTestsPath`. It measures an edit through the animation frame following the Three.js draw call. It does not measure monitor presentation or GPU completion.
+
+Regenerate the reference with `slopifc reference > docs/api-reference.md` in a UTF-8 shell after changing signatures.
+
+## Design notes and remaining goals
+
+The following notes capture the original design and acceptance criteria. The release description above identifies the implemented subset.
+
+### One analysis engine
+
+Build a native Zig library for parsing, resolving names and answering queries. Use it in the compiler, CLI and language server. Keep the editor executable independent of the IFC SDK so an author can open a project without installing a geometry engine. The current [build](../build.zig) links the CLI with the SDK at startup. A second, small `slopifc-lsp` target can share the Zig modules and embedded standard library while omitting that link. Provide an editor-only build step that also works when the SDK directory is absent.
+
+| Existing code | Reuse | Missing for editing |
+|---|---|---|
+| [parser.zig](../zig/parser.zig) | Token rules, operator precedence, significant line breaks, entry and library modes | The lexer skips comments and whitespace, decodes strings and reduces some newlines. Nodes lack end positions and parenthesized expressions lose delimiters. Retain raw token ranges and trivia. |
+| [eval.zig](../zig/eval.zig) | Import boundaries, module cache, lexical captures, private exports and evaluation budgets | Modules currently read from disk. Introduce a source provider for unsaved text, a dependency graph and an index that works before evaluation. |
+| [value.zig](../zig/value.zig) and [standard libraries](../lib/std/) | Named fields, record schemas, unit types, kit signatures, library functions and stock rows | Expose declarations, parameter types, argument positions and docs through one registry. Keep validation and tooling on the same metadata. |
+| [lower.zig](../zig/lower.zig) and [validate.zig](../zig/validate.zig) | Domain checks, including opening clearance and duplicate marks | Retain source ranges for individual fields and rows in an analysis side table. Return structured diagnostics with related locations. |
+
+**Source model.** Keep an immutable UTF-8 buffer per document version. Use half-open byte ranges internally, including individual identifiers in `d.study`, constructor argument labels and lambda parameters. Convert through a line index to the position encoding negotiated with the client. Test UTF-16 positions with non-BMP text before a diagnostic. Keep the compiler's one-based display coordinates separate.
+
+**Incomplete input.** Add editor recovery to the existing parser. Represent a missing member after `d.` or a missing value after `sill:` with a zero-width placeholder. Resume at a comma, closing delimiter, or statement boundary at the same nesting level. Limit recovery work and diagnostics. Strict compilation must still reject malformed source. A recovered tree can answer completion but cannot drive an export or a rename.
+
+**Workspace.** Use an explicit entry file per project, with an editor command to select one. Infer it when a library has a single known importing entry. For an isolated library, provide local diagnostics and ask for an entry only when a whole-model operation requires one. Keep the entry directory as the import boundary even when the editor opens a larger repository. Canonicalize paths and check containment, including symlinks. Read open buffers before disk. Cache by project, canonical module ID and version. Invalidate changed modules and their reverse dependents, including users of a shared datum. Cancel stale requests and discard results for superseded versions. Never crawl unrelated workspaces.
+
+## Author-facing behavior
+
+| Interaction | Expected behavior |
+|---|---|
+| Type `glazing.` in [casements.slopifc](../examples/components/casements.slopifc) | Offer public `W18`, `Casement`, `Station`, `schedule` and other exports. Hide private `_stock`. |
+| Type `glazing.Station(code: "W18", ` | Offer `centre:` and `sill:` with length placeholders. Hide the supplied field. Show the complete constructor signature and current argument. |
+| Type `site.plot \|> kit.detached(` | Count the piped value as argument one. Highlight `name`, then offer remaining parameters. |
+| Hover `d.study` | Show its declaration, file, type and the last valid constant value if available. Mark stale values explicitly. |
+| Hover `W18` | Show the stock casement's width, height and panes. For a quoted catalogue key, offer lookup only when the referenced catalogue is known. |
+| Enter `sill: 30deg` | Underline the supplied angle. Explain that the field requires a length and link its declaration. Never guess the intended unit. |
+| Set an opening above its host | Show the failed check at that row with the opening mark and a related location for the host. A failure in a shared function should also point to its call site. |
+
+Index references using a declaration ID scoped to the module and lexical scope. Follow import aliases and declaration-before-use rules, including bindings captured by closures. Infer simple types from literals, declared records, function parameters at known call sites and pipe inputs. Unknown values remain unknown. The evaluator runs selected branches, so it cannot discover every reference or unused name on its own.
+
+**Rename must protect IFC identities.** Renaming the binding `study` to `study_axis` edits its declaration and resolved uses such as `d.study`. It must leave unrelated parameters, comments, quoted strings, map keys and schedule marks unchanged. Renaming `chair1` in [fitout.slopifc](../examples/scratch/alder/lib/fitout.slopifc) could create a different IFC product. Refuse ordinary symbol rename on occurrence keys. Preview any future identity migration separately. Reject scope collisions and edits to bundled modules. For public symbols, require a complete index of affected modules, then return versioned workspace edits.
+
+## Formatter and lint
+
+```sh
+slopifc-authoring fmt --check examples/scratch/alder
+slopifc-authoring fmt --write examples/scratch/alder/lib/ground.slopifc
+slopifc-authoring lint --json examples/scratch/alder/house.slopifc
+slopifc-authoring reference --json
+slopifc-lsp --stdio
+```
+
+Make changes explicit through `--write`. Preserve comments, strings and their escapes, numeric spelling, units, map order, grouping parentheses and line endings. Begin with indentation, spaces after commas and around operators, and two-space continuation indents for pipes. Preserve significant newlines in `do` blocks and before bindings. Skip malformed files. Reparse formatted output and compare syntax trees without locations before writing. Replace a file atomically only if its original bytes are still current. The language server returns text edits and never writes files directly.
+
+Give CLI and editor diagnostics the same code, severity, range, message and related spans. Start with unused imports, unused private helpers and unused local bindings. Treat public library exports as a contract. Keep duplicate marks, invalid units, unresolved names and out-of-bounds openings as compiler errors. Suggest a correction for an unknown member only when the match is unambiguous. Never automatically delete an unused geometry result or reorder a schedule.
+
+## Reference and integration
+
+Generate a machine-readable catalogue from the native signature registry and parsed standard modules. Include parameter order, accepted names, field types, units, summaries, examples and native support status. Feed hover, signatures and completion from it. Generate the lookup tables in the [language reference](language-reference.md) between marked boundaries while keeping explanations and worked examples hand-written. Include a CI check for drift. Ship read-only copies of bundled modules matching the binary so definition jumps can open real files, with hover as a fallback.
+
+Keep the VS Code extension small. Register `.slopifc`, basic syntax highlighting and comment handling, then launch the server over stdio. Send protocol messages only to stdout and logs to stderr. Support full-document sync first, document and workspace symbols, diagnostics, completion, signature help, hover, definitions, references, formatting and guarded rename. Other editors can launch the same server. Explicit build actions stay outside ordinary editor requests.
+
+## Delivery and tests
+
+1. **Source ranges and formatting.** Add lossless token and formatter fixtures for comments, CRLF, strings containing `#`, nested blocks, pipes and tuples. Require repeat formatting to produce identical bytes. Compare normalized compile results before and after formatting all supported entries.
+2. **Project analysis and lint.** Cover diamond imports, cycles, project escapes, private names, nested lambdas and unsaved edits. Changing the shared datum must refresh both room and wall diagnostics. Changing furniture alone must leave the cached wall analysis reusable.
+3. **First editor release.** Replay a stdio session from initialize to shutdown on the Alder and casement examples. Test completion on broken input, cancellation, closing a dirty file and clearing old diagnostics. Exercise hover and definition on library and project symbols. Run without the IFC SDK or Python.
+4. **Safe refactoring and reference generation.** Rename a shared datum, recompile, and compare the resulting design, occurrence keys and IFC GlobalIds. Test collisions, read-only modules and incomplete reference sets. Verify that a generated signature matches the constructor accepted by the compiler.
+
+Measure cold project load, warm completion and post-edit diagnostics separately. Proposed targets for Alder Lane are under 50 ms for warm completion and under 250 ms for local diagnostics at the 95th percentile. Establish a baseline before committing to either target. Run full geometry and IFC validation only on explicit build or in integration tests.

@@ -1,0 +1,43 @@
+# Alder family plan. The landing runs between two full-depth partitions.
+import "./datums.slopifc" as d
+import "std:schedules" as sch
+import "./openings.slopifc" as op
+
+_back_axis = d.depth - d.axis
+partitions = [
+  sch.Partition(mark: "f-p1", title: "Partition, landing left",
+    start: (d.x1, d.axis), finish: (d.x1, _back_axis)),
+  sch.Partition(mark: "f-p2", title: "Partition, landing right",
+    start: (d.x2, d.axis), finish: (d.x2, _back_axis)),
+  sch.Partition(mark: "f-b1", title: "Partition, bedrooms left",
+    start: (d.axis, d.bedrooms), finish: (d.x1, d.bedrooms)),
+  sch.Partition(mark: "f-b2", title: "Partition, bathroom",
+    start: (d.x1, d.bathroom), finish: (d.x2, d.bathroom)),
+  sch.Partition(mark: "f-b3", title: "Partition, bedrooms right",
+    start: (d.x2, d.bedrooms), finish: (d.width - d.axis, d.bedrooms))
+]
+
+joins = [
+  ("f-p1", "front"), ("f-p1", "back"),
+  ("f-p2", "front"), ("f-p2", "back"),
+  ("f-b1", "left"), ("f-b1", "f-p1"),
+  ("f-b2", "f-p1"), ("f-b2", "f-p2"),
+  ("f-b3", "f-p2"), ("f-b3", "right")
+]
+
+# The two gable windows sit above the loft slab in the upper shell.
+openings = {
+  W05: op.light("front", :W15, 2.3m, 900mm),
+  W06: op.light("front", :W09, d.x1 + 1.25m, 900mm),
+  W07: op.light("front", :W12, d.x2 + 2m, 900mm),
+  W08: op.light("right", :WG, d.depth / 2, 3.7m),
+  W09: op.light("back", :W12, d.width - 2m, 900mm),
+  W10: op.light("back", :W06, d.x1 + 1.25m, 1.2m),
+  W11: op.light("back", :W15, 2.3m, 900mm),
+  W12: op.light("left", :WG, d.depth / 2, 3.7m),
+  D11: op.entry("f-p1", :internal, 760mm, :left),
+  D12: op.entry("f-p1", :internal, 5.4m, :right),
+  D13: op.entry("f-p2", :internal, 1.9m, :right),
+  D14: op.entry("f-p2", :internal, 5.4m, :left),
+  D15: op.entry("f-b2", :internal, d.x1 + 1.5m, :left)
+}

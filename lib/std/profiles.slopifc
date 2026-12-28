@@ -1,0 +1,18 @@
+# Section dimensions describe the full outside envelope.
+RectTube = record(width: :length, height: :length, wall: :length)
+RoundTube = record(diameter: :length, wall: :length)
+Tee = record(width: :length, height: :length, web: :length, flange: :length)
+
+R80 = RectTube(width: 80mm, height: 120mm, wall: 4mm)
+R100 = RectTube(width: 100mm, height: 150mm, wall: 5mm)
+C60 = RoundTube(diameter: 60mm, wall: 3mm)
+T100 = Tee(width: 100mm, height: 80mm, web: 8mm, flange: 10mm)
+
+rectangular = spec -> rhs(spec.width, spec.height, wall: spec.wall)
+circular = spec -> chs(spec.diameter, wall: spec.wall)
+flanged = spec -> tee(spec.width, spec.height, web: spec.web, flange: spec.flange)
+
+# Return an unplaced, sharp RHS mullion. One code identifies one finished length.
+mullion = (code, spec, span, material) -> part(code,
+  kind: :member, role: :mullion, material: material,
+  body: rectangular(spec) |> extrude(span))

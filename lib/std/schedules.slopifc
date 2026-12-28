@@ -1,0 +1,8 @@
+# Public row types for residential schedules. Occurrence marks for openings,
+# furniture and planting come from the containing map.
+Placement = record(storey: :level, kind: :symbol, position: :point2, facing: :symbol)
+Tree = record(species: :symbol, position: :point2, scale: :scalar)
+Room = record(storey: :level, number: :text, title: :text, outline: :points2,
+  heated: :bool, base: :length)
+Opening = record(host: :text, kind: :symbol, centre: :length, sill: :length, hand: :symbol)
+Partition = record(mark: :text, title: :text, start: :point2, finish: :point2)
