@@ -56,6 +56,8 @@ const primitives = [_]values.Primitive{
 
 fn parameterHelp(func: Text, arg: Text) Text {
     if (values.eq(func, "place") and values.eq(arg, "about")) return "Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.";
+    if (values.eq(func, "place") and values.eq(arg, "from")) return "Point or frame in the object's own axes that lands on where.";
+    if (values.eq(func, "move") and values.eq(arg, "dx")) return "Length along X, or the whole shift as a pair or triple of lengths.";
     if (values.eq(func, "box") and values.eq(arg, "centred")) return "True centres the base in XY and keeps its bottom at Z = 0.";
     if (values.eq(func, "runs") and values.eq(arg, "every")) return "Split before every multiple of this positive integer.";
     if (values.eq(func, "repeat") and values.eq(arg, "n")) return "Nonnegative whole number of calls.";

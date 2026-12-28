@@ -18,6 +18,10 @@ pub const Type = struct {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
         if (vector(t.name) and (one(key, "x y") or (eq(key, "z") and one(t.name, "point3 vector3"))))
             return named(if (one(t.name, "point2 point3")) "length" else "scalar");
+        if (eq(t.name, "frame")) {
+            if (eq(key, "origin")) return named("point3");
+            if (one(key, "x y z")) return named("vector3");
+        }
         if (eq(t.name, "layers")) {
             if (eq(key, "thickness")) return named("length");
             if (eq(key, "name")) return named("text");
@@ -179,6 +183,10 @@ pub const Check = struct {
             if (callee.name.len == 0 and t.name.len != 0) {
                 if (dimension(name, arg.value, index)) |dim| {
                     const expected = @tagName(dim);
+                    if (eq(name, "move") and !eq(expected, t.name)) {
+                        if (index == 1 and one(t.name, "point2 point3")) continue;
+                        return c.fail(x, "{s}", .{@import("value.zig").move_help});
+                    }
                     const legacy = if (units.measurement(arg.value)) |m| eq(arg.value, m.legacy) and eq(t.name, "scalar") else false;
                     if (!legacy and !eq(expected, t.name)) return c.fail(x, "{s} expects {s}, got {s}", .{ if (arg.named) arg.value else name, expected, t.name });
                 }
@@ -250,11 +258,11 @@ pub const Check = struct {
             return if (one(name, "map filter")) input else named("map");
         }
         if (one(name, "merge to_map")) return named("map");
-        if (one(name, "plane rotate frame")) return named("frame");
+        if (eq(name, "frame")) return named("frame");
         if (one(name, "sweep extrude box panel")) return named("solid");
         if (one(name, "rectangle chs circle profile")) return named("profile");
         if (one(name, "line arc path")) return named("path");
-        if (eq(name, "move") and args.len > 0) return args[0].ty;
+        if (one(name, "move place") and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");

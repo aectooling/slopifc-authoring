@@ -176,8 +176,8 @@ pub const geometry_calls = [_]Primitive{
     .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
     .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
     .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
-    .{ "place", "component where? turn:? about:? on:?", "Place at a point or frame, optionally on a level. Turn about a direction (default +Z) before translating." },
-    .{ "move", "body dx dy dz?", "Translate a plan, solid or component." },
+    .{ "place", "component where? from:? turn:? about:? on:?", "Place a component, solid or frame at a point or frame, optionally on a level. With from:, that point or plane of it lands there. Turn about a direction (default +Z) before translating." },
+    .{ "move", "body dx dy? dz?", "Translate a plan, section, solid, component or frame by dx, dy and dz, or by one pair or triple of lengths." },
     .{ "rect", "width depth", "A footprint with fields x, y, width and depth." },
     .{ "walls", "footprint thickness from: to: material:?", "Make four counterclockwise joined walls around a rectangle." },
     .{ "wall", "start end thickness from: to: material:?", "Draw a wall centred on two points between levels or roofs. Layers run right to left." },
@@ -190,7 +190,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "circle", "diameter", "Draw a circular section by diameter." },
     .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
     .{ "profile", "outline holes:?", "Draw a section with a ring and optional ring or circle holes, each moved to its place." },
-    .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame." },
+    .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame. Read its origin and its unit directions x, y and z." },
     .{ "rectangle", "width depth", "Draw a centred rectangular section." },
     .{ "ring", "points", "Close a simple polygon of 2D points." },
     .{ "line", "start end", "Directed segment between two 3D points." },
@@ -206,6 +206,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
     .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
 };
+pub const move_help = "move: give a pair or triple of lengths, or dx, dy and dz";
 pub fn geometryCall(name: Text) ?Text {
     for (geometry_calls) |entry| if (eq(name, entry[0])) return entry[1];
     return null;
@@ -389,12 +390,21 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     try checkGeometry(a, msg, name, args.len, kwargs);
     if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
         return fail(a, msg, "place: about: needs turn: with an angle", .{});
+    if (eq(name, "move")) {
+        const one = args.len == 2 and args[1] == .tuple;
+        const by = if (one) args[1].tuple else args[1..];
+        if (!point(.{ .tuple = by }, 2) and !point(.{ .tuple = by }, 3)) return fail(a, msg, move_help, .{});
+        if (one) return call(a, fn_value, try std.mem.concat(a, Value, &.{ args[0..1], by }), kwargs, msg);
+    }
+    const plane = known(name, "move place") and @import("coordinates.zig").is(args[0], "frame");
+    if (plane and get(kwargs, "on") != null) return fail(a, msg, "place: a frame belongs to no storey and takes no on:. Place the component on the level", .{});
     if (eq(name, "box")) if (get(kwargs, "centred")) |v| {
         if (v != .boolean) return fail(a, msg, "box: centred: expects true or false", .{});
     };
     if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
         const move = eq(name, "move");
-        if (kwargs.len != 0 or args.len != @as(usize, if (move) 3 else 2)) return fail(a, msg, "use rect(width, depth) and move(plan, dx, dy)", .{});
+        if (move and args.len != 3) return fail(a, msg, "move: a plan, ring or section moves in its own plane. Give dx and dy, or a pair of lengths", .{});
+        if (!move and args.len != 2) return fail(a, msg, "use rect(width, depth)", .{});
         for (args[@intFromBool(move)..]) |n| if (n != .length) return fail(a, msg, "rect: expected lengths", .{});
         const rect = try a.alloc(Field, 4);
         if (move) {
@@ -412,7 +422,9 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     }
     const keys = [_]Text{ "0", "1", "2", "3" };
     for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
-    return .{ .record = .{ .name = name, .fields = fields } };
+    const result = Value{ .record = .{ .name = name, .fields = fields } };
+    const frames = @import("frames.zig");
+    return if (plane) frames.moved(a, result) catch |err| fail(a, msg, "{s}: {s}", .{ name, frames.reason(err) }) else result;
 }
 
 /// Append to a named set by copying only the maps on the modified path.

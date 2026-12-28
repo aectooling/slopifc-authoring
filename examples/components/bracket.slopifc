@@ -1,0 +1,22 @@
+# Bracket. Fit the back of an angle to a sloping beam, and carry one plane up a storey.
+pitch = 25deg
+span = 3m
+storey = 1.6m
+leg = 300mm
+thick = 24mm
+steel = material("Oxide red") |> appearance(rgb(173, 68, 44))
+oak = material("Oak") |> appearance(rgb(196, 160, 110))
+beam = part(kind: :beam, role: :beam, material: oak, body: box(span, 160mm, 240mm))
+# The angle is drawn upright. Its back stands in the plane X = 0 and faces -X.
+bracket = part(kind: :plate, material: steel, body: [
+  box(thick, 140mm, leg), box(leg, 140mm, thick)])
+back = frame((0m, 70mm, leg / 2), z: (-1, 0, 0), x: :z)
+# The top face of the beam, in the beam's own axes: Z points into the beam.
+top = frame((span / 2, 80mm, 240mm), z: (0, 0, -1), x: :x)
+# The same slope turns the beam and the plane on it.
+slope = frame((0m, 0m, 0m), z: (-sin(pitch), 0, cos(pitch)), x: (cos(pitch), 0, sin(pitch)))
+seat = top |> place(slope)
+up = (0m, 0m, storey)
+assemble(
+  low: assemble(beam: beam |> place(slope), bracket: bracket |> place(seat, from: back)),
+  high: assemble(beam: beam |> place(slope |> move(up)), bracket: bracket |> place(seat |> move(up), from: back)))
