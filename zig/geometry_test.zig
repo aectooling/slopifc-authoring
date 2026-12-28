@@ -6,6 +6,7 @@ const eval = @import("eval.zig");
 const components = @import("components.zig");
 const assembly = @import("assembly.zig");
 const f = @import("frames.zig");
+const g = @import("geometry.zig");
 const io = std.testing.io;
 const Text = []const u8;
 const header =
@@ -909,6 +910,45 @@ test "one pair or triple moves whatever separate lengths move" {
     try refuse("part(kind: :plate, body: circle(1m) |> move((0m,0m,1m)) |> extrude(1m))", "moves in its own plane");
 }
 
+test "an outline moves out and in with its edges parallel" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const l = "ring([(0m,0m),(4m,0m),(4m,1m),(1m,1m),(1m,3m),(0m,3m)])";
+    const same = struct {
+        fn check(al: std.mem.Allocator, got: Text, want: []const [2]f64) !void {
+            const ring = try g.outline(al, try evaluate(al, got));
+            try std.testing.expectEqual(want.len, ring.len);
+            for (ring, want) |p, q| for (p, q) |x, y| try std.testing.expectApproxEqAbs(y, x, 1e-9);
+        }
+    }.check;
+    try same(a, l ++ " |> offset(-200mm)", &.{ .{ 0.2, 0.2 }, .{ 3.8, 0.2 }, .{ 3.8, 0.8 }, .{ 0.8, 0.8 }, .{ 0.8, 2.8 }, .{ 0.2, 2.8 } });
+    try same(a, l ++ " |> offset(200mm)", &.{ .{ -0.2, -0.2 }, .{ 4.2, -0.2 }, .{ 4.2, 1.2 }, .{ 1.2, 1.2 }, .{ 1.2, 3.2 }, .{ -0.2, 3.2 } });
+    try same(a, l ++ " |> move(1m,2m) |> offset(-200mm) |> offset(200mm)", &.{ .{ 1, 2 }, .{ 5, 2 }, .{ 5, 3 }, .{ 2, 3 }, .{ 2, 5 }, .{ 1, 5 } });
+    // Clockwise points turn round first, so out is still out. This 3:4:5 triangle holds a circle of radius 1 m, so 1 m more doubles it.
+    try same(a, "ring([(0m,0m),(0m,3m),(4m,0m)]) |> offset(1m)", &.{ .{ 7, -1 }, .{ -1, 5 }, .{ -1, -1 } });
+    // A rect keeps its fields, wherever it is.
+    const r = try evaluate(a, "r = rect(4m,3m) |> move(1m,2m) |> offset(-250mm)\n(r.x, r.y, r.width, r.depth)");
+    for (r.tuple, [_]f64{ 1.25, 2.25, 3.5, 2.5 }) |v, want| try std.testing.expectApproxEqAbs(want, v.length, 1e-12);
+    // A skirting is the room less the room moved in.
+    try measure("room = " ++ l ++ "\npart(kind: :covering, role: :skirtingboard, body: extrude(profile(room, holes: [room |> offset(-100mm)]), 1m))", 6 - 3.8 * 0.8 - 0.8 * 2, .{ 0, 0, 0 }, .{ 4, 3, 1 });
+    // A name of the reader's own still wins.
+    _ = try evaluate(a, plate_b ++ "offset = 20mm\nb |> move(offset, 0m)");
+}
+
+test "the studio follows its line, its walls and its overhang" {
+    for ([_][2]Text{
+        .{ "thick = 300mm", "thick = 150mm" },                   .{ "thick = 300mm", "thick = 500mm" },
+        .{ "height = 2.7m", "height = 2.3m" },                   .{ "overhang = 450mm", "overhang = 900mm" },
+        .{ "(8m, 3m), (6.5m, 4.5m)", "(9m, 2m), (6.5m, 4.5m)" },
+    }) |edit| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const m = try editExample(arena.allocator(), "outline", edit[0], edit[1]);
+        for ([_]Text{ "slab", "floor", "skirting", "ceiling", "roof", "room" }) |name| _ = try product(m, name);
+    }
+}
+
 test "a frame moves and turns like a component and reads as a point and directions" {
     // Up along the group's Z, though the plane's own Z is X. Then a quarter turn about the origin.
     try lands("q = side |> move(1m,0m,3m) |> place(turn: 90deg)\nassemble(p: b |> place(q))", "p", .{ 0, 1, 5 }, .{ -1, 0, 0 }, f.Y);
@@ -919,7 +959,7 @@ test "a frame moves and turns like a component and reads as a point and directio
     const a = arena.allocator();
     const read = try evaluate(a, "q = frame((1m,2m,3m), z: (3,0,4), x: (3,7,4))\n(q.origin, q.x, q.y, q.z, frame(q.origin, z: :z, x: :x).x, (q |> move(0m,0m,q.origin.z)).origin)");
     for (read.tuple, [_]f.V{ .{ 1, 2, 3 }, f.Y, .{ -0.8, 0, 0.6 }, .{ 0.6, 0, 0.8 }, f.X, .{ 1, 2, 6 } }, 0..) |got, want, i| {
-        for (got.tuple, want) |g, w| try std.testing.expectApproxEqAbs(w, if (i == 0 or i == 5) g.length else g.scalar, 1e-12);
+        for (got.tuple, want) |v, w| try std.testing.expectApproxEqAbs(w, if (i == 0 or i == 5) v.length else v.scalar, 1e-12);
     }
 }
 
@@ -934,6 +974,13 @@ test "wrong shifts and frames name the argument" {
         .{ "if(true, b, b |> move(2deg, 1m))", shift },
         .{ "b |> move()", "move: missing dx" },
         .{ "rect(2m,1m) |> move((1m,2m,3m))", "move: a plan, ring or section moves in its own plane" },
+        .{ "rect(2m,1m) |> offset(-600mm)", "offset: moved in by 600 mm this outline closes up or meets itself. It can move 499 mm at most" },
+        .{ "ring([(0m,0m),(4m,0m),(4m,3m),(2.2m,3m),(2.2m,1m),(1.8m,1m),(1.8m,3m),(0m,3m)]) |> offset(300mm)", "It can move 199 mm at most" },
+        // Two halls joined by a passage 1 m wide.
+        .{ "ring([(0m,0m),(4m,0m),(4m,2m),(8m,2m),(8m,0m),(12m,0m),(12m,5m),(8m,5m),(8m,3m),(4m,3m),(4m,5m),(0m,5m)]) |> offset(-600mm)", "It can move 499 mm at most" },
+        .{ "rect(2m,1m) |> offset(2)", "offset: the distance is a length" },
+        .{ "circle(1m) |> offset(100mm)", "offset: give a rect or a ring" },
+        .{ "ring([(0m,0m),(1m,1m),(1m,0m),(0m,1m)]) |> offset(100mm)", "offset: use a simple ring" },
         .{ "side |> place(on: ground)", "place: a frame belongs to no storey and takes no on:" },
         .{ "side |> place(3m)", "place: place at a point or a frame" },
         .{ "side |> place((0m,0m,0m), from: 3m)", "place: from: needs a point or a frame" },

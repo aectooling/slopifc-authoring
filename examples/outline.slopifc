@@ -1,0 +1,44 @@
+# A garden studio drawn from one line. The points run along the middle of the walls.
+# Move a corner or change the wall, and the slab, floor, skirting, ceiling, roof and room follow.
+import "std:windows" as win
+
+thick = 300mm in 150mm .. 500mm
+height = 2.7m in 2.3m .. 4m
+skirting = 15mm
+gap = 10mm
+overhang = 450mm in 0mm .. 900mm
+
+brick = material("Brick", appearance: rgb(176, 112, 88))
+cast = material("Concrete", appearance: rgb(178, 178, 172))
+oak = material("Oak", appearance: rgb(190, 150, 104))
+white = material("White paint", appearance: rgb(240, 239, 234))
+board = material("Plasterboard", appearance: rgb(226, 226, 222))
+zinc = material("Zinc", appearance: rgb(120, 126, 130))
+
+line = [(0m, 0m), (8m, 0m), (8m, 3m), (6.5m, 4.5m), (4m, 4.5m), (4m, 7.5m), (0m, 7.5m)]
+ground = level("Ground", 0m)
+eaves = ground + height
+
+# Every outline below is this one, moved out or in.
+plan = ring(line)
+outside = plan |> offset(thick / 2)
+inside = plan |> offset(-thick / 2)
+
+sheet = (outline, thickness, z) -> extrude(profile(outline), thickness) |> move(0m, 0m, z)
+door_at = 5.5m
+light = (width, panes) -> win.window(width, 1.4m, sill: 900mm, panes: panes)
+# One entry for each wall, in the order of the points.
+openings = [{window: light(2.4m, 3) |> at(2.5m), door: win.door(1m, 2.1m) |> at(door_at)},
+  {}, {}, {window: light(1.2m, 1) |> at(1.2m)}, {}, {}, {window: light(3m, 3) |> at(3.75m)}]
+side = i -> wall(line[i], line[mod(i + 1, count(line))], thick, from: ground, to: eaves, material: brick) |> host(openings[i])
+
+assemble(
+  slab: slab(outside |> offset(100mm), 250mm, top: ground, material: cast),
+  walls: repeat(count(line), side) |> join(),
+  floor: part(kind: :covering, role: :flooring, material: oak, body: sheet(inside |> offset(-gap), 20mm, 0mm)) |> place(on: ground),
+  skirting: part(kind: :covering, role: :skirtingboard, material: white,
+    body: extrude(profile(inside, holes: [inside |> offset(-skirting)]), 100mm) |> move(0m, 0m, 20mm))
+    |> cut({door: rect(1m, 1m) |> move(door_at - 500mm, 0m)}) |> place(on: ground),
+  ceiling: part(kind: :covering, role: :ceiling, material: board, body: sheet(inside |> offset(-2 * gap), 15mm, -100mm)) |> place(on: eaves),
+  roof: slab(outside |> offset(overhang), 200mm, top: eaves + 200mm, material: zinc),
+  room: inside |> space("Studio", from: ground, to: eaves))

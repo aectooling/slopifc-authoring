@@ -67,7 +67,7 @@ flat = i -> do
   assemble(
     slab: if(i == 0, deck(width, depth, 300mm), deck(36m, 24m, 200mm)),
     core: core(floor, clear),
-    terrace: if(i == 0, walls(rect(width - 160mm, depth - 160mm) |> move(80mm - width / 2, 80mm - depth / 2),
+    terrace: if(i == 0, walls(rect(width, depth) |> move(-width / 2, -depth / 2) |> offset(-80mm),
       160mm, from: floor, to: floor + 1.3m, material: cast), {}),
     flats: both(assemble(
       front: wall((-17.7m, -11.85m), (17.7m, -11.85m), 300mm, from: floor, to: floor + clear, material: stone)

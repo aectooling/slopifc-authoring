@@ -77,12 +77,12 @@ end
 loft = w - 2 * bay
 head = upper + upper_height
 inset = module / 2
-gable = rect(loft - 2 * inset, 2 * bay - 2 * inset) |> move(inset, inset)
+gable = rect(loft, 2 * bay) |> offset(-inset)
 ridge = head + inset * slope
 slope_tiles = field(gable.width, gable.depth / 2, hips: false)
 top = assemble(front: slope_tiles, back: slope_tiles |> place((gable.width, gable.depth, 0m), turn: 180deg))
   |> aggregate(:roof, role: :gable_roof) |> place((inset, inset, 0m), on: ridge)
-attic = assemble(walls: walls(rect(gable.width - 100mm, gable.depth - 100mm) |> move(inset + 50mm, inset + 50mm),
+attic = assemble(walls: walls(gable |> offset(-50mm),
   80mm, from: head, to: top, material: cedar),
   roof: top, cap: cap((inset, bay, 0m), (loft - inset, bay, 0m)) |> place(on: head + bay * slope + 120mm),
   skirt: skirt(loft, 2 * bay, inset, head), rooms: room(bays - 2, 2 * bay, upper, head, true),
