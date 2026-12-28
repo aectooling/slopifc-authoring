@@ -1,9 +1,0 @@
-{
-  "state": {
-    "recipe": "W1/1",
-    "keys": ["east-01", "east-02"],
-    "parameters": {"width": 1200, "height": 1400, "panes": 2, "frame": 60, "sill": 900},
-    "edits": {"east-02": {"sill": {"base": 900, "value": 750}}}
-  },
-  "width": 1600
-}
