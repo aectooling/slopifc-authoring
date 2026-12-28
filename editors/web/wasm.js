@@ -1,5 +1,7 @@
 // The modules of zig/web.zig and zig/web_compiler.zig. Each copy keeps its own
 // state.
+import { measure } from "./measure.js";
+
 export const kinds = [
   "comment",
   "string",
@@ -42,8 +44,9 @@ export function wasm(module) {
   };
 }
 
-// `preview` gives what the view draws and `ifc` the file. `entry` is the first
-// file to read, `sources` the text of each file by its path.
+// `preview` gives what the view draws, `ifc` the file and `measure` where each
+// product is, see measure.js. `entry` is the first file to read, `sources` the
+// text of each file by its path.
 export function compiler(module) {
   let exports;
   const view = () => new DataView(exports.memory.buffer);
@@ -79,5 +82,6 @@ export function compiler(module) {
       if (exports.failed()) throw Error(textOf(bytes));
       return bytes.buffer;
     };
-  return { preview: make("preview"), ifc: make("ifc") };
+  const preview = make("preview");
+  return { preview, ifc: make("ifc"), measure: (p) => measure(preview(p)) };
 }

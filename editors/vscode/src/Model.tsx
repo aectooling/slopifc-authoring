@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { cutHeight, toSurvey, type Level, type XYZ } from "./datums";
 import { chainOf, linkedOf, arrowsOf, withParts, type Arrows } from "./flow";
+import type { Handles } from "./dimensions";
 import { stands, type Product, type Scene } from "./scene";
 import { Viewport } from "./Viewport";
 import "./viewer.css";
@@ -17,6 +18,7 @@ export type Props = {
   pick: (product?: Product) => void;
   library: (product: Product) => void; // show the library line that made it
   rendered?: (camera: number[]) => void;
+  handles?: Handles; // the dimensions of the selected product, if it has any
 };
 const none: Arrows = [];
 const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
@@ -24,6 +26,7 @@ const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
 function Model(props: Props) {
   const { scene, model, stale, message, selected, pick, library, rendered } =
     props;
+  const handles = stale ? undefined : props.handles;
   const [fit, setFit] = useState(0);
   const [flow, setFlow] = useState(false);
   const [grids, setGrids] = useState(false);
@@ -108,7 +111,7 @@ function Model(props: Props) {
     </button>
   );
   return (
-    <div className={stale ? "viewer stale" : "viewer"}>
+    <div className={stale ? "viewer stale" : "viewer"} tabIndex={-1}>
       {scene && (
         <Viewport
           scene={scene}
@@ -125,6 +128,7 @@ function Model(props: Props) {
             pick(scene.products.find((p) => p.guid === guid));
           }}
           rendered={rendered}
+          handles={product && handles}
         />
       )}
       {message && <div role="alert">{message}</div>}
@@ -169,6 +173,20 @@ function Model(props: Props) {
                     .map((v, i) => "ENH"[i] + " " + v.toFixed(3))
                     .join("  ")}
                 </i>
+              )}
+            </span>
+          )}
+          {product && handles && (
+            <span className="set">
+              {handles.also.length > 0 && "also set by"}
+              {handles.also.map((a) => (
+                <button key={a.key} title={a.title} onClick={a.go}>
+                  {a.text}
+                </button>
+              ))}
+              {handles.note}
+              {handles.more && (
+                <button onClick={handles.more}>Check more</button>
               )}
             </span>
           )}

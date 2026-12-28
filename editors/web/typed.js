@@ -13,6 +13,11 @@ export function typed(text, { digits, value, unit, limits }) {
   const takes = limits ? limits.low >= 0 : value > 0;
   if (/^[+*/]/.test(text) || (takes && text.startsWith("-")))
     text = digits + text;
+  // 900 or 4200 for a door in metres is millimetres, as on a drawing. A length
+  // of 100 metres or more is only meant where there is a long one already, or
+  // with its unit: 120m.
+  if (unit === "m" && Math.abs(value) < 50 && /^-?\d{3,}$/.test(text))
+    text += "mm";
   const plain = text.match(/^(-?)0*(\d*)(?:\.(\d*))?\s*([A-Za-z][\w/]*)?$/);
   if (plain && (plain[2] || plain[3] || /\d/.test(text))) {
     const [, sign, whole, part, own] = plain;
