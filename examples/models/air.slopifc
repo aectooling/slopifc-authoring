@@ -1,4 +1,5 @@
 # Office air. Paired roof units feed alternating rows of diffusers and grilles above a heated perimeter.
+# Supply air is followed from the outside to each diffuser, return air from each grille to its unit.
 import "std:layout" as layout
 
 rows = 4
@@ -21,6 +22,7 @@ supply = rise - 510mm
 extract = supply - 400mm
 block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
 duct = (w, d, h, mat) -> block(:duct_segment, :rigid_segment, mat, w, d, h)
+air = (fresh, ducts) -> ducts |> system(if(fresh, "Supply air", "Return air"), role: :airconditioning)
 tube = (points, d, mat) -> part(kind: :pipe_segment, role: :rigid_segment, material: mat, body: sweep(circle(d), polyline(points)))
 
 # Leave the first inner bay open for the risers and washrooms.
@@ -40,13 +42,14 @@ branch = (fresh, outer, y) -> do
       neck: part(kind: :duct_segment, role: if(fresh, :flexible_segment, :rigid_segment),
         material: mat, body: sweep(circle(160mm), neck)),
       face: block(:air_terminal, if(fresh, :diffuser, :grille), white, 600mm, 600mm, 90mm)
-        |> move(0m, offset, ceiling)) |> move(at_x(i), 0m)
+        |> move(0m, offset, ceiling)) |> feed(if(fresh, "neck", "face"), if(fresh, "face", "neck")) |> move(at_x(i), 0m)
   end
-  assemble(
+  ducts = assemble(
     run: layout.member((hand * 250mm, 0m, z), (end_x, 0m, z), circle(200mm), mat, kind: :duct_segment, role: :rigid_segment),
     control: if(fresh, block(:air_terminal_box, :variable_flow_pressure_independant, tin, 650mm, 360mm, 300mm)
-        |> move(hand * 820mm, 0m, z - 150mm), {}),
-    taps: repeat(n, tap)) |> move(x, y)
+        |> move(hand * 575mm, 0m, z - 150mm), {}),
+    taps: repeat(n, tap))
+  air(fresh, if(fresh, ducts |> feed("control", "run", "taps/*/neck"), ducts |> feed("taps/*/neck", "run"))) |> move(x, y)
 end
 bank = sign -> assemble(
   supply: repeat(rows, i -> do
@@ -67,7 +70,7 @@ trunk = (fresh, side) -> do
   extent = depth - 1.75m - if(fresh, 0m, spacing / 2)
   shaft = half - 6m
   head = rise + 1.1m
-  assemble(
+  ducts = assemble(
     main: duct(500mm, extent * 2, 300mm, mat) |> move(x, 0m, z - 150mm),
     feed: duct(x - shaft - 500mm, 1.2m, 250mm, mat) |> move((x + shaft) / 2, y, z - 125mm),
     riser: duct(500mm, 1.2m, head + 400mm - z + 125mm, mat) |> move(shaft, y, z - 125mm),
@@ -76,6 +79,8 @@ trunk = (fresh, side) -> do
     outside: if(fresh, duct(2 * half - shaft - 8.5m, 1.4m, 800mm, green)
         |> move(half + (shaft + 8.5m) / 2, y, head - 400mm),
       duct(1.4m, depth - 300mm, 800mm, ochre) |> move(shaft + 9.2m, -side * (depth - 300mm) / 2, head - 400mm)))
+  air(fresh, if(fresh, ducts |> feed("outside", "unit", "neck", "riser", "feed", "main"),
+    ducts |> feed("main", "feed", "riser", "neck", "unit", "outside")))
 end
 
 # Flow and return follow three edges of each half floor.
@@ -93,6 +98,7 @@ wing = side -> assemble(
   flow: heating(3.03m, 650mm), back: heating(2.89m, 750mm),
   front: edge, rear: edge |> place((2 * half, 0m, 0m), turn: 180deg),
   end_wall: layout.row(drop |> place(turn: 90deg), (2 * half, -depth * 0.82), (2 * half, depth * 0.82), n: 6))
+  |> feed("supply/main", "*/supply/*/*/control") |> feed("*/return_air/*/*/run", "extract/main")
 fan = part(kind: :fan, role: :tube_axial, material: coal, body: extrude(chs(840mm, wall: 130mm), 180mm))
 chiller = assemble(
   case: block(:chiller, :air_cooled, tin, 4.8m, 1.8m, 1.8m),
