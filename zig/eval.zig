@@ -627,8 +627,8 @@ const Engine = struct {
                 const at = if (list.children.len == count and (list.kind == .map or list.kind == .list)) list.children[i] else arg;
                 try self.diag.warnings.append(self.a, .{ .file = self.file, .line = at.line, .column = at.column, .message = try std.fmt.allocPrint(
                     self.a,
-                    "{s} '{s}' at {d}m comes after '{s}' at {d}m, so the order turns back. List them in one direction.",
-                    .{ if (levels) "Level" else "Grid line", item.name, rounded(item.value.length), last.name, rounded(last.value.length) },
+                    "'{s}' ({d}m) comes after '{s}' ({d}m). List {s} in one direction.",
+                    .{ item.name, rounded(item.value.length), last.name, rounded(last.value.length), if (levels) "levels" else "grid lines" },
                 ) });
                 break;
             }

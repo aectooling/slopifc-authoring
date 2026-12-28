@@ -429,8 +429,9 @@ try {
   lines('C: 2 * bay', 'C: 2 * bay, D: bay + 3m');
   await gridDoc.symbols();
   assert.equal(doubts().length, 1);
-  assert.match(doubts()[0].message, /^Grid line 'D' at 7m comes after 'C' at 8m/);
+  assert.match(doubts()[0].message, /^'D' \(7m\) comes after 'C' \(8m\)/);
   assert.deepEqual(doubts()[0].range.start, pos(gridDoc.text, gridDoc.text.indexOf('D: bay')));
+  assert.deepEqual(doubts()[0].range.end, pos(gridDoc.text, gridDoc.text.indexOf('D: bay') + 'D: bay + 3m'.length));
   gridDoc.change(gridDoc.text + ' # a comment');
   await gridDoc.symbols();
   assert.equal(doubts().length, 1);
@@ -439,7 +440,7 @@ try {
   assert.deepEqual(doubts(), []);
   lines('levels: [ground, head]', 'levels: [ground, head, level("Cellar", -3m)]');
   await gridDoc.symbols();
-  assert.match(doubts()[0].message, /^Level 'Cellar' at -3m comes after 'Head' at 3m/);
+  assert.match(doubts()[0].message, /^'Cellar' \(-3m\) comes after 'Head' \(3m\)/);
   gridDoc.change(gridDoc.original);
   await gridDoc.symbols();
   assert.deepEqual(gridDoc.issues().filter(d => d.severity === 1), []);

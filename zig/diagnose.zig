@@ -85,7 +85,20 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
     }
     for (diagnostic.warnings.items) |w| {
         const i = editor.find(docs, w.file) orelse continue;
-        try add(a, &lists[i], .{ .range = at(docs[i].source, w.line, w.column), .severity = 2, .code = "W_ORDER", .message = try a.dupe(u8, w.message) });
+        // Mark the whole entry, up to its comma or bracket.
+        const source = docs[i].source;
+        const start = editor.compilerOffset(source, w.line, w.column);
+        var end = start;
+        var depth: usize = 0;
+        while (end < source.len) : (end += 1) switch (source[end]) {
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => if (depth == 0) break else {
+                depth -= 1;
+            },
+            ',', '\n', '\r' => if (depth == 0) break,
+            else => {},
+        };
+        try add(a, &lists[i], .{ .range = editor.range(source, start, end), .severity = 2, .code = "W_ORDER", .message = try a.dupe(u8, w.message) });
     }
 }
 
