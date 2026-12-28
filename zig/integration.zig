@@ -271,7 +271,7 @@ test "IFC4 grid and survey survive serialization with separate storey containmen
     const data = try coords.parse(a, root, &diag.message);
     const authored = try components.author(a, root, "Example", "Example");
     defer authored.close();
-    try exchange.attach(a, authored, "Example", data);
+    try exchange.attach(a, authored, "Example", data, false);
     const model = try ifc.Model.openBytes(a, try authored.bytes());
     defer model.close();
     try exchange.verify(model, data);

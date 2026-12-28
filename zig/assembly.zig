@@ -60,6 +60,7 @@ pub const Product = struct {
     level: ?Text,
     parent: ?*Product = null,
     fill: ?*Product = null,
+    building: ?*Building = null,
     role: Role = .{ .predefined = "NOTDEFINED" },
     definition: ?*Definition = null,
     host: ?*Host = null,
@@ -75,6 +76,9 @@ pub const Product = struct {
         return diagnostic.displayName(a, p.path);
     }
 };
+/// The base it stands on, in the model. Its own levels count from there.
+pub const Building = struct { name: Text, path: Path, pose: Frame, sets: []const Field = &.{} };
+pub const Storey = struct { name: Text, elevation: f64, building: ?*Building };
 pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
 /// Flow runs from one product to the other through a port on each.
 pub const Link = struct { from: *Product, to: *Product, medium: kinds.Medium };
@@ -104,6 +108,10 @@ const Context = struct {
     on: ?val.Level = null,
     parent: ?*Product = null,
     fill: ?*Product = null,
+    building: ?*Building = null,
+    fn lift(c: Context) f64 {
+        return if (c.building) |b| b.pose.origin[2] else 0;
+    }
     fn world(c: Context) Frame {
         var pose = c.pose;
         if (c.on) |l| pose.origin[2] += l.elevation;
@@ -156,7 +164,8 @@ fn unused(x: anytype) bool {
 pub const Assembly = struct {
     a: Alloc,
     diag: *g.Diagnostic,
-    levels: List(val.Level) = .empty,
+    levels: List(Storey) = .empty,
+    buildings: List(*Building) = .empty,
     catalog: layers.Catalog = .{},
     products: List(*Product) = .empty,
     openings: std.StringHashMapUnmanaged(void) = .empty,
@@ -194,26 +203,27 @@ pub const Assembly = struct {
         }
         return key;
     }
-    fn register(m: *Assembly, v: Value) !val.Level {
+    fn register(m: *Assembly, v: Value, building: ?*Building) !val.Level {
         if (v != .level or v.level.name.len == 0) return error.ExpectedNamedLevel;
         const l = v.level;
         const z = l.base orelse l.elevation;
-        for (m.levels.items) |prev| if (eq(l.name, prev.name)) {
+        for (m.levels.items) |prev| if (prev.building == building and eq(l.name, prev.name)) {
             if (@abs(z - prev.elevation) > eps) return error.ConflictingLevel;
             return l;
         };
-        try m.levels.append(m.a, .{ .name = l.name, .elevation = z });
+        try m.levels.append(m.a, .{ .name = l.name, .elevation = z, .building = building });
         return l;
     }
     fn constrain(m: *Assembly, v: Value, path: Path, c: Context, l: val.Level) !void {
         const noun = if (is(v, "wall") or is(v, "walls")) "wall" else "product";
         if (f.norm(f.sub(c.pose.z, f.Z)) > 1e-10) return m.diag.fail(v, path, "{s} fixes this {s}'s height, but the frame around it tilts it", .{ l.name, noun });
-        if (@abs(c.pose.origin[2]) > eps) return m.diag.fail(v, path, "{s} fixes this {s}'s height, but the move around it lifts it {d} mm", .{ l.name, noun, g.mm(c.pose.origin[2]) });
+        const up = c.pose.origin[2] - c.lift();
+        if (@abs(up) > eps) return m.diag.fail(v, path, "{s} fixes this {s}'s height, but the move around it lifts it {d} mm", .{ l.name, noun, g.mm(up) });
     }
     fn add(m: *Assembly, v: Value, path: Path, c: Context, class: Text) !*Product {
         if (m.products.items.len >= 1_000_000) return m.diag.fail(v, path, "the model exceeds 1000000 products", .{});
         const p = try m.a.create(Product);
-        p.* = .{ .source = v, .path = path, .class = class, .pose = c.world(), .level = if (c.on) |l| l.name else null, .parent = c.parent, .fill = c.fill };
+        p.* = .{ .source = v, .path = path, .class = class, .pose = c.world(), .level = if (c.on) |l| l.name else null, .parent = c.parent, .fill = c.fill, .building = c.building };
         try m.products.append(m.a, p);
         if (c.parent) |parent| try parent.children.append(m.a, p);
         return p;
@@ -266,14 +276,14 @@ pub const Assembly = struct {
         p.role = role;
         p.pose = p.pose.compose(pose);
     }
-    fn limit(m: *Assembly, v: Value, path: Path, key: Text, local: Frame, on: ?val.Level) !roof.Limit {
+    fn limit(m: *Assembly, v: Value, path: Path, key: Text, local: Frame, c: Context) !roof.Limit {
         const raw = try arg(v, key);
-        if (raw == .level) return .{ .level = (try m.register(raw)).elevation };
+        if (raw == .level) return .{ .level = (try m.register(raw, c.building)).elevation + c.lift() };
         var result = roof.Limit{};
         // Resolve in the frame of the wall points, inheriting only the surrounding
         // storey. Share the level registry, but never emit these products or cuts.
         var value = Assembly{ .a = m.a, .diag = m.diag, .levels = m.levels };
-        try value.visit(raw, &.{"roof"}, .{ .on = on });
+        try value.visit(raw, &.{"roof"}, .{ .on = c.on, .building = c.building, .pose = .{ .origin = .{ 0, 0, c.lift() } } });
         m.levels = value.levels;
         for (value.products.items) |p| {
             const def = p.definition orelse continue;
@@ -289,8 +299,8 @@ pub const Assembly = struct {
         if (space and c.fill != null) return m.diag.fail(v, path, "a space cannot fill an opening. Use a physical product", .{});
         if (space and c.parent != null) return m.diag.fail(v, path, "a space belongs to a storey and cannot be a child of an aggregate", .{});
         const base = try arg(v, if (slab) "top" else "from");
-        const level = if (base == .level) try m.register(base) else if (field(v, "to")) |t| if (t == .level) try m.register(t) else null else return error.ExpectedNamedLevel;
-        if (level orelse c.on) |l| try m.constrain(v, path, c, l) else if (@abs(c.pose.origin[2]) > eps or f.norm(f.sub(c.pose.z, f.Z)) > eps) return m.diag.fail(v, path, "move a roof-trimmed wall in plan only", .{});
+        const level = if (base == .level) try m.register(base, c.building) else if (field(v, "to")) |t| if (t == .level) try m.register(t, c.building) else null else return error.ExpectedNamedLevel;
+        if (level orelse c.on) |l| try m.constrain(v, path, c, l) else if (@abs(c.pose.origin[2] - c.lift()) > eps or f.norm(f.sub(c.pose.z, f.Z)) > eps) return m.diag.fail(v, path, "move a roof-trimmed wall in plan only", .{});
         const section = if (space) layers.Section{ .thickness = 0 } else try m.catalog.resolve(m.a, try arg(v, if (is(v, "wall")) "2" else "1"), field(v, "material"));
         const p = try m.add(v, path, c, if (wall) "IfcWall" else if (slab) "IfcSlab" else "IfcSpace");
         if (level) |l| p.level = l.name;
@@ -312,10 +322,10 @@ pub const Assembly = struct {
         }
         if (slab) {
             b.height = section.thickness;
-            p.pose.origin[2] = level.?.elevation - b.height;
+            p.pose.origin[2] = level.?.elevation + c.lift() - b.height;
         } else {
-            b.from = try m.limit(v, path, "from", local, c.on);
-            b.to = try m.limit(v, path, "to", local, c.on);
+            b.from = try m.limit(v, path, "from", local, c);
+            b.to = try m.limit(v, path, "to", local, c);
         }
     }
     fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
@@ -362,7 +372,7 @@ pub const Assembly = struct {
         if (val.emptyGroup(v)) return;
         while (is(v, "place") or is(v, "move")) {
             if (field(v, "on")) |raw| {
-                const l = m.register(raw) catch |err| return m.diag.explain(v, path, err);
+                const l = m.register(raw, c.building) catch |err| return m.diag.explain(v, path, err);
                 try m.constrain(v, path, c, l);
                 c.on = l;
             }
@@ -399,7 +409,18 @@ pub const Assembly = struct {
                 _ = m.products.pop();
                 if (p.parent) |parent| _ = parent.children.pop();
             }
+        } else if (is(v, "building")) {
+            const name = try g.label(v, "1");
+            if (c.building) |outer| return m.diag.fail(v, path, "building \"{s}\" stands inside building \"{s}\". Put them side by side", .{ name, outer.name });
+            if (c.parent != null or c.fill != null) return m.diag.fail(v, path, "building \"{s}\" is part of another product. A building stands on the site", .{name});
+            const b = try m.a.create(Building);
+            b.* = .{ .name = name, .path = path, .pose = c.world() };
+            if (f.norm(f.sub(b.pose.z, f.Z)) > 1e-10) return m.diag.fail(v, path, "building \"{s}\" is tilted. Turn it about :z only", .{name});
+            try m.buildings.append(m.a, b);
+            try m.visit(try arg(v, "0"), path, .{ .pose = b.pose, .building = b });
+            if (m.products.items.len == start) _ = m.buildings.pop();
         } else if (is(v, "properties")) {
+            const first = m.buildings.items.len;
             try m.visit(try arg(v, "material"), path, c);
             const name = try arg(v, "name");
             const fields = try arg(v, "fields");
@@ -408,10 +429,12 @@ pub const Assembly = struct {
                 .text, .boolean, .scalar, .length, .angle => {},
                 else => return m.diag.fail(v, path, "properties: {s} is a {s}. Use text, true or false, a number, a length or an angle.", .{ item.name, @tagName(item.value) }),
             };
-            for (m.products.items[start..]) |p| if (p.parent == c.parent) {
-                var msg: Text = "";
+            var msg: Text = "";
+            for (m.products.items[start..]) |p| if (p.parent == c.parent and p.building == c.building) {
                 p.sets = (val.extendSet(m.a, p.sets, name, fields, &msg) catch return m.diag.fail(v, p.path, "properties: {s}", .{msg})).map;
             };
+            // A building counts as itself alone, as an aggregate does.
+            for (m.buildings.items[first..]) |b| b.sets = (val.extendSet(m.a, b.sets, name, fields, &msg) catch return m.diag.fail(v, b.path, "properties: {s}", .{msg})).map;
         } else if (is(v, "cut")) {
             try m.visit(try arg(v, "0"), path, c);
             const request = try m.a.create(Cut);
@@ -633,6 +656,7 @@ pub const Assembly = struct {
         const x = try f.length(try arg(v, "1")) - width / 2;
         const sill = if (field(win, "sill")) |s| try f.length(s) else 0;
         const head = z + sill + height;
+        const lift = (Context{ .building = p.building }).lift();
         if (sill < -eps) return m.diag.fail(win, path, "sill is {d} mm below the wall base", .{g.mm(-sill)});
         for (w.ends, 0..) |end, i| {
             const inset = @abs(end.slope) * w.width / 2;
@@ -644,10 +668,10 @@ pub const Assembly = struct {
         }
         const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, -w.width / 2, width, w.width), h.from, h.to);
         if (head > limits.low + eps) {
-            if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head), g.mm(head - top), g.metres(top) });
+            if (h.to.level) |top| return m.diag.fail(win, path, "opening head {d} m is {d} mm above the wall top {d} m", .{ g.metres(head - lift), g.mm(head - top), g.metres(top - lift) });
             const sign: f64 = if (limits.at[0] < x + width / 2) -1 else 1;
             const jamb: Text = if (@abs(w.axis[0]) > @abs(w.axis[1])) (if (w.axis[0] * sign > 0) "east" else "west") else if (w.axis[1] * sign > 0) "north" else "south";
-            return m.diag.fail(win, path, "opening head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head), g.mm(head - limits.low), jamb });
+            return m.diag.fail(win, path, "opening head {d} m is {d} mm above the roof underside at its {s} jamb", .{ g.metres(head - lift), g.mm(head - limits.low), jamb });
         }
         for (m.products.items[start..]) |prev| {
             const hole = prev.opening orelse continue;
@@ -656,11 +680,11 @@ pub const Assembly = struct {
             if (x < at[0] + hole.width - eps and x + width > at[0] + eps and sill < at[2] + hole.height - eps and sill + height > at[2] + eps) return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(@min(x + width, at[0] + hole.width) - @max(x, at[0])) });
         }
         const pose = p.pose.compose(.{ .origin = .{ x, 0, sill } });
-        const opening = try m.add(win, path, .{ .pose = pose }, "IfcOpeningElement");
+        const opening = try m.add(win, path, .{ .pose = pose, .building = p.building }, "IfcOpeningElement");
         opening.opening = .{ .host = p, .width = width, .height = height, .depth = w.width, .section = section };
         if (field(win, "fill")) |fill| {
             const offset = m.products.items.len;
-            try m.visit(fill, try m.keyed(win, path, .{ .name = "fill", .value = fill }), .{ .pose = pose, .fill = opening });
+            try m.visit(fill, try m.keyed(win, path, .{ .name = "fill", .value = fill }), .{ .pose = pose, .fill = opening, .building = p.building });
             if (m.products.items.len == offset or m.products.items[offset].path.len != path.len + 1 or is(fill, "assemble") or fill == .map) return m.diag.fail(win, path, "a fill is one product. Wrap the group in aggregate(…, :door).", .{});
             for (m.products.items[offset..]) |item| if (item.level == null) {
                 item.level = p.level;
@@ -684,7 +708,7 @@ pub const Assembly = struct {
                 if (eq(p.class, "IfcSpace")) return m.diag.fail(request.v, p.path, "a space cannot have a cut. Draw its boundary with a ring", .{});
                 hit = true;
                 const path = try m.openingPath(request.v, p.path, item);
-                const hole = try m.add(request.v, path, .{ .pose = request.pose.compose(.{ .origin = .{ 0, 0, range.lo - 0.01 } }) }, "IfcOpeningElement");
+                const hole = try m.add(request.v, path, .{ .pose = request.pose.compose(.{ .origin = .{ 0, 0, range.lo - 0.01 } }), .building = p.building }, "IfcOpeningElement");
                 hole.opening = .{ .host = p, .height = range.hi - range.lo + 0.02, .ring = ring };
             }
             if (!hit) return m.diag.fail(request.v, request.path, "cut \"{s}\" overlaps no product", .{item.name});
@@ -701,7 +725,7 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
     var m = Assembly{ .a = a, .diag = d };
     const root = coords.unwrap(raw);
     if (coords.is(raw, "project")) if (field(raw, "levels")) |levels| {
-        for (levels.list) |l| _ = m.register(l) catch |err| return d.explain(raw, &.{}, err);
+        for (levels.list) |l| _ = m.register(l, null) catch |err| return d.explain(raw, &.{}, err);
     };
     if (sources) |map| if (coords.is(raw, "project")) {
         const grids = field(raw, "grids") orelse Value{ .list = &.{} };
@@ -712,6 +736,8 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
         };
     };
     try m.visit(root, &.{}, .{});
+    if (m.buildings.items.len > 0 and coords.is(raw, "project")) if (field(raw, "levels")) |levels| if (levels.list.len > 0)
+        return d.fail(raw, &.{}, "project: each building has its own storeys, from the levels used in it. Leave levels: out", .{});
     if (m.products.items.len == 0) {
         try d.out.fail(a, root, &.{}, "the model is empty. Supply at least one product", .{});
         return error.EmptyAssembly;

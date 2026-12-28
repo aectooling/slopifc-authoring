@@ -207,6 +207,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "extrude", "section length", "Extrude a section along positive Z." },
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
     .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
+    .{ "building", "component name", "Make the component a building on the site, with a storey for each level used in it. Its levels count from where it stands." },
     .{ "feed", "group from to... back:?", "Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key. With back: true the flow runs from the last to the first." },
     .{ "system", "component name role:?", "Put every duct, pipe, cable, fitting, terminal and piece of equipment of the component in a named system." },
     .{ "stage", "name built:? removed:? days:? start:? finish:?", "One step of the works: the paths it builds and removes, its working days and its dates as text such as \"2027-03-01\"." },
@@ -276,6 +277,7 @@ fn checkInformation(a: Allocator, msg: *Text, name: Text, args: []const Value, k
         for (args[1..]) |path| if (!nonblank(path)) return fail(a, msg, "feed: a path is text such as \"main\" or \"taps/*/neck\"", .{});
     }
     if (known(name, "system stage") and !nonblank(args[if (eq(name, "system")) 1 else 0])) return fail(a, msg, "{s}: the name is nonempty text", .{name});
+    if (eq(name, "building") and !nonblank(args[1])) return fail(a, msg, "building: the name is nonempty text such as \"Office\"", .{});
     if (eq(name, "revision") and !nonblank(args[1])) return fail(a, msg, "revision: the label is nonempty text such as \"B\"", .{});
     if (eq(name, "stages")) {
         if (args[1] != .list or args[1].list.len == 0) return fail(a, msg, "stages: supply a list of stage(...) values", .{});
@@ -330,7 +332,7 @@ pub fn emptyGroup(v: Value) bool {
     var item = v;
     while (item == .record and item.record.schema == null) {
         if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
-        if (!known(item.record.name, "place move aggregate join properties feed system stages revision")) break;
+        if (!known(item.record.name, "place move aggregate join properties building feed system stages revision")) break;
         item = get(item.record.fields, if (eq(item.record.name, "properties")) "material" else "0") orelse break;
     }
     if (item != .map) return false;
@@ -447,7 +449,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     try checkGeometry(a, msg, name, args.len, kwargs);
     if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
         return fail(a, msg, "place: about: needs turn: with an angle", .{});
-    if (known(name, "feed system stage stages revision")) try checkInformation(a, msg, name, args, kwargs);
+    if (known(name, "building feed system stage stages revision")) try checkInformation(a, msg, name, args, kwargs);
     if (eq(name, "move")) {
         const one = args.len == 2 and args[1] == .tuple;
         const by = if (one) args[1].tuple else args[1..];

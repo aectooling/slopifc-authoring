@@ -47,7 +47,7 @@ tree = part(kind: :geographic_element, role: :tree, material: oak, body: [extrud
 house = (w, h, mat) -> do
   ridge = (0m, 6m, h + 6m * tan(pitch))
   assemble(walls: mass(w, 12m, h, lime), roof: part(kind: :slab, role: :roof, material: mat,
-    body: panel([(0m, 0m, h), (0m, 12m, h), ridge], w)))
+    body: panel([(0m, 0m, h), (0m, 12m, h), ridge], w))) |> building("House")
 end
 street = (n, run, seed, sparse) -> repeat(n, i -> do
   lot = run / n
@@ -78,12 +78,12 @@ quarter = assemble(
   bank: layout.row(tree, (440m, 1160m), (1515m, 1160m), spacing: 15m),
   avenue: layout.row(tree, (470m, 1880m), (2690m, 1880m), spacing: 18m),
   park: layout.grid(14, 5, 13m, 12m, tree) |> move(1880m, 1090m),
-  station: layout.grid(4, 1, 62m, 0m, mass(56m, 24m, 15m, stone)) |> move(81m, 1910m))
+  station: layout.grid(4, 1, 62m, 0m, mass(56m, 24m, 15m, stone)) |> building("Station") |> move(81m, 1910m))
 oval = r -> ring((0 .. 31) |> map(i -> (1.38 * r * cos(i * 11.25deg), r * sin(i * 11.25deg))))
 arena = part(kind: :building_element_proxy, role: :stadium, material: zinc,
-  body: extrude(profile(oval(69m)), 24m)) |> cut({field: oval(45m)}) |> move(2181m, 1756m)
+  body: extrude(profile(oval(69m)), 24m)) |> cut({field: oval(45m)}) |> building("Arena") |> move(2181m, 1756m)
 church = assemble(nave: mass(84m, 24m, 25m, stone), towers: layout.row(mass(14m, 14m, 56m, stone),
-  (0m, 0m), (0m, 16m), n: 2) |> move(-14m, -3m)) |> move(646m, 1418m)
+  (0m, 0m), (0m, 16m), n: 2) |> move(-14m, -3m)) |> building("Church") |> move(646m, 1418m)
 rail = [(0m, 2085m, 3.5m), (520m, 1965m, 3.5m), (915m, 1936m, 3.5m),
   (1830m, 2070m, 3.5m), (2960m, 2110m, 3.5m)]
 railway = repeat(count(rail) - 1, i -> layout.member(rail[i], rail[i + 1], rectangle(15m, 1m), steel, kind: :civil_element,
@@ -119,5 +119,5 @@ country = assemble(
     west: street(26, 720m, 2, true) |> move(640m, 820m), east: street(39, 1090m, 3, true) |> move(1430m, 820m)),
   street: road(1880m, 8m, 150mm, stone) |> move(640m, 799m))
 assemble(site: site, town: assemble(blocks: quarter, arena: arena, church: church,
-  tower: mass(32m, 24m, 80m, zinc) |> move(400m, 1850m), country: country) |> move(0m, 0m, 3m),
+  tower: mass(32m, 24m, 80m, zinc) |> building("Tower") |> move(400m, 1850m), country: country) |> move(0m, 0m, 3m),
   crossing: crossing, port: port, tracks: railway)

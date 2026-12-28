@@ -707,7 +707,7 @@ test "assist: connections, stages and revisions complete, sign and explain thems
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    for ([_][2]Text{ .{ "fee", "feed" }, .{ "sys", "system" }, .{ "stag", "stages" }, .{ "stag", "\"stage\"" }, .{ "revi", "revision" } }) |item| {
+    for ([_][2]Text{ .{ "fee", "feed" }, .{ "sys", "system" }, .{ "stag", "stages" }, .{ "stag", "\"stage\"" }, .{ "revi", "revision" }, .{ "buildi", "building" } }) |item| {
         try std.testing.expect(std.mem.find(u8, try queryAtEnd(a, "textDocument/completion", item[0]), item[1]) != null);
     }
     const named = try queryAtEnd(a, "textDocument/completion", "stage(\"Frame\", ");

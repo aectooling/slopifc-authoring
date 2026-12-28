@@ -360,15 +360,45 @@ test("storey offsets, grid-based walls and rotated plan frames resolve once", as
 
 test("a level is cut at plan height, or halfway where there is less room", () => {
   const { cutHeight } = load("datums");
-  const levels = [
-    { name: "Loft", elevation: 5.4 },
-    { name: "Ground", elevation: 0 },
-    { name: "Footing", elevation: -0.9 },
-  ];
-  close(cutHeight(levels, "Ground", 9), 1.2);
-  close(cutHeight(levels, "Footing", 9), -0.45);
-  close(cutHeight(levels, "Loft", 6), 5.7);
-  close(cutHeight(levels, "Loft", 5), 5.4);
+  const loft = { name: "Loft", elevation: 5.4 };
+  const ground = { name: "Ground", elevation: 0 };
+  const footing = { name: "Footing", elevation: -0.9 };
+  const levels = [loft, ground, footing];
+  close(cutHeight(levels, ground, 9), 1.2);
+  close(cutHeight(levels, footing, 9), -0.45);
+  close(cutHeight(levels, loft, 6), 5.7);
+  close(cutHeight(levels, loft, 5), 5.4);
   assert.equal(cutHeight(levels, undefined, 9), undefined);
-  assert.equal(cutHeight(levels, "Gone", 9), undefined);
+  // A neighbour's floor does not lower the cut.
+  const next = { name: "Ground", elevation: 0.4, building: 1 };
+  close(cutHeight([{ ...ground, building: 0 }, next], next, 9), 1.6);
+  close(
+    cutHeight(
+      [{ ...ground, building: 0 }, next],
+      { ...ground, building: 0 },
+      9,
+    ),
+    1.2,
+  );
+});
+
+test("each building has its own levels, counted from where it stands", async () => {
+  const path = file("components/survey");
+  const source = `ground = level("Ground", 0m)
+loft = level("Loft", 3m)
+hut = walls(rect(4m, 3m), 200mm, from: ground, to: loft) |> building("Hut")
+assemble(low: hut, high: hut |> move(9m, 0m, 2m)) |> project(grid: grid("Site", {A: 0m, B: 4m}, {r: 0m, s: 3m}))`;
+  const scene = decode(await worker(path, [{ path, source }]));
+  assert.deepEqual(scene.coordinates.buildings, ["Hut", "Hut"]);
+  assert.deepEqual(
+    scene.coordinates.levels.map((l) => [l.building, l.name, l.elevation]),
+    [
+      [0, "Ground", 0],
+      [0, "Loft", 3],
+      [1, "Ground", 2],
+      [1, "Loft", 5],
+    ],
+  );
+  close(scene.bounds.max.z, 5);
+  scene.dispose();
 });

@@ -58,7 +58,7 @@ fn issue(init: std.process.Init, path: Text, identity: Text, diag: *eval.Diagnos
     const raw = try eval.evaluateMapped(a, init.io, path, diag, &.{}, null);
     const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, null);
     const model = try components.emit(a, assembly, identity, identity);
-    if (coords.is(raw, "project")) try exchange.attach(a, model, identity, try coords.parse(a, raw, &diag.message));
+    if (coords.is(raw, "project")) try exchange.attach(a, model, identity, try coords.parse(a, raw, &diag.message), assembly.buildings.items.len > 0);
     return model;
 }
 fn revisionOf(model: ifc.Model) Text {
@@ -128,12 +128,17 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const root = coords.unwrap(raw);
     var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
     const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
-    if (datums) |*metadata| metadata.levels = assembly.levels.items;
+    const named = assembly.buildings.items.len > 0;
+    if (datums) |*metadata| {
+        const levels = try a.alloc(val.Level, if (named) 0 else assembly.levels.items.len);
+        for (levels, assembly.levels.items[0..levels.len]) |*to, l| to.* = .{ .name = l.name, .elevation = l.elevation };
+        metadata.levels = levels;
+    }
     const identity = namespace orelse project;
     if (preview) {
         const model = try components.emit(a, assembly, project, identity);
         defer model.close();
-        if (datums) |d| try exchange.attach(a, model, identity, d);
+        if (datums) |d| try exchange.attach(a, model, identity, d, named);
         return @import("preview.zig").emit(a, io, try model.bytes(), sources, diag, datums orelse .{}, assembly);
     }
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
@@ -151,7 +156,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const path = try std.fs.path.join(a, &.{ tmp, "model.ifc" });
     const model = try components.emit(a, assembly, project, identity);
     defer model.close();
-    if (datums) |d| try exchange.attach(a, model, identity, d);
+    if (datums) |d| try exchange.attach(a, model, identity, d, named);
     try model.save(path);
     const count = try publish(init, path, plan, identity, datums);
     try cwd().renamePreserve(tmp, cwd(), output, io);

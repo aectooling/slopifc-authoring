@@ -32,8 +32,9 @@ fn axes(a: Alloc, tx: ifc.Transaction, along_y: bool, lines: []const coords.Axis
     }
     return ids;
 }
-pub fn attach(a: Alloc, model: ifc.Model, ns: Text, d: coords.Data) !void {
-    const building = try required(model, "IfcBuilding");
+/// Grids stand on the site when the model names its buildings, else in the one building.
+pub fn attach(a: Alloc, model: ifc.Model, ns: Text, d: coords.Data, named: bool) !void {
+    const building = try required(model, if (named) "IfcSite" else "IfcBuilding");
     const existing = try readLevels(a, model);
     outer: for (d.levels) |l| {
         for (existing) |e| if (std.mem.eql(u8, e.name, l.name)) {
