@@ -30,7 +30,7 @@ body {
   color: var(--ink);
   font: 14px/1.4 var(--sans);
   display: grid;
-  grid-template-columns: clamp(320px, var(--split, 45%), 80%) 1fr;
+  grid-template-columns: clamp(320px, var(--split, min(740px, 52%)), 80%) 1fr;
 }
 #left {
   display: flex;
@@ -304,14 +304,14 @@ button:focus-visible {
   outline: none;
 }
 .cm-editor .cm-scroller {
-  font: 13.5px/1.75 var(--mono);
+  font: 13px/1.75 var(--mono);
 }
 .cm-editor .cm-content {
   padding: 8px 0 80px;
   caret-color: var(--ink);
 }
 .cm-editor .cm-line {
-  padding: 0 24px 0 8px;
+  padding: 0 8px;
 }
 .cm-editor .cm-gutters {
   width: 56px;
