@@ -694,7 +694,7 @@ test "assist: connections, stages and revisions complete, sign and explain thems
     const roles = try queryAtEnd(a, "textDocument/completion", "p |> system(\"Sprinklers\", role: :fire");
     try std.testing.expect(std.mem.find(u8, roles, "fireprotection") != null);
     const sig = try queryAtEnd(a, "textDocument/signatureHelp", "p |> feed(\"pump\", ");
-    try std.testing.expect(std.mem.find(u8, sig, "feed(group, from, to...)") != null);
+    try std.testing.expect(std.mem.find(u8, sig, "feed(group, from, to..., back:?)") != null);
     const hover = try queryAtEnd(a, "textDocument/hover", "p |> revision");
     try std.testing.expect(std.mem.find(u8, hover, "issue this file is") != null);
     const stages = try queryAtEnd(a, "textDocument/hover", "p |> stages");

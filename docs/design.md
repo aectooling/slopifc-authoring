@@ -92,13 +92,13 @@ Geometry says where a thing is. Three more facts are stated about products that 
 
 | Function | Meaning |
 |---|---|
-| `feed(group, a, b, …)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many: a main feeds every branch, or every grille feeds one duct. |
+| `feed(group, a, b, …, back: false)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many: a main feeds every branch, or every grille feeds one duct. |
 | `system(component, name, role:?)` | Every duct, pipe, cable, fitting, terminal and piece of equipment in the component belongs to the named system. `role` is matched like a part's role (`:fireprotection`, `:airconditioning`). Calls with one name make one system. |
 | `stage(name, built:?, removed:?, days:?, start:?, finish:?)` | One step of the works. `built:` and `removed:` take a path or a list of paths. `days:` is a whole number, `start:` and `finish:` are dates as text, `"2027-03-01"`. |
 | `stages(model, [stage, …])` | The steps in order. Once in a model. |
 | `revision(model, label, reason:?, date:?)` | The issue this file is. Once in a model. |
 
-**Feed.** Both ends are distribution elements: the kinds that are a duct, pipe or cable, their fittings, terminals and equipment. An end is one product, never a group; an aggregate counts as its parent. A duct, a pipe, a cable and a cable carrier each connect only to their own kind or to equipment. The boxes of the two products must touch within 1 mm, so a run that no longer reaches its unit after a change is reported. Flow runs from the first to the second, so a return duct is written from the grille to the unit. Flow rate, pressure and sizes are not calculated.
+**Feed.** Both ends are distribution elements: the kinds that are a duct, pipe or cable, their fittings, terminals and equipment. An end is one product, never a group; an aggregate counts as its parent. A duct, a pipe, a cable and a cable carrier each connect only to their own kind or to equipment. The boxes of the two products must touch within 1 mm, so a run that no longer reaches its unit after a change is reported. Flow runs from the first to the second. A return or a waste run is laid out like its supply, from the plant outwards, while the flow comes the other way: `back: true` keeps the paths in that order and turns the flow round. Flow rate, pressure and sizes are not calculated.
 
 **Stages.** The list is the order: each stage follows the one before. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: built is new, removed is to be demolished, built and later removed is temporary, and a product that no stage builds was there before the works and is existing. A stage with neither products nor days is a milestone. Durations and dates are recorded as given. Nothing is derived from them, except that a finish may not lie before its start.
 

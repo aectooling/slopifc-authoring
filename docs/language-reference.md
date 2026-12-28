@@ -274,7 +274,7 @@ A product is named from outside by its **path**: its keys joined with `/`, as er
 
 | Function | Meaning |
 |---|---|
-| `feed(group, a, b, …)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many. |
+| `feed(group, a, b, …, back: false)` | The product at path `a` feeds the one at `b`, `b` feeds the next. One side of each step is one product, the other may be many. With `back: true` the flow runs from the last to the first. |
 | `system(component, name, role:?)` | Every duct, pipe, cable, fitting, terminal and piece of equipment in the component belongs to the named system. `role` is matched like a part's role against IfcDistributionSystemEnum (`:fireprotection`, `:heating`). |
 | `stage(name, built:?, removed:?, days:?, start:?, finish:?)` | One step of the works. `built:` and `removed:` take a path or a list of paths, `days:` a whole number, `start:` and `finish:` a date as text. |
 | `stages(model, [stage, …])` | The steps in order. Once in a model. |
@@ -297,7 +297,7 @@ assemble(
   |> system("Sprinklers", role: :fireprotection)
 ~~~
 
-The pump feeds the main and the main feeds every head. Write the flow in its own direction: a return duct runs from the grille to the unit. Both ends are distribution elements, one product each. An aggregate counts as its parent, and a group is refused with the name of a product in it. A duct, a pipe, a cable and a cable carrier connect to their own kind or to equipment. The boxes around the two products must touch within 1 mm, so a `main` that is 2 m shorter is reported as `feed: main stops 980 mm short of heads/2`. A `feed` written inside a function connects every copy of it, so a branch states its own taps and the floor states only which main the branches hang on.
+The pump feeds the main and the main feeds every head. A return or waste run is laid out like its supply while the flow comes the other way: write it in the same order with `back: true`, as `feed("run", "taps/*/neck", back: not fresh)` does for both in one function. Both ends are distribution elements, one product each. An aggregate counts as its parent, and a group is refused with the name of a product in it. A duct, a pipe, a cable and a cable carrier connect to their own kind or to equipment. The boxes around the two products must touch within 1 mm, so a `main` that is 2 m shorter is reported as `feed: main stops 980 mm short of heads/2`. A `feed` written inside a function connects every copy of it, so a branch states its own taps and the floor states only which main the branches hang on.
 
 ### What is built when
 

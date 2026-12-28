@@ -503,11 +503,13 @@ pub const Assembly = struct {
     fn feed(m: *Assembly, v: Value, path: Path, start: usize) !void {
         var prev: []const *Product = &.{};
         var before: Text = "";
+        const back = if (field(v, "back")) |b| b.boolean else false;
         for (v.record.fields[1..]) |item| {
+            if (eq(item.name, "back")) continue;
             const pattern = item.value.text;
             const next = try m.named(v, path, start, pattern);
             if (prev.len > 1 and next.len > 1) return m.diag.fail(v, path, "feed: {s} names {d} products and {s} names {d}. One side of a connection is one product.", .{ before, prev.len, pattern, next.len });
-            for (prev) |from| for (next) |to| try m.link(v, path, from, to);
+            for (prev) |from| for (next) |to| try m.link(v, path, if (back) to else from, if (back) from else to);
             prev = next;
             before = pattern;
         }

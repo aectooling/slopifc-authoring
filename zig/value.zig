@@ -205,7 +205,7 @@ pub const geometry_calls = [_]Primitive{
     .{ "extrude", "section length", "Extrude a section along positive Z." },
     .{ "panel", "points thickness edges:?", "Grow a flat face by its normal thickness, with :square or :plumb edges." },
     .{ "box", "width depth height centred:?", "Fill positive X, Y and Z. Use centred: true to centre the base on the origin." },
-    .{ "feed", "group from to...", "Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key." },
+    .{ "feed", "group from to... back:?", "Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key. With back: true the flow runs from the last to the first." },
     .{ "system", "component name role:?", "Put every duct, pipe, cable, fitting, terminal and piece of equipment of the component in a named system." },
     .{ "stage", "name built:? removed:? days:? start:? finish:?", "One step of the works: the paths it builds and removes, its working days and its dates as text such as \"2027-03-01\"." },
     .{ "stages", "model steps", "State the works as a list of stages in order. Paths are read from the model." },
@@ -288,7 +288,9 @@ fn checkInformation(a: Allocator, msg: *Text, name: Text, args: []const Value, k
             if (!date(kw.value)) return fail(a, msg, "{s}: {s}: is a date as text, such as \"2027-03-01\"", .{ name, kw.name });
         } else if (eq(kw.name, "reason")) {
             if (!nonblank(kw.value)) return fail(a, msg, "revision: reason: is nonempty text", .{});
-        } else if (eq(kw.name, "role") and kw.value != .symbol) return fail(a, msg, "system: role: is a symbol such as :heating", .{});
+        } else if (eq(kw.name, "role") and kw.value != .symbol) {
+            return fail(a, msg, "system: role: is a symbol such as :heating", .{});
+        } else if (eq(kw.name, "back") and kw.value != .boolean) return fail(a, msg, "feed: back: expects true or false", .{});
     }
     if (eq(name, "stage")) if (get(kwargs, "start")) |start| if (get(kwargs, "finish")) |finish| {
         if (std.mem.order(u8, finish.text, start.text) == .lt) return fail(a, msg, "stage \"{s}\": finish {s} is before start {s}", .{ args[0].text, finish.text, start.text });

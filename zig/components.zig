@@ -594,6 +594,7 @@ test "connections, stages and a revision are written and wrong references are na
         .{ "|> feed(\"main\", \"far\")", "feed: main stops 3000 mm short of far" },
         .{ "|> feed(\"heads/*\", \"heads/*\")", "feed: heads/* names 3 products and heads/* names 3. One side of a connection is one product." },
         .{ "|> feed(\"pump\", \"main\") |> feed(\"pump\", \"main\")", "feed: pump already feeds main" },
+        .{ "|> feed(\"pump\", \"main\") |> feed(\"main\", \"pump\", back: true)", "feed: pump already feeds main" },
         .{ "|> system(\"Air\", role: :heating) |> system(\"Air\", role: :exhaust)", "system \"Air\" has two roles, HEATING and EXHAUST. Give it one" },
         .{ "|> stages([stage(\"A\", built: \"hutt\")])", "stages: \"A\" builds hutt, which names nothing" },
         .{ "|> stages([stage(\"A\", built: \"hut\"), stage(\"B\", built: \"hut/south\")])", "stages: \"B\" builds hut/south, which \"A\" already builds" },

@@ -78,7 +78,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `panel(points, thickness, edges:?)` — Grow a flat face by its normal thickness, with :square or :plumb edges.
 - `box(width, depth, height, centred:?)` — Fill positive X, Y and Z. Use centred: true to centre the base on the origin.
   - `centred` — True centres the base in XY and keeps its bottom at Z = 0.
-- `feed(group, from, to...)` — Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key.
+- `feed(group, from, to..., back:?)` — Connect products by their paths in the group, in the direction of flow. One side of each step is one product. `*` stands for any key. With back: true the flow runs from the last to the first.
 - `system(component, name, role:?)` — Put every duct, pipe, cable, fitting, terminal and piece of equipment of the component in a named system.
 - `stage(name, built:?, removed:?, days:?, start:?, finish:?)` — One step of the works: the paths it builds and removes, its working days and its dates as text such as "2027-03-01".
 - `stages(model, steps)` — State the works as a list of stages in order. Paths are read from the model.
