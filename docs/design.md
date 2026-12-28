@@ -27,6 +27,7 @@ Existing literals, pipes, functions, `do` blocks, records, maps, lists, levels, 
 | `count(list)`, `scan(list, initial, f)` | List size and running totals, including the initial value. Ranges allow negative integers. |
 | `repeat(n, i -> x)` | Map with keys `"0"` … `"n-1"`. `i` counts from 0. `repeat(0, f)` is empty. |
 | `filter(collection, f)` | Keeps order and keys. |
+| `(x, y, z: 0m) -> …` over a list | Takes a pair or a triple: what a tuple has beyond the required parameters fills the defaults in order. |
 | `(a, b, c: 2m) -> …` | A parameter with a default. See Libraries. |
 | `runs(range, f, every: n?)` | Unbroken stretches where `f` is true, as a map `text(first)` → `(first, last)`. |
 | `layers.thickness` | Readable, like any field. |
@@ -241,6 +242,8 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 `std:solids` (`rectangle_at`, `circle_at`, `taper`, `cone`, `dome`, `sphere`, `arch`, `band`, `mirror`: each a few lines over `loft` and `revolve`) · `std:profiles` (wide flange, channel, angle, tee, zed, rhs) · `std:roofs` (flat, shed, gable, hip, butterfly, sawtooth, folded plate) · `std:stairs` (flight, straight, dog-leg, spiral, helix, railing) · `std:windows` (window, door: an `opening` with a fill).
 
 `std:layout` supplies `row` between endpoints by count or maximum spacing, `grid` by step, `around` a circle, `along` a polyline by distance with a tangent at each station, `posts` on a rectangle sharing corners, and `catalogue` on plinths with explicit sample keys. `polar` gives a 3D point and `member` sweeps a section between points. `std:windows.screen` makes a framed grid in XZ with optional panes independently of an opening.
+
+`std:runs` turns a line of points into the straight legs, bends and tees of a pipe or duct, each its own product, joined with `feed`. It is written in the language with no word of its own in the compiler. The points are where the straight legs would cross, as an architect draws them. A bend of radius r with a turn of a takes r · tan(a / 2) from both legs, so the ends of the arc and of the legs are the same points. A leg too short for its bends is an error that names the corner, the length needed and the largest bend that fits. A duct carries its width from leg to leg, so a bend that would twist it is refused. Finding a way round obstacles, sizes and flow are left out. So are reducers, crosses and pipe walls: a pipe is drawn solid.
 
 A parameter may have a default, written like a named argument: `window = (width, height, sill: 900mm) -> …`. Parameters with a default come last, are passed by name, and may use earlier parameters. Two bodies, as proof that the builtins are enough:
 

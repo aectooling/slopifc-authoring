@@ -179,6 +179,20 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
             result.documentation = pair[1];
         };
     }
+    if (values.eq(module, "std:runs")) {
+        const descriptions = .{
+            .{ "pipe", "Round pipe along a line of plan or 3D points: legs, bends and tees as separate products, joined in the direction of flow." },
+            .{ "round_duct", "Round duct along a line of plan or 3D points, with legs, bends and tees like pipe." },
+            .{ "duct", "Rectangular duct along a line of plan or 3D points. The width lies level, or along across: when it starts with a riser." },
+            .{ "tee", "Branch for tees: at a distance along the line. It leaves toward a direction and ends reach from the centre of the run." },
+            .{ "falling", "The points of a line lowered by fall for every metre of plan before them." },
+            .{ "point", "The 3D point at a distance along a line of 3D points." },
+            .{ "connect", "Feed the first path of each (from, to) pair into the second." },
+        };
+        inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
+            result.documentation = pair[1];
+        };
+    }
     if (values.eq(module, "std:layout")) {
         const descriptions = .{
             .{ "row", "Include both endpoints by maximum spacing, or set n for an exact count. One piece goes at the first point." },

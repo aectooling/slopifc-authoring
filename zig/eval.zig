@@ -808,7 +808,15 @@ const Engine = struct {
     fn apply(self: *Engine, n: *const Node, callback: Value, item: Value) !Value {
         if (callback == .closure) {
             const function: *const Closure = @ptrCast(@alignCast(callback.closure));
-            if (function.node.requiredParams() > 1 and item == .tuple) return self.invoke(n, callback, item.tuple, &.{});
+            const required = function.node.requiredParams();
+            if (required > 1 and item == .tuple) {
+                // (x, y, z: 0m) -> takes a pair or a triple.
+                const params = function.node.params;
+                if (item.tuple.len <= required or item.tuple.len > params.len) return self.invoke(n, callback, item.tuple, &.{});
+                const rest = try self.a.alloc(Field, item.tuple.len - required);
+                for (rest, required..) |*f, i| f.* = .{ .name = params[i], .value = item.tuple[i] };
+                return self.invoke(n, callback, item.tuple[0..required], rest);
+            }
         }
         return self.invoke(n, callback, &.{item}, &.{});
     }

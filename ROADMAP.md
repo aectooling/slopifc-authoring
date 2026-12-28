@@ -10,21 +10,21 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 | [Wall tops follow the roof](https://github.com/aectooling/slopifc/issues/193) | `to:` takes the roof |
 | [A stair from two storeys](https://github.com/aectooling/slopifc/issues/181) | `std:stairs`: straight, dog-leg, spiral, helix |
 | [A railing along a line](https://github.com/aectooling/slopifc/issues/182) | `std:stairs.railing` through points in space |
+| [Pipe and duct runs](https://github.com/aectooling/slopifc/issues/233) | `std:runs`: legs, bends and tees along a line with a fall, joined end to end |
 | [Solids from a surface and a thickness](https://github.com/aectooling/slopifc/issues/210) | `surface(rows, thickness)` |
 
 ## Next, in this order
 
 Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
-1. **Pipe and duct runs** ([233](https://github.com/aectooling/slopifc/issues/233)). Products can state what feeds what. On top of that comes a `std:runs`: a line of points, a radius for the bends and a fall give straight pieces, bends, tees and joined ends. A leg too short for its bends is an error that names the corner. Try it on `air`, `sprinklers` and `refinery`.
-2. **Outlines from outlines** ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)). Move an outline in or out by a distance, so that slab, room, floor, ceiling and skirting come from the one the walls use.
-3. **Fill an outline** ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)). Cut lines and cells to an outline with holes. Tiles, ceilings, joists, rafters and paving are then short library functions.
-4. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
-5. **Roofs from any footprint** ([207](https://github.com/aectooling/slopifc/issues/207)), a pitch or a gable for each edge. Then falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
-6. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
-7. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
+1. **Outlines from outlines** ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)). Move an outline in or out by a distance, so that slab, room, floor, ceiling and skirting come from the one the walls use.
+2. **Fill an outline** ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)). Cut lines and cells to an outline with holes. Tiles, ceilings, joists, rafters and paving are then short library functions.
+3. **Several buildings on a site** ([263](https://github.com/aectooling/slopifc/issues/263)). `campus`, `town` and `harbour` put everything in one building today.
+4. **Roofs from any footprint** ([207](https://github.com/aectooling/slopifc/issues/207)), a pitch or a gable for each edge. Then falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
+5. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
+6. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
-## After pipes
+## In between
 
 **Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. Next are sliders in the playground, with limits for each number. Edits by hand that survive a new run come later.
 

@@ -1,0 +1,6 @@
+# volume: 0.51939823 tol 0.002
+# A riser, a flat turn and three legs of a 300 x 200 mm duct. The bends have radius 400 mm on the centre line.
+# Legs 1.6 + 2.2 + 3.6 = 7.4 m. Two quarter bends: 2 * 0.4 * pi / 2 = 1.256637 m.
+# 0.06 m2 * 8.656637 m = 0.51939823 m3.
+import "std:runs" as runs
+runs.duct([(0m, 0m, 0m), (0m, 0m, 2m), (0m, 3m, 2m), (4m, 3m, 2m)], 300mm, 200mm, bend: 400mm, across: (1, 0, 0))

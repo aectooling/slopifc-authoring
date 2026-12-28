@@ -1,0 +1,48 @@
+# Washroom pipes. A falling drain under the floor and a supply duct below the ceiling.
+# Move a corner, change the bend or the fall, and every leg, bend, tee and connection follows.
+import "std:runs" as runs
+
+fall = 0.02
+bend = 300mm
+duct_bend = 400mm
+heads = 3
+
+clay = material("Drain pipe", appearance: rgb(178, 124, 96))
+socket = material("Drain fittings", appearance: rgb(128, 82, 62))
+tin = material("Galvanised sheet", appearance: rgb(186, 192, 194))
+seam = material("Duct fittings", appearance: rgb(140, 147, 150))
+white = material("Enamel", appearance: rgb(238, 236, 230))
+glass = material("Cut-away floor", appearance: rgb(206, 201, 190, opacity: 0.3))
+ground = level("Ground", 0m)
+
+# The drain runs from the first point to the last. The tees reach up to the floor, wherever the fall has brought them.
+line = runs.falling([(0m, 0m, -400mm), (3.2m, 0m, -400mm), (3.2m, 1.8m, -400mm), (5m, 1.8m, -400mm)], fall)
+stub = (name, at, d) -> runs.tee(name, at, d: d, reach: -runs.point(line, at).z)
+drain = runs.pipe(line, 110mm, bend: bend, material: clay, fittings: socket,
+  tees: [stub("toilet", 500mm, 100mm), stub("basin", 1.4m, 50mm), stub("shower", 2.4m, 50mm)])
+fixture = (role, at, body) -> part(kind: :sanitary_terminal, role: role, material: white, body: body) |> move(at, 0m)
+fixtures = {
+  toilet: fixture(:toilet_pan, 500mm, [box(360mm, 560mm, 400mm, centred: true), box(400mm, 180mm, 420mm, centred: true) |> move(0m, 190mm, 400mm)]),
+  basin: fixture(:wash_hand_basin, 1.4m, [extrude(circle(160mm), 720mm), box(560mm, 440mm, 130mm, centred: true) |> move(0m, 0m, 720mm)]),
+  shower: fixture(:shower, 2.4m, box(900mm, 900mm, 60mm, centred: true))}
+
+# The duct rises from the unit, turns flat and turns again. Each tee drops to a diffuser.
+reach = 350mm
+points = [(4.6m, 1.3m, 1.2m), (4.6m, 1.3m, 2.7m), (4.6m, 0m, 2.7m), (0m, 0m, 2.7m)]
+at = i -> 3.9m + i * 1.4m
+duct = runs.duct(points, 300mm, 200mm, bend: duct_bend, across: (1, 0, 0), material: tin, fittings: seam,
+  tees: (0 .. heads - 1) |> map(i -> runs.tee(text(i), at(i), d: 160mm, toward: (0, 0, -1), reach: reach)))
+diffuser = part(kind: :air_terminal, role: :diffuser, material: white, body: box(450mm, 450mm, 60mm, centred: true))
+air = assemble(
+  unit: part(kind: :unitary_equipment, role: :air_handler, material: seam, body: box(800mm, 600mm, 1.2m, centred: true)) |> move(4.6m, 1.3m),
+  duct: duct,
+  diffusers: repeat(heads, i -> diffuser |> place(runs.point(points, at(i)), from: (0m, 0m, reach + 60mm))))
+  |> feed("unit", "duct/legs/start")
+  |> runs.connect((0 .. heads - 1) |> map(i -> ("duct/tees/" <> text(i), "diffusers/" <> text(i))))
+  |> system("Supply air", role: :airconditioning)
+
+waste = assemble(fixtures: fixtures, drain: drain)
+  |> runs.connect(["toilet", "basin", "shower"] |> map(name -> ("fixtures/" <> name, "drain/tees/" <> name)))
+  |> system("Waste", role: :wastewater)
+assemble(waste: waste, air: air,
+  floor: slab(rect(5.6m, 2.8m), 200mm, top: ground, material: glass) |> move(-300mm, -650mm))
