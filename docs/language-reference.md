@@ -2,6 +2,8 @@
 
 Write one expression for the model. The compiler evaluates the source, resolves products and constraints, then writes IFC4. See the [API reference](api-reference.md) for the signatures in this build. The [house](../examples/house.slopifc) combines a joined perimeter, hosted openings, a floor and a room under a gable.
 
+The [fundamentals](../examples/fundamentals) show one piece of the language each, in a few lines that you can change in the [playground](../editors/web/README.md).
+
 ## First program
 
 ~~~slopifc

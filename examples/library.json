@@ -1,0 +1,192 @@
+{
+  "Fundamentals": {
+    "First steps": {
+      "fundamentals/part": "",
+      "fundamentals/numbers": "",
+      "fundamentals/names": "",
+      "fundamentals/arithmetic": "",
+      "fundamentals/limits": "",
+      "fundamentals/points": "",
+      "fundamentals/if": ""
+    },
+    "Lists and functions": {
+      "fundamentals/lists": "",
+      "fundamentals/ranges": "",
+      "fundamentals/map": "",
+      "fundamentals/repeat": "",
+      "fundamentals/functions": "",
+      "fundamentals/defaults": "",
+      "fundamentals/pipes": "",
+      "fundamentals/blocks": "",
+      "fundamentals/groups": "",
+      "fundamentals/records": ""
+    },
+    "Shapes": {
+      "fundamentals/extrude": "",
+      "fundamentals/outlines": "",
+      "fundamentals/move": "",
+      "fundamentals/place": "",
+      "fundamentals/sweep": "",
+      "fundamentals/revolve": "",
+      "fundamentals/loft": "",
+      "fundamentals/surface": "",
+      "fundamentals/subtract": ""
+    },
+    "Making a building": {
+      "fundamentals/materials": "",
+      "fundamentals/levels": "",
+      "fundamentals/walls": "",
+      "fundamentals/openings": "",
+      "fundamentals/layers": "",
+      "fundamentals/roofs": "",
+      "fundamentals/grid": "",
+      "fundamentals/import": "",
+      "fundamentals/stages": ""
+    }
+  },
+  "Parts": {
+    "Elements": {
+      "models/walls": "architecture",
+      "models/facades": "architecture",
+      "models/doors": "architecture",
+      "models/windows": "architecture",
+      "models/balcony": "architecture",
+      "models/floors": "architecture, interior",
+      "models/ceilings": "architecture, interior",
+      "roofs": "architecture",
+      "stairs": "architecture",
+      "models/ramp": "architecture",
+      "models/escalator": "architecture, services",
+      "models/elevator": "architecture, services",
+      "models/corridor": "architecture, interior",
+      "models/fireplace": "interior, services",
+      "models/toilet": "interior, services"
+    },
+    "Details": {
+      "components/bend": "structure",
+      "components/bolts": "structure",
+      "components/brace": "structure",
+      "components/bracket": "structure",
+      "components/windows": "architecture",
+      "fill": "architecture, interior, structure",
+      "lattice": "architecture, structure",
+      "models/rebar": "structure"
+    },
+    "Building services": {
+      "pipes": "services",
+      "models/air": "services",
+      "models/power": "services",
+      "models/sprinklers": "services"
+    }
+  },
+  "Buildings": {
+    "Houses": {
+      "house": "architecture",
+      "outline": "architecture",
+      "components/studio": "architecture",
+      "farmhouse": "architecture",
+      "alder/house": "architecture, interior, landscape",
+      "farnsworth": "architecture, interior, structure",
+      "models/fallingwater": "architecture, landscape",
+      "models/machiya": "architecture, interior",
+      "models/timber": "architecture",
+      "models/interior": "interior"
+    },
+    "Housing": {
+      "street": "architecture, landscape",
+      "models/renovation": "architecture",
+      "models/modular": "architecture",
+      "models/tower": "architecture",
+      "models/capsules": "architecture, structure",
+      "models/village": "architecture"
+    },
+    "Offices": {
+      "models/pavilion": "architecture, structure",
+      "office": "architecture, structure",
+      "models/energy": "architecture",
+      "models/campus": "architecture, landscape",
+      "models/bank": "architecture, structure",
+      "models/loop": "architecture, structure",
+      "diagrid": "architecture, structure"
+    },
+    "Culture": {
+      "models/library": "architecture, landscape",
+      "models/museum": "architecture",
+      "models/theatre": "architecture, interior",
+      "models/market": "architecture, structure",
+      "models/cave": "architecture",
+      "models/fold": "architecture",
+      "models/river": "architecture",
+      "models/sphere": "architecture, structure",
+      "models/stars": "architecture, structure",
+      "models/gridshell": "architecture, structure",
+      "models/glasshouse": "architecture, landscape, structure"
+    },
+    "Worship": {
+      "models/cathedral": "architecture, structure",
+      "models/basilica": "architecture, structure",
+      "models/mosque": "architecture",
+      "models/pagoda": "architecture, structure"
+    },
+    "Health and education": {
+      "models/clinic": "architecture",
+      "models/surgery": "architecture, interior, services",
+      "models/hospital": "architecture, landscape",
+      "honeycomb": "architecture",
+      "models/school": "architecture, landscape"
+    },
+    "Sport and leisure": {
+      "models/pool": "architecture, structure",
+      "dome": "architecture, structure",
+      "models/stadium": "architecture, structure",
+      "models/tension": "architecture, structure",
+      "models/nest": "architecture, structure",
+      "models/coaster": "structure"
+    },
+    "Stations and parking": {
+      "models/railway": "architecture, civil",
+      "models/metro": "architecture, civil, structure",
+      "models/wing": "architecture, structure",
+      "models/airport": "architecture, structure",
+      "models/parking": "architecture, structure"
+    },
+    "Industry and trade": {
+      "showroom": "architecture",
+      "warehouse": "architecture, structure",
+      "models/freezer": "architecture, structure",
+      "models/servers": "architecture, services",
+      "models/refinery": "services, structure"
+    }
+  },
+  "Land and infrastructure": {
+    "Bridges": {
+      "models/arch": "civil, structure",
+      "models/viaduct": "civil, structure",
+      "models/crossing": "civil, structure",
+      "models/stays": "civil, structure"
+    },
+    "Transport": {
+      "models/motorway": "civil",
+      "models/tunnel": "civil, structure",
+      "models/airfield": "civil",
+      "models/gondola": "civil, structure",
+      "models/harbour": "civil, structure",
+      "models/dock": "civil, structure"
+    },
+    "Water and energy": {
+      "models/water": "civil, services",
+      "models/sewer": "civil, services",
+      "models/dam": "civil, structure",
+      "models/hydro": "civil, services",
+      "models/pylons": "civil, structure",
+      "models/solar": "civil, services",
+      "models/wind": "civil, landscape"
+    },
+    "Sites": {
+      "components/survey": "civil, structure",
+      "models/ground": "civil, landscape",
+      "models/park": "landscape",
+      "models/town": "architecture, civil, landscape"
+    }
+  }
+}

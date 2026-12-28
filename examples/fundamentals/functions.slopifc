@@ -1,0 +1,15 @@
+# Functions. An arrow turns the names on its left into the thing on its right.
+table = (width, height) -> part(
+  kind: :furniture,
+  material: "Oak",
+  body: [
+    box(width, 800mm, 40mm) |> move(0m, 0m, height),
+    box(40mm, 800mm, height),
+    box(40mm, 800mm, height) |> move(width - 40mm, 0m)
+  ]
+)
+assemble(
+  desk: table(1.6m, 750mm),
+  bench: table(1.2m, 450mm) |> move(0m, 1.2m),
+  bar: table(800mm, 1.1m) |> move(0m, 2.4m)
+)

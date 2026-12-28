@@ -1,4 +1,4 @@
-# A room filled from one outline: joists framed round a flue, floorboards, tiles in the wet corner and battens overhead.
+# Filled room. Joists framed round a flue, boards, tiles in the wet corner and battens.
 # Move a corner, the flue or a spacing, and every piece is cut again.
 import "std:fill" as fill
 import "std:layout" as layout

@@ -1,0 +1,16 @@
+# If. Choose between two values with a test. Switch the canopy off or widen it.
+canopy = true
+width = 3m
+post = part(kind: :column, material: "Steel", body: box(100mm, 100mm, 2.5m))
+roof = part(
+  kind: :slab,
+  role: :roof,
+  material: "Oak",
+  body: box(width, 1.5m, 100mm)
+)
+assemble(
+  left: post,
+  right: post |> move(width - 100mm, 0m),
+  middle: if(width > 4m, post |> move(width / 2, 0m), {}),
+  roof: if(canopy, roof |> move(0m, 0m, 2.5m), {})
+)

@@ -1,0 +1,13 @@
+# Surface. Turn a grid of points into a thin shell.
+rise = 1.2m
+row = j ->
+  0 .. 12 |> map(i ->
+    (i * 500mm, j * 500mm, 2m + rise * sin(i * 30deg) * cos(j * 30deg))
+  )
+rows = 0 .. 12 |> map(row)
+assemble(shell: part(
+  kind: :slab,
+  role: :roof,
+  material: "Concrete",
+  body: surface(rows, 100mm)
+))

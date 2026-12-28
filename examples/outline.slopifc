@@ -1,4 +1,4 @@
-# A garden studio drawn from one line. The points run along the middle of the walls.
+# A garden studio. Drawn from one line, whose points run along the middle of the walls.
 # Move a corner or change the wall, and the slab, floor, skirting, ceiling, roof and room follow.
 import "std:windows" as win
 

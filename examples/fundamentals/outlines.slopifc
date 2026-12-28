@@ -1,0 +1,8 @@
+# Outlines. Draw a shape by its corners, counterclockwise, and cut holes in it.
+corners = [(0m, 0m), (3m, 0m), (3m, 1m), (1m, 1m), (1m, 3m), (0m, 3m)]
+plate = profile(ring(corners), holes: [circle(400mm) |> move(500mm, 500mm)])
+assemble(plate: part(
+  kind: :plate,
+  material: "Steel",
+  body: extrude(plate, 200mm)
+))

@@ -1,0 +1,10 @@
+# Groups. Curly brackets give each value a name. The names end up in the model.
+widths = {narrow: 300mm, middle: 600mm, wide: 1.2m}
+door = width ->
+  part(kind: :plate, material: "Oak", body: box(50mm, width, 2.1m))
+doors = widths |> map(width -> door(width))
+assemble(
+  narrow: doors |> lookup("narrow"),
+  middle: doors |> lookup("middle") |> move(500mm, 0m),
+  wide: doors |> lookup("wide") |> move(1m, 0m)
+)

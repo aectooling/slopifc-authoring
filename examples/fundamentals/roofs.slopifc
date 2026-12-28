@@ -1,0 +1,17 @@
+# Roofs. The roof follows the plan and the walls stop at its underside.
+import "std:roofs" as roofs
+
+pitch = 35deg in 10deg .. 55deg
+ground = level("Ground", 0m)
+plan = rect(7m, 5m)
+cover = roofs.gable(
+  plan,
+  from: ground + 2.6m,
+  pitch: pitch,
+  overhang: 500mm,
+  material: "Slate"
+)
+assemble(
+  roof: cover,
+  walls: plan |> walls(250mm, from: ground, to: cover, material: "Brick")
+)

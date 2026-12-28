@@ -1,5 +1,5 @@
 // Run after zig build: node tests/models.mjs [name ...]
-// Previews every model in examples/models as it is, then once for each edit in tests/models/*.json:
+// Previews every model in examples/models and examples/fundamentals as it is, then once for each edit in tests/models/*.json:
 // {"pagoda": [["storeys = 5", "storeys = 3"]]}. An edit must change the model without an error.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const compiler = process.env.SLOPIFC_WORKER ?? join(root, "zig-out/bin/slopifc-authoring" +
   (process.platform === "win32" ? ".exe" : ""));
-const models = join(root, "examples/models"), tables = join(root, "tests/models");
+const examples = join(root, "examples"), tables = join(root, "tests/models");
 const list = (folder, end) => existsSync(folder) ? readdirSync(folder).filter(f => f.endsWith(end)) : [];
 const edits = {};
 for (const file of list(tables, ".json"))
@@ -19,7 +19,8 @@ for (const file of list(tables, ".json"))
     if (edits[name]) throw Error(`${name} is listed twice`);
     edits[name] = rows;
   }
-const names = list(models, ".slopifc").map(f => f.slice(0, -8));
+const namesIn = folder => list(join(examples, folder), ".slopifc").map(f => f.slice(0, -8));
+const names = [...namesIn("models"), ...namesIn("fundamentals").map(name => "fundamentals/" + name)];
 for (const name of Object.keys(edits)) if (!names.includes(name)) throw Error(`No model ${name}`);
 
 function preview(path, source) {
@@ -32,7 +33,7 @@ function preview(path, source) {
 }
 const only = process.argv.slice(2), jobs = [];
 for (const name of names.filter(n => !only.length || only.includes(n))) {
-  const path = join(models, name + ".slopifc"), text = readFileSync(path, "utf8");
+  const path = join(examples, name.includes("/") ? "" : "models", name + ".slopifc"), text = readFileSync(path, "utf8");
   const base = {};
   base.done = new Promise(resolve => { base.resolve = resolve; });
   jobs.push({ name, run: async () => {

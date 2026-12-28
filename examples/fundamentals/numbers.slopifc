@@ -1,0 +1,8 @@
+# Numbers. A number carries its unit, so 300mm and 0.3m are the same length.
+in_metres = part(kind: :column, material: "Oak", body: box(0.3m, 0.3m, 2m))
+in_millimetres = part(
+  kind: :column,
+  material: "Steel",
+  body: box(300mm, 300mm, 2000mm)
+)
+assemble(left: in_metres, right: in_millimetres |> move(1m, 0m))

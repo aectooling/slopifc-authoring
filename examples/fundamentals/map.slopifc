@@ -1,0 +1,4 @@
+# Map. Make one thing from each item of a list. Add a point to add a trunk.
+places = [(0m, 0m), (2m, 500mm), (3m, 2m), (1m, 2.5m)]
+trunks = places |> map(p -> extrude(circle(250mm), 2m) |> move(p))
+assemble(grove: part(kind: :column, material: "Oak", body: trunks))
