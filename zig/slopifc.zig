@@ -609,7 +609,7 @@ pub fn triangles(arena: std.mem.Allocator, path: []const u8) ![]const [3][3]f64 
 
 /// What a span of the C interface points to. An empty one has no pointer.
 pub fn items(comptime T: type, s: anytype) []const T {
-    return if (s.len == 0) &.{} else @as([*]const T, @ptrCast(@alignCast(s.ptr)))[0..s.len];
+    return if (s.len == 0) &.{} else @as([*]const T, @ptrCast(@alignCast(s.ptr)))[0..@intCast(s.len)];
 }
 
 /// What a building command answers.
@@ -707,5 +707,5 @@ pub fn checkRead(status: u32) error{Slopifc}!void {
 }
 
 fn part(b: c.SlopIfcEditBytes) []const u8 {
-    return if (b.len == 0) "-" else b.ptr[0..b.len];
+    return if (b.len == 0) "-" else b.ptr[0..@intCast(b.len)];
 }

@@ -31,13 +31,15 @@ fn canonicalClass(raw: Text) Text {
 fn slice(comptime T: type, sp: Span) []const T {
     if (sp.len == 0) return &.{};
     const data: [*]const T = @ptrCast(@alignCast(sp.ptr.?));
-    return data[0..sp.len];
+    return data[0..@intCast(sp.len)];
 }
 fn at(sp: Span, i: usize) u32 {
     return slice(u32, sp)[i];
 }
 
-pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eval.Diagnostic, project: @import("coordinates.zig").Data, assembly: @import("assembly.zig").Assembly) !void {
+pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, diag: *eval.Diagnostic, design: @import("design.zig").Design) !void {
+    const project: @import("coordinates.zig").Data = design.datums orelse .{};
+    const assembly = design.assembly;
     if (c.slopifc_geometry_abi_version() != 2) return error.GeometryABI;
     var file: ?*c.SlopIfcFile = null;
     if (c.slopifc_native_open_bytes(bytes.ptr, bytes.len, &file) != 0) return error.InvalidIfc;
@@ -60,7 +62,7 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
     if (c.slopifc_native_geometry_prepare(file, &options, null, &geometry, null) != 0) return error.GeometryFailed;
     defer c.slopifc_geometry_close(geometry);
     const d = c.slopifc_geometry_descriptor(geometry);
-    if (d == null or d.*.descriptor_size != 512 or d.*.vertex_stride != 6) return error.GeometryABI;
+    if (d == null or d.*.descriptor_size != @sizeOf(c.SlopIfcRenderDescriptor) or d.*.vertex_stride != 6) return error.GeometryABI;
     var model = try ifc.Model.openBytes(a, bytes);
     defer model.close();
     var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -147,11 +149,10 @@ pub fn emit(a: Alloc, io: std.Io, bytes: Text, sources: eval.Sources, diag: *eva
     if (buildings.len == 0) for (try @import("coordinate_ifc.zig").readLevels(a, model)) |l| try heights.append(a, .{ .name = l.name, .elevation = l.elevation });
     const coordinates = .{ .grids = project.grids, .buildings = buildings, .levels = heights.items, .survey = project.survey };
     const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .feeds = feeds.items, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
-    const out = std.Io.File.stdout();
     const pad = (4 - header.len % 4) % 4;
     const len: u32 = @intCast(header.len + pad);
-    try out.writeStreamingAll(io, std.mem.asBytes(&len));
-    try out.writeStreamingAll(io, header);
-    try out.writeStreamingAll(io, "   "[0..pad]);
-    for (blocks.items) |sp| try out.writeStreamingAll(io, std.mem.sliceAsBytes(slice(u32, sp)));
+    try out.writeAll(std.mem.asBytes(&len));
+    try out.writeAll(header);
+    try out.writeAll("   "[0..pad]);
+    for (blocks.items) |sp| try out.writeAll(std.mem.sliceAsBytes(slice(u32, sp)));
 }

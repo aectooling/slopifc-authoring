@@ -68,6 +68,37 @@ pub fn build(b: *std.Build) void {
         else => slopifc.addRPathSpecial("$ORIGIN"),
     }
 
+    // The compiler for the playground's page, with the engine linked in.
+    const wasi = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .wasi });
+    const page_headers = b.addTranslateC(.{
+        .root_source_file = sdk.path(b, "slopifc_native.h"),
+        .target = wasi,
+        .optimize = .fast,
+    });
+    const page_slopifc = b.createModule(.{
+        .root_source_file = b.path("zig/slopifc.zig"),
+        .target = wasi,
+        .optimize = .fast,
+        .link_libc = true,
+    });
+    page_slopifc.addImport("c", page_headers.createModule());
+    page_slopifc.addObjectFile(sdk.path(b, "slopifc_native.wasm.a"));
+    const compiler = b.createModule(.{
+        .root_source_file = b.path("zig/web_compiler.zig"),
+        .target = wasi,
+        .optimize = .fast,
+        .single_threaded = true,
+        .strip = true,
+    });
+    compiler.addImport("slopifc", page_slopifc);
+    embedLibraries(b, compiler);
+    const web_compiler = b.addExecutable(.{ .name = "slopifc-compiler", .root_module = compiler });
+    web_compiler.entry = .disabled;
+    web_compiler.wasi_exec_model = .reactor;
+    web_compiler.rdynamic = true;
+    web_compiler.stack_size = 16 << 20;
+    b.getInstallStep().dependOn(&b.addInstallArtifact(web_compiler, .{}).step);
+
     const main = b.createModule(.{
         .root_source_file = b.path("zig/main.zig"),
         .target = target,

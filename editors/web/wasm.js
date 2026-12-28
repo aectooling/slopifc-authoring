@@ -1,4 +1,5 @@
-// The language server's module, zig/web.zig. Each copy keeps its own state.
+// The modules of zig/web.zig and zig/web_compiler.zig. Each copy keeps its own
+// state.
 export const kinds = [
   "comment",
   "string",
@@ -9,22 +10,25 @@ export const kinds = [
   "label",
 ];
 
-export function wasm(module) {
-  const { exports } = new WebAssembly.Instance(module);
+// Calls a function of the module with a text and returns the bytes it answers.
+const caller = (exports) => (name, text) => {
   const bytes = (at, length) =>
     new Uint8Array(exports.memory.buffer, at, length);
-  function call(name, text) {
-    const given = new TextEncoder().encode(text);
-    bytes(exports.input(given.length), given.length).set(given);
-    const length = exports[name](given.length);
-    // A copy, since the next call reuses the memory.
-    return bytes(exports.output(), length).slice();
-  }
-  const read = (name, text) => new TextDecoder().decode(call(name, text));
+  const given = new TextEncoder().encode(text);
+  bytes(exports.input(given.length), given.length).set(given);
+  const length = exports[name](given.length);
+  // A copy, since the next call reuses the memory.
+  return bytes(exports.output(), length).slice();
+};
+const textOf = (bytes) => new TextDecoder().decode(bytes);
+
+export function wasm(module) {
+  const call = caller(new WebAssembly.Instance(module).exports);
   return {
-    serve: (message) => JSON.parse(read("serve", JSON.stringify(message))),
+    serve: (message) =>
+      JSON.parse(textOf(call("serve", JSON.stringify(message)))),
     // The formatted text, or "" for text that does not parse.
-    format: (text) => read("format", text),
+    format: (text) => textOf(call("format", text)),
     colors(text) {
       const all = new Uint32Array(call("colors", text).buffer);
       return Array.from({ length: all.length / 3 }, (_, i) => ({
@@ -34,4 +38,44 @@ export function wasm(module) {
       }));
     },
   };
+}
+
+// `preview` gives what the view draws and `ifc` the file. `entry` is the first
+// file to read, `sources` the text of each file by its path.
+export function compiler(module) {
+  let exports;
+  const view = () => new DataView(exports.memory.buffer);
+  // What the engine asks of a system. There are no files here.
+  const system = {
+    random_get: (at, length) => {
+      crypto.getRandomValues(new Uint8Array(exports.memory.buffer, at, length));
+      return 0;
+    },
+    clock_time_get: (_, __, at) => {
+      view().setBigUint64(at, BigInt(Date.now()) * 1000000n, true);
+      return 0;
+    },
+  };
+  const none = () => 8; // "bad file number"
+  ({ exports } = new WebAssembly.Instance(module, {
+    wasi_snapshot_preview1: Object.fromEntries(
+      WebAssembly.Module.imports(module).map(({ name }) => [
+        name,
+        system[name] ?? none,
+      ]),
+    ),
+  }));
+  exports._initialize();
+  const call = caller(exports);
+  const make =
+    (name) =>
+    ({ entry, sources }) => {
+      const files = Object.entries(sources)
+        .map(([path, source]) => ({ path, source }))
+        .sort((a, b) => (b.path === entry) - (a.path === entry));
+      const bytes = call(name, JSON.stringify(files));
+      if (exports.failed()) throw Error(textOf(bytes));
+      return bytes.buffer;
+    };
+  return { preview: make("preview"), ifc: make("ifc") };
 }

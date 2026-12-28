@@ -1,5 +1,4 @@
 import { createServer } from "node:http";
-import { execFile } from "node:child_process";
 import {
   existsSync,
   readdirSync,
@@ -7,9 +6,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import {
@@ -24,7 +21,6 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = realpathSync.native(resolve(here, "../.."));
-const suffix = process.platform === "win32" ? ".exe" : "";
 const tools = join(root, "zig-out/bin");
 const chosen =
   process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
@@ -32,7 +28,7 @@ function stopWith(message) {
   console.error(message);
   process.exit(1);
 }
-if (!existsSync(join(tools, "slopifc-lsp.wasm")))
+if (!existsSync(join(tools, "slopifc-compiler.wasm")))
   stopWith("Build the compiler first: zig build -Dsdk=PATH");
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
@@ -82,84 +78,12 @@ const place = ({ from }) => {
 };
 // A folder that contains the examples does not own them.
 const skipOf = ({ from }) => (from === "examples" ? undefined : examples);
-// A new model has no file yet. The compiler reads it from memory.
+// A new model has no file yet.
 const isNew = ({ from }) => from === "new";
 const entryOf = (project) =>
   isNew(project)
     ? join(folder ?? root, "untitled.slopifc")
     : locate(place(project), project.entry, skipOf(project));
-
-function native(command, args, stdin, signal) {
-  return new Promise((ok, fail) => {
-    const options = {
-      windowsHide: true,
-      signal,
-      cwd: root,
-      timeout: 12000,
-      encoding: "buffer",
-      maxBuffer: 128 << 20,
-    };
-    const proc = execFile(
-      join(tools, command + suffix),
-      args,
-      options,
-      (err, out, stderr) => {
-        if (err)
-          fail(
-            new Refused(
-              stderr?.toString().trim() || "The compiler did not answer.",
-              422,
-            ),
-          );
-        else ok(out);
-      },
-    );
-    proc.stdin.on("error", () => {});
-    proc.stdin.end(stdin);
-  });
-}
-async function build(base, entry, overlays, signal) {
-  const scene = await native(
-    "slopifc-authoring",
-    ["preview", entry],
-    JSON.stringify(overlays),
-    signal,
-  );
-  const end = 4 + scene.readUInt32LE(0);
-  const head = JSON.parse(scene.subarray(4, end));
-  const known = new Map(
-    overlays.map(({ path }) => [
-      path,
-      relative(base, path).replaceAll("\\", "/"),
-    ]),
-  );
-  for (const p of head.products)
-    for (const at of ["source", "caller"]) {
-      const path = p[at]?.path;
-      if (known.has(path)) p[at].path = known.get(path);
-      else if (!(path in library)) p[at] = null;
-    }
-  const json = Buffer.from(JSON.stringify(head));
-  const prefix = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
-  prefix.writeUInt32LE(prefix.length - 4);
-  json.copy(prefix, 4);
-  return Buffer.concat([prefix, scene.subarray(end)]);
-}
-async function ifc(entry, overlays, signal) {
-  const folder = await mkdtemp(join(tmpdir(), "slopifc-export-"));
-  try {
-    const target = join(folder, "ifc");
-    await native(
-      "slopifc-authoring",
-      ["build-buffers", entry, "-o", target],
-      JSON.stringify(overlays),
-      signal,
-    );
-    return await readFile(join(target, "model.ifc"));
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
 
 // One save after another, so that each sees what the last one wrote.
 let saving = Promise.resolve();
@@ -202,30 +126,6 @@ const actions = {
     return inTurn(() => saveCopy(folder, name, entry, files, examples));
   },
 };
-for (const route of ["/preview", "/export"])
-  actions[route] = async ({ project, sources }, signal) => {
-    const entry = await entryOf(project),
-      base = dirname(entry);
-    const overlays = [];
-    for (const [file, source] of Object.entries(sources)) {
-      if (typeof source !== "string" || source.length > 1 << 20)
-        throw new Refused("Invalid document");
-      const path = await locate(base, file, skipOf(project));
-      overlays.push({ path, source });
-    }
-    try {
-      return await (route === "/preview"
-        ? build(base, entry, overlays, signal)
-        : ifc(entry, overlays, signal));
-    } catch (e) {
-      e.message = e.message
-        .replaceAll(base + "\\", "")
-        .replaceAll(base + "/", "")
-        .slice(0, 1500);
-      throw e;
-    }
-  };
-
 const mime = {
   html: "text/html",
   css: "text/css",
@@ -257,6 +157,7 @@ for (const font of [
 ])
   page(font, readFileSync(join(here, "fonts", font)));
 page("language.wasm", readFileSync(join(tools, "slopifc-lsp.wasm")));
+page("compiler.wasm", readFileSync(join(tools, "slopifc-compiler.wasm")));
 page("style.css", readFileSync(join(here, "style.css")));
 page("index.html", readFileSync(join(here, "index.html")), "/");
 
@@ -291,8 +192,6 @@ const server = createServer(async (req, res) => {
     return reply(403, { message: "Use this local editor" });
   if (running >= 6) return reply(429, { message: "Too many active requests" });
   running++;
-  const abort = new AbortController();
-  res.on("close", () => abort.abort());
   try {
     let size = 0;
     const chunks = [];
@@ -308,12 +207,7 @@ const server = createServer(async (req, res) => {
         "The playground was started again with another folder. Reload this page.",
         409,
       );
-    const result = await actions[req.url](
-      { project: {}, sources: {}, files: {}, ...body },
-      abort.signal,
-    );
-    if (Buffer.isBuffer(result)) send(200, "application/octet-stream", result);
-    else reply(200, result);
+    reply(200, await actions[req.url]({ project: {}, files: {}, ...body }));
   } catch (e) {
     const known = e instanceof Refused;
     if (!known && !e.code) console.error(e);
