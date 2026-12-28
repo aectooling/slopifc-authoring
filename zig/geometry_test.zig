@@ -803,6 +803,126 @@ test "right-handed turns precede translation and leave anchored products upright
     try refuse(box ++ " |> place(turn:15deg, about:(0,0,0))", "nonzero");
 }
 
+const plate_b = "b = part(kind: :plate, body: box(2m,1m,1m, centred: true))\n";
+// Quarter turns: this plane has its X along Y and its Z along X.
+const side = "side = frame((0m,0m,2m), z: :x, x: :y)\n";
+fn lands(body: Text, name: Text, origin: f.V, x: f.V, z: f.V) !void {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    errdefer std.debug.print("{s}\n", .{body});
+    const p = try product(try assembly.resolve(a, try evaluate(a, try std.mem.concat(a, u8, &.{ plate_b, side, body }))), name);
+    for (origin ++ x ++ z, p.pose.origin ++ p.pose.x ++ p.pose.z) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-9);
+}
+
+test "from: carries a point or a frame of the component onto the target" {
+    const c = [_]struct { Text, f.V, f.V, f.V }{
+        // (1,0,0) goes to (0,0,5), b's X to Y and b's Z to X.
+        .{ "place(frame((0m,0m,5m), z: :y, x: :z), from: frame((1m,0m,0m), z: :x, x: :y))", .{ 0, -1, 5 }, f.Y, f.X },
+        // Two slopes of 3:4:5. b's (1,2,3) turns to (-1, -0.2, 3.6).
+        .{ "place(frame((5m,0m,0m), z: (0,-3,4), x: :x), from: frame((1m,2m,3m), z: (3,0,4), x: (4,0,-3)))", .{ 6, 0.2, -3.6 }, .{ 0.8, -0.36, 0.48 }, .{ -0.6, -0.48, 0.64 } },
+        .{ "place((10m,0m,0m), from: (1m,2m,0m))", .{ 9, -2, 0 }, f.X, f.Z },
+        .{ "place((10m,0m), from: (1m,2m))", .{ 9, -2, 0 }, f.X, f.Z },
+        .{ "place(from: (1m,2m,3m))", .{ -1, -2, -3 }, f.X, f.Z },
+        // The turn takes (1,2,0) to (-2,1,0) before the shift.
+        .{ "place((10m,0m,0m), from: (1m,2m,0m), turn: 90deg)", .{ 12, -1, 0 }, f.Y, f.Z },
+        .{ "place((1m,1m,1m), from: (0m,2m,1m), turn: 90deg, about: :x)", .{ 1, 2, -1 }, f.X, .{ 0, -1, 0 } },
+        .{ "place((1m,1m,1m), from: side, turn: 90deg)", .{ 3, 1, 1 }, f.Z, .{ -1, 0, 0 } },
+        .{ "place((1m,2m,0m), from: (0m,0m,1m), on: top)", .{ 1, 2, 2 }, f.X, f.Z },
+        .{ "place((1m,1m,1m), from: side, turn: 90deg, on: top)", .{ 3, 1, 4 }, f.Z, .{ -1, 0, 0 } },
+    };
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    for (c) |case| try lands(try std.mem.concat(arena.allocator(), u8, &.{ "assemble(p: b |> ", case[0], ")" }), "p", case[1], case[2], case[3]);
+    // Inside a group that turns and then rises.
+    try lands("assemble(g: assemble(p: b |> place((10m,0m,0m), from: (1m,2m,0m), turn: 90deg)) |> place(turn: 90deg) |> move(0m,0m,1m))", "g/p", .{ 1, 12, 1 }, .{ -1, 0, 0 }, f.Z);
+    // On a solid: the end face X = 2 lies on the ground and faces up.
+    try measure("part(kind: :plate, body: box(2m,1m,1m) |> place((0m,0m,0m), from: frame((2m,0m,0m), z: :x, x: :y)))", 2, .{ 0, 0, -2 }, .{ 1, 1, 0 });
+    try refuse(plate_b ++ "b |> place((0m,0m,0m), from: 1m)", "place: from: needs a point or a frame in the object's own axes");
+    try refuse(plate_b ++ side ++ "b |> place(side, from: (0m,0m,0m), turn: 1deg)", "turn: needs an angle and cannot be combined with a frame");
+    try refuse(plate_b ++ side ++ "assemble(p: b |> place(on: ground)) |> place(from: side)", "tilts");
+    try refuse(plate_b ++ "b |> place((0m,0m,0m), from: (0m,0m,1m), turn: 5deg, about: :x, on: ground)", "cannot tilt");
+}
+
+test "one pair or triple moves whatever separate lengths move" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_][2]Text{
+        .{ "rect(2m,1m)", "1m,2m" },
+        .{ "ring([(0m,0m),(1m,0m),(0m,1m)])", "1m,2m" },
+        .{ "circle(1m)", "1m,2m" },
+        .{ "profile(ring([(0m,0m),(1m,0m),(0m,1m)]))", "1m,2m" },
+        .{ "box(1m,1m,1m)", "1m,2m,3m" },
+        .{ "part(kind: :plate, body: box(1m,1m,1m))", "1m,2m" },
+        .{ "frame((1m,0m,0m), z: :x, x: :y)", "1m,2m,3m" },
+    }) |case| {
+        const pair = try evaluate(a, try std.fmt.allocPrint(a, "(({s}) |> move(({s})), ({s}) |> move({s}))", .{ case[0], case[1], case[0], case[1] }));
+        try std.testing.expectEqualStrings(try std.json.Stringify.valueAlloc(a, pair.tuple[0], .{}), try std.json.Stringify.valueAlloc(a, pair.tuple[1], .{}));
+    }
+    try measure("part(kind: :plate, body: rectangle(2m,1m) |> move((1m,2m)) |> extrude(3m) |> move((0m,0m,1m)))", 6, .{ 0, 1.5, 1 }, .{ 2, 2.5, 4 });
+    try measure("wall((0m,0m),(4m,0m),200mm,from:ground,to:top) |> host({w: opening(rectangle(1m,1m) |> move((5m,6m)), sill: 1m) |> at(2m)})", 2.2, .{ 0, -0.1, 0 }, .{ 4, 0.1, 3 });
+    try refuse("part(kind: :plate, body: circle(1m) |> move((0m,0m,1m)) |> extrude(1m))", "moves in its own plane");
+}
+
+test "a frame moves and turns like a component and reads as a point and directions" {
+    // Up along the group's Z, though the plane's own Z is X. Then a quarter turn about the origin.
+    try lands("q = side |> move(1m,0m,3m) |> place(turn: 90deg)\nassemble(p: b |> place(q))", "p", .{ 0, 1, 5 }, .{ -1, 0, 0 }, f.Y);
+    try lands("q = side |> place(frame((0m,0m,5m), z: :y, x: :z))\nassemble(p: b |> place(q))", "p", .{ 0, 2, 5 }, f.X, f.Z);
+    try lands("q = side |> place((1m,2m,3m), turn: 90deg, from: (0m,0m,2m))\nassemble(p: b |> place(q, from: side))", "p", .{ 1, 2, 1 }, f.Y, f.Z);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const read = try evaluate(a, "q = frame((1m,2m,3m), z: (3,0,4), x: (3,7,4))\n(q.origin, q.x, q.y, q.z, frame(q.origin, z: :z, x: :x).x, (q |> move(0m,0m,q.origin.z)).origin)");
+    for (read.tuple, [_]f.V{ .{ 1, 2, 3 }, f.Y, .{ -0.8, 0, 0.6 }, .{ 0.6, 0, 0.8 }, f.X, .{ 1, 2, 6 } }, 0..) |got, want, i| {
+        for (got.tuple, want) |g, w| try std.testing.expectApproxEqAbs(w, if (i == 0 or i == 5) g.length else g.scalar, 1e-12);
+    }
+}
+
+test "wrong shifts and frames name the argument" {
+    const shift = "move: give a pair or triple of lengths, or dx, dy and dz";
+    for ([_][2]Text{
+        .{ "b |> move(1m)", shift },
+        .{ "b |> move((1,2,3))", shift },
+        .{ "b |> move((1m,2m),3m)", shift },
+        .{ "b |> move((1m,2m,3m,4m))", shift },
+        .{ "b |> move(1m,2)", shift },
+        .{ "if(true, b, b |> move(2deg, 1m))", shift },
+        .{ "b |> move()", "move: missing dx" },
+        .{ "rect(2m,1m) |> move((1m,2m,3m))", "move: a plan, ring or section moves in its own plane" },
+        .{ "side |> place(on: ground)", "place: a frame belongs to no storey and takes no on:" },
+        .{ "side |> place(3m)", "place: place at a point or a frame" },
+        .{ "side |> place((0m,0m,0m), from: 3m)", "place: from: needs a point or a frame" },
+        .{ "side |> place(side, turn: 3deg)", "place: turn: needs an angle and cannot be combined with a frame" },
+        .{ "side.orign", "unknown member 'side.orign'" },
+    }) |case| {
+        var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var diag: eval.Diagnostic = .{};
+        const entry = "geometry.slopifc";
+        const src = try std.mem.concat(a, u8, &.{ header, plate_b, side, case[0] });
+        errdefer std.debug.print("{s}: {s}\n", .{ case[0], diag.message });
+        try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = src }}));
+        try std.testing.expect(std.mem.find(u8, diag.message, case[1]) != null);
+    }
+}
+
+test "the bracket's back lies on both slopes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const m = try catalogue(arena.allocator(), "examples/components/bracket.slopifc", &.{.{ "pitch = 25deg", "pitch = 40deg" }});
+    for ([_]Text{ "low", "high" }) |storey| {
+        const beam = try product(m, try std.mem.concat(m.a, u8, &.{ storey, "/beam" }));
+        const bracket = try product(m, try std.mem.concat(m.a, u8, &.{ storey, "/bracket" }));
+        // The back's middle and its foot, seen from the beam: on top, 150 mm apart along it.
+        // A box has its pose at the centre of its base: 12 mm in from the back, and halfway the beam.
+        const local = beam.pose.inverse().compose(bracket.pose);
+        for ([_]f.V{ .{ -0.012, 0, 0.15 }, .{ -0.012, 0, 0 } }, [_]f.V{ .{ 0, 0, 0.24 }, .{ -0.15, 0, 0.24 } }) |own, want|
+            for (local.pointAt(own), want) |got, w| try std.testing.expectApproxEqAbs(w, got, 1e-9);
+    }
+}
+
 test "every IFC4 kind exports its occurrence and mapped type or decomposed parent" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

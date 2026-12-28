@@ -6,6 +6,7 @@ Open an entry, change one value and rebuild.
 |---|---|
 | [Quarter bend](bend.slopifc) | Double `radius`. The section stays upright around the arc. |
 | [Braces](brace.slopifc) | Raise `height`. Both sloping members still meet the return. |
+| [Bracket](bracket.slopifc) | Change `pitch`. The bracket's back stays on both sloping beams. |
 | [Bolts](bolts.slopifc) | Add a point to place another bolt, washer and nut. |
 | [Window schedule](windows.slopifc) | Change the number of panes in the local size. The stock window stays the same. |
 | [Survey grid](survey.slopifc) | Change the bay spacing. Changing the bearing alone fails the A2 check. |

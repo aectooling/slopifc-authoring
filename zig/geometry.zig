@@ -47,9 +47,8 @@ pub const Diagnostic = struct {
             error.ExpectedPoint => "supply a point with the required number of length coordinates",
             error.ExpectedSymbol => "use a symbol such as :member",
             error.ExpectedText => "use nonempty text",
-            error.ExpectedAngle => "turn: needs an angle and cannot be combined with a frame",
-            error.ExpectedFrame => "place at a point or a frame",
-            error.ExpectedDirection, error.ZeroDirection, error.ParallelReference, error.DegenerateArc, error.UnsupportedArcReference => f.reason(err),
+            error.ExpectedPlanShift => "a plan, ring or section moves in its own plane. Give dx and dy, or a pair of lengths",
+            error.ExpectedAngle, error.ExpectedFrame, error.ExpectedSource, error.ExpectedDirection, error.ZeroDirection, error.ParallelReference, error.DegenerateArc, error.UnsupportedArcReference => f.reason(err),
             else => "check the arguments, units and required fields of this call",
         };
         return d.fail(v, path, "{s}: {s}", .{ if (v == .record) v.record.name else @tagName(v), reason });
@@ -80,7 +79,7 @@ pub fn outline(a: Alloc, input: Value) !Ring {
     var y: f64 = 0;
     while (is(v, "move")) {
         const t = try f.translation(v);
-        if (t.origin[2] != 0) return error.ExpectedPoint;
+        if (t.origin[2] != 0) return error.ExpectedPlanShift;
         x += t.origin[0];
         y += t.origin[1];
         v = try arg(v, "0");
@@ -189,7 +188,7 @@ pub const Section = struct {
         var v = input;
         while (is(v, "move")) {
             const t = try f.translation(v);
-            if (t.origin[2] != 0) return error.ExpectedPoint;
+            if (t.origin[2] != 0) return error.ExpectedPlanShift;
             by.* = plan.along(by.*, .{ t.origin[0], t.origin[1] }, 1);
             v = try arg(v, "0");
         }

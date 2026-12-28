@@ -350,7 +350,7 @@ pub const Assembly = struct {
                 c.on = l;
             }
             c.pose = c.pose.compose(f.placement(v) catch |err| return m.diag.explain(v, path, err));
-            if (field(v, "on") != null and field(v, "turn") != null and f.norm(f.sub(c.pose.z, f.Z)) > 1e-10)
+            if (field(v, "on") != null and field(v, "turn") != null and f.norm(f.sub((try f.target(v)).z, f.Z)) > 1e-10)
                 return m.diag.fail(v, path, "{s} fixes this product's height. Its placement cannot tilt it", .{c.on.?.name});
             v = try arg(v, "0");
         }

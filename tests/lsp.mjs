@@ -384,6 +384,18 @@ try {
   await alder();
   await libraries();
   await casements();
+  const bracket = document('components/bracket.slopifc');
+  bracket.open();
+  await bracket.symbols();
+  assert.deepEqual(bracket.issues(), []);
+  // `seat` is a frame because `place` gave one.
+  assert.match((await bracket.at('hover', 'seat =')).contents.value, /seat: frame/);
+  bracket.change(bracket.original + '\nseat.');
+  assert.deepEqual(labels(await bracket.at('completion', '\nseat.', 6)), ['origin', 'x', 'y', 'z']);
+  bracket.change(bracket.original.replace('pitch = 25deg', 'pitch = 25deg\nhigh = frame((0m, 0m, 0m), z: :z, x: :x).origin'));
+  await bracket.symbols();
+  assert.match((await bracket.at('hover', 'high =')).contents.value, /high: point3/);
+  bracket.close();
   const gridDoc = document('components/survey.slopifc');
   gridDoc.open();
   await gridDoc.symbols();
