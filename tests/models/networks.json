@@ -45,5 +45,13 @@
     ["beam = 29.8m", "beam = 24m"],
     ["tiers = 4", "tiers = 2"],
     ["bed = -13m", "bed = -16m"]
+  ],
+  "sewer": [
+    ["runs = 3", "runs = 2"],
+    ["spacing = 40m", "spacing = 50m"],
+    ["fall = 25mm", "fall = 60mm"],
+    ["foul_depth = 2.95m", "foul_depth = 4m"],
+    ["rain = 500mm", "rain = 800mm"],
+    ["house_gap = 11m", "house_gap = 4m"]
   ]
 }
