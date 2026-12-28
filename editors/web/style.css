@@ -18,6 +18,7 @@
 }
 * {
   box-sizing: border-box;
+  font-variant-ligatures: none; /* -> and |> show as typed */
   margin: 0;
 }
 [hidden] {
