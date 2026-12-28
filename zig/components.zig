@@ -540,6 +540,85 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     return model;
 }
 
+test "connections, stages and a revision are written and wrong references are named" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const eval = @import("eval.zig");
+    const entry = "works.slopifc";
+    const good =
+        \\pipe = (a, b) -> part(kind: :pipe_segment, body: sweep(circle(100mm), line(a, b)))
+        \\head = part(kind: :fire_suppression_terminal, role: :sprinkler, body: extrude(circle(40mm), 100mm))
+        \\duct = part(kind: :duct_segment, body: box(1m, 300mm, 300mm)) |> move(0m, 3m)
+        \\ground = level("Ground", 0m)
+        \\assemble(
+        \\  pump: part(kind: :pump, body: box(1m, 1m, 1m, centred: true)) |> move(-500mm, 0m, -500mm),
+        \\  main: pipe((0m, 0m, 0m), (6m, 0m, 0m)),
+        \\  heads: repeat(3, i -> head |> move(1m + i * 2m, 0m, 50mm)),
+        \\  duct: duct, far: pipe((9m, 0m, 0m), (10m, 0m, 0m)),
+        \\  hut: walls(rect(4m, 3m), 200mm, from: ground, to: ground + 2.4m)
+        \\    |> host(south: {door: opening(900mm, 2.1m, fill: part(kind: :plate, body: box(900mm, 40mm, 2.1m)) |> aggregate(:door)) |> at(2m)}) |> move(0m, 5m),
+        \\  old: part(kind: :building_element_proxy, body: box(1m, 1m, 1m)) |> move(8m, 0m),
+        \\  crane: part(kind: :transport_element, body: box(1m, 1m, 6m)) |> move(8m, 5m))
+    ;
+    const tail =
+        \\
+        \\  |> feed("pump", "main", "heads/*") |> system("Sprinklers", role: :fireprotection)
+        \\  |> stages([stage("Enabling", built: "crane", removed: "old", days: 5, start: "2027-03-01"),
+        \\    stage("Shell", built: "hut"), stage("Services", built: ["pump", "main", "heads"]),
+        \\    stage("Handover", removed: "crane", finish: "2027-05-01")])
+        \\  |> revision("B", reason: "Sprinklers added", date: "2027-02-10")
+    ;
+    var diag: eval.Diagnostic = .{};
+    const raw = try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source = good ++ tail }});
+    const model = try author(a, raw, "Works", "Works");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    inline for (.{ .{ "IfcRelConnectsPorts", 4 }, .{ "IfcDistributionPort", 8 }, .{ "IfcRelNests", 5 }, .{ "IfcDistributionSystem", 1 }, .{ "IfcTask", 4 }, .{ "IfcRelSequence", 3 }, .{ "IfcWorkSchedule", 1 }, .{ "IfcRelAssignsToProcess", 2 }, .{ "IfcDocumentInformation", 1 } }) |row|
+        try std.testing.expectEqual(row[1], (try saved.ofType(row[0])).len);
+    // Four walls, the door and its leaf, the crane and the five services are built. The opening is not.
+    try std.testing.expectEqual(4 + 2 + 1 + 5, (try saved.ofType("IfcRelAssignsToProduct")).len);
+    // Every product but the opening states its status: twelve built, the old block and the duct and far pipe that were there before.
+    try std.testing.expectEqual(4 + 2 + 1 + 5 + 3, (try saved.ofType("IfcPropertyEnumeratedValue")).len);
+    const plain = try author(a, try eval.evaluateWithOverlays(a, std.testing.io, entry, &diag, &.{.{ .path = entry, .source = good }}), "Works", "Works");
+    defer plain.close();
+    inline for (.{ "IfcDistributionPort", "IfcTask", "IfcPropertyEnumeratedValue", "IfcDocumentInformation", "IfcDistributionSystem" }) |class|
+        try std.testing.expectEqual(0, (try plain.ofType(class)).len);
+    const cases = [_][2]Text{
+        .{ "|> feed(\"pump\", \"mains\")", "feed: nothing is called mains" },
+        .{ "|> feed(\"main\", \"heads/3\")", "feed: nothing is called heads/3" },
+        .{ "|> feed(\"main\", \"heads\")", "feed: heads is a group of 3 products. Name one, such as heads/0" },
+        .{ "|> feed(\"main\", \"hut/south\")", "feed: hut/south is an IfcWall. Only ducts, pipes, cables, their fittings, terminals and equipment connect." },
+        .{ "|> feed(\"main\", \"duct\")", "feed: main is a pipe and duct is a duct" },
+        .{ "|> feed(\"main\", \"far\")", "feed: main stops 3000 mm short of far" },
+        .{ "|> feed(\"heads/*\", \"heads/*\")", "feed: heads/* names 3 products and heads/* names 3. One side of a connection is one product." },
+        .{ "|> feed(\"pump\", \"main\") |> feed(\"pump\", \"main\")", "feed: pump already feeds main" },
+        .{ "|> system(\"Air\", role: :heating) |> system(\"Air\", role: :exhaust)", "system \"Air\" has two roles, HEATING and EXHAUST. Give it one" },
+        .{ "|> stages([stage(\"A\", built: \"hutt\")])", "stages: \"A\" builds hutt, which names nothing" },
+        .{ "|> stages([stage(\"A\", built: \"hut\"), stage(\"B\", built: \"hut/south\")])", "stages: \"B\" builds hut/south, which \"A\" already builds" },
+        .{ "|> stages([stage(\"A\", removed: \"crane\"), stage(\"B\", built: \"crane\")])", "stages: \"A\" removes crane, which \"B\" builds later" },
+        .{ "|> stages([stage(\"A\"), stage(\"A\")])", "stages: two stages are called \"A\"" },
+        .{ "|> stages([stage(\"A\", start: \"2027-03-01\", finish: \"2027-02-01\")])", "stage \"A\": finish 2027-02-01 is before start 2027-03-01" },
+        .{ "|> stages([stage(\"A\", start: \"2027-02-30\")])", "stage: start: is a date as text, such as \"2027-03-01\"" },
+        .{ "|> stages([stage(\"A\", days: 1.5)])", "stage: days: is a whole number of days, at least 1" },
+        .{ "|> stages([stage(\"A\")]) |> stages([stage(\"B\")])", "stages: a model has one list of stages. Join the lists with <>" },
+        .{ "|> revision(\"A\") |> revision(\"B\")", "revision: a file is one issue. Name it once" },
+        .{ "|> properties(\"Pset_PumpTypeCommon\", {Status: \"NEW\"}) |> stages([stage(\"A\", built: \"pump\")])", "pump: properties: Pset_PumpTypeCommon.Status comes from the stages. Leave it out" },
+    };
+    for (cases) |case| {
+        var d: eval.Diagnostic = .{};
+        const source = try std.mem.concat(a, u8, &.{ good, "\n  ", case[0] });
+        if (eval.evaluateWithOverlays(a, std.testing.io, entry, &d, &.{.{ .path = entry, .source = source }})) |value| {
+            try std.testing.expect(std.meta.isError(model_api.resolveWith(a, value, &d, null)));
+        } else |_| {}
+        std.testing.expectEqualStrings(case[1], d.message) catch |err| {
+            std.debug.print("{s}\n", .{case[0]});
+            return err;
+        };
+    }
+}
+
 test "named products still reference their own placements across IFC batch boundaries" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

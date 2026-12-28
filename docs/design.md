@@ -88,7 +88,7 @@ Parts are **equal** when kind, role, material and body agree once the body's own
 
 Geometry says where a thing is. Three more facts are stated about products that already exist: what feeds what, when it is built or taken away, and which issue of the design this is. None of them draws anything.
 
-**Paths.** A product is named from outside by its keys, as errors and the file's Name already show it: `plant/pumps/0/set`. A path is text, read from the component that the call wraps. `*` stands for any one key, so `taps/*/neck` names the neck of every tap, however many there are. A path that ends on a group names every product in it. A path that names nothing is an error, so a repeat with fewer bays cannot leave a reference behind.
+**Paths.** A product is named from outside by its keys, as errors and the file's Name already show it: `plant/pumps/0/set`. A path is text, read from the component that the call wraps. `*` stands for any one key, so `taps/*/neck` names the neck of every tap, however many there are. For a stage, a path that ends on a group names every product in it, with the doors and windows of its walls. A path that names nothing is an error, so a repeat with fewer bays cannot leave a reference behind.
 
 | Function | Meaning |
 |---|---|
@@ -100,7 +100,7 @@ Geometry says where a thing is. Three more facts are stated about products that 
 
 **Feed.** Both ends are distribution elements: the kinds that are a duct, pipe or cable, their fittings, terminals and equipment. An end is one product, never a group; an aggregate counts as its parent. A duct, a pipe, a cable and a cable carrier each connect only to their own kind or to equipment. The boxes of the two products must touch within 1 mm, so a run that no longer reaches its unit after a change is reported. Flow runs from the first to the second, so a return duct is written from the grille to the unit. Flow rate, pressure and sizes are not calculated.
 
-**Stages.** The list is the order: each stage follows the one before. A product is built by at most one stage and removed by at most one, after it was built. From this each product has one status: built is new, removed is to be demolished, built and later removed is temporary, and a product that no stage builds was there before the works and is existing. A stage with neither products nor days is a milestone. Durations and dates are recorded as given. Nothing is derived from them, except that a finish may not lie before its start.
+**Stages.** The list is the order: each stage follows the one before. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: built is new, removed is to be demolished, built and later removed is temporary, and a product that no stage builds was there before the works and is existing. A stage with neither products nor days is a milestone. Durations and dates are recorded as given. Nothing is derived from them, except that a finish may not lie before its start.
 
 **Revisions.** A program does not know its past, and a file should not carry a second copy of the design. So the language records only which issue a file is. What changed is a comparison of two issues: `slopifc-authoring compare OLD NEW` takes two programs or `.ifc` files and lists each product that was added, removed or changed, by GlobalId, with what changed (placement, shape, properties, attributes, relationships). Keys are identity, so the comparison stays meaningful when the program is rewritten around them. Existing, new and demolished parts of one design are stages, not revisions.
 
@@ -161,8 +161,8 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
 | `feed` | an IfcDistributionPort on each end (SOURCE, then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
 | `system` | IfcDistributionSystem and IfcRelAssignsToGroup |
-| `stages` | IfcWorkSchedule, with an IfcTask and IfcTaskTime for each stage under IfcRelAssignsToControl, and IfcRelSequence FINISH_START between neighbours |
-| `built:`, `removed:` | IfcRelAssignsToProduct from the task to each product built, IfcRelAssignsToProcess for those removed. `Status` (NEW, EXISTING, DEMOLISH, TEMPORARY) in the product's `Pset_…Common` |
+| `stages` | IfcWorkSchedule declared in the project, with an IfcTask for each stage under IfcRelAssignsToControl and IfcRelSequence FINISH_START between neighbours. Days and dates go to its IfcTaskTime. The task is CONSTRUCTION, DEMOLITION or, with both, RENOVATION. The schedule starts on the first `start:` given, else on the file's date |
+| `built:`, `removed:` | IfcRelAssignsToProduct from the task to each product built, IfcRelAssignsToProcess for those removed. `Status` (NEW, EXISTING, DEMOLISH, TEMPORARY) as an IfcPropertyEnumeratedValue in the product's `Pset_…Common`, merged with a set of that name from `properties`. Terrain and rooms have no such set in IFC4 and get none |
 | `revision` | IfcDocumentInformation (Revision, Description, LastRevisionTime) associated with the project |
 | group | nothing |
 
@@ -199,15 +199,19 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Three ends on one point | `join: three walls end at (0 m, 0 m). A corner takes two.` |
 | Cut misses | `floors/first: cut "stair" overlaps no product` |
 | Fill is a group | `walls/south/door: a fill is one product. Wrap the group in aggregate(…, :door).` |
-| Path names nothing | `feed: nothing is called taps/5/neck in east/supply/0/outer` |
+| Path names nothing | `east/supply/0/outer: feed: nothing is called taps/5/neck` |
 | End is a group | `feed: pump is a group of 4 products. Name one, such as pump/set` |
+| Connected twice | `feed: pump already feeds main` |
 | End cannot connect | `feed: walls/south is an IfcWall. Only ducts, pipes, cables, their fittings, terminals and equipment connect.` |
+| System with two roles | `system "Air" has two roles, HEATING and EXHAUST. Give it one` |
 | Kinds differ | `feed: riser is a pipe and roof/main is a duct` |
 | Ends apart | `feed: riser stops 125 mm short of neck` |
 | Many to many | `feed: taps/*/neck names 6 products and faces/* names 6. One side of a connection is one product.` |
+| Stage names nothing | `stages: "Garden hall" builds hal, which names nothing` |
 | Built twice | `stages: "Fit-out" builds reading/floors/0/cap, which "Frame" already builds` |
 | Removed before built | `stages: "Enabling" removes crane, which "Frame" builds later` |
 | Finish before start | `stage "Frame": finish 2027-02-01 is before start 2027-03-01` |
+| Status written by hand | `pump: properties: Pset_PumpTypeCommon.Status comes from the stages. Leave it out` |
 | Property value | `properties: FireRating is a list. Use text, true or false, a number, a length or an angle.` |
 
 ## Left out
