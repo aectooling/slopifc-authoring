@@ -48,7 +48,7 @@ import {
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { linkTo, navigation, placeIn, remember } from "./navigation.js";
-import { numbers } from "./numbers.js";
+import { dragged, numbers } from "./numbers.js";
 import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
 import { mount } from "../vscode/src/Model";
@@ -273,8 +273,8 @@ function edited(update) {
     update.changes.iterChanges((a, b, from, to) => {
       p.edited = { file: p.active, at: to };
     });
-  if (!update.transactions.some((tr) => tr.isUserEvent("drag")))
-    p.typedAt = Date.now();
+  const drag = (tr) => tr.isUserEvent("drag") || tr.annotation(dragged);
+  if (!update.transactions.some(drag)) p.typedAt = Date.now();
   p.sources[p.active] = update.state.doc.toString();
   keep(p);
   heading();
