@@ -14,35 +14,37 @@ class Block extends WidgetType {
     return key(error) === key(this.error);
   }
   toDOM() {
-    const { message, shown, seen, places, back } = this.error;
-    const dom = document.createElement("div");
-    dom.className = "err";
-    dom.setAttribute("role", "alert");
-    dom.append(message);
-    const button = (text, action) => {
-      const b = document.createElement("button");
-      b.textContent = text;
-      b.onclick = action;
-      return b;
-    };
-    for (const { text, go } of places) dom.append("  ", button(text, go));
-    if (back) {
-      const more = document.createElement("div");
-      more.append(
-        ...(seen
-          ? [
-              `Showing the last model that worked${shown ? ", " + shown : ""}. `,
-              button("Go back to it", back),
-            ]
-          : [button("Go back to the text that worked", back)]),
-      );
-      dom.append(more);
-    }
-    return dom;
+    return errorBox(this.error);
   }
   ignoreEvent() {
     return true;
   }
+}
+export function errorBox({ message, shown, seen, places, back }) {
+  const dom = document.createElement("div");
+  dom.className = "err";
+  dom.setAttribute("role", "alert");
+  dom.append(message);
+  const button = (text, action) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.onclick = action;
+    return b;
+  };
+  for (const { text, go } of places) dom.append("  ", button(text, go));
+  if (back) {
+    const more = document.createElement("div");
+    more.append(
+      ...(seen
+        ? [
+            `Showing the last model that worked${shown ? ", " + shown : ""}. `,
+            button("Go back to it", back),
+          ]
+        : [button("Go back to the text that worked", back)]),
+    );
+    dom.append(more);
+  }
+  return dom;
 }
 export const errorBlock = StateField.define({
   create: () => Decoration.none,

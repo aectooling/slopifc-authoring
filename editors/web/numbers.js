@@ -14,6 +14,7 @@ import {
   Transaction,
 } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
+import { parameters } from "./parameters.js";
 
 // Comments, strings and names are matched first, so their digits are skipped.
 const token = /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
@@ -66,6 +67,11 @@ function numberAt(state, pos) {
     const minus = /(^|[-+*/=<>(,:[{]|\b(?:and|or|not|if|then|else))\s*-$/.test(
       before,
     );
+    // Limits written after the number hold here too, as in 20 in 4 .. 40.
+    const { limits } =
+      parameters(line.text).find(
+        (p) => line.from + p.to === start + m[1].length,
+      ) ?? {};
     const operand = /[\w)\]}]\s*[-+*/]\s*$/.test(before) && !minus;
     return {
       from: start - (minus ? 1 : 0),
@@ -76,7 +82,8 @@ function numberAt(state, pos) {
       decimals: m[1].split(".")[1]?.length ?? 0,
       unit: m[2],
       // "x - -10mm" reads badly, so an operand stops at zero.
-      least: operand ? 0 : -Infinity,
+      least: limits?.low ?? (operand ? 0 : -Infinity),
+      most: limits?.high ?? Infinity,
     };
   }
 }
@@ -84,7 +91,10 @@ function stepped(number, count) {
   const step =
     steps[number.unit] ?? (number.decimals ? 10 ** -number.decimals : 1);
   const decimals = Math.max(number.decimals, step < 1 ? 1 : 0);
-  const value = Math.max(number.least, number.value + count * step);
+  const value = Math.min(
+    number.most,
+    Math.max(number.least, number.value + count * step),
+  );
   let text = value.toFixed(decimals);
   while (
     text.includes(".") &&
@@ -96,18 +106,12 @@ function stepped(number, count) {
   return Number(text) === 0 ? text.replace("-", "") : text;
 }
 
-function drag(view, down) {
-  const pos = view.posAtCoords({ x: down.clientX, y: down.clientY }, false);
-  const number = numberAt(view.state, pos);
-  if (!number) return false;
-  const { from } = number;
-  const original = view.state.sliceDoc(from, number.end);
-  let shown = original,
-    x = down.clientX,
-    count = 0,
-    moved = false;
-  // A drag stays out of the history until it ends, and is then one step.
-  const put = (text, annotations = Transaction.addToHistory.of(false)) => {
+// Changes the text at `from` while something is dragged. That stays out of the
+// history until it ends, and is then one step.
+export function hold(view, from, original) {
+  let shown = original;
+  const write = (text, annotations) => {
+    if (text === shown) return;
     view.dispatch({
       changes: { from, to: from + shown.length, insert: text },
       annotations,
@@ -115,6 +119,28 @@ function drag(view, down) {
     });
     shown = text;
   };
+  const put = (text) => write(text, Transaction.addToHistory.of(false));
+  const end = (cancelled) => {
+    const last = cancelled ? original : shown;
+    put(original);
+    write(last, isolateHistory.of("full"));
+  };
+  return { put, end };
+}
+
+function drag(view, down) {
+  const pos = view.posAtCoords({ x: down.clientX, y: down.clientY }, false);
+  const number = numberAt(view.state, pos);
+  if (!number) return false;
+  const { from } = number;
+  const { put, end: letGo } = hold(
+    view,
+    from,
+    view.state.sliceDoc(from, number.end),
+  );
+  let x = down.clientX,
+    count = 0,
+    moved = false;
   const move = (e) => {
     const n = Math.trunc((e.clientX - x) / pixels);
     if (!n) return;
@@ -128,8 +154,7 @@ function drag(view, down) {
     }
     x += n * pixels;
     count += n * (e.shiftKey ? 10 : 1);
-    const text = stepped(number, count);
-    if (text !== shown) put(text);
+    put(stepped(number, count));
   };
   const end = (e) => {
     removeEventListener("pointermove", move);
@@ -138,9 +163,7 @@ function drag(view, down) {
     document.body.classList.remove("dragging");
     view.focus();
     if (!moved) return view.dispatch({ selection: { anchor: pos } });
-    const last = e.type === "pointercancel" ? original : shown;
-    if (shown !== original) put(original);
-    if (last !== original) put(last, isolateHistory.of("full"));
+    letGo(e.type === "pointercancel");
     view.dispatch({ effects: setHeld.of(null) });
   };
   addEventListener("pointermove", move);

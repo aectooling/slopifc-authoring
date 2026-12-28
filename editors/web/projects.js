@@ -127,8 +127,9 @@ export function describe(text, path) {
 // the file with the most lines such as `width = 11m`.
 export function startOf(files, entry) {
   const numbers = (file) =>
-    files[file].match(/^[A-Za-z_]\w* *= *-?\d[\w.]* *(?:#.*)?\r?$/gm)?.length ??
-    0;
+    files[file].match(
+      /^[A-Za-z_]\w* *= *-?\d[\w.]*(?: +in [^#\n]*)? *(?:#.*)?\r?$/gm,
+    )?.length ?? 0;
   if (numbers(entry)) return entry;
   return Object.keys(files).reduce(
     (best, file) => (numbers(file) > numbers(best) ? file : best),

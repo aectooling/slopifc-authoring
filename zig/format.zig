@@ -78,6 +78,8 @@ fn nextPiece(src: Text, previous: ?Piece) Piece {
             if (eq(s, "do")) break :blk .begin_block;
             if (eq(s, "end")) break :blk .end_block;
             if (eq(s, "and") or eq(s, "or") or eq(s, "not")) break :blk .op;
+            // The limits of a number, as in x = 0m in -1m .. 1m.
+            if (eq(s, "in") and previous != null and previous.?.kind == .literal) break :blk .op;
             break :blk .name;
         },
         '0'...'9' => blk: {
@@ -227,6 +229,10 @@ test "formatter preserves grouping, unary minus, symbols, chained fields and no 
 test "formatter indents pipe continuations and restores nested do block regions" {
     try example("v=\n rect (8m ,6m)\n|>walls (200mm,from:g,to:f)\n # host\n|>host(south:{\na:door(1m)|>at(1m)\n})\nassemble(house:v)\n", "v =\n  rect(8m, 6m)\n  |> walls(200mm, from: g, to: f)\n# host\n  |> host(south: {\n    a: door(1m) |> at(1m)\n  })\nassemble(house: v)\n");
     try example("f=(a,b)->do\n t=map(a,x->do\nq=x+b\n q\n|>text()\nend)\n t\nend\n", "f = (a, b) -> do\n  t = map(a, x -> do\n    q = x + b\n    q\n      |> text()\n  end)\n  t\nend\n");
+}
+
+test "formatter spaces the limits of a number" {
+    try example("x=-2m   in -3m..-1m# west\nin=1\nin-x", "x = -2m in -3m .. -1m  # west\nin = 1\nin - x");
 }
 
 test "formatter leaves malformed input unformatted" {

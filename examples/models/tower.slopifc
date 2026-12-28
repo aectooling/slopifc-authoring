@@ -2,11 +2,11 @@
 import "std:layout" as layout
 import "std:windows" as win
 
-storeys = 20  # Including the podium.
-rise = 3.15m
-lobby = 4.9m
-apron = 6m
-balcony = 1.5m
+storeys = 20 in 4 .. 40  # Including the podium.
+rise = 3.15m in 2.6m .. 4.5m
+lobby = 4.9m in 3.5m .. 8m
+apron = 6m in 0m .. 12m
+balcony = 1.5m in 0.5m .. 2.5m
 
 stone = material("Limestone", appearance: rgb(212, 202, 184))
 cast = material("Concrete", appearance: rgb(173, 170, 162))
