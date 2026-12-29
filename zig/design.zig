@@ -28,6 +28,12 @@ pub const Design = struct {
         return .{ .raw = raw, .datums = datums, .assembly = assembly };
     }
 
+    pub fn bytes(d: Design, a: Allocator, project: Text, identity: Text) !Text {
+        const model = try d.author(a, project, identity);
+        defer model.close();
+        return model.bytes();
+    }
+
     /// The caller closes the model.
     pub fn author(d: Design, a: Allocator, project: Text, identity: Text) !ifc.Model {
         const model = try @import("components.zig").emit(a, d.assembly, project, identity);

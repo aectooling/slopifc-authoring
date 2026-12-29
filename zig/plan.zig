@@ -203,7 +203,7 @@ pub const Arm = struct {
 /// Cut two or more walls that end on one point, each pointing another way.
 /// Neighbours part along the line from the point to where their faces meet.
 /// Two walls in one line run through if at most one other stands on each side.
-pub fn meet(arms: []Arm) void {
+pub fn meet(arms: []Arm) error{EdgeOnStep}!void {
     for (arms, 0..) |*m, i| {
         m.wall.ends[m.end] = .{ .station = if (m.end == 0) 0 else m.wall.length };
         var least = std.math.inf(f64);
@@ -230,32 +230,44 @@ pub fn meet(arms: []Arm) void {
         line = .{ i, j };
     };
     if (line) |l| {
-        const u = arms[l[0]].out();
         for (l) |k| arms[k].through = true;
-        for (arms) |m| {
-            if (m.through) continue;
-            // Stop at whichever of the two stands out further on this side.
-            const left = cross(u, m.out()) > 0;
-            const one = arms[l[0]].side(left);
-            const two = -arms[l[1]].side(!left);
-            const first = if (left) one >= two else one <= two;
-            const k = l[@intFromBool(!first)];
-            const stop = face(m.wall.*, arms[k].wall.*, m.end);
-            m.wall.ends[m.end] = stop;
+        for (l) |k| {
+            const right = arms[k];
+            const branch = arms[right.next];
+            if (branch.through) continue;
+            const left = arms[branch.next];
+            const h = right.side(true);
+            const other = -left.side(false);
+            // At the lower face, does the branch lie wholly on one wall?
+            const turn = dot(right.out(), branch.out());
+            const across = turn * @min(h, other);
+            if (@abs(h - other) <= eps or (turn >= 0 and across >= branch.side(true))) {
+                branch.wall.ends[branch.end] = face(branch.wall.*, right.wall.*, branch.end);
+            } else if (turn <= 0 and across <= branch.side(false)) {
+                branch.wall.ends[branch.end] = face(branch.wall.*, left.wall.*, branch.end);
+            } else {
+                // If an edge of the branch meets the step below its top, a mitre
+                // would cut a notch or push the taller wall out past the branch.
+                const top = turn * @max(h, other);
+                if (top > branch.side(true) + eps or top < branch.side(false) - eps) return error.EdgeOnStep;
+                // The branch straddles the step. Mitre it to both walls.
+                mitre(right, branch);
+                mitre(branch, left);
+            }
         }
         return;
     }
-    for (arms) |m| {
-        const o = arms[m.next];
-        const u = m.out();
-        const v = o.out();
-        const s = cross(u, v);
-        if (@abs(s) < 1e-10) continue;
-        const y = m.side(true);
-        const x = (dot(u, v) * y - o.side(false)) / s;
-        m.slope(true, x);
-        o.slope(false, x * dot(u, v) + y * s);
-    }
+    for (arms) |m| mitre(m, arms[m.next]);
+}
+fn mitre(m: Arm, o: Arm) void {
+    const u = m.out();
+    const v = o.out();
+    const s = cross(u, v);
+    if (@abs(s) < 1e-10) return;
+    const y = m.side(true);
+    const x = (dot(u, v) * y - o.side(false)) / s;
+    m.slope(true, x);
+    o.slope(false, x * dot(u, v) + y * s);
 }
 // Project both unjoined rectangles on each wall's length and width axes.
 // This also finds overlaps where neither line enters the other wall.
@@ -395,12 +407,31 @@ test "unequal mitres and a tee meet on both faces" {
     var a = try Wall.init(.{ 0, 0 }, .{ 4, 0 }, 0.2, -0.1);
     var b = try Wall.init(.{ 4, 0 }, .{ 4, 3 }, 0.4, -0.2);
     var arms = [_]Arm{ .{ .wall = &a, .end = 1 }, .{ .wall = &b, .end = 0 } };
-    meet(&arms);
+    try meet(&arms);
     try std.testing.expectApproxEqAbs(4.2, a.ends[1].at(-0.1), eps);
     try std.testing.expectApproxEqAbs(-0.1, b.ends[0].at(-0.2), eps);
     const t = contact(a, try Wall.init(.{ 1, 2 }, .{ 1, 0 }, 0.2, -0.1)).connection;
     try std.testing.expectApproxEqAbs(1.9, t.stop.at(0), eps);
 }
+test "a branch meets the face under it at a change of thickness" {
+    var a = try Wall.init(.{ 0, 0 }, .{ -2, 0 }, 0.6, -0.3);
+    var b = try Wall.init(.{ 0, 0 }, .{ 2, 0 }, 0.2, -0.1);
+    var c = try Wall.init(.{ 0, 0 }, .{ 2, 2 }, 0.1, -0.05);
+    var arms = [_]Arm{ .{ .wall = &a, .end = 0 }, .{ .wall = &b, .end = 0 }, .{ .wall = &c, .end = 0 } };
+    try meet(&arms);
+    for ([_]f64{ -0.05, 0.05 }) |y| try std.testing.expectApproxEqAbs(0.1, c.ends[0].at(y) * c.axis[1] + y * c.axis[0], eps);
+}
+
+test "a branch with an edge on the step is refused, whichever way it leans" {
+    for ([_]f64{ 2, -2 }) |x| for ([_][2]f64{ .{ 0.6, 0.2 }, .{ 0.2, 0.6 } }) |widths| {
+        var a = try Wall.init(.{ 0, 0 }, .{ -2, 0 }, widths[0], -widths[0] / 2);
+        var b = try Wall.init(.{ 0, 0 }, .{ 2, 0 }, widths[1], -widths[1] / 2);
+        var c = try Wall.init(.{ 0, 0 }, .{ x, 2 }, 0.3, -0.15);
+        var arms = [_]Arm{ .{ .wall = &a, .end = 0 }, .{ .wall = &b, .end = 0 }, .{ .wall = &c, .end = 0 } };
+        try std.testing.expectError(error.EdgeOnStep, meet(&arms));
+    };
+}
+
 test "walls that meet in a point share it without a gap or an overlap" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -427,7 +458,9 @@ test "walls that meet in a point share it without a gap or an overlap" {
             w.* = if (end == 0) try Wall.init(.{ 0, 0 }, p, width, right) else try Wall.init(p, .{ 0, 0 }, width, right);
             m.* = .{ .wall = w, .end = end };
         }
-        meet(arms[0..n]);
+        meet(arms[0..n]) catch |err| switch (err) {
+            error.EdgeOnStep => continue,
+        };
         var through = false;
         for (arms[0..n]) |m| through = through or m.through;
         for (0..400) |_| {
@@ -443,9 +476,8 @@ test "walls that meet in a point share it without a gap or an overlap" {
                 if (x > w.ends[0].at(y) + eps and x < w.ends[1].at(y) - eps) cut += 1;
             }
             try std.testing.expect(cut <= 1);
-            // What two walls both reach belongs to one of them. A thin wall among four or more can leave a chink behind it. Beside walls of
-            // two widths in one line a third stops at the thicker one.
-            if (raw > 1 and cut == 0 and !through and middles and step == 45 and n < 4) {
+            // What two walls both reach belongs to one of them.
+            if (raw > 1 and cut == 0 and (through or (middles and step == 45 and n < 4))) {
                 for (walls[0..n]) |w| {
                     const d = sub(p, w.a);
                     const y = cross(w.axis, d);

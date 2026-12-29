@@ -49,13 +49,13 @@ end
 # A branch at a distance along the line. It ends `reach` from the centre of the run.
 # With 0m the branch is as wide as the run and ends half its width outside it.
 Tee = record(name: :text, at: :length, d: :length, aim: :point3, reach: :length)
-tee = (name, at, d: 0m, toward: (0, 0, 1), reach: 0m) ->
-  if(d < 0m or reach < 0m,
-    fail(
-      "runs: tee " <> name <> " has a negative " <> if(d < 0m, "d:", "reach:")
-    ),
-    Tee(name: name, at: at, d: d, aim: direction(toward) * 1m, reach: reach)
-  )
+tee = (name, at, d: 0m, toward: (0, 0, 1), reach: 0m) -> if(
+  d < 0m or reach < 0m,
+  fail(
+    "runs: tee " <> name <> " has a negative " <> if(d < 0m, "d:", "reach:")
+  ),
+  Tee(name: name, at: at, d: d, aim: direction(toward) * 1m, reach: reach)
+)
 
 # Feed many single pairs: connect([("line/tees/a", "heads/0"), ("line/tees/b", "heads/1")]).
 connect = (group, pairs, back: false) -> do

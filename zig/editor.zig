@@ -33,13 +33,17 @@ pub const Document = struct {
     links: ?[]?usize = null,
 };
 
+pub fn utf16Units(b: u8) u32 {
+    return if (b >= 0xf0) 2 else @intFromBool(b & 0xc0 != 0x80);
+}
+
 pub fn position(source: Text, byte: usize) Position {
     var result = Position{ .line = 0, .character = 0 };
     for (source[0..@min(source.len, byte)]) |b| {
         if (b == '\n') {
             result.line += 1;
             result.character = 0;
-        } else if (b & 0xc0 != 0x80 and b != '\r') result.character += if (b >= 0xf0) @as(usize, 2) else 1;
+        } else if (b != '\r') result.character += utf16Units(b);
     }
     return result;
 }

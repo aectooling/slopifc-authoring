@@ -105,13 +105,9 @@ bow = (a, b, c, spacing: 1m) -> do
   # Turn the way that passes b.
   full = mod(atan2(c.y - centre.y, c.x - centre.x) - start, 360deg)
   sweep_ = if(s > 0, full, full - 360deg)
-  n = max(
-    1,
-    ceil_count(
-      abs(sweep_) / 1deg * 3.141592653589793 / 180 * radius / spacing -
-        0.000001
-    )
-  )
+  step = if(spacing > 0m, spacing, fail("bow needs positive spacing"))
+  length = abs(sweep_) / 1deg * 3.141592653589793 / 180 * radius
+  n = ceil_count(max(1, length / step - 0.000001))
   (0 .. n) |> map(i -> (
     centre.x + radius * cos(start + sweep_ * i / n),
     centre.y + radius * sin(start + sweep_ * i / n)

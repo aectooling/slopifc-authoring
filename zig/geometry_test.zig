@@ -13,6 +13,8 @@ const header =
     \\import "std:profiles" as sections
     \\import "std:roofs" as roofs
     \\import "std:stairs" as stairs
+    \\import "std:windows" as win
+    \\import "std:layout" as layout
     \\ground = level("Ground", 0m)
     \\top = ground + 3m
     \\plan = rect(4m, 4m)
@@ -23,13 +25,6 @@ const header =
 ;
 fn evaluate(a: std.mem.Allocator, body: Text) !@import("value.zig").Value {
     const src = try std.mem.concat(a, u8, &.{ header, body });
-    return run(a, src);
-}
-/// Imports come before the header.
-fn evaluateWith(a: std.mem.Allocator, imports: Text, body: Text) !@import("value.zig").Value {
-    return run(a, try std.mem.concat(a, u8, &.{ imports, header, body }));
-}
-fn run(a: std.mem.Allocator, src: Text) !@import("value.zig").Value {
     var diag: eval.Diagnostic = .{};
     const entry = "geometry.slopifc";
     return eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = src }}) catch |err| {
@@ -38,16 +33,13 @@ fn run(a: std.mem.Allocator, src: Text) !@import("value.zig").Value {
     };
 }
 fn measure(body: Text, volume: f64, lo: f.V, hi: f.V) !void {
-    return measureWith("", body, volume, lo, hi);
-}
-fn measureWith(imports: Text, body: Text, volume: f64, lo: f.V, hi: f.V) !void {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const file = try std.fs.path.join(a, &.{ try tmp.dir.realPathFileAlloc(io, ".", a), "check.ifc" });
-    const raw = try evaluateWith(a, imports, body);
+    const raw = try evaluate(a, body);
     try components.write(a, raw, "Geometry", "test", file);
     const triangles = try ifc.triangles(a, file);
     var min: f.V = @splat(std.math.inf(f64));
@@ -579,9 +571,7 @@ test "four panes have no matching IFC4 partition enumeration" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const entry = "panes.slopifc";
-    var diag: eval.Diagnostic = .{};
-    const raw = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = "import \"std:windows\" as win\n" ++ header ++ joined_wall ++ "w |> host({a:win.window(2m,1m,panes:4) |> at(2m)})" }});
+    const raw = try evaluate(a, joined_wall ++ "w |> host({a:win.window(2m,1m,panes:4) |> at(2m)})");
     const model = try components.author(a, raw, "House", "test");
     defer model.close();
     try std.testing.expect(std.mem.find(u8, try model.bytes(), ".WINDOW.,.NOTDEFINED.") != null);
@@ -1042,6 +1032,40 @@ test "the line of a wall stays while the wall grows away from it" {
     try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: :outside) |> host([{a: opening(1m,2m) |> at(1m)},{},{},{},{},{b: opening(1m,1m) |> at(2m)}])", 3 * (22 * 0.3 - 4 * 0.09) - 0.9, .{ 0, 0, 0 }, .{ 6, 5, 3 });
 }
 
+test "quoted wall numbers host openings by key" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const walls = "ring([(0m,0m),(4m,0m),(4m,4m),(0m,4m)]) |> walls(layered,from:ground,to:top,line: :outside)";
+    try refuse(walls ++ " |> host(bogus: [{},{},{},{}])", "host: supply a map");
+    try refuse("plan |> walls(layered,from:ground,to:top) |> host(south: [{},{},{},{}])", "host: supply a map");
+    const raw = try evaluate(a, walls ++ " |> host(\"0\": {door: opening(1m,2m) |> at(2m)}, \"1\": {light: opening(1m,1m) |> at(2m)})");
+    const model = try components.author(a, raw, "House", "test");
+    defer model.close();
+    const saved = try ifc.Model.openBytes(a, try model.bytes());
+    defer saved.close();
+    const holes = try saved.ofType("IfcOpeningElement");
+    try std.testing.expectEqual(2, holes.len);
+    for (holes, [_]Text{ "0/door", "1/light" }) |id, name| try std.testing.expectEqualStrings(name, try saved.get(.text, id, "Name"));
+    const usages = try saved.ofType("IfcMaterialLayerSetUsage");
+    try std.testing.expectEqual(4, usages.len);
+    for (usages) |id| try std.testing.expectEqual(0, try saved.get(.real, id, "OffsetFromReferenceLine"));
+}
+
+test "an outer join replaces the connections inside it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const raw = try evaluate(a,
+        \\w = p -> wall((0m,0m),p,200mm,from:ground,to:top)
+        \\inner = assemble(a:w((0m,2m)),b:w((0m,-2m)),c:wall((0m,0m),(2m,0m),300mm,from:ground,to:top)) |> join()
+        \\assemble(inner:inner,d:wall((0m,0m),(-2m,0m),300mm,from:ground,to:top)) |> join()
+    );
+    const model = try components.author(a, raw, "House", "test");
+    defer model.close();
+    try std.testing.expectEqual(5, (try model.ofType("IfcRelConnectsPathElements")).len);
+}
+
 test "three and more walls meet in one point" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1050,6 +1074,12 @@ test "three and more walls meet in one point" {
     // Two walls in one line run through and the third stops at their face, whichever way they are drawn.
     for ([_]Text{ "a: w((2m,0m),200mm), b: w((-2m,0m),200mm), c: w((0m,2m),200mm)", "a: v((2m,0m),200mm), c: v((0m,2m),200mm), b: w((-2m,0m),200mm)" }) |walls|
         try measure(try std.mem.concat(a, u8, &.{ w, "assemble(", walls, ") |> join()" }), 3 * (0.8 + 0.38), .{ -2, -0.1, 0 }, .{ 2, 2, 3 });
+    // At a step the two halves of a square branch meet different faces.
+    try measure(w ++ "assemble(a: w((-2m,0m),600mm), b: w((2m,0m),200mm), c: v((0m,2m),100mm)) |> join()", 3 * (1.6 + 0.05 * (1.7 + 1.9)), .{ -2, -0.3, 0 }, .{ 2, 2, 3 });
+    try measure(w ++ "assemble(a: w((-2m,0m),600mm), b: w((2m,0m),200mm), c: w((2m,2m),100mm)) |> join()", 3 * (1.6 + 0.19 * @sqrt(2.0)), .{ -2, -0.3, 0 }, .{ 2 + 0.05 / @sqrt(2.0), 2 + 0.05 / @sqrt(2.0), 3 });
+    try measure(w ++ "assemble(a: wall((-2m,0m),(0m,0m),200mm,from:ground,to:top,line: :outside), b: w((2m,0m),200mm), c: v((2m,2m),100mm)) |> join()", 3 * (0.8 + 0.19 * @sqrt(2.0)), .{ -2, -0.1, 0 }, .{ 2 + 0.05 / @sqrt(2.0), 2 + 0.05 / @sqrt(2.0), 3 });
+    // One edge of this branch runs into the step itself.
+    try refuse(w ++ "assemble(a: w((-2m,0m),200mm), b: w((2m,0m),600mm), c: w((2m,2m),200mm)) |> join()", "an edge of the branch meets the step");
     // At a crossing the thicker pair runs through.
     try measure(w ++ "assemble(a: w((2m,0m),200mm), b: w((-2m,0m),200mm), c: w((0m,2m),300mm), d: v((0m,-2m),300mm)) |> join()", 3 * (4 * 0.3 + 2 * 1.85 * 0.2), .{ -2, -2, 0 }, .{ 2, 2, 3 });
     // Three walls at a third of a turn each lose a triangle on both sides.
@@ -1070,22 +1100,21 @@ test "three and more walls meet in one point" {
 }
 
 test "a curtain wall has one mullion at each corner and nothing twice" {
-    const w = "import \"std:windows\" as win\n";
     const open = "open = (w, h, side, bay, row) -> {}\n";
     // Corners are 120 mm square. Two and one mullions divide the sides, and two rails run between.
     const rails = 2 * (2 * (4 - 0.12 - 0.1) + 2 * (3 - 0.12 - 0.05));
-    try measureWith(w, open ++ "win.curtain(rect(4m,3m).points, 3m, closed: true, pane: open)", 4 * 0.12 * 0.12 * 3 + 6 * 0.006 * 3 + rails * 0.006, .{ -0.06, -0.06, 0 }, .{ 4.06, 3.06, 3 });
+    try measure(open ++ "win.curtain(rect(4m,3m).points, 3m, closed: true, pane: open)", 4 * 0.12 * 0.12 * 3 + 6 * 0.006 * 3 + rails * 0.006, .{ -0.06, -0.06, 0 }, .{ 4.06, 3.06, 3 });
     // A gentle corner is as large as a straight mullion, half on each side.
     const c = @cos(std.math.degreesToRadians(30.0));
-    try measureWith(w, open ++ "win.curtain([(0m,0m),(2m,0m),(2m + 2m * cos(30deg),1m)], 3m, spacing: 2m, pane: open)", 3 * 0.006 * 3 + 4 * 1.95 * 0.006, .{ -0.025, -0.06, 0 }, .{ 2 + 2 * c + 0.025 * c + 0.03, 1 + 0.0125 + 0.06 * c, 3 });
+    try measure(open ++ "win.curtain([(0m,0m),(2m,0m),(2m + 2m * cos(30deg),1m)], 3m, spacing: 2m, pane: open)", 3 * 0.006 * 3 + 4 * 1.95 * 0.006, .{ -0.025, -0.06, 0 }, .{ 2 + 2 * c + 0.025 * c + 0.03, 1 + 0.0125 + 0.06 * c, 3 });
     // The glass fills what the bars leave: one row under a transom at 2 m, one above it.
-    try measureWith(w, "win.curtain([(0m,0m),(1m,0m)], 3m, transoms: [2m])", 3 * 0.95 * 0.006 + 2 * 0.006 * 3 + 0.95 * 0.028 * 2.85, .{ -0.025, -0.06, 0 }, .{ 1.025, 0.06, 3 });
+    try measure("win.curtain([(0m,0m),(1m,0m)], 3m, transoms: [2m])", 3 * 0.95 * 0.006 + 2 * 0.006 * 3 + 0.95 * 0.028 * 2.85, .{ -0.025, -0.06, 0 }, .{ 1.025, 0.06, 3 });
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     // A half circle of 2 m radius, both ways round.
     for ([_]Text{ "(0m,-2m)", "(0m,2m)" }, [_]f64{ -1, 1 }) |through, sign| {
-        const points = (try evaluateWith(a, "import \"std:layout\" as layout\n", try std.fmt.allocPrint(a, "layout.bow((-2m,0m),{s},(2m,0m), spacing: 1m)", .{through}))).list;
+        const points = (try evaluate(a, try std.fmt.allocPrint(a, "layout.bow((-2m,0m),{s},(2m,0m), spacing: 1m)", .{through}))).list;
         try std.testing.expectEqual(8, points.len);
         for (points, 0..) |p, i| {
             const t = std.math.pi * @as(f64, @floatFromInt(i)) / 7;

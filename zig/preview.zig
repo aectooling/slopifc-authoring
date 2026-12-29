@@ -14,13 +14,16 @@ pub fn buffers(a: Alloc, io: std.Io) ![]const eval.Overlay {
     var buf: [8192]u8 = undefined;
     var input = std.Io.File.stdin().readerStreaming(io, &buf);
     const body = try input.interface.allocRemaining(a, .limited(16 << 20));
-    const files = try std.json.parseFromSliceLeaky([]const struct { path: Text, source: Text }, a, body, .{});
+    const files = try decode(a, body);
     if (files.len > 128) return error.TooManyDocuments;
+    for (files) |f| if (f.source.len > 1 << 20) return error.SourceTooLong;
+    return files;
+}
+
+pub fn decode(a: Alloc, body: Text) ![]eval.Overlay {
+    const files = try std.json.parseFromSliceLeaky([]const struct { path: Text, source: Text }, a, body, .{});
     const result = try a.alloc(eval.Overlay, files.len);
-    for (result, files) |*overlay, f| {
-        if (f.source.len > 1 << 20) return error.SourceTooLong;
-        overlay.* = .{ .path = f.path, .source = f.source };
-    }
+    for (result, files) |*overlay, f| overlay.* = .{ .path = f.path, .source = f.source };
     return result;
 }
 fn canonicalClass(raw: Text) Text {
@@ -28,13 +31,8 @@ fn canonicalClass(raw: Text) Text {
     for ([_]Text{ "IfcWall", "IfcSpace", "IfcGrid", "IfcOpeningElement", "IfcSite", "IfcBuilding", "IfcBuildingStorey" }) |class| if (std.ascii.eqlIgnoreCase(raw, class)) return class;
     return raw;
 }
-fn slice(comptime T: type, sp: Span) []const T {
-    if (sp.len == 0) return &.{};
-    const data: [*]const T = @ptrCast(@alignCast(sp.ptr.?));
-    return data[0..@intCast(sp.len)];
-}
 fn at(sp: Span, i: usize) u32 {
-    return slice(u32, sp)[i];
+    return ifc.items(u32, sp)[i];
 }
 
 pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, diag: *eval.Diagnostic, design: @import("design.zig").Design) !void {
@@ -70,7 +68,7 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     // products (parents, openings and spaces) without disturbing that order.
     var ids: std.ArrayList(u64) = .empty;
     var missing: std.ArrayList(Text) = .empty;
-    try ids.appendSlice(a, slice(u64, d.*.entity_express_ids));
+    try ids.appendSlice(a, ifc.items(u64, d.*.entity_express_ids));
     {
         var rendered: std.AutoHashMapUnmanaged(u64, void) = .empty;
         for (ids.items) |id| try rendered.put(a, id, {});
@@ -124,8 +122,8 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     const meshes = try a.alloc([6]u32, d.*.geometry_count);
     for (meshes, 0..) |*m, i| m.* = .{ at(d.*.geometry_vertex_chunk_indices, i), at(d.*.geometry_vertex_offsets, i), at(d.*.geometry_vertex_counts, i), at(d.*.geometry_index_chunk_indices, i), at(d.*.geometry_index_offsets, i), at(d.*.geometry_index_counts, i) };
     var blocks: std.ArrayList(Span) = .empty;
-    try blocks.appendSlice(a, slice(Span, d.*.vertex_chunks));
-    try blocks.appendSlice(a, slice(Span, d.*.index_chunks));
+    try blocks.appendSlice(a, ifc.items(Span, d.*.vertex_chunks));
+    try blocks.appendSlice(a, ifc.items(Span, d.*.index_chunks));
     try blocks.appendSlice(a, &.{ d.*.instance_geometry_indices, d.*.instance_material_indices, d.*.instance_entity_indices, d.*.instance_matrices, d.*.material_rgba });
     const lengths = try a.alloc(u64, blocks.items.len);
     for (blocks.items, lengths) |sp, *len| len.* = sp.len;
@@ -154,5 +152,5 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     try out.writeAll(std.mem.asBytes(&len));
     try out.writeAll(header);
     try out.writeAll("   "[0..pad]);
-    for (blocks.items) |sp| try out.writeAll(std.mem.sliceAsBytes(slice(u32, sp)));
+    for (blocks.items) |sp| try out.writeAll(std.mem.sliceAsBytes(ifc.items(u32, sp)));
 }
