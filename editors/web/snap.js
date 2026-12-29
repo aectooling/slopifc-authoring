@@ -1,6 +1,6 @@
 // How far a dragged number goes at a time. One setting for the cards, the text
 // and the model. A number lands on multiples of its step: 312mm goes to 315mm.
-export const defaults = { mm: 5, m: 0.05, deg: 1 };
+const defaults = { mm: 5, m: 0.05, deg: 1 };
 export const steps = { ...defaults };
 
 const places = (digits) => digits.split(".")[1]?.length ?? 0;

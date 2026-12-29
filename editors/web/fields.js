@@ -3,15 +3,11 @@
 // read back from it, so the text stays the only source, with its undo history,
 // its save and its errors.
 import { isolateHistory } from "@codemirror/commands";
+import { element } from "./dom.js";
 import { grab } from "./numbers.js";
 import { limitsFor, parameters } from "./parameters.js";
 import { nudged, typed } from "./typed.js";
 
-const element = (tag, props = {}, ...children) => {
-  const dom = Object.assign(document.createElement(tag), props);
-  dom.append(...children);
-  return dom;
-};
 // Replaces a part of the text, as one step to undo.
 const write = (view, from, to, insert) =>
   view.dispatch({
@@ -151,7 +147,13 @@ function box(view, getParameter, tried) {
     const base =
       input === value
         ? p
-        : { ...p, digits: was || p.digits, value: Number(was || p.digits) };
+        : // A limit may be negative, so a minus there never takes away.
+          {
+            ...p,
+            digits: was || p.digits,
+            value: Number(was || p.digits),
+            limits: { low: -Infinity },
+          };
     const digits = typed(input.value, base);
     if (digits === null) {
       say("Type a number or a sum, such as ", `2${p.unit}, +1${p.unit} or 8/3`);
@@ -187,6 +189,7 @@ function box(view, getParameter, tried) {
       if (e.key === "Enter") {
         if (take(input) !== false) input.select();
       } else if (e.key === "Escape") {
+        e.preventDefault(); // the object on the model stays selected
         show(p);
         input.select();
       } else if (input === value && /^Arrow(Up|Down)$/.test(e.key)) {
@@ -205,6 +208,8 @@ function box(view, getParameter, tried) {
   }
   // Drag the card left and right, unless something is being typed on it.
   function hold(e) {
+    // What is typed on another card goes into the text first, and moves this one.
+    if (document.activeElement !== value) document.activeElement?.blur();
     const p = getParameter();
     if (e.button !== 0 || value.value !== p.digits) return;
     const { low: least = -Infinity, high: most = Infinity } = p.limits ?? {};

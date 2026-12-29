@@ -1,7 +1,11 @@
+// Comments, strings and names are matched first, so their digits are skipped.
+export const token =
+  /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
+
 // The numbers and switches of a file: its lines such as `width = 11m`,
 // `storeys = 20 in 4 .. 40` or `garage = true` that start at the margin.
 const line =
-  /^([A-Za-z_]\w*)[ \t]*=[ \t]*(?:(true|false)|(-?\d+(?:\.\d+)?)([A-Za-z][\w/]*)?(?:[ \t]+in[ \t]+(-?\d+(?:\.\d+)?)\4[ \t]*\.\.[ \t]*(-?\d+(?:\.\d+)?)\4)?)[ \t]*(?:#[ \t]*(.*?)[ \t]*)?\r?$/gm;
+  /^([A-Za-z_]\w*)[ \t]*=[ \t]*(?:(true|false)|(-?\d+(?:\.\d+)?)([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?(?:[ \t]+in[ \t]+(-?\d+(?:\.\d+)?)\4[ \t]*\.\.[ \t]*(-?\d+(?:\.\d+)?)\4)?)[ \t]*(?:#[ \t]*(.*?)[ \t]*)?\r?$/gm;
 
 export function parameters(text) {
   return Array.from(text.matchAll(line), (m) => {

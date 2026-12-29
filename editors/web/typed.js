@@ -1,8 +1,9 @@
 // What someone types for a number: 2.7, 2700mm, +100mm or 8/3.
-const token = /\s*(?:(\d+\.?\d*|\.\d+)\s*([A-Za-z][\w/]*)?|([-+*/()]))\s*/y;
+const token =
+  /\s*(?:(\d+\.?\d*|\.\d+)\s*([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?|([-+*/()]))\s*/y;
 const metres = { mm: 0.001, cm: 0.01, m: 1 };
 const factor = (from, to) =>
-  !from || from === to ? 1 : (metres[from] / metres[to] || null);
+  !from || from === to ? 1 : metres[from] / metres[to] || null;
 
 // The digits to write for `text`, or null if it cannot be read. `p` is the
 // number it replaces, as parameters.js finds it. A plain number keeps the
@@ -18,7 +19,9 @@ export function typed(text, { digits, value, unit, limits }) {
   // with its unit: 120m.
   if (unit === "m" && Math.abs(value) < 50 && /^-?\d{3,}$/.test(text))
     text += "mm";
-  const plain = text.match(/^(-?)0*(\d*)(?:\.(\d*))?\s*([A-Za-z][\w/]*)?$/);
+  const plain = text.match(
+    /^(-?)0*(\d*)(?:\.(\d*))?\s*([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?$/,
+  );
   if (plain && (plain[2] || plain[3] || /\d/.test(text))) {
     const [, sign, whole, part, own] = plain;
     if (!own || own === unit)

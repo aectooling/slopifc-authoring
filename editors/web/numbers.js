@@ -15,11 +15,9 @@ import {
   Transaction,
 } from "@codemirror/state";
 import { isolateHistory, undo } from "@codemirror/commands";
-import { parameters } from "./parameters.js";
+import { gesture } from "../vscode/src/gesture.mts";
+import { parameters, token } from "./parameters.js";
 import { pixels, snapped } from "./snap.js";
-
-// Comments, strings and names are matched first, so their digits are skipped.
-const token = /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
 
 const mark = Decoration.mark({ class: "num" });
 const matcher = new MatchDecorator({
@@ -117,7 +115,7 @@ export function hold(view, from, original) {
 // Changes a number while the mouse goes left and right. `start` is called when
 // it does, `click` when it did not, and `end` after the drag.
 export function grab(view, down, number, { start, end, click }) {
-  const { put, end: letGo } = hold(view, number.from, number.digits);
+  const held = hold(view, number.from, number.digits);
   const apart = pixels(number);
   let x = down.clientX,
     count = 0,
@@ -134,28 +132,14 @@ export function grab(view, down, number, { start, end, click }) {
     }
     x += n * apart;
     count += n * (e.shiftKey ? 10 : 1);
-    put(snapped(number, count));
+    held.put(snapped(number, count));
   };
-  const stop = (e) => {
-    removeEventListener("pointermove", move);
-    removeEventListener("pointerup", stop);
-    removeEventListener("pointercancel", stop);
-    removeEventListener("keydown", escape, true);
+  gesture(move, (cancelled) => {
     document.body.classList.remove("dragging");
-    if (!moved) return click?.();
-    letGo(e.type !== "pointerup");
+    if (!moved) return cancelled || click?.();
+    held.end(cancelled);
     end?.();
-  };
-  const escape = (e) => {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    e.stopPropagation();
-    stop(e);
-  };
-  addEventListener("pointermove", move);
-  addEventListener("pointerup", stop);
-  addEventListener("pointercancel", stop);
-  addEventListener("keydown", escape, true);
+  });
 }
 // Marks the number at `range` in the text, or none.
 export const point = (view, range) =>
@@ -214,10 +198,12 @@ export const numbers = [
           view.posAtCoords({ x: e.clientX, y: e.clientY }, false),
         );
         if (n) {
-          // Runs after the pointerup that places the cursor.
+          const { doc } = view.state;
+          // Runs after the pointerup that places the cursor, or ends a drag.
           addEventListener(
             "pointerup",
             () =>
+              view.state.doc.eq(doc) &&
               view.dispatch({
                 selection: EditorSelection.single(n.start, n.end),
               }),

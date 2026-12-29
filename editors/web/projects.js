@@ -24,6 +24,9 @@ import {
   sep,
 } from "node:path";
 
+import { importsOf } from "./imports.js";
+import { parameters } from "./parameters.js";
+
 export class Refused extends Error {
   constructor(message, status = 400, details = {}) {
     super(message);
@@ -123,13 +126,11 @@ export function describe(text, path) {
   return { title: name[0].toUpperCase() + name.slice(1), about: "" };
 }
 
-// Open where there is a number to drag: the entry, or if it has none of its own,
-// the file with the most lines such as `width = 11m`.
+// Open where there is a number to change: the entry, or if it has none of its
+// own, the file with the most.
 export function startOf(files, entry) {
   const numbers = (file) =>
-    files[file].match(
-      /^[A-Za-z_]\w* *= *-?\d[\w.]*(?: +in [^#\n]*)? *(?:#.*)?\r?$/gm,
-    )?.length ?? 0;
+    parameters(files[file]).filter((p) => p.digits).length;
   if (numbers(entry)) return entry;
   return Object.keys(files).reduce(
     (best, file) => (numbers(file) > numbers(best) ? file : best),
@@ -149,13 +150,8 @@ export async function open(root, entry, skip, also = []) {
     const { text, stamp } = await read(await locate(base, file, skip));
     files[file] = text;
     stamps[file] = stamp;
-    for (const [, path] of files[file].matchAll(
-      /^\s*import\s+"([^":\\]+\.slopifc)"/gm,
-    )) {
-      const next = slashes(relative(base, resolve(base, dirname(file), path)));
-      // A missing or outside import is the compiler's error to report.
-      await visit(next).catch(() => {});
-    }
+    // A missing or outside import is the compiler's error to report.
+    for (const next of importsOf(text, file)) await visit(next).catch(() => {});
   };
   await visit(basename(full));
   for (const file of also) await visit(file).catch(() => {});

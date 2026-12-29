@@ -1,9 +1,7 @@
 // The lengths and angles written in the text of a project: where they are, how
 // to write another one in their place, and which to try first for an object.
-import { parameters } from "./parameters.js";
+import { parameters, token } from "./parameters.js";
 
-// Comments, strings and names are matched first, so their digits are skipped.
-const token = /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
 // In metres. An angle has no length, and is tried only to see what it sets.
 const units = { m: 1, mm: 0.001 };
 // How far a number is moved to see what follows, in its own unit.
@@ -33,19 +31,23 @@ function statements(file, text) {
 
 // `si` is the length in metres. `least` and `most` are its written limits.
 export function lengthsIn(file, text, parts = statements(file, text)) {
-  const limited = parameters(text).filter((p) => p.limits);
+  const lines = parameters(text).filter((p) => p.digits);
   const found = [];
   for (const m of text.matchAll(token)) {
-    const [, digits, unit] = m;
-    if (!digits || !(unit in nudges)) continue;
-    const from = m.index,
-      to = from + digits.length;
-    const line = text.lastIndexOf("\n", from) + 1;
-    const end = text.indexOf("\n", from);
-    const own = limited.find((p) => p.from >= line && p.from <= from);
+    const [, positive, unit] = m;
+    if (!positive || !(unit in nudges)) continue;
+    const to = m.index + positive.length;
+    const line = text.lastIndexOf("\n", m.index) + 1;
+    const own = lines.find((p) => p.from >= line && p.from <= m.index);
     // The limits themselves are not lengths of the model.
-    if (own && own.from !== from && own.from + 1 !== from) continue;
-    const limits = own?.from === from ? own.limits : null;
+    if (own && own.to !== to) continue;
+    // Only a number alone after its name has a minus of its own.
+    const from = own?.from ?? m.index,
+      digits = own?.digits ?? positive;
+    const {
+      low: least = from < m.index ? -Infinity : 0,
+      high: most = Infinity,
+    } = own?.limits ?? {};
     const statement = parts.findLast((s) => s.from <= from);
     const alone = /^[A-Za-z_]\w*[ \t]*=[ \t]*$/.test(text.slice(line, from));
     const row = text.slice(0, from).split("\n").length;
@@ -58,8 +60,8 @@ export function lengthsIn(file, text, parts = statements(file, text)) {
       text: digits + unit,
       value: Number(digits),
       si: Number(digits) * (units[unit] ?? NaN),
-      least: limits?.low ?? 0,
-      most: limits?.high ?? Infinity,
+      least,
+      most,
       index: found.length,
       row,
       column: Array.from(text.slice(line, from)).length + 1,
@@ -69,8 +71,6 @@ export function lengthsIn(file, text, parts = statements(file, text)) {
         alone && statement?.from === line
           ? statement.name
           : `${statement?.name ?? "line " + row} ${digits}${unit}`,
-      // What follows it on its line. With the place, this tells it from others.
-      rest: text.slice(to, end < 0 ? text.length : end),
     });
   }
   return found;
@@ -80,21 +80,24 @@ export const metres = (digits, unit) => Number(digits) * units[unit];
 export const put = (text, { from, to }, digits) =>
   text.slice(0, from) + digits + text.slice(to);
 // The text with one number a little larger, or with `back` a little smaller.
-// `by` says by how much, in metres for a length.
+// `by` says by how much, in metres for a length. Limits can leave less room.
 export function nudged(text, length, back = false) {
-  const step = nudges[length.unit] * (back ? -1 : 1);
-  const value = length.value + step;
-  if (value < length.least || value > length.most) return null;
+  const { value, least, most, unit } = length;
+  const step = Math.min(nudges[unit], back ? value - least : most - value);
+  if (step < nudges[unit] / 10 - 1e-9) return null;
+  const by = back ? -step : step;
   return {
-    text: put(text, length, tidy(value, 6)),
-    by: step * (units[length.unit] ?? 1),
+    text: put(text, length, tidy(value + by, 6)),
+    by: by * (units[unit] ?? 1),
   };
 }
 
 // A length in metres as its number in the text, to a tenth of a millimetre.
 export function written(si, { unit, least, most }) {
-  const value = Math.min(most, Math.max(least, si / units[unit]));
-  return tidy(value, unit === "m" ? 4 : 1);
+  const digits = tidy(si / units[unit], unit === "m" ? 4 : 1);
+  // A limit can have more decimals.
+  const value = Math.min(most, Math.max(least, Number(digits)));
+  return value === Number(digits) ? digits.replace(/^-0$/, "0") : String(value);
 }
 
 // The numbers of a project, those nearest in the code first. `places` are where

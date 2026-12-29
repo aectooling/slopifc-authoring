@@ -113,7 +113,6 @@
   float: right;
 }
 
-/* Also the sliders of the web playground. */
 .slider {
   appearance: none;
   width: 100%;
@@ -187,8 +186,6 @@
 }
 .viewer .dim.fixed {
   color: #96607c;
-}
-.viewer .dim.fixed {
   cursor: default;
 }
 .viewer .dim.name {
@@ -216,7 +213,11 @@
   background: #fff;
   box-shadow: 0 0 0 1px var(--dim);
 }
+.viewer .grip:focus-visible {
+  outline: none;
+}
 .viewer .grip:hover::before,
+.viewer .grip:focus-visible::before,
 .viewer .grip.held::before {
   inset: 5.5px;
   background: #e0007f;
