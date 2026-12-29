@@ -270,7 +270,7 @@ function edited(update) {
   keep(p);
   heading();
   look();
-  build();
+  buildSoon();
 }
 function openFile(file, line, column = 1) {
   const p = current;
@@ -370,8 +370,12 @@ function edit(p) {
 // ---- Build ----
 // One build at a time, always of the newest text.
 let revision = 0,
-  building = false;
+  building = false,
+  built, // the text of the newest build
+  buildTimer;
 async function build() {
+  clearTimeout(buildTimer);
+  buildTimer = null;
   revision++;
   if (building) return;
   building = true;
@@ -380,6 +384,7 @@ async function build() {
     done = revision;
     const p = shown,
       sources = { ...p.sources };
+    built = sources;
     try {
       const bytes = await request("preview", { project: idOf(p), sources });
       p.good = sources;
@@ -396,6 +401,20 @@ async function build() {
   }
   building = false;
 }
+// While a number is dragged or typed, wait for a pause.
+function buildSoon() {
+  clearTimeout(buildTimer);
+  buildTimer = setTimeout(buildEdited, 200);
+}
+function buildEdited() {
+  buildTimer = null;
+  const { sources } = shown;
+  if (Object.keys(sources).some((f) => sources[f] !== built[f])) build();
+}
+// The mouse can move on before the number does.
+addEventListener("pointermove", (e) => buildTimer && e.buttons && buildSoon());
+// Letting go is the end of a drag, so there is nothing to wait for.
+addEventListener("pointerup", () => buildTimer && buildEdited());
 let errorTimer;
 // Wait for a pause, so that a half-typed number is not an error.
 function showError() {
