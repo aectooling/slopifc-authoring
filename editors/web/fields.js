@@ -148,7 +148,12 @@ function box(view, getParameter, tried) {
       input === value
         ? p
         : // A limit may be negative, so a minus there never takes away.
-          { ...p, digits: was || p.digits, limits: { low: -Infinity } };
+          {
+            ...p,
+            digits: was || p.digits,
+            value: Number(was || p.digits),
+            limits: { low: -Infinity },
+          };
     const digits = typed(input.value, base);
     if (digits === null) {
       say("Type a number or a sum, such as ", `2${p.unit}, +1${p.unit} or 8/3`);

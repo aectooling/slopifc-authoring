@@ -416,11 +416,12 @@ $("#split").onpointermove = (e) => {
 // Puts the keyboard back in the text, or on the first card.
 const backTo = () => (typing ? $("#p-0")?.focus() : editor?.focus());
 const leaveFile = () => {
+  // Not if it has changed on disk.
+  if (!current?.states[current.active]) return;
   // What is typed on a card belongs to this file.
   const { activeElement: at } = document;
   if (at?.closest("#fields")) at.blur();
-  if (current?.states[current.active])
-    current.states[current.active] = editor.state;
+  current.states[current.active] = editor.state;
 };
 function swapTo(...place) {
   leaveFile();

@@ -407,7 +407,6 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     if (!usable() || !driver) return "The text has changed. Try again.";
     const { length } = driver.answer;
     const now = b.at - a.at;
-    if (input.trim() === inMm(now)) return;
     const wanted = lengthOf(input, now);
     if (wanted === null || wanted < 0)
       return "Type a length or a sum, such as 4200, 4.2m, +100 or 8m/3";
