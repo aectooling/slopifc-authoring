@@ -347,7 +347,6 @@ pub const Assembly = struct {
     fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
         const list = m.products.items;
         var corners: List(Join) = .empty;
-        var tees: std.AutoHashMapUnmanaged(*plan.End, void) = .empty;
         for (list[start..], start..) |p, i| {
             const a = if ((p.host orelse continue).wall) |*wall| wall else continue;
             for (list[i + 1 ..], i + 1..) |q, j| {
@@ -373,14 +372,9 @@ pub const Assembly = struct {
                             continue;
                         }
                         const w, const k, const n = if (hit.a) |k| .{ a, k, j } else .{ b, hit.b.?, i };
-                        if (w.ends[k].neighbour == n) {
-                            try tees.put(m.a, &w.ends[k], {});
-                            continue;
-                        }
-                        if (w.ends[k].neighbour) |other| if (tees.contains(&w.ends[k])) return m.diag.fail(v, path, "join: {s} ends on {s} and on {s}. Shift one of them.", .{ try (if (n == j) p else q).name(m.a), try list[other].name(m.a), try list[n].name(m.a) });
+                        if (w.ends[k].neighbour) |other| return m.diag.fail(v, path, "join: {s} ends on {s} and on {s}. Shift one of them.", .{ try (if (n == j) p else q).name(m.a), try list[other].name(m.a), try list[n].name(m.a) });
                         w.ends[k] = hit.stop;
                         w.ends[k].neighbour = n;
-                        try tees.put(m.a, &w.ends[k], {});
                         try m.joins.append(m.a, .{ .a = p, .b = q, .first = hit.a, .second = hit.b });
                     },
                 }
@@ -417,15 +411,15 @@ pub const Assembly = struct {
                     grown = true;
                 }
             }
-            try m.joint(v, path, ends.items, owners.items, pairs.items, &tees, &at);
+            try m.joint(v, path, ends.items, owners.items, pairs.items, &at);
         }
     }
-    fn joint(m: *Assembly, v: Value, path: Path, ends: []plan.Arm, owners: []const *Product, pairs: []const Join, tees: *const std.AutoHashMapUnmanaged(*plan.End, void), at: *const std.AutoHashMapUnmanaged(*Product, usize)) !void {
+    fn joint(m: *Assembly, v: Value, path: Path, ends: []plan.Arm, owners: []const *Product, pairs: []const Join, at: *const std.AutoHashMapUnmanaged(*Product, usize)) !void {
         const w = ends[0].wall;
         const pt = if (ends[0].end == 0) w.a else w.b;
         // Ends that stop at a wall passing by are cut already.
         var stopped: usize = 0;
-        for (ends) |e| stopped += @intFromBool(tees.contains(&e.wall.ends[e.end]));
+        for (ends) |e| stopped += @intFromBool(e.wall.ends[e.end].neighbour != null);
         if (stopped > 0) {
             if (stopped == ends.len and ends.len == 2) {
                 const n = ends[0].wall.ends[ends[0].end].neighbour.?;
@@ -452,7 +446,7 @@ pub const Assembly = struct {
                 if ((x.a == p and x.first.? == e.end and x.b == q and x.second.? == o.end) or (x.a == q and x.first.? == o.end and x.b == p and x.second.? == e.end)) break;
             } else return m.diag.fail(v, path, "join: {s} and {s} end on ({d} m, {d} m) at different heights, but another wall there passes both. Divide it at the level between them.", .{ try p.name(m.a), try q.name(m.a), g.metres(pt[0]), g.metres(pt[1]) });
         };
-        plan.meet(arms.items);
+        plan.meet(arms.items) catch return m.diag.fail(v, path, "join: at ({d} m, {d} m) an edge of the branch meets the step between the wall faces. Align the faces with line: or change the angle.", .{ g.metres(pt[0]), g.metres(pt[1]) });
         for (ends, slot) |e, k| {
             const arm = arms.items[k];
             const own = &e.wall.ends[e.end];
@@ -478,9 +472,7 @@ pub const Assembly = struct {
             const x = arms.items[k[0]];
             const y = arms.items[k[1]];
             if (x.next != k[1] and y.next != k[0] and !(x.through and y.through)) continue;
-            for (m.joins.items) |known| {
-                if (known.a == pair.a and known.b == pair.b) break;
-            } else try m.joins.append(m.a, pair);
+            try m.joins.append(m.a, pair);
         }
     }
     fn visit(m: *Assembly, input: Value, path: Path, context: Context) anyerror!void {
@@ -559,7 +551,15 @@ pub const Assembly = struct {
             try request.include(m.a, m.products.items[start..]);
             try m.cuts.append(m.a, request);
         } else if (is(v, "join")) {
+            const before = m.joins.items.len;
             try m.visit(try arg(v, "0"), path, c);
+            // Recut the whole group, including any walls already joined inside it.
+            if (m.joins.items.len > before) {
+                m.joins.shrinkRetainingCapacity(before);
+                for (m.products.items[start..]) |p| {
+                    if ((p.host orelse continue).wall) |*w| w.ends = .{ .{ .station = 0 }, .{ .station = w.length } };
+                }
+            }
             try m.connect(v, path, start);
         } else if (is(v, "feed")) {
             try m.visit(try arg(v, "0"), path, c);
@@ -583,9 +583,9 @@ pub const Assembly = struct {
             try m.connect(v, path, start);
         } else if (is(v, "slab") or is(v, "space")) try m.host(v, path, c, null) else if (is(v, "host")) {
             try m.visit(try arg(v, "0"), path, c);
-            for (v.record.fields) |item| {
-                if (eq(item.name, "0")) continue;
-                if (item.value == .list) {
+            for (v.record.fields[1..], 1..) |item, i| {
+                const single = i < v.record.positional;
+                if (single and item.value == .list) {
                     // One map for each wall, in the order of the group.
                     var n: usize = 0;
                     for (m.products.items[start..]) |p| {
@@ -601,7 +601,6 @@ pub const Assembly = struct {
                     continue;
                 }
                 if (item.value != .map) return m.diag.fail(v, path, "host: supply a map of openings for each wall", .{});
-                const single = eq(item.name, "1");
                 for (m.products.items[start..]) |p| {
                     if (p.host == null or p.host.?.wall == null) continue;
                     if (single and p.path.len != path.len) continue;
