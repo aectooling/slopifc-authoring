@@ -20,6 +20,9 @@ export type Handles = {
   shift?: XYZ; // the object is drawn moved by this until the model is built
   outline?: XYZ[]; // the corners of its box where a drag has it now
   held?: string; // the dimension that a drag is changing
+  lit?: string; // the one whose number is used in the text
+  // Says which one is used here, and whether its number should be in sight.
+  point: (key?: string, scroll?: boolean) => void;
   // What else sets it.
   also: { key: string; text: string; title: string; go: () => void }[];
   note?: string;
@@ -28,7 +31,7 @@ export type Handles = {
   type: (key: string, text: string) => string | undefined;
   // `metres` is how far the object was dragged along the dimension.
   drag: (key: string) => {
-    to: (metres: number, step: number) => void;
+    to: (metres: number, coarse: boolean) => void;
     end: (cancelled: boolean) => void;
   };
 };
@@ -42,7 +45,7 @@ const drawn = (d: Dimension, held?: string) =>
 export function drawDimensions(
   canvas: HTMLCanvasElement,
   camera: THREE.Camera,
-  { dimensions, centre, held, outline }: Handles,
+  { dimensions, centre, held, lit, outline }: Handles,
   labels: (HTMLElement | null)[],
 ) {
   const ctx = canvas.getContext("2d");
@@ -149,10 +152,11 @@ export function drawDimensions(
         around.rect(at.x - width / 2, at.y - high / 2, width, high);
         ctx.clip(around, "evenodd");
         ctx.globalAlpha = d.pending ? 0.35 : 1;
-        ctx.lineWidth = 3;
+        const thick = d.key === lit ? 2 : 1;
+        ctx.lineWidth = thick + 2;
         ctx.strokeStyle = "#ffffff50";
         ctx.stroke(path);
-        ctx.lineWidth = 1;
+        ctx.lineWidth = thick;
         ctx.strokeStyle = colour;
         ctx.stroke(path);
         ctx.restore();
@@ -193,6 +197,10 @@ export function Labels({
   });
   // A label is new when it turns into a field and back.
   useLayoutEffect(() => placed.current());
+  const use = (d?: Dimension, scroll?: boolean) => {
+    hover(d?.others);
+    handles.point(d?.key, scroll);
+  };
   const close = (key?: string) => {
     back.current = key;
     setTyping(undefined);
@@ -227,8 +235,14 @@ export function Labels({
             defaultValue={d.text}
             spellCheck={false}
             autoFocus
-            onFocus={(e) => e.target.select()}
-            onBlur={() => close()}
+            onFocus={(e) => {
+              e.target.select();
+              use(d, true);
+            }}
+            onBlur={() => {
+              use();
+              close();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") close(d.key);
               else if (e.key === "Enter") {
@@ -247,14 +261,18 @@ export function Labels({
             ref={(button) => {
               at.current[i] = button;
             }}
-            className={d.pending ? "dim pending" : "dim"}
+            className={
+              "dim" +
+              (d.pending ? " pending" : "") +
+              (d.key === handles.lit ? " lit" : "")
+            }
             title={d.title}
             disabled={d.pending || !!handles.held}
             onClick={() => setTyping(d.key)}
-            onPointerEnter={() => hover(d.others)}
-            onPointerLeave={() => hover()}
-            onFocus={() => hover(d.others)}
-            onBlur={() => hover()}
+            onPointerEnter={() => use(d)}
+            onPointerLeave={() => use(open)}
+            onFocus={() => use(d, true)}
+            onBlur={() => use()}
           >
             {d.text}
             {d.others.length > 0 && <small>+{d.others.length}</small>}

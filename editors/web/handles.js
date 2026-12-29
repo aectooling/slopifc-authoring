@@ -14,6 +14,7 @@ import {
 import { lengthsIn, metres, ordered, written } from "./lengths.js";
 import { measure } from "./measure.js";
 import { hold } from "./numbers.js";
+import { steps } from "./snap.js";
 import { typed } from "./typed.js";
 
 const patience = 4000; // milliseconds of building for one object, then ask
@@ -24,10 +25,12 @@ const keyOf = ({ file, index }) => file + ":" + index;
 // `show` sets what the view shows. `where` gives the project in the editor and
 // the editor, or nothing while another project is in the view. `goTo` opens a
 // file, `build` builds the text now, `rest` shows what the cursor's line makes.
-export function handling({ show, where, goTo, build, rest }) {
+// `pointed` marks a length in the text, or none, as its dimension is used.
+export function handling({ show, where, goTo, build, rest, pointed }) {
   let probes, // each builds a text and measures it, in a worker of its own
     picked, // the guid of the clicked product
     model, // the model in the view: { p, sources, bytes, base }
+    view, // what the view was given last
     search, // what is known about the clicked object
     prior = new Set(), // the lengths that were dimensions last time
     drag, // the drag in the hand, or the one whose model is still being built
@@ -53,8 +56,9 @@ export function handling({ show, where, goTo, build, rest }) {
     }
   };
   function drop() {
-    picked = search = drag = undefined;
+    picked = search = drag = view = undefined;
     run++;
+    pointed();
     show({ handles: undefined });
   }
 
@@ -75,7 +79,7 @@ export function handling({ show, where, goTo, build, rest }) {
     const { base } = model;
     // A product without a shape, such as a room, has nothing to measure.
     if (!base.has(picked)) {
-      search = null;
+      search = view = undefined;
       return show({ handles: undefined });
     }
     const parts = elementOf(p.products, picked).filter((g) => base.has(g));
@@ -153,6 +157,7 @@ export function handling({ show, where, goTo, build, rest }) {
     prior = new Set(found.dimensions.map((d) => keyOf(d.length)));
     s.also = found.also.map((d) => ({
       key: keyOf(d.length),
+      length: d.length,
       text: d.length.name,
       title: titleOf(d),
       go: () => goToLength(d.length),
@@ -167,28 +172,42 @@ export function handling({ show, where, goTo, build, rest }) {
           : undefined;
     present(s.dims);
   }
+  // The dimension of the number that is used in the text or on its card.
+  function lit() {
+    const { p, at } = where() ?? {};
+    const here = ({ length: { file, from, to } }) =>
+      file === p.active && from <= at && at <= to;
+    return at === undefined
+      ? undefined
+      : (search.dims.find(here) ?? search.also?.find(here))?.key;
+  }
+  function point(key, scroll) {
+    const all = [...(search?.dims ?? []), ...(search?.also ?? [])];
+    pointed(all.find((d) => d.key === key)?.length, scroll);
+  }
   function present(dims, moving = {}) {
     const s = search;
-    show({
-      handles: {
-        dimensions: dims.map((d) => ({
-          key: d.key,
-          text: d.text ?? d.length.text,
-          title: titleOf(d),
-          lines: d.lines,
-          along: d.along,
-          others: d.others,
-          pending: d.pending,
-        })),
-        centre: s.centre,
-        also: s.also.slice(0, listed),
-        note: s.note,
-        more: s.waiting && !s.stale ? () => more() : undefined,
-        type,
-        drag: begin,
-        ...moving,
-      },
-    });
+    view = {
+      lit: lit(),
+      point,
+      dimensions: dims.map((d) => ({
+        key: d.key,
+        text: d.text ?? d.length.text,
+        title: titleOf(d),
+        lines: d.lines,
+        along: d.along,
+        others: d.others,
+        pending: d.pending,
+      })),
+      centre: s.centre,
+      also: s.also.slice(0, listed),
+      note: s.note,
+      more: s.waiting && !s.stale ? () => more() : undefined,
+      type,
+      drag: begin,
+      ...moving,
+    };
+    show({ handles: view });
   }
 
   // The file of a length in the editor. The cursor stays where it is, unless
@@ -240,9 +259,12 @@ export function handling({ show, where, goTo, build, rest }) {
     const held = hold(editorAt(length), length.from, length.digits);
     run++; // The search goes on when the drag is over.
     drag = { d, digits: length.digits, dims: search.dims };
+    pointed(length, true);
     follow();
     return {
-      to(far, step) {
+      to(far, coarse) {
+        const step =
+          metres(steps[length.unit], length.unit) * (coarse ? 10 : 1);
         const si = Math.round((length.si + far) / step) * step;
         drag.digits = written(Math.max(0, si), length);
         held.put(drag.digits);
@@ -250,6 +272,7 @@ export function handling({ show, where, goTo, build, rest }) {
       },
       end(cancelled) {
         held.end(cancelled);
+        pointed();
         if (cancelled || drag.digits === length.digits) {
           drag = undefined;
           render();
@@ -343,6 +366,12 @@ export function handling({ show, where, goTo, build, rest }) {
     // The cursor went somewhere.
     cursor() {
       if (!own) free = true;
+    },
+    // Another number is used in the text or on the cards.
+    light() {
+      if (!view || !search || lit() === view.lit) return;
+      view = { ...view, lit: lit() };
+      show({ handles: view });
     },
     // Whether the clicked object stays selected when the cursor's line makes
     // `made`. It gives way once the user goes to a line that makes another.

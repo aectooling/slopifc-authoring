@@ -49,7 +49,8 @@ import {
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { linkTo, navigation, placeIn, remember } from "./navigation.js";
-import { dragged, numbers } from "./numbers.js";
+import { dragged, numbers, point } from "./numbers.js";
+import { setStep, steps } from "./snap.js";
 import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
 import { mount } from "../vscode/src/Model";
@@ -248,6 +249,7 @@ const reading = () => [
     if (update.docChanged) edited(update);
     else if (update.selectionSet) {
       handles.cursor();
+      handles.light();
       highlight();
     }
     if (update.docChanged || update.selectionSet) askSignature();
@@ -321,7 +323,11 @@ function openFile(file, line, column = 1) {
 }
 
 // ---- Numbers or code ----
-const panel = fields($("#fields"), () => editor);
+const panel = fields(
+  $("#fields"),
+  () => editor,
+  () => handles.light(),
+);
 let coding = localStorage.getItem("slopifc view") === "code",
   typing = false; // the numbers are in view
 function look() {
@@ -360,6 +366,33 @@ addEventListener("keydown", (e) => {
   e.preventDefault();
   (key === "y" || e.shiftKey ? redo : undo)(editor);
 });
+
+// The steps of a dragged number, for every model.
+try {
+  const kept = JSON.parse(localStorage.getItem("slopifc snap")) ?? {};
+  for (const unit in steps) setStep(unit, kept[unit]);
+} catch {}
+for (const unit in steps) {
+  const input = element("input", {
+    ariaLabel: "Snap in " + unit,
+    autocomplete: "off",
+  });
+  const fill = () => {
+    input.value = steps[unit];
+    input.style.width = input.value.length + 1 + "ch";
+  };
+  input.onfocus = () => input.select();
+  input.onchange = () => {
+    setStep(unit, input.value);
+    localStorage.setItem("slopifc snap", JSON.stringify(steps));
+    fill();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") input.blur();
+  };
+  fill();
+  $("#snap").append(element("label", {}, input, unit));
+}
 
 // The line between the text and the model can be dragged.
 const splitAt = (x) => x && document.body.style.setProperty("--split", x);
@@ -868,7 +901,24 @@ const show = mount($("#model"), {
 // The dimensions of the clicked object, see handles.js.
 const handles = handling({
   show,
-  where: () => (current === shown && !menu ? { p: current, editor } : null),
+  where: () =>
+    current === shown && !menu
+      ? {
+          p: current,
+          editor,
+          at: typing ? panel.at() : editor.state.selection.main.head,
+        }
+      : null,
+  pointed(length, scroll) {
+    const here = length?.file === current?.active ? length : undefined;
+    panel.light(here?.from, scroll);
+    if (!editor) return;
+    point(editor, here && { ...here, to: here.to + here.unit.length });
+    if (here && scroll && !typing)
+      editor.dispatch({
+        effects: EditorView.scrollIntoView(here.from, { y: "nearest" }),
+      });
+  },
   goTo: (...place) => goTo(...place),
   build: () => build(),
   rest: () => highlight(),
@@ -963,9 +1013,9 @@ function foot() {
   const content = menu
     ? ["↑ ↓ move  ·  Enter open  ·  Esc back"]
     : typing
-      ? ["Enter apply  ·  ↑ ↓ last decimal  ·  +100mm or 8/3 to calculate"]
+      ? ["↑ ↓ last decimal  ·  +100mm or 8/3"]
       : over || document.body.classList.contains("dragging")
-        ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
+        ? ["drag  ·  Shift ×10  ·  double-click to type"]
         : doubts().length
           ? doubts()
           : signature.length
@@ -973,7 +1023,8 @@ function foot() {
             : current?.active in library
               ? ["read-only  ·  Save copy to change it"]
               : ["F12 definition  ·  Shift+F12 uses  ·  F2 rename"];
-  $("#foot").replaceChildren(...content);
+  $("#hint").replaceChildren(...content);
+  $("#snap").hidden = !!menu || !current || current.active in library;
 }
 $("#editor").addEventListener("pointerover", (e) => {
   over = !!e.target.closest(".num");
