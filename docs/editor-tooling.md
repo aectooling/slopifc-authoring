@@ -168,6 +168,8 @@ Type millimetres such as `4200`, metres such as `4.2` or `4.2m`, or a sum such a
 
 The rate is measured at the length as it is now. Where a number does not act evenly, such as one that is squared or that a condition looks at, the part can come out a little different from what was typed.
 
+What the rest of the model covers is drawn faint. A string first looks for a place in the open, and stays put while something is dragged or typed. The faint numbers and grips work as the others do.
+
 Dragging on the selected object moves it, and the cursor shows a cross of arrows there. Dragging anywhere else turns the view. The object goes along the number that fits the mouse best, one that moves only this object before a shared one. A drag stops at multiples of the **Snap** setting for the unit of the number, 5 mm or 0.05 m at first, and Shift makes it ten times coarser. The model is built when the drag pauses or ends. In between only the object itself is drawn moved, so a hole in a wall follows a little later. A drag or a typed length is one step for Ctrl+Z.
 
 A click on the model gives it the keyboard. Tab goes through the dimensions and their grips, Enter opens a dimension or moves a grip on, Esc leaves it, and Esc once more deselects. During a drag Esc puts the number back.
