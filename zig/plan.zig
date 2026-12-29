@@ -246,9 +246,10 @@ pub fn meet(arms: []Arm) error{EdgeOnStep}!void {
             } else if (turn <= 0 and across <= branch.side(false)) {
                 branch.wall.ends[branch.end] = face(branch.wall.*, left.wall.*, branch.end);
             } else {
-                // If an edge crosses the step on its way into the taller wall,
-                // a mitre would cut a notch behind the branch.
-                if (turn * h > branch.side(true) + eps or turn * other < branch.side(false) - eps) return error.EdgeOnStep;
+                // If an edge of the branch meets the step below its top, a mitre
+                // would cut a notch or push the taller wall out past the branch.
+                const top = turn * @max(h, other);
+                if (top > branch.side(true) + eps or top < branch.side(false) - eps) return error.EdgeOnStep;
                 // The branch straddles the step. Mitre it to both walls.
                 mitre(right, branch);
                 mitre(branch, left);
@@ -419,6 +420,16 @@ test "a branch meets the face under it at a change of thickness" {
     var arms = [_]Arm{ .{ .wall = &a, .end = 0 }, .{ .wall = &b, .end = 0 }, .{ .wall = &c, .end = 0 } };
     try meet(&arms);
     for ([_]f64{ -0.05, 0.05 }) |y| try std.testing.expectApproxEqAbs(0.1, c.ends[0].at(y) * c.axis[1] + y * c.axis[0], eps);
+}
+
+test "a branch with an edge on the step is refused, whichever way it leans" {
+    for ([_]f64{ 2, -2 }) |x| for ([_][2]f64{ .{ 0.6, 0.2 }, .{ 0.2, 0.6 } }) |widths| {
+        var a = try Wall.init(.{ 0, 0 }, .{ -2, 0 }, widths[0], -widths[0] / 2);
+        var b = try Wall.init(.{ 0, 0 }, .{ 2, 0 }, widths[1], -widths[1] / 2);
+        var c = try Wall.init(.{ 0, 0 }, .{ x, 2 }, 0.3, -0.15);
+        var arms = [_]Arm{ .{ .wall = &a, .end = 0 }, .{ .wall = &b, .end = 0 }, .{ .wall = &c, .end = 0 } };
+        try std.testing.expectError(error.EdgeOnStep, meet(&arms));
+    };
 }
 
 test "walls that meet in a point share it without a gap or an overlap" {
