@@ -15,7 +15,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.option(std.lang.Optimize, "optimize", "Optimization mode") orelse .safe;
     const tools = b.step("tools", "Install the SDK-free language tools and server");
     const tool_tests = b.step("test-tools", "Run the SDK-free tooling tests");
-    inline for (.{ "slopifc", "slopifc-lsp" }, .{ "tool_cli", "lsp" }) |name, src| {
+    inline for (.{ "slopifc-tools", "slopifc-lsp" }, .{ "tool_cli", "lsp" }) |name, src| {
         const module = b.createModule(.{
             .root_source_file = b.path("zig/" ++ src ++ ".zig"),
             .target = target,

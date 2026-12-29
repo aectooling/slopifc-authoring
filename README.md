@@ -46,12 +46,14 @@ The native build covers keyed assemblies, joined walls, layered floors, panel ro
 
 ## Editing without the IFC SDK
 
+The IFC engine owns the `slopifc` command. Use `slopifc-authoring` for authoring and `slopifc-tools` for SDK-free formatting, linting and reference help. When upgrading, use a fresh install directory so an old authoring copy of `slopifc.exe` cannot shadow the engine on PATH.
+
 Build the standalone Zig tools with `zig build tools` and run their tests with `zig build test-tools`. The language server uses stdio. The [VS Code extension](editors/vscode/README.md) starts it automatically. Open an entry or an imported library. The server discovers importing entries inside the workspace. Use **slopifc: Select Project Entry** if several entries share a library.
 
 ~~~powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
-.\zig-out\bin\slopifc.exe lint examples/components lib/std
-.\zig-out\bin\slopifc.exe reference --json
+.\zig-out\bin\slopifc-tools.exe fmt examples/components/studio.slopifc
+.\zig-out\bin\slopifc-tools.exe lint examples/components lib/std
+.\zig-out\bin\slopifc-tools.exe reference --json
 node tests/lsp.mjs
 ~~~
 

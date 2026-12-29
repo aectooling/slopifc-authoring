@@ -10,9 +10,9 @@ const Io = std.Io;
 const cwd = Io.Dir.cwd;
 
 const usage =
-    \\slopifc fmt [--check | --write] PATH...
-    \\slopifc lint [--json] PATH...
-    \\slopifc reference [--json]
+    \\slopifc-tools fmt [--check | --write] PATH...
+    \\slopifc-tools lint [--json] PATH...
+    \\slopifc-tools reference [--json]
     \\
     \\fmt prints one file to stdout by default. --check lists files needing
     \\formatting. Only --write replaces files. lint and both fmt flags accept
@@ -317,7 +317,9 @@ test "tool CLI validates switches before touching files" {
         &.{ "fmt", "a.slopifc", "b.slopifc" },
         &.{ "reference", "x" },
     }) |args| try std.testing.expectEqual(2, (try invoke(a, args)).status);
-    try std.testing.expectEqual(0, (try invoke(a, &.{"--help"})).status);
+    const help = try invoke(a, &.{"--help"});
+    try std.testing.expectEqual(0, help.status);
+    try std.testing.expect(std.mem.startsWith(u8, help.out, "slopifc-tools fmt"));
 }
 
 test "tool CLI fmt outputs one file, detects recursive drift and replaces only on request" {

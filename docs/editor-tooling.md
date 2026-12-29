@@ -4,13 +4,13 @@
 
 ## Try the tools
 
-Run `zig build tools` with Zig 0.17.1 to build `slopifc` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
+Run `zig build tools` with Zig 0.17.1 to build `slopifc-tools` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
 
 ```powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
-.\zig-out\bin\slopifc.exe fmt --check examples/components
-.\zig-out\bin\slopifc.exe lint --json examples/components lib/std
-.\zig-out\bin\slopifc.exe reference --json
+.\zig-out\bin\slopifc-tools.exe fmt examples/components/studio.slopifc
+.\zig-out\bin\slopifc-tools.exe fmt --check examples/components
+.\zig-out\bin\slopifc-tools.exe lint --json examples/components lib/std
+.\zig-out\bin\slopifc-tools.exe reference --json
 ```
 
 `fmt` prints one file. Pass `--write` to replace files after an equivalence check, or `--check` to detect drift. Both flags and `lint` accept directories recursively. Use `-` for stdin with read-only commands. Lint checks syntax, names, duplicate bindings and unused private bindings or imports. Diagnostics use one-based display coordinates and zero-based UTF-8 byte offsets. Exit 1 indicates findings or formatting drift. Usage and I/O failures return 2. The SDK-linked compiler exposes the same three commands.
@@ -200,7 +200,7 @@ Each preview product has a `source` for its constructor. For a constructor in a 
 
 Run `zig build`, `zig build test` and `node tests/lsp.mjs`. In [editors/vscode](../editors/vscode), run `npm ci`, `npm test` and `npm run package`. The tests exercise real worker output, ray picking, source matches, revisions, GlobalIds, explicit export and both sweep fixtures. The [extension-host test](../editors/vscode/integration/preview.cjs) takes the examples folder as its VS Code workspace. Run with a fresh user data directory, the extension folder as `--extensionDevelopmentPath` and the test file as `--extensionTestsPath`. It measures an edit through the animation frame following the Three.js draw call. It does not measure monitor presentation or GPU completion.
 
-Regenerate the reference with `slopifc reference > docs/api-reference.md` in a UTF-8 shell after changing signatures.
+Regenerate the reference with `slopifc-tools reference > docs/api-reference.md` in a UTF-8 shell after changing signatures.
 
 ## Design notes and remaining goals
 

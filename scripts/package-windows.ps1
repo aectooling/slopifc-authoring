@@ -29,9 +29,9 @@ try {
     Copy-Item -LiteralPath 'out/zig-sdk/slopifc_native.h','out/zig-sdk/slopifc_geometry.h',"$extension/scripts/slopifc-LICENSE","$extension/scripts/slopifc-THIRD_PARTY_NOTICES.md" -Destination "$stage/bin"
     $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $vsix).Path)
     try {
-        foreach ($file in @('slopifc.exe','slopifc-lsp.exe','slopifc-authoring.exe','slopifc_native.dll')) {
+        foreach ($file in @('slopifc-tools.exe','slopifc-lsp.exe','slopifc-authoring.exe','slopifc_native.dll')) {
             Copy-Item -LiteralPath "zig-out/bin/$file" -Destination "$stage/bin"
-            if ($file -eq 'slopifc.exe') { continue }
+            if ($file -eq 'slopifc-tools.exe') { continue }
             $stream = $archive.GetEntry("extension/dist/$file").Open()
             try {
                 if ((Get-FileHash -InputStream $stream).Hash -ne (Get-FileHash -LiteralPath "$stage/bin/$file").Hash) {

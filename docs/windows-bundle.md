@@ -12,7 +12,7 @@ The checked sample exports under `models` each include IFC, a plan and a manifes
 .\bin\slopifc-authoring.exe check examples/alder/house.slopifc
 .\bin\slopifc-authoring.exe build examples/alder/house.slopifc --project "Alder Lane, plot 1" -o rebuilt
 .\bin\slopifc-authoring.exe build examples/components/brace.slopifc -o my-braces
-.\bin\slopifc.exe lint examples/components lib/std examples/alder/lib
+.\bin\slopifc-tools.exe lint examples/components lib/std examples/alder/lib
 ~~~
 
 Choose a fresh output folder for every export. Set `project(identity: "quay-structure")` in the source to preserve IDs across file renames in the CLI and editors. An explicit CLI `--identity` overrides this key.
