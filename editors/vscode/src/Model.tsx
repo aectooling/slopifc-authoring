@@ -195,6 +195,9 @@ function Model(props: Props) {
               {handles.more && (
                 <button onClick={handles.more}>Check more</button>
               )}
+              {handles.reset && (
+                <button onClick={handles.reset}>Reset dimensions</button>
+              )}
             </span>
           )}
           {product?.caller && product.source && (

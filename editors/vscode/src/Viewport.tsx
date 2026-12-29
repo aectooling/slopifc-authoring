@@ -11,7 +11,13 @@ import * as THREE from "three";
 import type { Scene } from "./scene";
 import { drawFlow, type Arrows } from "./flow";
 import { drawGuides, type Guides, type XYZ } from "./datums";
-import { drawDimensions, Labels, type Handles } from "./dimensions";
+import {
+  drawDimensions,
+  Labels,
+  type Gripped,
+  type Handles,
+  type Placed,
+} from "./dimensions";
 type Props = {
   guides: Guides;
   scene: Scene;
@@ -218,11 +224,13 @@ function View({
   overlay,
   handles,
   labels,
+  gripped,
   placed,
   also,
 }: Props & {
   overlay: React.RefObject<HTMLCanvasElement | null>;
-  labels: React.RefObject<(HTMLElement | null)[]>;
+  labels: React.RefObject<Placed>;
+  gripped: React.RefObject<Gripped | undefined>;
   placed: React.RefObject<() => void>;
   also?: Set<string>;
 }) {
@@ -239,6 +247,7 @@ function View({
         handles,
         labels.current,
         scene.bounds.min.z,
+        gripped.current,
       );
   };
   placed.current = drawOver;
@@ -334,9 +343,7 @@ function View({
       ray.setFromCamera(new THREE.Vector2(x, y), camera);
       return box;
     };
-    const ways = () =>
-      live.current.handles?.dimensions.filter((d) => d.along && !d.pending) ??
-      [];
+    const ways = () => live.current.handles?.ways ?? [];
     const reach = new THREE.Box3();
     const over = (e: PointerEvent) => {
       const { chosen, scene, shift } = live.current;
@@ -385,7 +392,7 @@ function View({
           let best = 0.3,
             key: string | undefined;
           for (const d of ways()) {
-            const along = new THREE.Vector3(...d.along!);
+            const along = new THREE.Vector3(...d.along);
             const seen = flat(from.clone().add(along)).sub(flat(from));
             const on = new THREE.Vector2(seen.x * lens.aspect, seen.y);
             if (on.length() < 1e-6) continue;
@@ -486,15 +493,20 @@ export function Viewport(props: Props) {
   const overlay = useRef<HTMLCanvasElement>(null);
   const cut = useRef<number>(undefined);
   cut.current = props.cut;
-  const labels = useRef<(HTMLElement | null)[]>([]);
+  const labels = useRef<Placed>({ elements: new Map(), tracks: new Map() });
+  const gripped = useRef<Gripped>(undefined);
   const placed = useRef(() => {});
   // The products that change with the dimension under the mouse or in the hand.
   const [hovered, hover] = useState<string[]>();
   const { handles } = props;
+  const using = (key?: string) =>
+    key === undefined
+      ? undefined
+      : (handles?.ways.find((w) => w.key === key)?.others ??
+        handles?.strings.flatMap((s) => s.parts).find((p) => p.number === key)
+          ?.others);
   const others =
-    handles?.dimensions.find((d) => d.key === handles.held)?.others ??
-    (handles && hovered) ??
-    handles?.dimensions.find((d) => d.key === handles.lit)?.others;
+    using(handles?.held) ?? (handles && hovered) ?? using(handles?.lit);
   const also = useMemo(
     () => (others?.length ? new Set(others) : undefined),
     [others],
@@ -525,13 +537,20 @@ export function Viewport(props: Props) {
           {...props}
           overlay={overlay}
           labels={labels}
+          gripped={gripped}
           placed={placed}
           also={also}
         />
       </Canvas>
       <canvas className="guides" ref={overlay} aria-hidden="true" />
       {handles && (
-        <Labels handles={handles} at={labels} hover={hover} placed={placed} />
+        <Labels
+          handles={handles}
+          at={labels}
+          hover={hover}
+          placed={placed}
+          gripped={gripped}
+        />
       )}
     </>
   );

@@ -3,24 +3,37 @@
 // How they are found: "Dimensions on the model" in docs/editor-tooling.md.
 import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import {
-  asked,
-  boxIn,
-  elementOf,
-  frameOf,
-  landmarks,
-  read,
-} from "./drivers.js";
+import { asked, elementOf, frameOf, sets, wayOf } from "./drivers.js";
 import { lengthsIn, metres, ordered, written } from "./lengths.js";
 import { measure } from "./measure.js";
 import { hold } from "./numbers.js";
 import { steps } from "./snap.js";
+import {
+  driverOf,
+  itemsOf,
+  leading,
+  placing,
+  rate,
+  sorted,
+  stringsOf,
+  targets,
+} from "./spans.js";
 import { typed } from "./typed.js";
 
 const patience = 4000; // milliseconds of building for one object, then ask
 const listed = 5; // names under "also set by"
 const add = (a, b) => a.map((v, i) => v + b[i]);
 const keyOf = ({ file, index }) => file + ":" + index;
+// As on a drawing: in millimetres without a unit, to half of one.
+const inMm = (m) => String(Math.round(m * 2000) / 2);
+// What was typed for a part, in metres. 4.2 is metres, 4200 and 90 are not.
+function lengthOf(text, now) {
+  text = text.trim();
+  if (/^\d{0,2}[.,]\d+$/.test(text)) text += "m";
+  const digits = inMm(now);
+  const read = typed(text, { digits, value: Number(digits), unit: "mm" });
+  return read === null ? null : Number(read) / 1000;
+}
 
 // `show` sets what the view shows. `where` gives the project in the editor and
 // the editor, or nothing while another project is in the view. `goTo` opens a
@@ -32,7 +45,8 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     model, // the model in the view: { p, sources, bytes, base }
     view, // what the view was given last
     search, // what is known about the clicked object
-    prior = new Set(), // the lengths that were dimensions last time
+    prior = new Set(), // the lengths that were used last time
+    moved = new Map(), // where the user put the ends of the strings, by object
     drag, // the drag in the hand, or the one whose model is still being built
     free = false, // the user has moved the cursor since the click
     own = false, // the cursor is being moved from here
@@ -84,28 +98,60 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     }
     const parts = elementOf(p.products, picked).filter((g) => base.has(g));
     const guids = [picked, ...parts.filter((g) => g !== picked)];
-    const frame = frameOf(base, guids);
+    const items = itemsOf(p.products, base);
+    const mine = [...items.values()].find((i) => i.guids.includes(picked));
+    const own = { ...mine, guids };
+    items.set(own.id, own);
+    const frame = frameOf(base, leading(own, items).guids);
+    const place = placing(base, frame);
     const first = (l) => (prior.has(keyOf(l)) ? 0 : 1);
     const queue = ordered(sources, [product.caller, product.source]).sort(
       (a, b) => first(a) - first(b),
     );
     queue.forEach((length, i) => (length.order = i));
     search = {
+      own,
       guids,
       frame,
-      box: boxIn(base, guids, frame),
-      landmark: landmarks(base, guids),
+      place,
+      all: items,
       queue,
       counts: Object.groupBy(queue, (l) => l.file),
       tried: new Set(),
-      // What was shown stays, faded, until the same lengths are measured again.
-      kept: search?.guids[0] === picked ? queue.filter((l) => !first(l)) : [],
       answers: [],
-      dims: [],
+      used: new Map(), // the lengths that can be changed here, by key
+      also: [],
     };
+    lay();
     show({ selected: guids });
     render();
     await more(now);
+  }
+  // The strings through the marks they have by default, or where the user has
+  // put them.
+  function lay() {
+    const s = search,
+      { own, all, place, frame } = s;
+    const mine = moved.get(own.id) ?? {};
+    s.strings = stringsOf(own, all, place, frame[2][2] > 0.999)
+      .map((string) => {
+        const marks = sorted(string.marks, string.k, place, own);
+        const put = mine[string.key] ?? {};
+        const now = marks.flatMap((m) => {
+          if (!(m.id in put)) return [{ ...m, from: m.id }];
+          const item = all.get(put[m.id]?.id);
+          return item ? [{ item, side: put[m.id].side, from: m.id }] : [];
+        });
+        return { ...string, marks: sorted(now, string.k, place, own) };
+      })
+      .filter(({ marks }) => marks.length > 1);
+    // One part alone is the whole already.
+    const along = s.strings.find((x) => x.key === "along");
+    if (along?.marks.length === 2)
+      s.strings = s.strings.filter((x) => x.key !== "whole");
+    s.items = [
+      ...new Set(s.strings.flatMap((x) => x.marks.map((m) => m.item))),
+    ];
   }
   // Try the next lengths, for as long as someone would wait.
   async function more(now = ++run) {
@@ -131,87 +177,195 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     if (now === run) render();
   }
 
-  const titleOf = ({ length, others, along, lines }) =>
+  const about = (length, others) =>
     [
       length.name + (/^line /.test(length.name) ? "" : ", line " + length.row),
       length.file !== model.p.file && length.file,
       others.length &&
         `changes ${others.length} other ${others.length > 1 ? "objects" : "object"} too`,
-      along && !lines.length && "drag the object to change it",
     ]
       .filter(Boolean)
       .join(" · ");
+  const nameOf = ({ item, side }) =>
+    item.name.replace(/\/fill$/, "") +
+    (item.kind === "grid" ? "" : side === 1 ? ", centre" : ", edge");
   function render() {
     const s = search;
-    if (!s || drag || s.kept.some((l) => !s.tried.has(l))) return;
+    if (!s || drag) return;
     // In the order of the code, whichever worker was first.
     s.answers.sort((a, b) => a.length.order - b.length.order);
-    const found = read(s.box, s.frame, s.answers, s.landmark);
-    s.centre = found.centre;
-    s.corners = found.corners;
-    s.axes = found.axes;
-    s.half = found.half;
-    const all = [...found.dimensions, ...found.also];
-    // Also those that are not drawn: a position can be dragged all the same.
-    s.dims = all
-      .filter((d) => d.lines.length || d.along)
-      .map((d) => ({ ...d, key: keyOf(d.length) }));
-    prior = new Set(found.dimensions.map((d) => keyOf(d.length)));
-    s.also = found.also.map((d) => ({
-      key: keyOf(d.length),
-      length: d.length,
-      text: d.length.name,
-      title: titleOf(d),
-      go: () => goToLength(d.length),
-    }));
     const done = s.tried.size >= s.queue.length;
+    s.used = new Map();
+    s.ways = s.answers.flatMap((answer) => {
+      const along = wayOf(answer, s.frame);
+      return along ? [{ key: keyOf(answer.length), answer, along }] : [];
+    });
+    for (const string of s.strings) {
+      string.parts = string.marks.slice(1).map((b, i) => {
+        const a = string.marks[i];
+        const driver = driverOf(s.answers, a, b, string.k, s.own);
+        if (driver) s.used.set(keyOf(driver.answer.length), driver.answer);
+        return { a, b, driver };
+      });
+    }
+    // One that moves other things too is dragged only where a part shows it.
+    s.ways = s.ways.filter(
+      ({ key, answer }) => !answer.others.length || s.used.has(key),
+    );
+    for (const { key, answer } of s.ways) s.used.set(key, answer);
+    if (done) prior = new Set(s.used.keys());
+    const also = s.answers.filter(
+      (a) => sets(a) && !s.used.has(keyOf(a.length)),
+    );
+    s.also = also.map(({ length, others }) => ({
+      key: keyOf(length),
+      length,
+      text: length.name,
+      title: about(length, others),
+      go: () => goToLength(length),
+    }));
+    s.done = done;
     s.note = s.waiting
       ? `${s.tried.size} of ${s.queue.length} numbers tried`
-      : done && !all.length
+      : done && !s.used.size && !also.length
         ? "No length in your files sets it"
         : s.also.length > listed
           ? `and ${s.also.length - listed} more`
           : undefined;
-    present(s.dims);
+    present();
   }
-  // The dimension of the number that is used in the text or on its card.
+  // The number that is used in the text or on its card.
   function lit() {
     const { p, at } = where() ?? {};
-    const here = ({ length: { file, from, to } }) =>
+    const here = ({ file, from, to }) =>
       file === p.active && from <= at && at <= to;
-    return at === undefined
-      ? undefined
-      : (search.dims.find(here) ?? search.also?.find(here))?.key;
+    if (at === undefined) return;
+    for (const [key, { length }] of search.used) if (here(length)) return key;
+    return search.also.find((a) => here(a.length))?.key;
   }
-  function point(key, scroll) {
-    const all = [...(search?.dims ?? []), ...(search?.also ?? [])];
-    pointed(all.find((d) => d.key === key)?.length, scroll);
-  }
-  function present(dims, moving = {}) {
-    const s = search;
+  const lengthAt = (key) =>
+    search?.used.get(key)?.length ??
+    search?.also.find((a) => a.key === key)?.length;
+  const point = (key, scroll) => pointed(lengthAt(key), scroll);
+  // Shows the strings. `by` is how far the number in the hand has gone, in
+  // metres: every mark goes with it as far as it is known to.
+  function present({ by = 0, ...moving } = {}) {
+    const s = search,
+      { frame } = s;
+    const world = (c) =>
+      [0, 1, 2].map(
+        (i) => c[0] * frame[0][i] + c[1] * frame[1][i] + c[2] * frame[2][i],
+      );
+    const strings = s.strings.map(({ key, k, marks, parts, around, row }) => {
+      const went = (m) => (by ? rate(drag.answer, m, k) * by : 0);
+      const at = marks.map((m) => m.at + went(m));
+      const [i, j] = [0, 1, 2].filter((a) => a !== k);
+      const lines = [];
+      for (const u of [around.min[i], around.max[i]])
+        for (const v of [around.min[j], around.max[j]]) {
+          const zero = [];
+          zero[k] = 0;
+          zero[i] = u;
+          zero[j] = v;
+          lines.push(world(zero));
+        }
+      const half = [0, 1, 2].map((a) => (around.max[a] - around.min[a]) / 2);
+      const centre = [0, 1, 2].map((a) => (around.max[a] + around.min[a]) / 2);
+      half[k] = (Math.max(...at) - Math.min(...at)) / 2;
+      centre[k] = (Math.max(...at) + Math.min(...at)) / 2;
+      return {
+        key,
+        along: frame[k],
+        lines,
+        half,
+        centre: world(centre),
+        row,
+        marks: marks.map((m, n) => ({
+          id: m.from,
+          at: at[n],
+          name: nameOf(m),
+        })),
+        parts: parts.map(({ a, b, driver }, n) => {
+          const length = driver?.answer.length;
+          return {
+            key: `${key} ${a.id} ${b.id}`,
+            text: inMm(at[n + 1] - at[n]),
+            number: length && keyOf(length),
+            others: driver?.answer.others ?? [],
+            title: driver
+              ? about(length, driver.answer.others)
+              : s.done
+                ? "Worked out from other numbers"
+                : "",
+            fixed: !driver && s.done,
+            ready: !!driver,
+            pending: !!s.stale || !!drag?.done,
+          };
+        }),
+      };
+    });
     view = {
       lit: lit(),
       point,
-      dimensions: dims.map((d) => ({
-        key: d.key,
-        text: d.text ?? d.length.text,
-        title: titleOf(d),
-        lines: d.lines,
-        along: d.along,
-        others: d.others,
-        pending: d.pending,
-      })),
-      centre: s.centre,
-      axes: s.axes,
-      half: s.half,
+      axes: frame,
+      strings,
+      ways: s.stale
+        ? []
+        : s.ways.map(({ key, along, answer }) => ({
+            key,
+            along,
+            others: answer.others,
+          })),
       also: s.also.slice(0, listed),
       note: s.note,
       more: s.waiting && !s.stale ? () => more() : undefined,
+      reset: moved.has(s.own.id)
+        ? () => {
+            moved.delete(s.own.id);
+            again();
+          }
+        : undefined,
       type,
       drag: begin,
+      targets: (key) => {
+        const { k } = s.strings.find((x) => x.key === key);
+        return targets(s.own, s.all, k, s.place).map((t) => ({
+          id: t.item.id,
+          side: t.side,
+          at: t.at,
+          name: nameOf(t),
+        }));
+      },
+      put,
+      turn,
       ...moving,
     };
     show({ handles: view });
+  }
+  // The strings have other ends. The numbers known to matter are tried first.
+  function again() {
+    if (fresh()) look();
+  }
+  // Moves the end `mark` of a string to an edge, a centre or a grid line. On
+  // another end of the string, the two become one.
+  function put(key, mark, target) {
+    const { own } = search;
+    const mine = moved.get(own.id) ?? {};
+    const string = { ...mine[key], [mark]: target };
+    if (!target || target.id + "@" + target.side === mark) delete string[mark];
+    moved.set(own.id, { ...mine, [key]: string });
+    again();
+  }
+  // From one edge of the thing to its centre, and on to the other edge. Not to
+  // one that the string goes through already.
+  function turn(key, mark) {
+    const { marks } = search.strings.find((x) => x.key === key) ?? {};
+    const { item, side } = marks?.find((m) => m.from === mark) ?? {};
+    if (!item || item.kind === "grid") return;
+    const next = [(side + 1) % 3, (side + 2) % 3].find(
+      (side) => !marks.some((m) => m.item === item && m.side === side),
+    );
+    if (next !== undefined) put(key, mark, { id: item.id, side: next });
   }
 
   // The file of a length in the editor. The cursor stays where it is, unless
@@ -230,25 +384,36 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
       where().editor.dispatch({ selection: { anchor: from, head: to } }),
     );
   }
-  const usable = (key) =>
-    fresh() && !search?.stale && search?.dims.find((d) => d.key === key);
+  const usable = () => fresh() && !search?.stale && !drag;
 
-  // What is wrong with the typed text, or nothing when it is written.
+  // What is wrong with what was typed for a part of a string, or nothing when
+  // the number behind it is written.
   function type(key, input) {
-    const d = usable(key);
-    if (!d) return "The text has changed. Try again.";
-    const { length } = d;
+    const part = search?.strings
+      .flatMap((x) => x.parts.map((part) => ({ ...part, string: x.key })))
+      .find(({ a, b, string }) => key === `${string} ${a.id} ${b.id}`);
+    if (!usable() || !part?.driver) return "The text has changed. Try again.";
+    const { a, b, driver } = part;
+    const { length } = driver.answer;
+    const now = b.at - a.at;
+    const wanted = lengthOf(input, now);
+    if (wanted === null || wanted < 0)
+      return "Type a length or a sum, such as 4200, 4.2m, +100 or 8m/3";
+    if (inMm(wanted) === inMm(now)) return;
+    // The number changes by as much as the part has to, at its own rate.
+    const si = length.si + (wanted - now) / driver.grows;
     const { least, most, unit } = length;
-    const digits = typed(input, { ...length, limits: { low: least } });
-    if (digits === null)
-      return "Type a length or a sum, such as 4.2m, +100mm or 8/3";
-    if (Number(digits) < least || Number(digits) > most)
-      return most === Infinity
-        ? `Not under ${least}${unit}`
-        : `Between ${least}${unit} and ${most}${unit}`;
-    if (digits === length.digits) return;
+    const value = si / metres("1", unit);
+    if (value < least - 1e-6 || value > most + 1e-6)
+      return `${length.name} would be ${written(si, { unit, least: -Infinity, most: Infinity })}${unit}, ${
+        value < least ? `under ${least}` : `over ${most}`
+      }${unit}`;
     editorAt(length).dispatch({
-      changes: { from: length.from, to: length.to, insert: digits },
+      changes: {
+        from: length.from,
+        to: length.to,
+        insert: written(si, length),
+      },
       effects: EditorView.scrollIntoView(length.from, { y: "nearest" }),
       annotations: isolateHistory.of("full"),
       userEvent: "drag",
@@ -257,12 +422,13 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
   }
 
   function begin(key) {
-    const d = usable(key);
-    if (!d?.along) return { to() {}, end() {} };
-    const { length } = d;
+    const way = usable() && search.ways.find((w) => w.key === key);
+    if (!way) return { to() {}, end() {} };
+    const { answer, along } = way;
+    const { length } = answer;
     const held = hold(editorAt(length), length.from, length.digits);
     run++; // The search goes on when the drag is over.
-    drag = { d, digits: length.digits, dims: search.dims };
+    drag = { key, answer, along, digits: length.digits };
     pointed(length, true);
     follow();
     return {
@@ -289,35 +455,30 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
   }
   // Draw the object and its dimensions where the number in the hand puts them.
   function follow() {
-    const { d, digits, dims, done } = drag;
-    const { length, along } = d;
+    const { key, answer, along, digits } = drag;
+    const { length } = answer;
     const to = metres(digits, length.unit);
     const built = model.sources[length.file].slice(length.from);
     const drawn = metres(built.match(/^\d+(?:\.\d+)?/)[0], length.unit);
     const by = along.map((v) => v * (to - length.si));
-    const moved = (line) => line.map((end) => add(end, by));
-    present(
-      dims.map((x) =>
-        x !== d
-          ? { ...x, lines: x.lines.map(moved), pending: true }
-          : {
-              ...x,
-              text: digits + length.unit,
-              pending: done,
-              lines: x.lines.length
-                ? x.lines.map(([from, end]) => [from, add(end, by)])
-                : [moved([x.to, x.to])],
-            },
-      ),
-      {
-        centre: add(search.centre, by),
-        // The object may be out of sight until the model is built: a door in
-        // a wall that has no hole for it yet. Its box is always seen.
-        outline: search.corners.map((corner) => add(corner, by)),
-        shift: along.map((v) => v * (to - drawn)),
-        held: d.key,
-      },
-    );
+    present({
+      by: to - length.si,
+      // The object may be out of sight until the model is built: a door in
+      // a wall that has no hole for it yet. Its box is always seen.
+      outline: cornersOf(search).map((corner) => add(corner, by)),
+      shift: along.map((v) => v * (to - drawn)),
+      held: key,
+    });
+  }
+  // The corners of the box. Two that differ in one bit share an edge.
+  function cornersOf({ own, frame, place }) {
+    const { min, max } = place.box(own);
+    return Array.from({ length: 8 }, (_, n) => {
+      const c = [0, 1, 2].map((k) => ((n >> k) & 1 ? max[k] : min[k]));
+      return [0, 1, 2].map(
+        (i) => c[0] * frame[0][i] + c[1] * frame[1][i] + c[2] * frame[2][i],
+      );
+    });
   }
   // After a drag, wait for the model of the new text.
   function settle() {
@@ -356,16 +517,15 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
       const now = {};
       s.stale = true;
       // The numbers are the same ones if there are as many as before.
-      s.dims = s.dims.flatMap((d) => {
-        const { file, index, unit } = d.length;
+      for (const [key, answer] of s.used) {
+        const { file, index, unit } = answer.length;
         now[file] ??= lengthsIn(file, sources[file] ?? "");
         const length = now[file][index];
-        return now[file].length === s.counts[file]?.length &&
-          length.unit === unit
-          ? [{ ...d, length, pending: true }]
-          : [];
-      });
-      present(s.dims);
+        if (now[file].length === s.counts[file]?.length && length.unit === unit)
+          s.used.set(key, { ...answer, length });
+        else s.used.delete(key);
+      }
+      present();
     },
     // The cursor went somewhere.
     cursor() {

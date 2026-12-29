@@ -2,51 +2,75 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import type { XYZ } from "./datums";
 
-// A length of the code, shown on the object it sets. Whoever mounts the view
-// finds them and changes the text. The view only draws them and says what the
-// user did.
-export type Dimension = {
+// The dimensions of an object, in strings from edge to edge or from centre to
+// centre. Whoever mounts the view finds them and changes the text. The view
+// only draws them and says what the user did.
+export type Mark = { id: string; at: number; name: string };
+export type Part = {
   key: string;
-  text: string; // as the code has it: 4m
+  text: string; // in millimetres
   title: string;
-  lines: [XYZ, XYZ][]; // where it can be drawn. The nearest to the eye is.
-  along?: XYZ; // a position: the object goes this way when the number grows
-  others: string[]; // the other products that it changes
-  pending?: boolean; // not measured for the text as it is now
+  number?: string; // the number of the code that sets it
+  others: string[]; // the other products which that changes
+  ready: boolean; // it can be typed
+  fixed: boolean; // it follows from other numbers
+  pending: boolean; // not measured for the text as it is now
 };
-export type Handles = {
-  dimensions: Dimension[];
-  // The box around the object: its middle, its directions and half its size
-  // along each. Dimensions lie in its planes, outside of it.
+export type DimensionString = {
+  key: string;
+  along: XYZ;
+  lines: XYZ[]; // where it can be drawn, as the place on each line at 0
+  // The box to stay clear of: its middle and half its size along the axes.
   centre: XYZ;
-  axes: XYZ[];
   half: XYZ;
+  row: number; // 1 for the string outside of another
+  marks: Mark[];
+  parts: Part[]; // one between each two marks
+};
+export type Target = { id: string; side: number; at: number; name: string };
+export type Handles = {
+  axes: XYZ[];
+  strings: DimensionString[];
+  // The numbers that move the object, and the way it goes when they grow.
+  ways: { key: string; along: XYZ; others: string[] }[];
   shift?: XYZ; // the object is drawn moved by this until the model is built
   outline?: XYZ[]; // the corners of its box where a drag has it now
-  held?: string; // the dimension that a drag is changing
-  lit?: string; // the one whose number is used in the text
-  // Says which one is used here, and whether its number should be in sight.
+  held?: string; // the number that a drag is changing
+  lit?: string; // the one that is used in the text
+  // Says which number is used here, and whether it should be in sight.
   point: (key?: string, scroll?: boolean) => void;
   // What else sets it.
   also: { key: string; text: string; title: string; go: () => void }[];
   note?: string;
   more?: () => void; // look at more numbers
+  reset?: () => void; // put the ends of the strings back
   // Gives what is wrong with the text, if it is not a length.
   type: (key: string, text: string) => string | undefined;
-  // `metres` is how far the object was dragged along the dimension.
+  // `metres` is how far the object was dragged along the way.
   drag: (key: string) => {
     to: (metres: number, coarse: boolean) => void;
     end: (cancelled: boolean) => void;
   };
+  // Where the ends of a string can go, and what a grip does with one.
+  targets: (string: string) => Target[];
+  put: (string: string, mark: string, target: Target) => void;
+  turn: (string: string, mark: string) => void;
 };
+// An end of a string in the hand.
+export type Gripped = { string: string; mark: string; target?: Target };
+// What is on the page for the strings, by key, and where a place along a string
+// is on the page.
+export type Placed = {
+  elements: Map<string, HTMLElement>;
+  tracks: Map<string, (at: number) => THREE.Vector2 | undefined>;
+};
+export const gripKey = (string: string, mark: string) =>
+  `grip ${string} ${mark}`;
 
 // In pixels, at the size that something at that distance has.
 const gap = 22; // between the object and a dimension
 const tick = 5;
 const level = 0.85; // how square to its line a number stays
-const drawn = (d: Dimension, held?: string) =>
-  d.lines.length > 0 || d.key === held;
-
 const up = new THREE.Vector3(0, 0, 1);
 const vector = (p: XYZ) => new THREE.Vector3(...p);
 type Place = {
@@ -56,21 +80,21 @@ type Place = {
   start: number; // how far out the object ends
 };
 
-// Where to draw a dimension: along which of its lines and to which side. The
-// best plane is seen from the front and leads away from the object. A length in
-// plan lies on the ground or stands on a face, a height stands on a face.
-function placeOf(
-  { lines }: Dimension,
-  { axes, half, ...box }: Handles,
+// Where to draw a string: along which of its lines and to which side. The first
+// plane is seen from the front and leads away from the object. A length in plan
+// lies on the ground or stands on a face, a height stands on a face.
+function placesOf(
+  { lines, along: way, marks, half, row, ...box }: DimensionString,
+  axes: XYZ[],
   eye: THREE.Vector3,
   ground: number,
-): Place | undefined {
+): Place[] {
   const centre = vector(box.centre);
-  let best: Place | undefined,
-    most = -Infinity;
-  for (const [from, to] of lines) {
-    const a = vector(from),
-      b = vector(to);
+  const found: { score: number; place: Place }[] = [];
+  for (const line of lines) {
+    const on = (at: number) => vector(line).addScaledVector(vector(way), at);
+    const a = on(marks[0].at),
+      b = on(marks.at(-1)!.at);
     const along = b.clone().sub(a).normalize();
     const middle = a.clone().add(b).multiplyScalar(0.5);
     const view = eye.clone().sub(middle);
@@ -107,24 +131,29 @@ function placeOf(
           (out.z < -0.9 ? -0.6 : 0) + // into the ground
           (lying ? (low && middle.z < ground + 1 ? 0.6 : -0.5) : 0) + // in the air
           near * 0.5;
-        if (score <= most) continue;
-        most = score;
-        best = { a, b, out, start };
+        found.push({ score, place: { a, b, out, start } });
       }
   }
-  return best;
+  found.sort((a, b) => b.score - a.score);
+  // Another one that is nearly as good will do where the best is taken. A height
+  // can be on any corner. The string outside of another stays with it.
+  const less = row ? 0 : Math.abs(way[2]) > 0.9 ? 0.8 : 0.3;
+  return found
+    .filter((f) => f.score >= found[0].score - less)
+    .map((f) => f.place);
 }
 
-// Draws the lines and puts each label on its line, all in the space of the
-// model: a dimension lies in a plane, with its strokes and its number.
+// Draws the strings and puts each number and grip on its place, all in the
+// space of the model: a string lies in a plane, with its strokes and numbers.
 export function drawDimensions(
   canvas: HTMLCanvasElement,
   camera: THREE.Camera,
   handles: Handles,
-  labels: (HTMLElement | null)[],
+  { elements, tracks }: Placed,
   ground: number, // the lowest height of the model
+  gripped?: Gripped,
 ) {
-  const { dimensions, held, lit, outline } = handles;
+  const { axes, strings, lit, outline } = handles;
   const ctx = canvas.getContext("2d");
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
@@ -141,11 +170,25 @@ export function drawDimensions(
   const scaleAt = (p: THREE.Vector3) =>
     ((h / 2) * camera.projectionMatrix.elements[5]) /
     -point.copy(p).applyMatrix4(camera.matrixWorldInverse).z;
-  const object = flat(vector(handles.centre));
-  const taken: { x: number; y: number; w: number; h: number }[] = [];
+  type Box = { x: number; y: number; w: number; h: number };
+  const taken: Box[] = [];
+  const free = (box: Box) =>
+    !taken.some(
+      (t) =>
+        Math.abs(t.x - box.x) < (t.w + box.w) / 2 + 2 &&
+        Math.abs(t.y - box.y) < (t.h + box.h) / 2 + 2,
+    );
   const colour = getComputedStyle(canvas).getPropertyValue("--dim");
   ctx.setLineDash([]);
   ctx.lineCap = "butt";
+  const draw = (path: Path2D, thick = 1) => {
+    ctx.lineWidth = thick + 2;
+    ctx.strokeStyle = "#ffffff50";
+    ctx.stroke(path);
+    ctx.lineWidth = thick;
+    ctx.strokeStyle = colour;
+    ctx.stroke(path);
+  };
   const corners = outline?.map((p) => flat(vector(p)));
   if (corners?.every((c) => c)) {
     const box = new Path2D();
@@ -159,125 +202,75 @@ export function drawDimensions(
     ctx.strokeStyle = colour;
     ctx.stroke(box);
   }
-  dimensions
-    .filter((d) => drawn(d, held))
-    .forEach((d, i) => {
-      const label = labels[i];
-      if (!label) return;
-      const place = placeOf(d, handles, camera.position, ground);
-      const from = place && flat(place.a),
-        to = place && flat(place.b);
-      label.style.visibility = from && to ? "" : "hidden";
-      if (!place || !from || !to) return;
-      const { a, b, out, start } = place;
-      const width = label.offsetWidth,
-        high = label.offsetHeight;
-      const free = (at: THREE.Vector2, x: THREE.Vector2, y: THREE.Vector2) => {
-        const box = {
-          x: at.x,
-          y: at.y,
-          w: Math.abs(x.x) * width + Math.abs(y.x) * high,
-          h: Math.abs(x.y) * width + Math.abs(y.y) * high,
-        };
-        const hit = taken.some(
-          (t) =>
-            Math.abs(t.x - box.x) < (t.w + box.w) / 2 + 2 &&
-            Math.abs(t.y - box.y) < (t.h + box.h) / 2 + 2,
+  for (const element of elements.values()) element.style.visibility = "hidden";
+  tracks.clear();
+  for (const string of strings) {
+    const along = vector(string.along);
+    const first = string.marks[0].at;
+    const marks = string.marks.map((m) =>
+      gripped?.string === string.key && gripped.mark === m.id && gripped.target
+        ? { ...m, at: gripped.target.at }
+        : m,
+    );
+    const least = gap + 24 * string.row;
+    const tried = placesOf(string, axes, camera.position, ground).flatMap(
+      (place) => layOut(place) ?? [],
+    );
+    const laid = tried.find((t) => t.lineAt(least).clear) ?? tried[0];
+    if (!laid) continue;
+    const { a, b, out, start, x, y, outwards, scale, parts, on, lineAt } = laid;
+    const size = tick / scale;
+    let line = lineAt(least);
+    for (let off = least + 12; !line.clear && off < 7 * gap; off += 12)
+      line = lineAt(off);
+    if (!line.clear) line = lineAt(least);
+    const { far, spots } = line;
+    taken.push(...line.line);
+    // The numbers that fit first, then the others beside their part.
+    const put = new Map<number, THREE.Vector2>();
+    const order = parts
+      .map((_, n) => n)
+      .sort((m, n) => Number(spots[n]?.fits) - Number(spots[m]?.fits));
+    for (const n of order) {
+      const spot = spots[n],
+        { box, label, width, high, part } = parts[n];
+      if (!spot || !label) continue;
+      // Its length is only known once the grip is let go.
+      const { string: held, mark, target } = gripped ?? {};
+      const ends = [string.marks[n].id, string.marks[n + 1].id];
+      if (target && held === string.key && ends.includes(mark!)) continue;
+      let at = spot.at;
+      if (!spot.fits) {
+        const beside = [1, 2, -1, 3, -2].map((k) =>
+          at.clone().addScaledVector(outwards, k * (high / 2 + 7)),
         );
-        return hit ? undefined : box;
-      };
-      const put = (at: THREE.Vector2, x: THREE.Vector2, y: THREE.Vector2) => {
-        taken.push(free(at, x, y) ?? { x: at.x, y: at.y, w: width, h: high });
-        label.style.transform = `matrix(${[x.x, x.y, y.x, y.y, at.x, at.y].map((v) => v.toFixed(4))})`;
-      };
-      const plain = [new THREE.Vector2(1, 0), new THREE.Vector2(0, 1)] as const;
-      if (from.distanceTo(to) < 4) {
-        // A length of nothing, or one seen from its end, is only its number.
-        const beside = start + gap / scaleAt(a);
-        const at = flat(a.clone().addScaledVector(out, beside)) ?? from;
-        while (!free(at, ...plain) && at.y > from.y - 8 * gap) at.y -= 20;
-        return put(at, ...plain);
+        // At the end of the string there is room past it.
+        const [p, q] = parts[n].ends.map((m) => flat(on(m.at, far))!);
+        const way = q.clone().sub(p).normalize();
+        const room = width / 2 + 2 * tick;
+        const past = [
+          ...(n === parts.length - 1
+            ? [q.clone().addScaledVector(way, room)]
+            : []),
+          ...(n === 0 ? [p.clone().addScaledVector(way, -room)] : []),
+        ];
+        if (p.distanceTo(q) < width / 2) beside.unshift(...past);
+        else beside.push(...past);
+        at = beside.find((at) => free(box(at))) ?? beside[0];
       }
-      const along = b.clone().sub(a).normalize();
-      const middle = a.clone().add(b).multiplyScalar(0.5);
-      const scale = scaleAt(middle);
-      // How the two directions of the plane look on the page.
-      const seen = (v: THREE.Vector3) =>
-        flat(middle.clone().addScaledVector(v, 1 / scale))!.sub(flat(middle)!);
-      let x = seen(along),
-        y = seen(out);
-      const short = Math.max(0.3, y.length());
-      x.normalize();
-      y.normalize();
-      // The number reads from the left, or from below, and is never mirrored.
-      const back = Math.abs(x.x) < 0.1 ? x.y > 0 : x.x < 0;
-      if (back) x.negate();
-      if (x.cross(y) < 0) y.negate();
-      // In a plane seen from its edge it would be too slanted to read.
-      const slant = x.cross(y);
-      if (slant < level) {
-        const upright = new THREE.Vector2(-x.y, x.x);
-        y.lerp(upright, (level - slant) / level).normalize();
-      }
-      const lineAt = (off: number) => {
-        const far = start + off / scale / short;
-        const ends = [a, b].map((p) => p.clone().addScaledVector(out, far));
-        return { ends, flat: ends.map(flat) };
-      };
-      // Where the number can be: on its line, or past either end of a line that
-      // is too short for it, first the end away from the object.
-      const labelsAt = (off: number) => {
-        const [p, q] = lineAt(off).flat;
-        if (!p || !q) return [];
-        const at = p.clone().add(q).multiplyScalar(0.5);
-        const long = p.distanceTo(q);
-        if (long >= width + 2 * tick) return [at];
-        const past = (long + width) / 2 + 2 * tick;
-        const left = object && at.clone().sub(object).dot(x) < 0;
-        return (left ? [-past, past] : [past, -past]).map((far) =>
-          at.clone().addScaledVector(x, far),
-        );
-      };
-      let off = gap,
-        at: THREE.Vector2 | undefined;
-      for (; off < 6 * gap; off += 20) {
-        at = labelsAt(off).find((at) => free(at, x, y));
-        if (at) break;
-      }
-      if (!at) [at] = labelsAt((off = gap));
-      if (!at) return void (label.style.visibility = "hidden");
-      const path = new Path2D();
-      const stroke = (p: THREE.Vector3, q: THREE.Vector3) => {
-        const s = flat(p),
-          t = flat(q);
-        if (!s || !t) return;
-        path.moveTo(s.x, s.y);
-        path.lineTo(t.x, t.y);
-      };
-      const { ends } = lineAt(off);
-      const size = tick / scale;
-      const across = along.clone().add(out).multiplyScalar(size);
-      for (const [n, end] of ends.entries()) {
-        // From the object out to the line, and a stroke across where they meet.
-        stroke(
-          [a, b][n].clone().addScaledVector(out, start + size),
-          end.clone().addScaledVector(out, size),
-        );
-        stroke(end.clone().sub(across), end.clone().add(across));
-      }
-      stroke(ends[0], ends[1]);
-      // The next numbers stay off this line.
-      const [p, q] = lineAt(off).flat;
-      const parts = p && q ? Math.ceil(p.distanceTo(q) / (2 * tick)) : 0;
-      for (let n = 0; n <= parts && p && q; n++) {
-        const { x, y } = p.clone().lerp(q, n / parts);
-        taken.push({ x, y, w: 2 * tick, h: 2 * tick });
-      }
-      ctx.save();
-      // The line stops at its number, which is see-through.
-      const around = new Path2D();
-      around.rect(0, 0, w, h);
-      for (const [n, [u, v]] of [
+      taken.push(box(at));
+      if (spot.fits) put.set(n, at);
+      label.style.visibility = "";
+      label.style.transform = `matrix(${[x.x, x.y, y.x, y.y, at.x, at.y].map((v) => v.toFixed(4))})`;
+      label.classList.toggle("lit", !!part.number && part.number === lit);
+    }
+    // The line stops at its numbers, which are see-through.
+    ctx.save();
+    const around = new Path2D();
+    around.rect(0, 0, w, h);
+    for (const [n, at] of put) {
+      const { width, high } = parts[n];
+      for (const [i, [u, v]] of [
         [-1, -1],
         [1, -1],
         [1, 1],
@@ -287,137 +280,319 @@ export function drawDimensions(
           .clone()
           .addScaledVector(x, (u * width) / 2)
           .addScaledVector(y, (v * high) / 2);
-        if (n) around.lineTo(corner.x, corner.y);
+        if (i) around.lineTo(corner.x, corner.y);
         else around.moveTo(corner.x, corner.y);
       }
       around.closePath();
-      ctx.clip(around, "evenodd");
-      ctx.globalAlpha = d.pending ? 0.35 : 1;
-      const thick = d.key === lit ? 2 : 1;
-      ctx.lineWidth = thick + 2;
-      ctx.strokeStyle = "#ffffff50";
-      ctx.stroke(path);
-      ctx.lineWidth = thick;
-      ctx.strokeStyle = colour;
-      ctx.stroke(path);
-      ctx.restore();
-      put(at, x, y);
-    });
+    }
+    ctx.clip(around, "evenodd");
+    const path = new Path2D(),
+      strong = new Path2D();
+    const stroke = (p: THREE.Vector3, q: THREE.Vector3, to = path) => {
+      const s = flat(p),
+        t = flat(q);
+      if (!s || !t) return;
+      to.moveTo(s.x, s.y);
+      to.lineTo(t.x, t.y);
+    };
+    const across = along.clone().add(out).multiplyScalar(size);
+    for (const { at } of marks) {
+      // From the object out to the line, and a stroke across where they meet.
+      stroke(on(at, start + size), on(at, far + size));
+      stroke(on(at, far).sub(across), on(at, far).add(across));
+    }
+    for (const { part, ends } of parts)
+      stroke(
+        on(ends[0].at, far),
+        on(ends[1].at, far),
+        part.number && part.number === lit ? strong : path,
+      );
+    ctx.globalAlpha = string.parts.some((p) => p.pending) ? 0.4 : 1;
+    draw(path);
+    draw(strong, 2);
+    ctx.restore();
+    // The grips, where the lines leave the object.
+    const track = (at: number) => flat(on(at, start + size));
+    tracks.set(string.key, track);
+    for (const m of marks) {
+      const grip = elements.get(gripKey(string.key, m.id)),
+        at = track(m.at);
+      if (!grip || !at) continue;
+      grip.style.visibility = "";
+      grip.style.transform = `translate(${at.x}px, ${at.y}px)`;
+    }
+    const name = elements.get("name"),
+      at = gripped?.target && track(gripped.target.at);
+    if (name && at && gripped?.string === string.key) {
+      name.style.visibility = "";
+      name.style.transform = `translate(${at.x}px, ${at.y - 20}px)`;
+    }
+
+    function layOut({ a, b, out, start }: Place) {
+      if (!flat(a) || !flat(b)) return;
+      // A place on the string, `far` out from the object.
+      const on = (at: number, far: number) =>
+        a
+          .clone()
+          .addScaledVector(along, at - first)
+          .addScaledVector(out, far);
+      const middle = a.clone().add(b).multiplyScalar(0.5);
+      const scale = scaleAt(middle);
+      // How the two directions of the plane look on the page.
+      const seen = (v: THREE.Vector3) =>
+        flat(middle.clone().addScaledVector(v, 1 / scale))!.sub(flat(middle)!);
+      const x = seen(along),
+        y = seen(out);
+      if (flat(a)!.distanceTo(flat(b)!) < 4) return; // seen from its end
+      const short = Math.max(0.3, y.length());
+      x.normalize();
+      y.normalize();
+      const outwards = y.clone();
+      // The number reads from the left, or from below, and is never mirrored.
+      if (Math.abs(x.x) < 0.1 ? x.y > 0 : x.x < 0) x.negate();
+      if (x.cross(y) < 0) y.negate();
+      // In a plane seen from its edge it would be too slanted to read.
+      const slant = x.cross(y);
+      if (slant < level) {
+        const upright = new THREE.Vector2(-x.y, x.x);
+        y.lerp(upright, (level - slant) / level).normalize();
+      }
+      const parts = string.parts.map((part, n) => {
+        const label = elements.get(part.key);
+        const width = label?.offsetWidth ?? 0,
+          high = label?.offsetHeight ?? 0;
+        const box = (at: THREE.Vector2) => ({
+          x: at.x,
+          y: at.y,
+          w: Math.abs(x.x) * width + Math.abs(y.x) * high,
+          h: Math.abs(x.y) * width + Math.abs(y.y) * high,
+        });
+        return {
+          part,
+          label,
+          width,
+          high,
+          box,
+          ends: [marks[n], marks[n + 1]],
+        };
+      });
+      // The line with the numbers that fit on it, so far out that they are free.
+      const lineAt = (off: number) => {
+        const far = start + off / scale / short;
+        const spots = parts.map(({ width, ends }) => {
+          const [p, q] = ends.map((m) => flat(on(m.at, far)));
+          if (!p || !q) return;
+          const at = p.clone().add(q).multiplyScalar(0.5);
+          return { at, fits: p.distanceTo(q) >= width };
+        });
+        const p = flat(on(marks[0].at, far)),
+          q = flat(on(marks.at(-1)!.at, far));
+        const count = p && q ? Math.ceil(p.distanceTo(q) / (2 * tick)) : 0;
+        const line = Array.from({ length: count + 1 }, (_, n) => {
+          const { x, y } =
+            p && q ? p.clone().lerp(q, n / count) : { x: -9, y: -9 };
+          return { x, y, w: 2, h: 2 };
+        });
+        const clear =
+          line.every(free) &&
+          spots.every((s, n) => !s?.fits || free(parts[n].box(s.at)));
+        return { far, spots, line, clear };
+      };
+      return { a, b, out, start, x, y, outwards, scale, parts, on, lineAt };
+    }
+  }
 }
 
-// The numbers. Click one to type another length.
+// The numbers and the grips. Click a number to type another length. Drag a grip
+// to measure from something else, or click it for the centre or the other edge.
 export function Labels({
   handles,
   at,
   hover,
   placed,
+  gripped,
 }: {
   handles: Handles;
-  at: React.RefObject<(HTMLElement | null)[]>;
+  at: React.RefObject<Placed>;
   hover: (others?: string[]) => void; // the products to show with it
-  placed: React.RefObject<() => void>; // puts the labels on their lines
+  placed: React.RefObject<() => void>; // puts all of it on its place
+  gripped: React.RefObject<Gripped | undefined>;
 }) {
   const [typing, setTyping] = useState<string>();
   const [wrong, setWrong] = useState<string>();
-  const back = useRef<string>(undefined); // the label that gets the keys again
-  const shown = handles.dimensions.filter((d) => drawn(d, handles.held));
-  const open = shown.find((d) => d.key === typing && !d.pending);
+  const [grip, setGrip] = useState<Gripped>();
+  const back = useRef<string>(undefined); // the number that gets the keys again
+  const root = useRef<HTMLDivElement>(null);
+  const parts = handles.strings.flatMap((s) => s.parts);
+  const open = parts.find((p) => p.key === typing && p.ready && !p.pending);
+  const { elements } = at.current;
+  const keep = (key: string) => (element: HTMLElement | null) => {
+    if (element) elements.set(key, element);
+    else elements.delete(key);
+  };
   useEffect(() => {
     if (open || !back.current) return;
     // Not if the keys have gone elsewhere meanwhile.
     const active = document.activeElement;
     if (active && active !== document.body && !active.matches(".viewer"))
       return void (back.current = undefined);
-    const label = at.current[shown.findIndex((d) => d.key === back.current)];
-    // A label that is measured again takes the keys once it is back.
+    const label = elements.get(back.current);
+    // A number that is measured again takes the keys once it is back.
     if (!label || (label as HTMLButtonElement).disabled) return;
     back.current = undefined;
     label.focus();
   });
   // A label is new when it turns into a field and back.
-  useLayoutEffect(() => placed.current());
-  const use = (d?: Dimension, scroll?: boolean) => {
-    hover(d?.others);
-    handles.point(d?.key, scroll);
+  useLayoutEffect(() => {
+    gripped.current = grip;
+    placed.current();
+  });
+  const use = (p?: Part, scroll?: boolean) => {
+    hover(p?.others);
+    handles.point(p?.number, scroll);
   };
   const close = (key?: string) => {
     back.current = key;
     setTyping(undefined);
     setWrong(undefined);
   };
+  const take = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    string: string,
+    mark: string,
+  ) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const { left, top } = root.current!.getBoundingClientRect();
+    const from = new THREE.Vector2(e.clientX, e.clientY);
+    const targets = handles.targets(string);
+    let now: Gripped | undefined;
+    const move = (e: PointerEvent) => {
+      const mouse = new THREE.Vector2(e.clientX, e.clientY);
+      if (!now && mouse.distanceTo(from) < 4) return;
+      const track = at.current.tracks.get(string);
+      if (!track) return;
+      mouse.sub(new THREE.Vector2(left, top));
+      // The place that is nearest along the string.
+      let target: Target | undefined,
+        least = Infinity;
+      for (const t of targets) {
+        const p = track(t.at),
+          q = track(t.at + 0.1);
+        if (!p || !q) continue;
+        const way = q.sub(p).normalize();
+        const far = Math.abs(mouse.clone().sub(p).dot(way));
+        if (far < least) [target, least] = [t, far];
+      }
+      now = { string, mark, target };
+      setGrip(now);
+    };
+    const end = (e: Event) => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", end);
+      removeEventListener("pointercancel", end);
+      removeEventListener("keydown", escape, true);
+      setGrip(undefined);
+      if (e.type !== "pointerup") return;
+      if (!now) handles.turn(string, mark);
+      else if (now.target) handles.put(string, mark, now.target);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      end(e);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+    addEventListener("keydown", escape, true);
+  };
   return (
     <div
       className="dims"
+      ref={root}
       onKeyDown={(e) => {
         if (e.key !== "Tab") return;
-        // Tab goes round the dimensions.
-        const all = at.current.filter(
-          (l): l is HTMLElement => !!l?.isConnected,
-        );
+        // Tab goes round the numbers.
+        const all = parts
+          .filter((p) => p.ready && !p.pending)
+          .flatMap((p) => elements.get(p.key) ?? []);
         const next =
           all.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1);
         all[(next + all.length) % all.length]?.focus();
         e.preventDefault();
       }}
     >
-      {shown.map((d, i) =>
-        d === open ? (
+      {!handles.held &&
+        handles.strings.map((s) =>
+          s.marks.map((m) => (
+            <button
+              key={gripKey(s.key, m.id)}
+              ref={keep(gripKey(s.key, m.id))}
+              className={grip?.mark === m.id ? "grip held" : "grip"}
+              tabIndex={-1}
+              title={`${m.name}\nDrag to measure from something else, click for the centre or the other edge`}
+              onPointerDown={(e) => take(e, s.key, m.id)}
+            />
+          )),
+        )}
+      {grip?.target && (
+        <span className="dim name" ref={keep("name")}>
+          {grip.target.name}
+        </span>
+      )}
+      {parts.map((p) =>
+        p === open ? (
           <input
-            key={d.key}
-            ref={(input) => {
-              at.current[i] = input;
-            }}
+            key={p.key}
+            ref={keep(p.key)}
             className="dim"
-            aria-label={d.title}
+            aria-label={p.title}
             aria-invalid={!!wrong}
             title={wrong}
-            defaultValue={d.text}
+            defaultValue={p.text}
             spellCheck={false}
             autoFocus
             onFocus={(e) => {
               e.target.select();
-              use(d, true);
+              use(p, true);
             }}
             onBlur={() => {
               use();
               close();
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") close(d.key);
+              if (e.key === "Escape") close(p.key);
               else if (e.key === "Enter") {
                 // Or the key is typed where the focus goes next: the editor.
                 e.preventDefault();
-                const problem = handles.type(d.key, e.currentTarget.value);
+                const problem = handles.type(p.key, e.currentTarget.value);
                 if (problem) return setWrong(problem);
-                close(d.key);
+                close(p.key);
               } else return;
               e.stopPropagation();
             }}
           />
         ) : (
           <button
-            key={d.key}
-            ref={(button) => {
-              at.current[i] = button;
-            }}
+            key={p.key}
+            ref={keep(p.key)}
             className={
-              "dim" +
-              (d.pending ? " pending" : "") +
-              (d.key === handles.lit ? " lit" : "")
+              "dim" + (p.pending ? " pending" : "") + (p.fixed ? " fixed" : "")
             }
-            title={d.title}
-            disabled={d.pending || !!handles.held}
-            onClick={() => setTyping(d.key)}
-            onPointerEnter={() => use(d)}
+            title={p.title}
+            disabled={!p.ready || p.pending || !!handles.held}
+            onClick={() => setTyping(p.key)}
+            onPointerEnter={() => use(p)}
             onPointerLeave={() => use(open)}
-            onFocus={() => use(d, true)}
+            onFocus={() => use(p, true)}
             onBlur={() => use()}
           >
-            {d.text}
-            {d.others.length > 0 && <small>+{d.others.length}</small>}
+            {p.text}
           </button>
         ),
       )}
+      {wrong && open && <div role="status">{wrong}</div>}
     </div>
   );
 }
