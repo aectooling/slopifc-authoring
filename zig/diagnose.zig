@@ -80,8 +80,25 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
         _ = @import("assembly.zig").resolveWith(scratch, evaluated, &diagnostic, null) catch |err| {
             if (err == error.OutOfMemory) return err;
             const where = locate(scratch, docs, entry, diagnostic);
-            return add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = "E_ASSEMBLY", .message = try a.dupe(u8, diagnostic.message) });
+            try add(a, &lists[where.doc], .{ .range = where.range, .severity = 1, .code = "E_ASSEMBLY", .message = try a.dupe(u8, diagnostic.message) });
         };
+    }
+    for (diagnostic.warnings.items) |w| {
+        const i = editor.find(docs, w.file) orelse continue;
+        // Mark the whole entry, up to its comma or bracket.
+        const source = docs[i].source;
+        const start = editor.compilerOffset(source, w.line, w.column);
+        var end = start;
+        var depth: usize = 0;
+        while (end < source.len) : (end += 1) switch (source[end]) {
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => if (depth == 0) break else {
+                depth -= 1;
+            },
+            ',', '\n', '\r' => if (depth == 0) break,
+            else => {},
+        };
+        try add(a, &lists[i], .{ .range = editor.range(source, start, end), .severity = 2, .code = "W_ORDER", .message = try a.dupe(u8, w.message) });
     }
 }
 
@@ -90,10 +107,10 @@ pub fn check(a: Allocator, io: std.Io, docs: []const Document) ![]const []const 
     return incremental(a, io, docs, &.{}, try a.alloc(Checked, docs.len), &count);
 }
 
+const Issue = struct { path: Text, finding: Finding };
 pub const Checked = struct {
     revisions: []const usize = &.{},
-    path: Text = "",
-    issue: ?Finding = null,
+    issues: []const Issue = &.{},
 };
 fn dependencies(docs: []const Document, i: usize, seen: *[128]bool, revisions: *std.ArrayList(usize), a: Allocator) !void {
     if (seen[i]) return;
@@ -126,26 +143,23 @@ pub fn incremental(a: Allocator, io: std.Io, docs: []const Document, previous: [
         checked[i].revisions = rev.items;
         for (previous) |saved| {
             if (!doc.complete or !std.mem.eql(usize, saved.revisions, rev.items)) continue;
-            if (saved.issue) |issue| {
-                const j = editor.find(docs, saved.path) orelse continue;
-                var copy = issue;
-                copy.message = try a.dupe(u8, issue.message);
-                checked[i].path = docs[j].path;
-                checked[i].issue = copy;
-            }
+            const issues = try a.dupe(Issue, saved.issues);
+            for (issues) |*issue| {
+                issue.path = docs[editor.find(docs, issue.path) orelse break].path;
+                issue.finding.message = try a.dupe(u8, issue.finding.message);
+            } else checked[i].issues = issues;
+            if (checked[i].issues.len < issues.len) continue;
             break;
         } else {
             evaluated.* += 1;
             const own = try scratch.allocator().alloc(List, docs.len);
             @memset(own, .empty);
             try checkEntry(a, scratch.allocator(), io, docs, i, overlays, own);
-            for (own, docs) |list, d| if (list.items.len > 0) {
-                checked[i].path = d.path;
-                checked[i].issue = list.items[0];
-                break;
-            };
+            var issues: std.ArrayList(Issue) = .empty;
+            for (own, docs) |list, d| for (list.items) |finding| try issues.append(a, .{ .path = d.path, .finding = finding });
+            checked[i].issues = issues.items;
         }
-        if (checked[i].issue) |issue| try add(a, &lists[editor.find(docs, checked[i].path).?], issue);
+        for (checked[i].issues) |issue| try add(a, &lists[editor.find(docs, issue.path).?], issue.finding);
         _ = scratch.reset(.retain_capacity);
     }
     for (docs) |doc| if (doc.issue) |issue| {

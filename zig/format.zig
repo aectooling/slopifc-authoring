@@ -529,11 +529,36 @@ const Printer = struct {
         for (n.kids, 0..) |kid, i| {
             const beside = if (i == 0) conditional and p.fits(kid.first, kid.end, 1) else fill and p.fits(kid.first, kid.end, 1);
             if (!beside) p.line(indent + 2, i > 0);
-            try p.print(kid, indent + 2, 1);
+            if (p.tabular(n, kid, indent + 2)) try p.table(kid) else try p.print(kid, indent + 2, 1);
             if (p.pieces[kid.end].kind == .comma) try p.put(kid.end);
         }
         p.line(indent, false);
         try p.putWith(close, indent + 2);
+    }
+
+    /// A labelled record of plain values in a call that is broken, such as the
+    /// lines of a grid. Its entries stand below each other to compare them.
+    fn tabular(p: *Printer, call: Node, n: Node, indent: usize) bool {
+        if (n.kind != .named or call.first == 0 or p.pieces[call.first - 1].kind != .name) return false;
+        const record = n.kids[0];
+        if (record.kind != .bracket or !p.pieces[record.first].is("{") or record.kids.len < 2) return false;
+        const col = indent + p.width(n.first, record.first + 1);
+        for (record.kids) |kid| if (kid.kind != .named or !p.plain(kid.kids[0]) or !p.fitsBelow(kid, col, 1)) return false;
+        for (p.pieces[record.first + 1 .. record.end], record.first..) |piece, before|
+            if (piece.is("(") and p.pieces[before].kind == .name) return false;
+        return p.pieces[record.first].before.len == 0 and p.pieces[record.first].after == null and p.pieces[record.kids[0].first].before.len == 0;
+    }
+    fn table(p: *Printer, n: Node) !void {
+        const record = n.kids[0];
+        try p.flat(n.first, record.first + 1);
+        const col = p.col;
+        for (record.kids, 0..) |kid, i| {
+            if (i > 0) p.line(col, true);
+            try p.flat(kid.first, kid.end);
+            if (p.pieces[kid.end].kind == .comma) try p.put(kid.end);
+        }
+        p.line(col, false);
+        try p.putWith(record.end - 1, col);
     }
 
     /// Whether the last item can open on the line of the bracket, which ends at
@@ -678,6 +703,28 @@ test "the outermost thing breaks first, and the steps of a chain stand below eac
         \\  left: part(kind: :member, body: leg),
         \\  right: part(kind: :member, body: leg)
         \\) |> join()
+    );
+}
+
+test "the lines of a grid stand below each other" {
+    try example(
+        \\axes = grid("Frame", x: {A: 0m, B: bay, C: 2 * bay}, y: {"1": 0m,
+        \\  "2": depth}, extension: 750mm, elevation: 1m)
+        \\short = grid("Frame", x: {A: 0m, B: bay}, y: {"1": 0m, "2": depth})
+    ,
+        \\axes = grid(
+        \\  "Frame",
+        \\  x: {A: 0m,
+        \\      B: bay,
+        \\      C: 2 * bay
+        \\      },
+        \\  y: {"1": 0m,
+        \\      "2": depth
+        \\      },
+        \\  extension: 750mm,
+        \\  elevation: 1m
+        \\)
+        \\short = grid("Frame", x: {A: 0m, B: bay}, y: {"1": 0m, "2": depth})
     );
 }
 
