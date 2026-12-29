@@ -122,6 +122,49 @@ Open [the survey frame](../examples/components/survey.slopifc) and start the pre
 
 Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change the bearing from 25deg to 35deg to trigger an A2 control error. The preview keeps its last valid scene until the edit is corrected. See [project coordinates](language-reference.md#project-coordinates) for limits and conventions.
 
+## Dimensions on the model
+
+In the [playground](../editors/web/README.md), click an object and the lengths in your code that set it appear on it as dimensions. Click one to type a new length, or drag the object. Both change the number in the text and nothing else, so the code stays the only truth.
+
+### How an object finds its numbers
+
+The page does not know what `at`, `slab` or any other function does with its arguments. It asks the compiler instead.
+
+1. **Try.** For one length in your files, such as the `4m` in `at(4m)`, build the model once more with that length 10 mm longer.
+2. **Compare.** Measure the box around the clicked object before and after, in the object's own directions. An object here is the clicked product with the other parts of its whole, such as the frame and the leaf of a door.
+3. **Decide.** The answer is one of four:
+
+| The box                                                                           | The length is                              | Shown as                                              |
+| --------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| grows by 10 mm along one direction, and is as long there as the number says       | a size: a width, a height, a thickness     | a dimension between the two faces                     |
+| moves by 10 mm as a whole                                                         | a position: `at(4m)`, a `move`, a level    | a dimension from where zero is to the object. Drag it |
+| changes in any other way: by half, by twice, with a turn, or a part comes or goes | something that sets it, but not one-to-one | its name under **also set by**, a link to the number  |
+| stays as it is                                                                    | not about this object                      | nothing                                               |
+
+A position is measured to the point of the object that holds still when its own size changes: the middle of a door, the foot of a wall. Where no size says so, it is the middle.
+
+A position is drawn only if its line starts from something one can see: the origin of the model, or a face or the middle of another object. `at(4m)` starts at the end of the wall, a level at the ground. A `move` inside a turned or nested group starts in the air, and gets no line. Such an object can still be dragged if the number moves nothing else. If it moves others too, it is only named under **also set by**. A length of zero has no line either.
+
+So a dimension is never a guess from a name or from a place in the text. A length gets one only if the compiler moved or sized this object by exactly what the number changed, and the edit goes to that one number. A length inside a library, a computed value such as `length / 2` and a length that the build refuses to change get no dimension. That is why the length of a wall with joined corners is under **also set by**: its box is one wall thickness longer than the number.
+
+The same build tells which other objects changed. A dimension that moves others too says how many, and shows them while the mouse is on it.
+
+### Cost
+
+One build for each length. The house has 15 and builds in 9 ms, so its dimensions are there at once. The office builds in half a second, so the lengths are tried in order of nearness in the code: first those in the statement that made the object, then those in statements that it names or that name it, and so on. After four seconds the search stops, says how many numbers it tried and offers **Check more**. Dimensions appear as they are found, at most five on one object. The builds run in up to three workers of their own, beside the one that draws the model, so the view turns as before while they work.
+
+Every answer holds for one text only. After any edit the dimensions are shown faded and cannot be used until they are measured again, the known ones first.
+
+### Typing and dragging
+
+A dimension takes the same as a box of the **Numbers** view: `4.2`, `4200mm`, `+100mm` or `8/3`. A bare number is in the unit that the dimension shows. From 100 on it is millimetres where the length is under 50 metres, so `4200` and `4.2m` are the same. The number is written in the unit the code already uses, and stays within limits such as `in 3m .. 6m`. If the number is in another file of the project, that file opens at it.
+
+Dragging on the selected object moves it, and the cursor shows a cross of arrows there. Dragging anywhere else turns the view. The object goes along the position that fits the mouse best, one that moves only this object before a shared one. A drag snaps to a round step that depends on the zoom, from 1 mm to 1 m, and Shift makes it ten times finer. The model is built when the drag pauses or ends. In between only the object itself is drawn moved, so a hole in a wall follows a little later. A drag or a typed length is one step for Ctrl+Z.
+
+A click on the model gives it the keyboard. Tab goes round the dimensions, Enter opens one, Esc leaves it, and Esc once more deselects. During a drag Esc puts the number back.
+
+Other ways were weighed. Reading the call that made the product needs a table of every function and its arguments, and breaks with each function a user writes. Carrying the source of every value through the evaluator tells where a number came from, but not what it does to the shape. Asking the compiler needs neither, and is right for user functions and libraries alike.
+
 ## Live IFC preview
 
 Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IFC Preview** from the Command Palette or use the preview icon in the editor title. Opening a library also works. If two entries import it, choose **slopifc: Select Project Entry**. A selection lasts until the server restarts.

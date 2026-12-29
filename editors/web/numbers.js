@@ -7,13 +7,14 @@ import {
   ViewPlugin,
 } from "@codemirror/view";
 import {
+  Annotation,
   EditorSelection,
   Prec,
   StateEffect,
   StateField,
   Transaction,
 } from "@codemirror/state";
-import { isolateHistory } from "@codemirror/commands";
+import { isolateHistory, undo } from "@codemirror/commands";
 import { parameters } from "./parameters.js";
 
 // Comments, strings and names are matched first, so their digits are skipped.
@@ -106,24 +107,29 @@ function stepped(number, count) {
   return Number(text) === 0 ? text.replace("-", "") : text;
 }
 
-// Changes the text at `from` while something is dragged. That stays out of the
-// history until it ends, and is then one step.
+// On every change that a drag makes.
+export const dragged = Annotation.define();
+// Changes the text at `from` while something is dragged. All of it is one step
+// of the history: the changes have one time, so each joins the one before.
 export function hold(view, from, original) {
-  let shown = original;
-  const write = (text, annotations) => {
+  let shown = original,
+    changed = false;
+  const time = Date.now();
+  const put = (text) => {
     if (text === shown) return;
+    const first = changed ? [] : [isolateHistory.of("before")];
     view.dispatch({
       changes: { from, to: from + shown.length, insert: text },
-      annotations,
-      userEvent: "drag",
+      annotations: [dragged.of(true), Transaction.time.of(time), ...first],
     });
     shown = text;
+    changed = true;
   };
-  const put = (text) => write(text, Transaction.addToHistory.of(false));
   const end = (cancelled) => {
-    const last = cancelled ? original : shown;
-    put(original);
-    write(last, isolateHistory.of("full"));
+    if (!changed) return;
+    // Back where it started, there is nothing to keep.
+    if (cancelled || shown === original) undo(view);
+    view.dispatch({ annotations: isolateHistory.of("after") });
   };
   return { put, end };
 }

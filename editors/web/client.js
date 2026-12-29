@@ -25,6 +25,7 @@ import {
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
+import { handling } from "./handles.js";
 import {
   change,
   errorBlock,
@@ -48,7 +49,7 @@ import {
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { linkTo, navigation, placeIn, remember } from "./navigation.js";
-import { numbers } from "./numbers.js";
+import { dragged, numbers } from "./numbers.js";
 import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
 import { mount } from "../vscode/src/Model";
@@ -245,7 +246,10 @@ const reading = () => [
   }),
   EditorView.updateListener.of((update) => {
     if (update.docChanged) edited(update);
-    else if (update.selectionSet) highlight();
+    else if (update.selectionSet) {
+      handles.cursor();
+      highlight();
+    }
     if (update.docChanged || update.selectionSet) askSignature();
     if (update.docChanged) askNames();
   }),
@@ -273,13 +277,14 @@ function edited(update) {
     update.changes.iterChanges((a, b, from, to) => {
       p.edited = { file: p.active, at: to };
     });
-  if (!update.transactions.some((tr) => tr.isUserEvent("drag")))
-    p.typedAt = Date.now();
+  const drag = (tr) => tr.isUserEvent("drag") || tr.annotation(dragged);
+  if (!update.transactions.some(drag)) p.typedAt = Date.now();
   p.sources[p.active] = update.state.doc.toString();
   keep(p);
   heading();
   look();
   buildSoon();
+  handles.edited();
 }
 function openFile(file, line, column = 1) {
   const p = current;
@@ -384,6 +389,7 @@ function edit(p) {
   current = shown = p;
   note();
   $("#about").textContent = p.about ?? "";
+  handles.pick();
   openFile(p.active);
   build();
 }
@@ -854,8 +860,22 @@ const show = mount($("#model"), {
   pick(product) {
     show({ selected: product ? [product.guid] : [] });
     if (product && !typing) goToProduct(product, placeOf(product));
+    if (product && !menu) $("#model .viewer").focus();
+    handles.pick(menu ? undefined : product);
   },
   library: (product) => goToProduct(product, product.source),
+});
+// The dimensions of the clicked object, see handles.js.
+const handles = handling({
+  show,
+  where: () => (current === shown && !menu ? { p: current, editor } : null),
+  goTo: (...place) => goTo(...place),
+  build: () => build(),
+  rest: () => highlight(),
+});
+addEventListener("keydown", (e) => {
+  const busy = menu || e.defaultPrevented || e.target.closest("form");
+  if (e.key === "Escape" && !busy && handles.leave()) e.preventDefault();
 });
 function goToProduct({ guid }, place) {
   if (menu || !place || !isBuilt(current, place.path)) return;
@@ -876,7 +896,8 @@ function highlight(first) {
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
   const at = { path: p.active, line: line.number, column };
-  show({ selected: madeAt(p.products, at, first) });
+  const made = madeAt(p.products, at, first);
+  if (!handles.keeps(made)) show({ selected: made });
 }
 
 // The footer names the parameters of the call at the cursor.
@@ -967,6 +988,7 @@ function draw(p, bytes) {
   p.products = scene.products;
   drawn = p;
   show({ scene, model: keyOf(p), stale: false });
+  handles.drawn(p, bytes);
   if (p !== current || menu) show({ selected: [] });
   highlight();
   showError();
@@ -1106,6 +1128,14 @@ async function start() {
   ({ folder, library } = found);
   text = wasm(language);
   compile = compiling(worker({ compiler }));
+  // Up to three more compilers try numbers, and leave a core for the page.
+  const spare = Math.min(
+    3,
+    Math.max(1, (navigator.hardwareConcurrency ?? 4) - 2),
+  );
+  handles.use(
+    Array.from({ length: spare }, () => compiling(worker({ compiler }))),
+  );
   server = languageServer(worker({ server: language }), receiveFindings);
   list(found);
   const last = localStorage.getItem("slopifc last") ?? "";

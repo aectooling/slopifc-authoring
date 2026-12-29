@@ -31,6 +31,7 @@ import { limitsFor, parameters } from "./parameters.js";
 import { nudged, typed } from "./typed.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
+import "./dimensions.test.mjs";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -246,7 +247,12 @@ test("a box takes a number as it is typed, another unit and a sum", () => {
     "8/3": "2.667",
     "(1 + 2) * 1.5m": "4.5",
     "2 - -1": "3",
+    // As on a drawing, unless it is long already or has its unit.
+    4200: "4.2",
+    900: "0.9",
+    "120m": "120",
   });
+  reads("80m", { 120: "120", "+50": "130" });
   for (const text of ["", "abc", "2.7deg", "8/", "2m*2m", "8/2m", "1 2", "1/0"])
     assert.equal(read("2.7m", text), null, text);
   reads("300mm", { "0.35m": "350", "+5cm": "350", 250.5: "250.5" });

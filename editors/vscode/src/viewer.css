@@ -140,3 +140,60 @@
   outline: 2px solid var(--ink, #111);
   outline-offset: 2px;
 }
+
+/* Dimensions on the selected product. */
+.viewer:focus {
+  outline: none;
+}
+.viewer .dims {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.viewer .dim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  pointer-events: auto;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: #fff;
+  color: #111;
+  font: 11.5px/17px var(--mono, var(--vscode-editor-font-family, monospace));
+  white-space: nowrap;
+  cursor: text;
+}
+.viewer .dim:hover,
+.viewer .dim:focus-visible {
+  background: #111;
+  color: #fff;
+  outline: none;
+}
+.viewer .dim small {
+  margin-left: 5px;
+  font-size: 10px;
+  opacity: 0.55;
+}
+.viewer .dim.pending {
+  opacity: 0.4;
+}
+.viewer .dim:disabled {
+  pointer-events: none;
+}
+.viewer input.dim {
+  box-sizing: content-box;
+  width: 8ch;
+  border: 0;
+  outline: 1px solid #111;
+  text-align: center;
+}
+.viewer input.dim[aria-invalid="true"] {
+  outline-style: dashed;
+}
+.viewer .tools .set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}

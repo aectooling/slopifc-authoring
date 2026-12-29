@@ -5,12 +5,13 @@ import {
   useThree,
   type ThreeEvent,
 } from "@react-three/fiber";
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as THREE from "three";
 import type { Scene } from "./scene";
 import { drawFlow, type Arrows } from "./flow";
 import { drawGuides, type Guides, type XYZ } from "./datums";
+import { drawDimensions, Labels, type Handles } from "./dimensions";
 type Props = {
   guides: Guides;
   scene: Scene;
@@ -23,6 +24,7 @@ type Props = {
   arrows: Arrows; // what feeds what, drawn over the model
   pick: (guid?: string, point?: XYZ) => void;
   rendered?: (camera: number[]) => void;
+  handles?: Handles; // the dimensions of what is selected
 };
 // Materials outlive the scenes. A new one for each build would compile anew.
 const solids = new Map<number, THREE.MeshStandardMaterial>();
@@ -76,6 +78,8 @@ function Copies({
   hidden,
   chain,
   selected,
+  also,
+  shift,
   cut,
   pick,
 }: {
@@ -83,6 +87,8 @@ function Copies({
   hidden: Set<string>;
   chain?: Set<string>;
   selected: Set<string>;
+  also?: Set<string>; // what changes with the dimension under the mouse
+  shift?: XYZ; // the selected are drawn moved by this
   cut: boolean;
   pick: Props["pick"];
 }) {
@@ -93,15 +99,28 @@ function Copies({
   );
   const material = solidOf(opacity);
   const solid = useRef<THREE.InstancedMesh>(null);
+  // Only a group with something selected in it follows a drag.
+  const held = useMemo(
+    () => parts.some((p) => selected.has(p.product.guid)) && selected,
+    [parts, selected],
+  );
+  const by = held ? shift : undefined;
   const place = useCallback(
     (mesh: THREE.InstancedMesh | null) => {
       if (!mesh) return;
-      parts.forEach(({ matrix }, i) => mesh.setMatrixAt(i, matrix));
+      const moved = new THREE.Matrix4();
+      parts.forEach(({ matrix, product }, i) => {
+        if (!by || !held || !held.has(product.guid))
+          return mesh.setMatrixAt(i, matrix);
+        moved.makeTranslation(...by).multiply(matrix);
+        mesh.setMatrixAt(i, moved);
+      });
       mesh.instanceMatrix.needsUpdate = true;
       mesh.count = parts.length;
       mesh.visible = parts.length > 0;
+      mesh.userData.parts = parts;
     },
-    [parts],
+    [parts, held, by],
   );
   useLayoutEffect(() => {
     const mesh = solid.current!;
@@ -116,11 +135,12 @@ function Copies({
       const { guid } = part.product;
       if (selected.has(guid)) return mesh.setColorAt(i, color);
       if (chain?.has(guid)) color.lerp(ink, 0.75);
+      else if (also?.has(guid)) color.lerp(pale, 0.25);
       else if (selected.size) color.lerp(pale, 0.72);
       mesh.setColorAt(i, color);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [parts, selected, chain]);
+  }, [parts, selected, chain, also]);
   return (
     <>
       <instancedMesh
@@ -196,8 +216,26 @@ function View({
   rendered,
   guides,
   overlay,
-}: Props & { overlay: React.RefObject<HTMLCanvasElement | null> }) {
-  const { camera, gl, invalidate } = useThree();
+  handles,
+  labels,
+  placed,
+  also,
+}: Props & {
+  overlay: React.RefObject<HTMLCanvasElement | null>;
+  labels: React.RefObject<(HTMLElement | null)[]>;
+  placed: React.RefObject<() => void>;
+  also?: Set<string>;
+}) {
+  const { camera, gl, invalidate, scene: world } = useThree();
+  // What is drawn over the model, with the camera as it is.
+  const drawOver = () => {
+    if (!overlay.current) return;
+    drawGuides(overlay.current, camera, scene, guides);
+    drawFlow(overlay.current, camera, arrows);
+    if (handles)
+      drawDimensions(overlay.current, camera, handles, labels.current);
+  };
+  placed.current = drawOver;
   const orbit = useRef<OrbitControls | null>(null);
   const fitted = useRef<{ model: string; fit: number; scene: Scene }>(
     undefined,
@@ -251,7 +289,7 @@ function View({
   }, [scene, center, model, fit, camera, invalidate]);
   useLayoutEffect(() => {
     invalidate();
-  }, [guides, hidden, arrows, invalidate]);
+  }, [guides, hidden, arrows, handles, also, invalidate]);
   useFrame(() => {
     // Keep the depth range tight, or thin boards show their dark insides.
     const lens = camera as THREE.PerspectiveCamera;
@@ -259,10 +297,7 @@ function View({
     lens.near = Math.max(radius / 5000, 0.9 * (distance - radius));
     lens.far = distance + 2 * radius;
     lens.updateProjectionMatrix();
-    if (overlay.current) {
-      drawGuides(overlay.current, camera, scene, guides);
-      drawFlow(overlay.current, camera, arrows);
-    }
+    drawOver();
     if (!report.current) return;
     report.current = false;
     const pose = [
@@ -273,6 +308,142 @@ function View({
   });
   const groups = useMemo(() => groupsOf(scene), [scene]);
   const chosen = useMemo(() => new Set(selected), [selected]);
+  const [sx, sy, sz] = handles?.shift ?? [0, 0, 0];
+  const shift = useMemo<XYZ | undefined>(
+    () => (sx || sy || sz ? [sx, sy, sz] : undefined),
+    [sx, sy, sz],
+  );
+  // Dragging on what is selected moves it. Anywhere else the view turns.
+  const live = useRef({ handles, chosen, cut, scene, shift });
+  live.current = { handles, chosen, cut, scene, shift };
+  useLayoutEffect(() => {
+    const canvas = gl.domElement;
+    const lens = camera as THREE.PerspectiveCamera;
+    const root = canvas.closest<HTMLElement>(".viewer") ?? canvas;
+    const ray = new THREE.Raycaster();
+    const aim = (e: PointerEvent) => {
+      const box = canvas.getBoundingClientRect();
+      const x = ((e.clientX - box.left) / box.width) * 2 - 1,
+        y = 1 - ((e.clientY - box.top) / box.height) * 2;
+      ray.setFromCamera(new THREE.Vector2(x, y), camera);
+      return box;
+    };
+    const ways = () =>
+      live.current.handles?.dimensions.filter((d) => d.along && !d.pending) ??
+      [];
+    const reach = new THREE.Box3();
+    const over = (e: PointerEvent) => {
+      const { chosen, scene, shift } = live.current;
+      let on = false;
+      if (e.target === canvas && !e.buttons && ways().length) {
+        aim(e);
+        if (shift) ray.ray.origin.sub(new THREE.Vector3(...shift));
+        on = scene.parts.some(
+          (p) =>
+            chosen.has(p.product.guid) &&
+            ray.ray.intersectsBox(
+              reach.copy(p.geometry.boundingBox!).applyMatrix4(p.matrix),
+            ),
+        );
+      }
+      canvas.style.cursor = on ? "move" : "";
+    };
+    const down = (e: PointerEvent) => {
+      const modified = e.ctrlKey || e.shiftKey || e.altKey || e.metaKey;
+      if (e.button !== 0 || e.target !== canvas || modified || !ways().length)
+        return;
+      aim(e);
+      const { chosen, cut } = live.current;
+      // What is in front counts, as for a click.
+      const hit = ray
+        .intersectObjects(world.children, false)
+        .find((h) => h.object.userData.parts && h.point.z <= (cut ?? Infinity));
+      const part: Part | undefined =
+        hit?.object.userData.parts[hit.instanceId!];
+      if (!hit || !part || !chosen.has(part.product.guid)) return;
+      // Neither the orbit nor the click gets to see it.
+      e.stopPropagation();
+      e.preventDefault();
+      const from = hit.point,
+        x = e.clientX,
+        y = e.clientY;
+      let way: THREE.Vector3 | undefined,
+        session: ReturnType<Handles["drag"]> | undefined;
+      const flat = (p: THREE.Vector3) => p.clone().project(camera);
+      const move = (e: PointerEvent) => {
+        const mouse = new THREE.Vector2(e.clientX - x, y - e.clientY);
+        if (!session) {
+          if (mouse.length() < 4) return;
+          // The dimension that goes most the way of the mouse, if any goes that
+          // way at all. One that moves other things too has to fit better.
+          let best = 0.3,
+            key: string | undefined;
+          for (const d of ways()) {
+            const along = new THREE.Vector3(...d.along!);
+            const seen = flat(from.clone().add(along)).sub(flat(from));
+            const on = new THREE.Vector2(seen.x * lens.aspect, seen.y);
+            if (on.length() < 1e-6) continue;
+            const fit =
+              Math.abs(on.normalize().dot(mouse.clone().normalize())) *
+              (d.others.length ? 0.6 : 1);
+            if (fit <= best) continue;
+            best = fit;
+            way = along;
+            key = d.key;
+          }
+          if (!key) return;
+          session = live.current.handles!.drag(key);
+          canvas.style.cursor = "grabbing";
+        }
+        // The place on the line of the drag nearest to the ray of the mouse.
+        const box = aim(e);
+        const { origin, direction } = ray.ray;
+        const apart = from.clone().sub(origin);
+        const b = way!.dot(direction),
+          d = way!.dot(apart),
+          f = direction.dot(apart);
+        if (1 - b * b < 1e-4) return;
+        const metres = (b * f - d) / (1 - b * b);
+        // About eight pixels a step, as a round length.
+        const pixel =
+          (2 *
+            Math.tan(THREE.MathUtils.degToRad(lens.fov / 2)) *
+            origin.distanceTo(from)) /
+          box.height;
+        const power = 10 ** Math.floor(Math.log10(8 * pixel));
+        const n = (8 * pixel) / power;
+        const round = (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * power;
+        const step = Math.min(
+          1,
+          Math.max(0.001, round / (e.shiftKey ? 10 : 1)),
+        );
+        session.to(Math.min(1000, Math.max(-1000, metres)), step);
+      };
+      const end = (e: Event) => {
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", end);
+        removeEventListener("pointercancel", end);
+        removeEventListener("keydown", escape, true);
+        canvas.style.cursor = "";
+        session?.end(e.type !== "pointerup");
+      };
+      const escape = (e: KeyboardEvent) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        end(e);
+      };
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", end);
+      addEventListener("pointercancel", end);
+      addEventListener("keydown", escape, true);
+    };
+    root.addEventListener("pointerdown", down, true);
+    root.addEventListener("pointermove", over);
+    return () => {
+      root.removeEventListener("pointerdown", down, true);
+      root.removeEventListener("pointermove", over);
+    };
+  }, [camera, gl, world]);
   useLayoutEffect(() => {
     const planes =
       cut == null ? null : [new THREE.Plane(new THREE.Vector3(0, 0, -1), cut)];
@@ -297,6 +468,8 @@ function View({
           hidden={hidden}
           chain={chain}
           selected={chosen}
+          also={also}
+          shift={shift}
           cut={cut != null}
           pick={pick}
         />
@@ -320,6 +493,18 @@ export function Viewport(props: Props) {
   const overlay = useRef<HTMLCanvasElement>(null);
   const cut = useRef<number>(undefined);
   cut.current = props.cut;
+  const labels = useRef<(HTMLElement | null)[]>([]);
+  const placed = useRef(() => {});
+  // The products that change with the dimension under the mouse or in the hand.
+  const [hovered, hover] = useState<string[]>();
+  const { handles } = props;
+  const others =
+    handles?.dimensions.find((d) => d.key === handles.held)?.others ??
+    (handles && hovered);
+  const also = useMemo(
+    () => (others?.length ? new Set(others) : undefined),
+    [others],
+  );
   return (
     <>
       <Canvas
@@ -342,9 +527,18 @@ export function Viewport(props: Props) {
         onPointerMissed={() => props.pick()}
         fallback={<p>WebGL 2 is required to show the model.</p>}
       >
-        <View {...props} overlay={overlay} />
+        <View
+          {...props}
+          overlay={overlay}
+          labels={labels}
+          placed={placed}
+          also={also}
+        />
       </Canvas>
       <canvas className="guides" ref={overlay} aria-hidden="true" />
+      {handles && (
+        <Labels handles={handles} at={labels} hover={hover} placed={placed} />
+      )}
     </>
   );
 }
