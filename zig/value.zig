@@ -62,6 +62,7 @@ pub const Span = struct {
 pub const Record = struct {
     name: Text,
     fields: []const Field,
+    positional: usize = 0,
     schema: ?[]const Field = null,
     at: ?Span = null,
 
@@ -348,7 +349,10 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         for (kwargs) |f| if (get(s.fields, f.name) == null) return fail(a, msg, "unknown field {s}.{s}", .{ s.name, f.name });
         for (s.fields) |f| {
             const v = get(kwargs, f.name) orelse return fail(a, msg, "missing field {s}.{s}", .{ s.name, f.name });
-            if (!matches(v, f.value.symbol)) return fail(a, msg, "{s}.{s} expects {s}, got {s}", .{ s.name, f.name, f.value.symbol, @tagName(v) });
+            if (!matches(v, f.value.symbol)) {
+                if (eq(f.value.symbol, "points2")) return fail(a, msg, "{s}.{s} expects a list of plan points (x, y)", .{ s.name, f.name });
+                return fail(a, msg, "{s}.{s} expects {s}, got {s}", .{ s.name, f.name, f.value.symbol, @tagName(v) });
+            }
         }
         return .{ .record = .{ .name = s.name, .fields = try a.dupe(Field, kwargs), .schema = s.fields } };
     }
@@ -486,7 +490,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     if (eq(name, "slopes")) return slopes(a, args[0], args[1], get(kwargs, "overhang"), msg);
     const keys = [_]Text{ "0", "1", "2", "3" };
     for (args, 0..) |v, i| fields[i] = .{ .name = if (i < keys.len) keys[i] else try std.fmt.allocPrint(a, "{d}", .{i}), .value = v };
-    const result = Value{ .record = .{ .name = name, .fields = fields } };
+    const result = Value{ .record = .{ .name = name, .fields = fields, .positional = args.len } };
     const frames = @import("frames.zig");
     return if (plane) frames.moved(a, result) catch |err| fail(a, msg, "{s}: {s}", .{ name, frames.reason(err) }) else result;
 }

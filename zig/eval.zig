@@ -601,28 +601,27 @@ const Engine = struct {
             }
         }
         const result = try self.invoke(n, target, args[0..i], kwargs[0..j]);
-        if (target == .builtin and (eq(target.builtin, "grid") or eq(target.builtin, "project"))) try self.inOrder(n, kwargs[0..j]);
+        if (target == .builtin and (eq(target.builtin, "grid") or eq(target.builtin, "project"))) try self.inOrder(n, result.record);
         return result;
     }
 
     /// Grid lines and levels read best in the order in which they stand.
-    fn inOrder(self: *Engine, n: *const Node, kwargs: []const Field) !void {
-        for (kwargs) |kw| {
-            const levels = eq(n.value, "project") and eq(kw.name, "levels");
-            if (!levels and !(eq(n.value, "grid") and values.known(kw.name, "x y"))) continue;
+    fn inOrder(self: *Engine, n: *const Node, record: values.Record) !void {
+        // A piped argument comes before the arguments written in the call.
+        const first = record.fields.len - n.children.len;
+        for (record.fields[first..], n.children) |kw, arg| {
+            const levels = eq(kw.name, "levels");
+            if (!levels and !values.known(kw.name, "x y")) continue;
             const count = if (levels) kw.value.list.len else kw.value.map.len;
-            var up = true;
+            var up: ?bool = null;
             var last: Field = undefined;
             for (0..count) |i| {
                 const item: Field = if (levels) .{ .name = kw.value.list[i].level.name, .value = .{ .length = kw.value.list[i].level.elevation } } else kw.value.map[i];
                 defer last = item;
-                if (i == 0) continue;
+                if (i == 0 or item.value.length == last.value.length) continue;
                 const rises = item.value.length > last.value.length;
-                if (i == 1) up = rises;
+                if (up == null) up = rises;
                 if (rises == up) continue;
-                const arg = for (n.children) |arg| {
-                    if (arg.named and eq(arg.value, kw.name)) break arg;
-                } else n;
                 const list = arg.children[0];
                 const at = if (list.children.len == count and (list.kind == .map or list.kind == .list)) list.children[i] else arg;
                 try self.diag.warnings.append(self.a, .{ .file = self.file, .line = at.line, .column = at.column, .message = try std.fmt.allocPrint(
@@ -1286,6 +1285,44 @@ test "frames reject zero and parallel directions" {
         try std.testing.expect(std.mem.startsWith(u8, diag.message, case[1]));
     }
 }
+test "curtain walls need plan points" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(),
+        \\import "std:windows" as win
+        \\win.curtain([(0m,0m,0m),(3m,0m,4m)], 3m)
+    , &diag));
+    try std.testing.expect(std.mem.find(u8, diag.message, "plan points") != null);
+}
+
+test "short curtain sides and bad bow spacing name the problem" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_][2]Text{
+        .{ "import \"std:windows\" as win\nwin.curtain([(0m,0m),(0.001mm,0m)], 3m)", "leave no room for glass" },
+        .{ "import \"std:layout\" as l\nl.bow((-2m,0m),(0m,2m),(2m,0m),spacing:0m)", "bow needs positive spacing" },
+        .{ "import \"std:layout\" as l\nl.bow((-2m,0m),(0m,2m),(2m,0m),spacing:-1m)", "bow needs positive spacing" },
+    }) |case| {
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), case[0], &diag));
+        try std.testing.expect(std.mem.find(u8, diag.message, case[1]) != null);
+    }
+}
+
+test "grid warnings include positional axes and equal levels do not set or change direction" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    _ = try runTest(arena.allocator(),
+        \\axes = grid("G", {A:0m,B:2m,C:1m}, {D:2m,E:0m,F:1m})
+        \\project({}, grid:axes, levels:[level("A",0m),level("B",0m),level("C",1m),level("D",1m)])
+    , &diag);
+    try std.testing.expectEqual(2, diag.warnings.items.len);
+    try std.testing.expectEqual(1, diag.warnings.items[0].line);
+    try std.testing.expectEqual(1, diag.warnings.items[1].line);
+}
+
 test "rotated grid intersections remain local and support level offsets" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
