@@ -219,6 +219,16 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `pane` — Optional, pass by name. Default is depth / 4.
   - `pane_y` — Optional, pass by name. Default is 0m.
   - `rail` — Optional, pass by name. Default is bar.
+- `curtain(points, height, spacing: 1.5m, transoms: [], closed: false, bar: 50mm, depth: 120mm, rail: bar, material: _frame, glass: _glass, pane: (w, h, side, bay, row) -> part(kind: :plate, role: :curtain_panel, material: glass, body: box(w, 28mm, h) |> move(0m, -14mm)))` — Glazed wall along a line of plan points, with one mitred mullion at each corner. pane(width, height, side, bay, row) fills a cell.
+  - `spacing` — Optional, pass by name. Default is 1.5m.
+  - `transoms` — Optional, pass by name. Default is [].
+  - `closed` — Optional, pass by name. Default is false.
+  - `bar` — Optional, pass by name. Default is 50mm.
+  - `depth` — Optional, pass by name. Default is 120mm.
+  - `rail` — Optional, pass by name. Default is bar.
+  - `material` — Optional, pass by name. Default is _frame.
+  - `glass` — Optional, pass by name. Default is _glass.
+  - `pane` — Optional, pass by name. Default is (w, h, side, bay, row) -> part(kind: :plate, role: :curtain_panel, material: glass, body: box(w, 28mm, h) |> move(0m, -14mm)).
 
 ## std:materials
 
@@ -334,6 +344,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `role` — Optional, pass by name. Default is :notdefined.
   - `kind` — Optional, pass by name. Default is :member.
   - `x` — Optional, pass by name. Default is if(abs(direction(b - a).x) < 0.9, :x, :y).
+- `bow(a, b, c, spacing: 1m)` — Points on the arc through three plan points, at most spacing apart.
+  - `spacing` — Optional, pass by name. Default is 1m.
 
 ## std:solids
 

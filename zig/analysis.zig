@@ -460,6 +460,7 @@ test "Alder and component libraries resolve without lexical errors" {
         "examples/street.slopifc",
         "examples/farmhouse.slopifc",
         "examples/honeycomb.slopifc",
+        "examples/showroom.slopifc",
         "lib/std/fill.slopifc",
         "lib/std/runs.slopifc",
         "lib/std/roofs.slopifc",
@@ -468,6 +469,7 @@ test "Alder and component libraries resolve without lexical errors" {
         "lib/std/fittings.slopifc",
         "lib/std/profiles.slopifc",
         "lib/std/windows.slopifc",
+        "lib/std/layout.slopifc",
     };
     for (samples) |name| {
         const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, name, a, .limited(1 << 20));

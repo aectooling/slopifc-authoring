@@ -54,3 +54,21 @@ end
 member = (a, b, section, material, role: :notdefined, kind: :member,
   x: if(abs(direction(b - a).x) < 0.9, :x, :y)) ->
   part(kind: kind, role: role, material: material, body: sweep(section, line(a, b), x: x))
+
+# Points on the arc from a through b to c, at most `spacing` apart. Both ends are included.
+bow = (a, b, c, spacing: 1m) -> do
+  u = b - a
+  v = c - a
+  cross = u.x * (v.y / 1m) - u.y * (v.x / 1m)
+  s = if(abs(cross) > 0.001mm, 2 * cross / 1m, fail("bow: the three points lie in one line"))
+  uu = (u.x * (u.x / 1m) + u.y * (u.y / 1m)) / 1m
+  vv = (v.x * (v.x / 1m) + v.y * (v.y / 1m)) / 1m
+  centre = (a.x + (v.y * uu - u.y * vv) / s, a.y + (u.x * vv - v.x * uu) / s)
+  radius = abs(a - centre)
+  start = atan2(a.y - centre.y, a.x - centre.x)
+  # Turn the way that passes b.
+  full = mod(atan2(c.y - centre.y, c.x - centre.x) - start, 360deg)
+  sweep_ = if(s > 0, full, full - 360deg)
+  n = max(1, ceil_count(abs(sweep_) / 1deg * 3.141592653589793 / 180 * radius / spacing - 0.000001))
+  (0 .. n) |> map(i -> (centre.x + radius * cos(start + sweep_ * i / n), centre.y + radius * sin(start + sweep_ * i / n)))
+end
