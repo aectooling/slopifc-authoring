@@ -344,6 +344,8 @@ pub const Assembly = struct {
     }
     fn connect(m: *Assembly, v: Value, path: Path, start: usize) !void {
         const list = m.products.items;
+        var corners: List(Join) = .empty;
+        var tees: std.AutoHashMapUnmanaged(*plan.End, void) = .empty;
         for (list[start..], start..) |p, i| {
             const a = if ((p.host orelse continue).wall) |*wall| wall else continue;
             for (list[i + 1 ..], i + 1..) |q, j| {
@@ -364,20 +366,119 @@ pub const Assembly = struct {
                         return m.diag.fail(v, path, "join: {s} ends {d} mm inside {s}. End it on {s}'s line or at its face.", .{ if (hit.first) x else y, g.mm(hit.depth), if (hit.first) y else x, if (hit.first) y else x });
                     },
                     .connection => |hit| {
-                        if ((hit.a != null and a.ends[hit.a.?].neighbour == j) or (hit.b != null and b.ends[hit.b.?].neighbour == i)) continue;
-                        for ([_]*plan.Wall{ a, b }, [_]?usize{ hit.a, hit.b }, [_]plan.End{ hit.first, hit.second }, [_]usize{ j, i }) |w, index, end, n| {
-                            const k = index orelse continue;
-                            if (w.ends[k].neighbour != null) {
-                                const pt = if (k == 0) w.a else w.b;
-                                return m.diag.fail(v, path, "join: three walls end at ({d} m, {d} m). A corner takes two.", .{ g.metres(pt[0]), g.metres(pt[1]) });
-                            }
-                            w.ends[k] = end;
-                            w.ends[k].neighbour = n;
+                        if (hit.a != null and hit.b != null) {
+                            try corners.append(m.a, .{ .a = p, .b = q, .first = hit.a, .second = hit.b });
+                            continue;
                         }
+                        const w, const k, const n = if (hit.a) |k| .{ a, k, j } else .{ b, hit.b.?, i };
+                        if (w.ends[k].neighbour == n) {
+                            try tees.put(m.a, &w.ends[k], {});
+                            continue;
+                        }
+                        if (w.ends[k].neighbour) |other| if (tees.contains(&w.ends[k])) return m.diag.fail(v, path, "join: {s} ends on {s} and on {s}. Shift one of them.", .{ try (if (n == j) p else q).name(m.a), try list[other].name(m.a), try list[n].name(m.a) });
+                        w.ends[k] = hit.stop;
+                        w.ends[k].neighbour = n;
+                        try tees.put(m.a, &w.ends[k], {});
                         try m.joins.append(m.a, .{ .a = p, .b = q, .first = hit.a, .second = hit.b });
                     },
                 }
             }
+        }
+        // Walls that end on one point are cut together.
+        var at: std.AutoHashMapUnmanaged(*Product, usize) = .empty;
+        for (list[start..], start..) |p, i| if (p.host != null) try at.put(m.a, p, i);
+        for (corners.items, 0..) |first, begin| {
+            if (first.a == first.b) continue;
+            var ends: List(plan.Arm) = .empty;
+            var owners: List(*Product) = .empty;
+            var pairs: List(Join) = .empty;
+            var grown = true;
+            while (grown) {
+                grown = false;
+                for (corners.items[begin..]) |*pair| {
+                    if (pair.a == pair.b) continue;
+                    const x = plan.Arm{ .wall = &pair.a.host.?.wall.?, .end = pair.first.? };
+                    const y = plan.Arm{ .wall = &pair.b.host.?.wall.?, .end = pair.second.? };
+                    var has = [_]bool{ false, false };
+                    for (ends.items) |e| {
+                        has[0] = has[0] or (e.wall == x.wall and e.end == x.end);
+                        has[1] = has[1] or (e.wall == y.wall and e.end == y.end);
+                    }
+                    if (ends.items.len > 0 and !has[0] and !has[1]) continue;
+                    for ([_]plan.Arm{ x, y }, [_]*Product{ pair.a, pair.b }, has) |e, owner, known| if (!known) {
+                        try ends.append(m.a, e);
+                        try owners.append(m.a, owner);
+                    };
+                    try pairs.append(m.a, pair.*);
+                    // Taken: a pair of one product with itself is passed over.
+                    pair.b = pair.a;
+                    grown = true;
+                }
+            }
+            try m.joint(v, path, ends.items, owners.items, pairs.items, &tees, &at);
+        }
+    }
+    fn joint(m: *Assembly, v: Value, path: Path, ends: []plan.Arm, owners: []const *Product, pairs: []const Join, tees: *const std.AutoHashMapUnmanaged(*plan.End, void), at: *const std.AutoHashMapUnmanaged(*Product, usize)) !void {
+        const w = ends[0].wall;
+        const pt = if (ends[0].end == 0) w.a else w.b;
+        // Ends that stop at a wall passing by are cut already.
+        var stopped: usize = 0;
+        for (ends) |e| stopped += @intFromBool(tees.contains(&e.wall.ends[e.end]));
+        if (stopped > 0) {
+            if (stopped == ends.len and ends.len == 2) {
+                const n = ends[0].wall.ends[ends[0].end].neighbour.?;
+                const passing = m.products.items[n];
+                const u = passing.host.?.wall.?.axis;
+                if (ends[1].wall.ends[ends[1].end].neighbour == n and plan.cross(u, ends[0].out()) * plan.cross(u, ends[1].out()) < 0) return;
+            }
+            return m.diag.fail(v, path, "join: {s} and {s} meet at ({d} m, {d} m) on the side of a wall that passes by. End that wall there and start another, so that all of them end on one point.", .{ try owners[0].name(m.a), try owners[1].name(m.a), g.metres(pt[0]), g.metres(pt[1]) });
+        }
+        // Walls above each other share a direction and one cut.
+        var arms: List(plan.Arm) = .empty;
+        const slot = try m.a.alloc(usize, ends.len);
+        for (ends, slot, owners) |e, *k, owner| k.* = for (arms.items, 0..) |o, n| {
+            if (!e.same(o)) continue;
+            if (!e.alike(o)) return m.diag.fail(v, path, "join: {s} leaves ({d} m, {d} m) the same way as another wall of another thickness or line. Give both the same.", .{ try owner.name(m.a), g.metres(pt[0]), g.metres(pt[1]) });
+            break n;
+        } else blk: {
+            try arms.append(m.a, e);
+            break :blk arms.items.len - 1;
+        };
+        for (owners, ends, slot, 0..) |p, e, k, i| for (owners[i + 1 ..], ends[i + 1 ..], slot[i + 1 ..]) |q, o, n| {
+            if (k == n) continue;
+            for (pairs) |x| {
+                if ((x.a == p and x.first.? == e.end and x.b == q and x.second.? == o.end) or (x.a == q and x.first.? == o.end and x.b == p and x.second.? == e.end)) break;
+            } else return m.diag.fail(v, path, "join: {s} and {s} end on ({d} m, {d} m) at different heights, but another wall there passes both. Divide it at the level between them.", .{ try p.name(m.a), try q.name(m.a), g.metres(pt[0]), g.metres(pt[1]) });
+        };
+        plan.meet(arms.items);
+        for (ends, slot) |e, k| {
+            const arm = arms.items[k];
+            const own = &e.wall.ends[e.end];
+            const one = arm.wall.ends[arm.end];
+            // The other wall may run the opposite way.
+            const turned = e.end != arm.end;
+            const reach = one.station - (if (arm.end == 0) 0 else arm.wall.length);
+            own.* = .{
+                .station = (if (e.end == 0) 0 else e.wall.length) + (if (turned) -reach else reach),
+                .slopes = if (turned) .{ one.slopes[1], one.slopes[0] } else one.slopes,
+            };
+            const next = for (slot, 0..) |s, n| {
+                if (s == arm.next) break n;
+            } else unreachable;
+            own.neighbour = at.get(owners[next]);
+        }
+        for (pairs) |pair| {
+            var k = [_]usize{ 0, 0 };
+            for (owners, ends, slot) |o, e, s| {
+                if (o == pair.a and e.end == pair.first.?) k[0] = s;
+                if (o == pair.b and e.end == pair.second.?) k[1] = s;
+            }
+            const x = arms.items[k[0]];
+            const y = arms.items[k[1]];
+            if (x.next != k[1] and y.next != k[0] and !(x.through and y.through)) continue;
+            for (m.joins.items) |known| {
+                if (known.a == pair.a and known.b == pair.b) break;
+            } else try m.joins.append(m.a, pair);
         }
     }
     fn visit(m: *Assembly, input: Value, path: Path, context: Context) anyerror!void {

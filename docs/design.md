@@ -137,7 +137,7 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 
 **The line of a wall.** The two points say where one part of the wall lies: `line: :outside` puts its right face there, `:inside` its left face, `:middle` the middle, and a length counts from the outside, so `line: 102.5mm` is the back of a facing brick. That part stays where it is when the thickness changes. Corners are cut again, and openings keep their places. The file records it as the offset of the layers from the wall's axis.
 
-**Joins.** Two ends on one point make a corner: both walls run to the line through the crossing of their right faces and the crossing of their left faces. Equal walls give a mitre; unequal walls and layered walls use the same line. An end on another wall's centreline makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height. Walls with disjoint height ranges are left alone. Parallel overlaps and angled ends that overlap a face are errors.
+**Joins.** Walls that end on one point are cut together, two or more. Neighbours part along the line from that point to where their faces meet, so equal walls give a mitre and equal layers run on. Among three or more, two walls in one line run through and the others stop at their face; where two pairs cross, the thicker one runs through. An end on another wall's line makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height. Walls with disjoint height ranges are left alone. Two walls that cross midway, parallel overlaps and angled ends that overlap a face are errors.
 
 **Openings.** `sill` counts from the wall's `from:` level. The fill is one product, placed with its origin at the foot of the opening's first jamb on the centreline, X along the wall, Y to the wall's left, Z up. A door or window takes its overall size from the opening. An opening must clear both faces of the wall after joins.
 
@@ -217,7 +217,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Opening in a wall that starts on a roof | `dormer/left/light: an opening needs a wall that starts on a level` |
 | Walls cross | `join: kitchen and hall cross at (4 m, 2 m). End one of them there.` |
 | End inside another wall | `join: kitchen ends 40 mm inside hall. End it on hall's line or at its face.` |
-| Three ends on one point | `join: three walls end at (0 m, 0 m). A corner takes two.` |
+| Two walls end on a third from one side | `join: b and c meet at (2 m, 0 m) on the side of a wall that passes by. End that wall there and start another, so that all of them end on one point.` |
 | Cut misses | `floors/first: cut "stair" overlaps no product` |
 | Fill is a group | `walls/south/door: a fill is one product. Wrap the group in aggregate(…, :door).` |
 | Path names nothing | `east/supply/0/outer: feed: nothing is called taps/5/neck` |

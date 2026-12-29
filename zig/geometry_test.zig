@@ -237,7 +237,6 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         .{ "assemble(left: " ++ cheek ++ " |> host({light: opening(1m,1m) |> at(2m)}))", "left/light: an opening needs a wall that starts on a level" },
         .{ "assemble(kitchen: " ++ wall ++ ",hall: wall((2m,-1m),(2m,1m),200mm,from: ground,to: top)) |> join()", "join: kitchen and hall cross at (2 m, 0 m). End one of them there." },
         .{ "assemble(hall: " ++ wall ++ ",kitchen: wall((2m,1m),(2m,60mm),200mm,from: ground,to: top)) |> join()", "join: kitchen ends 40 mm inside hall. End it on hall's line or at its face." },
-        .{ "w = q -> wall((0m,0m),q,200mm,from: ground,to: top)\nassemble(a: w((1m,0m)),b: w((0m,1m)),c: w((-1m,0m))) |> join()", "join: three walls end at (0 m, 0 m). A corner takes two." },
         .{ "assemble(first: slab(plan,200mm,top: ground) |> cut({stair: ring([(5m,5m),(6m,5m),(6m,6m)])}))", "first: cut \"stair\" overlaps no product" },
         .{ "assemble(south: " ++ wall ++ " |> host({door: opening(1m,2m,fill: assemble(x: " ++ beam ++ ")) |> at(2m)}))", "south/door: a fill is one product. Wrap the group in aggregate(…, :door)." },
         .{ beam ++ " |> properties(\"Pset_X\",{FireRating: [1]})", "properties: FireRating is a list. Use text, true or false, a number, a length or an angle." },
@@ -1031,6 +1030,33 @@ test "the line of a wall stays while the wall grows away from it" {
     }) |case| try refuse(case[0], case[1]);
     // Openings by the order of the walls. The hole is as deep as the wall.
     try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: :outside) |> host([{a: opening(1m,2m) |> at(1m)},{},{},{},{},{b: opening(1m,1m) |> at(2m)}])", 3 * (22 * 0.3 - 4 * 0.09) - 0.9, .{ 0, 0, 0 }, .{ 6, 5, 3 });
+}
+
+test "three and more walls meet in one point" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const w = "w = (p, t) -> wall((0m,0m),p,t,from: ground,to: top)\nv = (p, t) -> wall(p,(0m,0m),t,from: ground,to: top)\n";
+    // Two walls in one line run through and the third stops at their face, whichever way they are drawn.
+    for ([_]Text{ "a: w((2m,0m),200mm), b: w((-2m,0m),200mm), c: w((0m,2m),200mm)", "a: v((2m,0m),200mm), c: v((0m,2m),200mm), b: w((-2m,0m),200mm)" }) |walls|
+        try measure(try std.mem.concat(a, u8, &.{ w, "assemble(", walls, ") |> join()" }), 3 * (0.8 + 0.38), .{ -2, -0.1, 0 }, .{ 2, 2, 3 });
+    // At a crossing the thicker pair runs through.
+    try measure(w ++ "assemble(a: w((2m,0m),200mm), b: w((-2m,0m),200mm), c: w((0m,2m),300mm), d: v((0m,-2m),300mm)) |> join()", 3 * (4 * 0.3 + 2 * 1.85 * 0.2), .{ -2, -2, 0 }, .{ 2, 2, 3 });
+    // Three walls at a third of a turn each lose a triangle on both sides.
+    const y = "w = i -> wall((0m,0m),(2m * cos(i * 120deg), 2m * sin(i * 120deg)),200mm,from: ground,to: top)\nassemble(a: w(0), b: w(1), c: w(2)) |> join()";
+    const half = @sqrt(@as(f64, 3)) / 2;
+    const lost = 0.005 / half;
+    try measure(y, 9 * (0.4 - lost), .{ -1 - 0.1 * half, -2 * half - 0.05, 0 }, .{ 2, 2 * half + 0.05, 3 });
+    for ([_][2]Text{
+        .{ "w = (p,q) -> wall(p,q,200mm,from: ground,to: top)\nassemble(hall: w((0m,0m),(4m,0m)),b: w((2m,0m),(2m,2m)),c: w((2m,0m),(3m,2m))) |> join()", "join: b and c meet at (2 m, 0 m) on the side of a wall that passes by." },
+        .{ "w = (q,a,b) -> wall((0m,0m),q,200mm,from: a,to: b)\nassemble(tall: w((2m,0m),ground,top + 3m),low: w((0m,2m),ground,top),high: w((-2m,0m),top,top + 3m)) |> join()", "join: low and high end on (0 m, 0 m) at different heights" },
+        .{ "w = (q,t) -> wall((0m,0m),q,t,from: ground,to: top)\nassemble(a: w((2m,0m),200mm),b: w((0m,2m),200mm),c: w((3m,0m),200mm)) |> join()", "join: a ends 100 mm inside c" },
+    }) |case| try refuse(case[0], case[1]);
+    // Joined twice it stays the same, and each pair has one relationship.
+    for ([_]Text{ "", " |> join()" }) |again| {
+        const m = try assembly.resolve(a, try evaluate(a, try std.mem.concat(a, u8, &.{ y, again })));
+        try std.testing.expectEqual(3, m.joins.items.len);
+    }
 }
 
 const fill_test =

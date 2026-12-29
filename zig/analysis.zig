@@ -459,6 +459,7 @@ test "Alder and component libraries resolve without lexical errors" {
         "examples/fill.slopifc",
         "examples/street.slopifc",
         "examples/farmhouse.slopifc",
+        "examples/honeycomb.slopifc",
         "lib/std/fill.slopifc",
         "lib/std/runs.slopifc",
         "lib/std/roofs.slopifc",
