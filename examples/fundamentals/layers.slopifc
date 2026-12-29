@@ -1,0 +1,13 @@
+# Layers. Build a wall from materials, listed from outside to inside.
+insulation = 140mm
+brick = material("Brick", appearance: rgb(176, 122, 98))
+wool = material("Wool", appearance: rgb(226, 204, 130))
+board = material("Board", appearance: rgb(230, 230, 224))
+skin = layers("Outside wall", [
+  layer(brick, 100mm), layer(wool, insulation), layer(board, 30mm)
+])
+ground = level("Ground", 0m)
+assemble(corner: join(assemble(
+  south: wall((0m, 0m), (3m, 0m), skin, from: ground, to: ground + 1m),
+  east: wall((3m, 0m), (3m, 2m), skin, from: ground, to: ground + 1m)
+)))

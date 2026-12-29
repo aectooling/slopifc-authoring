@@ -1,0 +1,13 @@
+# Blocks. Between do and end, name the steps. The last line is the result.
+gate = width -> do
+  height = width * 1.5
+  thick = width / 8
+  post = part(kind: :column, material: "Brick", body: box(thick, thick, height))
+  beam = part(kind: :beam, material: "Stone", body: box(width, thick, thick))
+  assemble(
+    left: post,
+    right: post |> move(width - thick, 0m),
+    top: beam |> move(0m, 0m, height)
+  )
+end
+assemble(large: gate(2m), small: gate(1m) |> move(3m, 0m))

@@ -1,0 +1,9 @@
+# Names. Name a number once, and every place that uses the name follows it.
+thick = 200mm
+post = part(kind: :column, material: "Oak", body: box(thick, thick, 2m))
+beam = part(kind: :beam, material: "Oak", body: box(2m, thick, thick))
+assemble(
+  left: post,
+  right: post |> move(2m - thick, 0m),
+  top: beam |> move(0m, 0m, 2m)
+)

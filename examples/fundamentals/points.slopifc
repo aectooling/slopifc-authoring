@@ -1,0 +1,14 @@
+# Points. Two lengths in brackets are a point on plan, three a point in space.
+a = (0m, 0m, 0m)
+b = (3m, 0m, 2m)
+up = (0m, 0m, 1m)
+bar = (from, to) -> part(
+  kind: :member,
+  material: "Steel",
+  body: sweep(circle(80mm), line(from, to))
+)
+assemble(
+  low: bar(a, b),
+  high: bar(a + up, b + up),
+  middle: bar(lerp(a, b, 0.5), lerp(a, b, 0.5) + up)
+)

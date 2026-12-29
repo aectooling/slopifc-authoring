@@ -1,0 +1,8 @@
+# Walls. One wall for each side of a plan. The corners join by themselves.
+thick = 300mm
+ground = level("Ground", 0m)
+plan = ring([(0m, 0m), (6m, 0m), (6m, 3m), (3m, 3m), (3m, 6m), (0m, 6m)])
+assemble(
+  walls: plan
+    |> walls(thick, from: ground, to: ground + 2.6m, material: "Brick")
+)

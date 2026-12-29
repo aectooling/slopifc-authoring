@@ -1,0 +1,10 @@
+# Extrude. Draw a flat section and push it up.
+square = rectangle(600mm, 600mm) |> extrude(2m)
+round = circle(600mm) |> extrude(2m)
+tube = chs(600mm, wall: 50mm) |> extrude(2m)
+column = body -> part(kind: :column, material: "Concrete", body: body)
+assemble(
+  square: column(square),
+  round: column(round) |> move(1m, 0m),
+  tube: column(tube) |> move(2m, 0m)
+)

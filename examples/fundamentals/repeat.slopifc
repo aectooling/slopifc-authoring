@@ -1,0 +1,4 @@
+# Repeat. Make a number of parts. i is 0 for the first, then 1, 2 and so on.
+beams = 7
+beam = part(kind: :beam, material: "Oak", body: box(100mm, 4m, 200mm))
+assemble(repeat(beams, i -> beam |> move(i * 600mm, 0m)))

@@ -1,0 +1,14 @@
+# Stages. Say what is built when. A slider in the model walks through it.
+part_of = (kind, body) -> part(kind: kind, material: "Concrete", body: body)
+assemble(
+  base: part_of(:slab, box(6m, 4m, 300mm)),
+  posts: repeat(3, i ->
+    part_of(:column, box(300mm, 300mm, 3m)) |> move(i * 2.85m, 1.85m, 300mm)
+  ),
+  roof: part_of(:slab, box(6m, 4m, 200mm)) |> move(0m, 0m, 3.3m)
+)
+  |> stages([
+    stage("Base", built: "base", days: 5),
+    stage("Posts", built: "posts", days: 3),
+    stage("Roof", built: "roof", days: 4)
+  ])

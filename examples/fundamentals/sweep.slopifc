@@ -1,0 +1,8 @@
+# Sweep. Pull a section along a path, with corners or as a smooth curve.
+points = [(0m, 0m, 0m), (0m, 0m, 1m), (1.5m, 0m, 1m), (2m, 1m, 2m)]
+tube = path ->
+  part(kind: :member, material: "Steel", body: sweep(circle(80mm), path))
+assemble(
+  corners: tube(polyline(points)),
+  smooth: tube(curve(points)) |> move(0m, 3m)
+)

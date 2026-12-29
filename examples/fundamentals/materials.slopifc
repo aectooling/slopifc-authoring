@@ -1,0 +1,11 @@
+# Materials. A name and a colour. With opacity below 1 you see through.
+brick = material("Brick", appearance: rgb(176, 122, 98))
+copper = material("Copper", appearance: rgb(120, 160, 145))
+glass = material("Glass", appearance: rgb(170, 200, 210, opacity: 0.35))
+panel = material ->
+  part(kind: :plate, material: material, body: box(900mm, 80mm, 2m))
+assemble(
+  brick: panel(brick),
+  copper: panel(copper) |> move(1m, 0m),
+  glass: panel(glass) |> move(2m, 0m)
+)

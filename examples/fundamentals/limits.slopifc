@@ -1,0 +1,12 @@
+# Limits. Say how far a number may go, and its slider ends there.
+storeys = 5 in 1 .. 12
+rise = 3m in 2.4m .. 4.5m
+turn = 6deg in 0deg .. 15deg
+floor = part(
+  kind: :slab,
+  material: "Concrete",
+  body: box(8m, 8m, 300mm, centred: true)
+)
+assemble(repeat(storeys, i ->
+  floor |> place((0m, 0m, i * rise), turn: i * turn)
+))

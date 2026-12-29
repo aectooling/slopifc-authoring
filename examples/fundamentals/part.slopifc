@@ -1,0 +1,6 @@
+# Part. Give a solid a kind and a material, and assemble puts it in the model.
+assemble(block: part(
+  kind: :column,
+  material: "Concrete",
+  body: box(1m, 1m, 2m)
+))

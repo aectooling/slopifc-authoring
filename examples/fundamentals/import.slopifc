@@ -1,0 +1,5 @@
+# Import. Use what another file makes. Here that file is lib/bench.
+import "./lib/bench.slopifc" as garden
+
+seats = 3 in 1 .. 6
+assemble(long: garden.bench(seats), short: garden.bench(1) |> move(0m, 1.2m))

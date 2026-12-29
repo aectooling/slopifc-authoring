@@ -1,0 +1,12 @@
+# A slatted bench. A file with only names in it is a library.
+seat = 600mm
+oak = material("Oak", appearance: rgb(190, 143, 92))
+_leg = box(60mm, 420mm, 400mm)
+_slat = width -> box(width, 60mm, 40mm)
+
+bench = seats -> do
+  width = seats * seat
+  slats = 0 .. 4 |> map(i -> _slat(width) |> move(0m, i * 90mm, 400mm))
+  legs = [_leg, _leg |> move(width - 60mm, 0m)]
+  part(kind: :furniture, material: oak, body: slats <> legs)
+end

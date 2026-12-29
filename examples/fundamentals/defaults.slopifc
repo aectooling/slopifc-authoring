@@ -1,0 +1,14 @@
+# Defaults. Give an argument a usual value, and name it only where it differs.
+post = (height, width: 200mm, foot: 0mm) -> part(
+  kind: :column,
+  material: "Oak",
+  body: [
+    box(width, width, height, centred: true),
+    box(width + foot, width + foot, 200mm, centred: true)
+  ]
+)
+assemble(
+  usual: post(2m),
+  wide: post(2m, width: 400mm) |> move(1m, 0m),
+  foot: post(2m, foot: 400mm) |> move(2m, 0m)
+)

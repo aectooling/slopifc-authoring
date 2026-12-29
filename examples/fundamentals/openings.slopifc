@@ -1,0 +1,20 @@
+# Openings. A wall hosts its openings, each at a distance along the wall.
+import "std:windows" as windows
+
+ground = level("Ground", 0m)
+front = wall(
+  (0m, 0m),
+  (6m, 0m),
+  300mm,
+  from: ground,
+  to: ground + 2.8m,
+  material: "Brick"
+)
+assemble(
+  front: front
+    |> host({
+      door: windows.door(1m, 2.1m) |> at(1m),
+      window: windows.window(1.6m, 1.2m, sill: 900mm) |> at(3m),
+      hole: opening(circle(900mm), sill: 1.1m) |> at(5m)
+    })
+)

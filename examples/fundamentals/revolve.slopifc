@@ -1,0 +1,11 @@
+# Revolve. Turn half an outline around an axis. Turn it less to see inside.
+turned = 360deg in 90deg .. 360deg
+half = profile(ring([
+  (0m, 0m), (300mm, 0m), (300mm, 50mm), (60mm, 150mm), (60mm, 500mm),
+  (500mm, 900mm), (460mm, 900mm), (0m, 540mm)
+]))
+assemble(bowl: part(
+  kind: :furniture,
+  material: "Oak",
+  body: revolve(half, angle: turned)
+))

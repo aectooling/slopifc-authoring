@@ -1,0 +1,12 @@
+# Levels. A level is a named height. Change storey and the floors follow.
+storey = 3m
+ground = level("Ground", 0m)
+first = level("First", storey)
+second = first + storey
+plan = rect(6m, 4m)
+post = part(kind: :column, material: "Steel", body: box(150mm, 150mm, storey))
+assemble(
+  ground: plan |> slab(200mm, top: ground, material: "Concrete"),
+  first: plan |> slab(200mm, top: first, material: "Concrete"),
+  post: post |> place((3m, 2m, 0m), on: first)
+)

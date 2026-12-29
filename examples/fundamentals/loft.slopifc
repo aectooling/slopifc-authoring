@@ -1,0 +1,9 @@
+# Loft. Join one ring of points to the next. This one twists as it rises.
+twist = 60deg in 0deg .. 90deg
+square = (size, z, turn) ->
+  0 .. 3 |> map(i -> do
+    a = turn + i * 90deg
+    (size * cos(a), size * sin(a), z)
+  end)
+rings = 0 .. 12 |> map(i -> square(1.2m - i * 60mm, i * 300mm, i * twist / 12))
+assemble(tower: part(kind: :column, material: "Concrete", body: loft(rings)))

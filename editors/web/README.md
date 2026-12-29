@@ -11,7 +11,11 @@ npm start --prefix editors/web -- C:/work/models
 
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one there are only the examples and nothing can be saved. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
-- **Open** (click the project's name) lists New, the projects in your folder and the examples. Arrow keys or the mouse preview them, Enter opens. A project opens at its entry, or if that has no line such as `width = 11m`, at the file with the most of them.
+- **Navigation** on the left lists New model, the models in your folder, the examples by what they are, the standard library and, at its foot, the files of the open model. A dot marks unsaved text. The button beside the title or Ctrl+B hides it, and it stays as you left it. On a narrow page it opens over the text.
+- **Search** with Ctrl+K, also while the navigation is hidden. It looks in titles, descriptions, groups and file names. Enter opens the best match. The arrow keys go through the list, and right and left open and close a group. After Enter in the list the keyboard stays there, so you can go from one model to the next. Esc leads back to the text.
+- **Disciplines**, at the top right of the list, narrows the examples to architecture, structure, services, civil, landscape or interior.
+- **Fundamentals** are the language in small steps, one idea in each. Go through them from top to bottom.
+- Each model and file has its own address, so the browser's Back leads to where you were. A model opens at its entry, or if that has no line such as `width = 11m`, at the file with the most of them. The playground opens with the model you had last.
 - **Numbers** are underlined. Drag one to change it, with Shift for ten times as fast, or double-click to type. Alt+Up and Alt+Down do the same at the cursor. The model follows when you let go or hold still.
 - **Sliders** shows the same numbers as sliders, and `true` and `false` as switches. It takes the lines at the left margin that are only a number, such as `width = 11m`. Moving one changes the number in the text, so undo, save and errors work as in **Code**. A comment after the number is shown beside its name.
 - **Limits** are written after the number: `storeys = 20 in 4 .. 40`. Without them a slider goes from half the number to twice the number. Let go at one end and it moves on from there.
@@ -22,9 +26,13 @@ The first three commands are needed once. Open the address that the last one pri
 - **Levels** cut the model at that height. In **Code**, click an object to go to its line. For one made by a library that is your call, and the library line is a link beside _Fit_. The object that the cursor's line makes is highlighted.
 - **Stages**, shown when a model has them, opens a slider over what stands after each construction stage, from before the works to the end. An opening in a wall shows from the start, since each product has one shape.
 - **Flow** appears when you click something that is connected with `feed`. It darkens everything that feeds it and everything it feeds, with arrows for the direction, and names its neighbours.
-- **Libraries** such as `std:roofs` can be read. Ctrl+click their name in an import line, or click the file's name and pick one. _Save copy_ puts the library in your project, where you can change it.
+- **Libraries** such as `std:roofs` can be read. Ctrl+click their name in an import line, or pick one in the navigation. _Save copy_ puts the library in your project, where you can change it.
 - **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
 - Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as _not on disk_, and saving makes it again.
+
+## Add an example
+
+Write it in [examples](../../examples) and give it a line in [library.json](../../examples/library.json), which holds the order of the navigation: sections, their groups, and for each example its disciplines. The tests fail for an example that has no line. For one in `fundamentals` or `models`, add an edit to a table in [tests/models](../../tests/models) as well.
 
 A project is any `.slopifc` file that ends in an expression, such as `assemble(...)`. Its title and description are the first comment of the file: `# Garden frame. Two posts and a beam.`
 

@@ -1,0 +1,9 @@
+# Lists. Square brackets keep values in order. The first one is number 0.
+heights = [1m, 2.4m, 1.5m, 3m]
+post = height ->
+  part(kind: :column, material: "Oak", body: box(400mm, 400mm, height))
+assemble(
+  first: post(heights[0]),
+  second: post(heights[1]) |> move(1m, 0m),
+  last: post(heights[count(heights) - 1]) |> move(2m, 0m)
+)

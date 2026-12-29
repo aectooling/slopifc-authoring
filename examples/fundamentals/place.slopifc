@@ -1,0 +1,8 @@
+# Place. Turn a thing and set it down at a point. It turns about its own origin.
+turn = 30deg
+bench = part(kind: :furniture, material: "Oak", body: box(1.8m, 400mm, 450mm))
+assemble(
+  straight: bench,
+  turned: bench |> place((0m, 1m, 0m), turn: turn),
+  tilted: bench |> place((2.5m, 0m, 0m), turn: turn, about: (0, -1, 0))
+)

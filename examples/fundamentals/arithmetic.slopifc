@@ -1,0 +1,6 @@
+# Arithmetic. Work out one size from another with + - * / and brackets.
+width = 3m
+gap = 100mm
+half = (width - gap) / 2
+leaf = part(kind: :plate, material: "Oak", body: box(half, 50mm, half * 1.5))
+assemble(left: leaf, right: leaf |> move(half + gap, 0m))

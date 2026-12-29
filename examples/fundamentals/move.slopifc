@@ -1,0 +1,14 @@
+# Move. Shift a thing along X, Y and up. Do it twice and the steps add up.
+step = 800mm
+block = part(
+  kind: :column,
+  material: "Concrete",
+  body: box(600mm, 600mm, 600mm)
+)
+assemble(
+  start: block,
+  along_x: block |> move(step, 0m),
+  along_y: block |> move(0m, step),
+  up: block |> move(0m, 0m, step),
+  twice: block |> move(step, 0m) |> move(step, 0m)
+)

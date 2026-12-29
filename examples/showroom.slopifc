@@ -1,4 +1,4 @@
-# A showroom behind a bowed glass front. One line of glass runs round three sides, with one mullion at each corner.
+# A showroom. One line of glass runs round three sides and bows at the front, with one mullion at each corner.
 # Change the bow or the spacing and the bays are divided again.
 import "std:layout" as layout
 import "std:windows" as win

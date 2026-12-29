@@ -26,6 +26,7 @@ import {
   respaced,
 } from "./language.js";
 import { useCopy } from "./library.js";
+import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
 import { parameters, rangeOf, written } from "./parameters.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
@@ -122,6 +123,51 @@ test("every example found in the folder builds, and points into its own files", 
     for (const { source } of products)
       if (source) assert(source.path in { ...files, ...library }, entry);
   }
+});
+test("examples/library.json gives every example one place", async () => {
+  const { examples, catalogue } = await (await ok("list", {})).json();
+  const places = Object.values(catalogue).flatMap((groups) =>
+    Object.values(groups).flatMap((entries) => Object.entries(entries)),
+  );
+  // An example missing on the left has to be added to that file.
+  assert.deepEqual(
+    places.map(([path]) => path + ".slopifc").sort(),
+    examples.map(({ entry }) => entry).sort(),
+  );
+  const disciplines =
+    /^(architecture|civil|interior|landscape|services|structure)$/;
+  for (const [path, tags] of places)
+    if (path.startsWith("fundamentals/")) assert.equal(tags, "", path);
+    else for (const tag of tags.split(", ")) assert.match(tag, disciplines);
+  const [{ title, groups }] = shelvesOf(catalogue, examples);
+  assert.equal(title, "Fundamentals");
+  assert.equal(groups[0].items[0].title, "Part");
+  // One idea in a few lines, and a title with one sentence that fits the pane.
+  for (const { items } of groups)
+    for (const { entry, about } of items) {
+      const { files } = await open({ from: "examples", entry });
+      const lines = files[entry.split("/").at(-1)].split("\n");
+      assert(about && lines[0].length <= 80, entry);
+      assert(lines.length <= 25, entry);
+    }
+});
+test("an address leads to a model and a file of it", () => {
+  for (const [key, file] of [
+    ["examples/alder/house.slopifc", "lib/walls.slopifc"],
+    ["folder/50% café, a b#1.slopifc", "std:roofs"],
+    ["new/untitled.slopifc", undefined],
+  ]) {
+    const [from, ...entry] = key.split("/");
+    const place = { from, entry: entry.join("/"), file };
+    assert.deepEqual(placeIn(linkTo(key, file)), place);
+  }
+  for (const address of ["", "#", "#examples", "#examples/%"])
+    assert.equal(placeIn(address), null);
+});
+test("a search takes every word, whatever the accents", () => {
+  const text = plain("Façades. Six fronts from Athena Nike");
+  assert(finds("facade", text) && finds("ATHENA  six", text));
+  assert(!finds("facade seven", text));
 });
 test("an entry ends in an expression and a library does not", () => {
   assert(isEntry('import "./a.slopifc" as a\nx = 1m\nassemble(\n  a: x)\n'));

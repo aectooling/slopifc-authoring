@@ -47,6 +47,7 @@ import {
   setNames,
 } from "./language.js";
 import { useCopy } from "./library.js";
+import { linkTo, navigation, placeIn, remember } from "./navigation.js";
 import { numbers } from "./numbers.js";
 import { sliders } from "./sliders.js";
 import { wasm } from "./wasm.js";
@@ -112,7 +113,7 @@ async function load(id) {
     project: idOf(id),
     also: Object.keys(p?.sources ?? drafts),
   });
-  const { entry, start = entry, title } = found;
+  const { entry, start = entry, title, about } = found;
   p ??= {
     ...idOf(id),
     id: projects.size + 1,
@@ -134,6 +135,7 @@ async function load(id) {
   }
   p.file = entry;
   p.title = title;
+  p.about = about;
   projects.set(key, p);
   return p;
 }
@@ -306,9 +308,11 @@ function openFile(file, line, column = 1) {
   highlight();
   askSignature();
   askNames(0);
-  editor.focus();
-  const at = keyOf(p) + (file === p.file ? "" : "," + file);
-  window.history.replaceState(null, "", "#" + encodeURI(at));
+  if (!nav.keeps()) editor.focus();
+  const at = linkTo(keyOf(p), file === p.file ? undefined : file);
+  if (at !== location.hash)
+    window.history[arriving ? "replaceState" : "pushState"](null, "", at);
+  remember("slopifc last", at);
 }
 
 // ---- Sliders or code ----
@@ -367,7 +371,8 @@ $("#split").onpointerdown = (e) => {
 };
 $("#split").onpointermove = (e) => {
   if (!e.target.hasPointerCapture(e.pointerId)) return;
-  const x = (e.clientX / innerWidth) * 100 + "%";
+  const { left, width } = $("#work").getBoundingClientRect();
+  const x = ((e.clientX - left) / width) * 100 + "%";
   splitAt(x);
   localStorage.setItem("slopifc split", x);
 };
@@ -381,10 +386,10 @@ function goTo(file, line, column) {
   openFile(file, line, column);
 }
 function edit(p) {
-  leaveFile();
   if (shown !== p) p.failure = null;
   current = shown = p;
   note();
+  $("#about").textContent = p.about ?? "";
   openFile(p.active);
   build();
 }
@@ -446,7 +451,6 @@ function showError() {
     const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
     if (wait > 0) return (errorTimer = setTimeout(showError, wait));
     if (p === drawn) show({ stale: true });
-    if (menu) about(p.failure.message);
   }
   if (p !== current) return;
   const error = p.failure ? errorHere(p) : null;
@@ -548,7 +552,6 @@ async function showUses(pos = cursor()) {
   const groups = Map.groupBy(places, (place) => place.file);
   openMenu({
     title: `${editor.state.sliceDoc(word.from, word.to)}, ${places.length} ${places.length === 1 ? "place" : "places"}`,
-    code: true,
     groups: [...groups].map(([file, items]) => ({
       label: groups.size > 1 ? short(file) : undefined,
       items: items.map((place) => ({
@@ -658,10 +661,20 @@ const link = (textContent, onclick) =>
   element("button", { textContent, onclick });
 function heading() {
   const p = current;
-  const several = Object.keys(p.sources).length + librariesOf(p).length > 1;
+  const files = [
+    ...Object.keys(p.sources).map((file) => ({
+      file,
+      title: short(file),
+      small: p.stamps[file] === null ? "not on disk" : file.match(/.*(?=\/)/)?.[0],
+      unsaved: p.sources[file] !== p.was[file],
+    })),
+    ...librariesOf(p).map((file) => ({ file, title: file })),
+  ];
+  nav.show({ key: keyOf(p), file: p.active, files });
   $("#project").textContent = p.title;
   $("#file").textContent = short(p.active);
-  $("#file").hidden = $("#slash").hidden = !several;
+  $("#file").hidden = $("#slash").hidden =
+    p.active === p.file && Object.keys(p.sources).length < 2;
   $("#save").textContent =
     p.active in library
       ? "Save copy"
@@ -797,6 +810,7 @@ function adopt(p, { entry, title, stamps }, saved) {
   dropDraft(localStorage, draftKey(p), p);
   leaveFile();
   if (p.from === "new") p.title = title;
+  request("list").then(list, () => {});
   p.from = "folder";
   p.entry = entry;
   p.was = saved;
@@ -932,7 +946,7 @@ function doubts() {
 }
 function foot() {
   const content = menu
-    ? [menu.hint]
+    ? ["↑ ↓ move  ·  Enter open  ·  Esc back"]
     : sliding
       ? [panel.hint(hinted)]
       : over || document.body.classList.contains("dragging")
@@ -969,14 +983,12 @@ function clearView() {
   show({ scene: undefined, stale: false, selected: [] });
 }
 
-// ---- Open ----
-// One list for projects and for the files of a project. `look` runs on the row
-// the keyboard or the mouse is at, `pick` on the one that is opened.
+// ---- Uses ----
+// The places that use a name, in the room of the text.
 let menu;
-function openMenu({ title, groups, at, code, look, pick, close }) {
+function openMenu({ title, groups, at, pick, close }) {
   const rows = [];
   const list = $("#list");
-  list.classList.toggle("code", !!code);
   list.replaceChildren(
     ...groups.flatMap(({ label, items }) => [
       ...(label ? [element("h2", { textContent: label })] : []),
@@ -985,8 +997,8 @@ function openMenu({ title, groups, at, code, look, pick, close }) {
           "button",
           { role: "option", tabIndex: -1 },
           element("span", { textContent: item.title }),
+          element("small", { textContent: item.path }),
         );
-        if (item.path) row.append(element("small", { textContent: item.path }));
         const index = rows.push({ ...item, row }) - 1;
         row.onclick = () => pick(item);
         // Scrolling under a still mouse is not a choice.
@@ -996,147 +1008,96 @@ function openMenu({ title, groups, at, code, look, pick, close }) {
     ]),
   );
   function go(index) {
-    if (index === menu.index || !rows[index]) return;
+    const to = Math.min(Math.max(0, index), rows.length - 1);
     rows[menu.index]?.row.setAttribute("aria-selected", "false");
-    menu.index = index;
-    const { row, ...item } = rows[index];
-    row.setAttribute("aria-selected", "true");
-    row.scrollIntoView({ block: "nearest" });
-    look?.(item);
+    menu.index = to;
+    rows[to].row.setAttribute("aria-selected", "true");
+    rows[to].row.scrollIntoView({ block: "nearest" });
   }
-  const hint = (look ? "↑ ↓ look" : "↑ ↓ move") + "  ·  Enter open";
-  menu = { hint, close, go, open: () => pick(rows[menu.index]) };
+  menu = { close, go, open: () => pick(rows[menu.index]) };
   note();
   $("#title").textContent = title;
   foot();
   document.body.classList.add("choosing");
   list.focus();
-  go(
-    Math.max(
-      0,
-      rows.findIndex((r) => r.key === at),
-    ),
-  );
+  go(rows.findIndex((r) => r.key === at));
 }
 function closeMenu() {
   menu = null;
   foot();
   document.body.classList.remove("choosing");
-  about("");
 }
-addEventListener("keydown", (e) => {
-  if (!menu) return;
+$("#list").addEventListener("keydown", (e) => {
   const move = { ArrowUp: -1, ArrowDown: 1, Home: -Infinity, End: Infinity }[
     e.key
   ];
-  if (move)
-    menu.go(
-      Math.min(
-        Math.max(0, menu.index + move),
-        $("#list").querySelectorAll("button").length - 1,
-      ),
-    );
+  if (move) menu.go(menu.index + move);
   else if (e.key === "Enter") menu.open();
   else if (e.key === "Escape") menu.close();
   else return;
   e.preventDefault();
 });
-const about = (text) => ($("#about").textContent = text);
-
-async function openProjects(found) {
-  found ??= await request("list");
-  const items = (from, list) =>
-    list.map(({ entry, title, about }) => {
-      const p = { from, entry };
-      const path = entry.replace(/\.slopifc$/, "");
-      const unsaved = localStorage.getItem(draftKey(p)) ? "unsaved · " : "";
-      // The examples are grouped by folder. That first folder says little here.
-      const shown = from === "examples" ? path.replace(/^[^/]+\//, "") : path;
-      return { ...p, key: keyOf(p), title, about, path: unsaved + shown };
-    });
-  // The fullest example comes first.
-  const examples = found.examples.sort(
-    (a, b) => b.files.length - a.files.length,
-  );
-  const blank = { from: "new", entry: "untitled.slopifc" };
-  const unsaved = localStorage.getItem(draftKey(blank)) ? "unsaved" : "";
-  const first = { key: keyOf(blank), title: "New", about: "", path: unsaved };
-  const groups = [
-    { items: [{ ...blank, ...first }] },
-    ...(folder
-      ? [{ label: folder, items: items("folder", found.projects) }]
-      : []),
-    { label: "Examples", items: items("examples", examples) },
-  ];
-  let latest;
-  openMenu({
-    title: "Open",
-    groups,
-    at: current ? keyOf(current) : groups.at(-1).items[0]?.key,
-    async look(item) {
-      latest = item;
-      const p = await load(item).catch((e) => about(e.message));
-      if (!p || latest !== item || !menu) return;
-      about(item.about);
-      shown = p;
-      build();
-    },
-    async pick(item) {
-      latest = null;
-      try {
-        const p = await load(item);
-        closeMenu();
-        edit(p);
-      } catch (e) {
-        about(e.message);
-      }
-    },
-    close() {
-      if (!current) return menu.open();
-      latest = null;
-      closeMenu();
-      edit(current);
-    },
-  });
-}
 const backToText = () => {
   closeMenu();
   editor.focus();
 };
-function openFiles() {
-  const libraries = librariesOf(current).map((key) => ({ key, title: key }));
-  openMenu({
-    title: current.title,
-    groups: [
-      {
-        items: Object.keys(current.sources).map((key) => ({
-          key,
-          title: short(key),
-          path:
-            current.stamps[key] === null
-              ? "not on disk"
-              : key.includes("/")
-                ? key.replace(/\/[^/]*$/, "")
-                : "",
-        })),
-      },
-      ...(libraries.length ? [{ label: "Libraries", items: libraries }] : []),
-    ],
-    at: current.active,
-    pick({ key }) {
-      closeMenu();
-      goTo(key);
-    },
-    close: backToText,
-  });
+$("#close").onclick = backToText;
+
+// ---- Open ----
+const nav = navigation({
+  unsaved: (key) => !!localStorage.getItem(draftKey(placeIn(linkTo(key)))),
+  leave: () => editor?.focus(),
+});
+$("#project").onclick = () => nav.reveal();
+$("#file").onclick = () => nav.reveal(true);
+
+let asked, // the address that is on its way
+  arriving = false; // the address is there before the text
+async function follow(address) {
+  asked = address;
+  const to = placeIn(address);
+  if (!to) return false;
+  const here = current && keyOf(to) === keyOf(current);
+  // What has changed on disk replaces the state that is put away here.
+  leaveFile();
+  const p = here && to.file ? current : await load(to);
+  if (asked !== address) return true;
+  if (menu) closeMenu();
+  nav.close();
+  // Without a file: the first one, or for another model the one you left.
+  const known = textOf(p, to.file) !== undefined;
+  const file = known ? to.file : here ? p.file : p.active;
+  arriving = true;
+  if (!here) {
+    p.active = file;
+    edit(p);
+  } else if (file !== p.active || !p.states[file]) {
+    openFile(file);
+    build();
+  } else if (!nav.keeps()) editor.focus();
+  arriving = false;
+  return true;
 }
-$("#project").onclick = () => openProjects().catch((e) => note(e.message));
-$("#file").onclick = openFiles;
-$("#close").onclick = () => menu.close();
+addEventListener("hashchange", () => {
+  if (!current) return;
+  follow(location.hash).catch((e) => {
+    note(e.message);
+    window.history.replaceState(null, "", localStorage.getItem("slopifc last"));
+  });
+});
+
+// Models that came into the folder while you were elsewhere.
+let listed;
+const list = (found) => {
+  const now = JSON.stringify(found.projects);
+  if (now !== listed) nav.fill(found);
+  listed = now;
+};
+addEventListener("focus", () => {
+  if (folder) request("list").then(list, () => {});
+});
 
 async function start() {
-  const [key, file] = decodeURI(location.hash.slice(1)).split(",");
-  const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
   const module = (name) => WebAssembly.compileStreaming(fetch(name));
   const [found, language, compiler] = await Promise.all([
     request("list"),
@@ -1152,9 +1113,9 @@ async function start() {
   text = wasm(language);
   compile = compiling(worker({ compiler }));
   server = languageServer(worker({ server: language }), receiveFindings);
-  const p = from && (await load({ from, entry }).catch(() => null));
-  if (!p) return openProjects(found);
-  if (textOf(p, file) !== undefined) p.active = file;
-  edit(p);
+  list(found);
+  const last = localStorage.getItem("slopifc last") ?? "";
+  for (const address of [location.hash, last, "#examples/house.slopifc"])
+    if (await follow(address).catch(() => false)) return;
 }
 start().catch((e) => note(e.message));

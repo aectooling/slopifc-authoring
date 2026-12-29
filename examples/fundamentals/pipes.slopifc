@@ -1,0 +1,6 @@
+# Pipes. A pipe hands what is on its left to the step on its right.
+tower = rect(2m, 2m)
+  |> offset(500mm)
+  |> slab(300mm, top: level("Ground", 0m), material: "Concrete")
+bar = rectangle(300mm, 300mm) |> extrude(2m) |> move(1m, 1m)
+assemble(base: tower, post: part(kind: :column, material: "Oak", body: bar))

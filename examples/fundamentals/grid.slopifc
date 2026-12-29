@@ -1,0 +1,12 @@
+# Grid. Name the axes once and put things where two of them cross.
+axes = grid("Main", x: {A: 0m, B: 4m, C: 8m}, y: {"1": 0m, "2": 5m})
+ground = level("Ground", 0m)
+post = part(
+  kind: :column,
+  material: "Steel",
+  body: box(250mm, 250mm, 3m, centred: true)
+)
+row = y ->
+  {a: "A", b: "B", c: "C"} |> map(x -> post |> place(axes.at(x, y), on: ground))
+assemble(front: assemble(row("1")), back: assemble(row("2")))
+  |> project(grid: axes, levels: [ground])

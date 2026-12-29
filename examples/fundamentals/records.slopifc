@@ -1,0 +1,10 @@
+# Records. A record is a form with named fields, filled in for each thing.
+Table = record(width: :length, depth: :length, height: :length)
+desk = Table(width: 1.6m, depth: 800mm, height: 750mm)
+low = Table(width: 1.1m, depth: 1.1m, height: 400mm)
+block = size -> part(
+  kind: :furniture,
+  material: "Oak",
+  body: box(size.width, size.depth, size.height)
+)
+assemble(desk: block(desk), low: block(low) |> move(2m, 0m))

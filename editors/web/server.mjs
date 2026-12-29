@@ -71,6 +71,10 @@ for (const name of readdirSync(join(root, "lib/std")))
     join(root, "lib/std", name),
     "utf8",
   ).replaceAll("\r\n", "\n");
+// Where each example stands in the navigation.
+const catalogue = JSON.parse(
+  readFileSync(join(examples, "library.json"), "utf8"),
+);
 const place = ({ from }) => {
   if (from === "examples") return examples;
   if (from === "folder" && folder) return folder;
@@ -98,6 +102,7 @@ const actions = {
   "/list": async () => ({
     folder,
     library,
+    catalogue,
     projects: folder ? await list(folder, examples) : [],
     examples: await list(examples),
   }),

@@ -1,0 +1,9 @@
+# Subtract. Take one solid out of another, right through or part of the way.
+block = box(2m, 600mm, 1m)
+slot = box(400mm, 600mm, 400mm) |> move(300mm, 0m, 600mm)
+pocket = box(600mm, 300mm, 600mm) |> move(1.1m, 0m, 200mm)
+assemble(joint: part(
+  kind: :beam,
+  material: "Oak",
+  body: block |> subtract([slot, pocket])
+))

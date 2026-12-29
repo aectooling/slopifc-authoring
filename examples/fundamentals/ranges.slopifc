@@ -1,0 +1,4 @@
+# Ranges. Two dots count from one number to another, both included.
+steps = 1 .. 8
+blocks = steps |> map(i -> box(1.2m, 300mm, i * 170mm) |> move(0m, i * 300mm))
+assemble(stair: part(kind: :stair_flight, material: "Concrete", body: blocks))
