@@ -593,7 +593,14 @@ export function Labels({
                   typing!.number,
                 );
                 if (problem) return setWrong(problem);
-                close(p.key);
+                // Tab takes the keys to the number beside it.
+                const seen = parts.filter(
+                  (q) =>
+                    q.ready &&
+                    elements.get(q.key)?.style.visibility !== "hidden",
+                );
+                const to = seen.indexOf(p) + (e.shiftKey ? -1 : 1);
+                close((e.key === "Tab" && seen[to]?.key) || p.key);
                 choose(undefined);
               } else return;
               e.stopPropagation();

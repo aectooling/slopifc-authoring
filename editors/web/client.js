@@ -125,6 +125,11 @@ async function load(id) {
     states: {},
   };
   merge(p, drafts, found);
+  p.missing = undefined;
+  // The model that worked is no way back if it needs a file that is gone.
+  const gone = (file) => !(file in p.sources);
+  if (Object.keys(p.good ?? {}).some(gone)) p.good = null;
+  if (p.edited && gone(p.edited.file)) p.edited = null;
   // Undo leads from the draft back to the text it started from.
   for (const [file, { text, was }] of Object.entries(drafts)) {
     const start = was ?? text;
@@ -411,12 +416,19 @@ $("#split").onpointermove = (e) => {
 // Puts the keyboard back in the text, or on the first card.
 const backTo = () => (typing ? $("#p-0")?.focus() : editor?.focus());
 const leaveFile = () => {
+  // What is typed on a card belongs to this file.
+  const { activeElement: at } = document;
+  if (at?.closest("#fields")) at.blur();
   if (current?.states[current.active])
     current.states[current.active] = editor.state;
 };
-function goTo(file, line, column) {
+function swapTo(...place) {
   leaveFile();
-  openFile(file, line, column);
+  openFile(...place);
+}
+function goTo(...place) {
+  letGo();
+  swapTo(...place);
 }
 function edit(p) {
   if (current !== p) p.failure = null;
@@ -434,21 +446,33 @@ let revision = 0,
   building = false,
   built = {}, // the text of the newest build
   buildTimer;
-// The files that the text has come to import since the project was opened.
-async function addImports(p) {
-  const also = Object.entries(p.sources)
+// The text now, with the files that it has come to import since the project was
+// opened.
+async function withImports(p) {
+  const sources = { ...p.sources },
+    key = keyOf(p);
+  const also = Object.entries(sources)
     .flatMap(([file, text]) => importsOf(text, file))
-    .filter((file) => !(file in p.sources));
-  if (!also.length || p.from === "new") return;
+    .filter((file) => !(file in sources));
+  // What is not there is asked for once.
+  if (p.missing === also.join() || p.from === "new") return sources;
+  p.missing = also.join();
+  if (!also.length) return sources;
   const found = await request("open", { project: idOf(p), also }).catch(
     () => null,
   );
-  for (const [file, text] of Object.entries(found?.files ?? {})) {
+  // It can have been saved under another name meanwhile.
+  if (!found || key !== keyOf(p)) return sources;
+  for (const [file, text] of Object.entries(found.files)) {
     if (file in p.sources) continue;
-    p.sources[file] = p.was[file] = text;
+    sources[file] = p.sources[file] = p.was[file] = text;
     p.stamps[file] = found.stamps[file];
   }
-  if (p === current) heading();
+  if (p === current) {
+    heading();
+    askNames(0);
+  }
+  return sources;
 }
 async function build() {
   clearTimeout(buildTimer);
@@ -460,8 +484,7 @@ async function build() {
   while (done !== revision) {
     done = revision;
     const p = current;
-    await addImports(p);
-    const sources = { ...p.sources };
+    const sources = await withImports(p);
     built = sources;
     try {
       const bytes = await compile("preview", { entry: p.file, sources });
@@ -538,7 +561,8 @@ function errorHere({ failure, active, sources, good, edited }) {
     })),
     seen: drawn === current,
     shown:
-      good && edited && numberBefore(good[edited.file], sources[edited.file]),
+      good?.[edited?.file] !== undefined &&
+      numberBefore(good[edited.file], sources[edited.file]),
     back: good && goBack,
   };
 }
@@ -820,7 +844,7 @@ function askName(p) {
         ? (parts.at(-2) ?? parts[0])
         : parts.at(-1);
   askText("Save in " + folder + " as ", name, "Save", async (name) => {
-    const sources = { ...p.sources };
+    const sources = await withImports(p);
     const copy = await request("save", {
       project: idOf(p),
       name,
@@ -858,9 +882,13 @@ function askText(question, value, action, use, warning = "") {
 }
 // The copy takes over the text and its undo history. The example is as it was.
 function adopt(p, { entry, title, stamps }, saved) {
+  if (p === current) {
+    letGo();
+    leaveFile();
+  }
   projects.delete(keyOf(p));
   dropDraft(localStorage, draftKey(p), p);
-  if (p === current) leaveFile();
+  p.missing = undefined;
   if (p.from === "new") p.title = title;
   request("list").then(list, () => {});
   p.from = "folder";
@@ -883,7 +911,6 @@ function adopt(p, { entry, title, stamps }, saved) {
   keep(p);
   // Another model can have been opened while this one was saved.
   if (p !== current) return;
-  letGo();
   openFile(p.active);
   build();
 }
@@ -940,7 +967,7 @@ const handles = handling({
         effects: EditorView.scrollIntoView(here.from, { y: "nearest" }),
       });
   },
-  goTo: (...place) => goTo(...place),
+  goTo: swapTo, // also for the number that a drag begins to change
   build: () => build(),
   rest: () => highlight(),
 });
@@ -1061,7 +1088,7 @@ function draw(p, bytes) {
   drawn = p;
   show({ scene, model: keyOf(p), stale: false });
   handles.drawn(p, bytes);
-  if (p !== current || menu) show({ selected: [] });
+  if (menu) show({ selected: [] });
   highlight();
   showError();
 }
@@ -1154,8 +1181,9 @@ async function follow(address) {
   if (menu) closeMenu();
   nav.close();
   // Without a file: the first one, or for another model the one you left.
-  const known = textOf(p, to.file) !== undefined;
-  const file = known ? to.file : here ? p.file : p.active;
+  const file = [to.file, !here && p.active, p.file].find(
+    (file) => textOf(p, file) !== undefined,
+  );
   arriving = true;
   if (!here) {
     p.active = file;
@@ -1184,6 +1212,7 @@ const list = (found) => {
 };
 addEventListener("focus", () => {
   if (folder) request("list").then(list, () => {});
+  if (current) current.missing = undefined;
 });
 
 async function start() {

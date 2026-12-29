@@ -378,6 +378,8 @@ function View({
       // Neither the orbit nor the click gets to see it.
       e.stopPropagation();
       e.preventDefault();
+      // What is being typed elsewhere goes into the text first.
+      (document.activeElement as HTMLElement | null)?.blur();
       const from = hit.point,
         x = e.clientX,
         y = e.clientY;

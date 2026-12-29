@@ -84,7 +84,7 @@ export const put = (text, { from, to }, digits) =>
 export function nudged(text, length, back = false) {
   const { value, least, most, unit } = length;
   const step = Math.min(nudges[unit], back ? value - least : most - value);
-  if (step < nudges[unit] / 10) return null;
+  if (step < nudges[unit] / 10 - 1e-9) return null;
   const by = back ? -step : step;
   return {
     text: put(text, length, tidy(value + by, 6)),
@@ -94,8 +94,10 @@ export function nudged(text, length, back = false) {
 
 // A length in metres as its number in the text, to a tenth of a millimetre.
 export function written(si, { unit, least, most }) {
-  const value = Math.min(most, Math.max(least, si / units[unit]));
-  return tidy(value, unit === "m" ? 4 : 1).replace(/^-0$/, "0");
+  const digits = tidy(si / units[unit], unit === "m" ? 4 : 1);
+  // A limit can have more decimals.
+  const value = Math.min(most, Math.max(least, Number(digits)));
+  return value === Number(digits) ? digits.replace(/^-0$/, "0") : String(value);
 }
 
 // The numbers of a project, those nearest in the code first. `places` are where

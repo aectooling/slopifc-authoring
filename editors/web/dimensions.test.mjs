@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { EditorState } from "@codemirror/state";
 import { history, undo } from "@codemirror/commands";
 import { handling } from "./handles.js";
-import { lengthsIn, nudged, ordered } from "./lengths.js";
+import { lengthsIn, nudged, ordered, written } from "./lengths.js";
 import { hold } from "./numbers.js";
 import { open } from "./projects.js";
 import { compiler } from "./wasm.js";
@@ -54,6 +54,7 @@ async function clicked(files, entry, name) {
   handles.use([async (what, project) => make[what](project)]);
   handles.drawn(p, bytes);
   const product = p.products.find((x) => x.name === name);
+  assert.ok(product, name);
   handles.pick(product);
   do {
     view?.more?.();
@@ -161,6 +162,13 @@ test("a negative number and one with little room keep to their limits", async ()
     "x = 1m in -4m .. 4m",
   );
   const [length] = lengthsIn("a", "width = 1m in 0.995m .. 1.005m");
+  // As far as the limit, and not past it.
+  assert.equal(written(-1.00206, { ...length, least: -1.00206 }), "-1.00206");
+  for (const text of [
+    "w = 1m in 1m .. 1.001m",
+    "w = 1000mm in 1000mm .. 1001mm",
+  ])
+    assert.ok(nudged(text, lengthsIn("a", text)[0]), text);
   assert.equal(
     nudged("width = 1m in 0.995m .. 1.005m", length).text,
     "width = 1.005m in 0.995m .. 1.005m",
