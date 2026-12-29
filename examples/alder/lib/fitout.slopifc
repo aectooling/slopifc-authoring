@@ -3,7 +3,8 @@ import "./datums.slopifc" as d
 cloth = material("Upholstery", appearance: rgb(82, 134, 143))
 linen = material("Linen", appearance: rgb(219, 211, 186))
 ceramic = material("Porcelain", appearance: rgb(240, 243, 244))
-piece = (role, finish, solids) -> part(kind: :furniture, role: role, material: finish, body: solids)
+piece = (role, finish, solids) ->
+  part(kind: :furniture, role: role, material: finish, body: solids)
 block = (w, depth, h, x, y, z) -> box(w, depth, h) |> move(x, y, z)
 
 # Desks, dining table and chairs share the same four-legged base.
@@ -11,32 +12,59 @@ legs = (w, depth, height) -> do
   leg = box(50mm, 50mm, height)
   far = depth - 50mm
   right = w - 50mm
-  [leg, leg |> move(right, 0m), leg |> move(0m, far), leg |> move(right, far)] <> [block(w, depth, 50mm, 0m, 0m, height)]
+  [
+    leg,
+    leg |> move(right, 0m),
+    leg |> move(0m, far),
+    leg |> move(right, far)
+  ] <> [block(w, depth, 50mm, 0m, 0m, height)]
 end
-chair = piece(:chair, d.oak, legs(420mm, 420mm, 410mm) <> [block(420mm, 50mm, 420mm, 0m, 0m, 460mm)])
+chair = piece(
+  :chair,
+  d.oak,
+  legs(420mm, 420mm, 410mm) <> [block(420mm, 50mm, 420mm, 0m, 0m, 460mm)]
+)
 table = (w, depth, h) -> piece(:table, d.oak, legs(w, depth, h - 50mm))
-sofa = w -> piece(:sofa, cloth, [box(w, 850mm, 420mm),
-  block(w, 170mm, 430mm, 0m, 680mm, 420mm), block(150mm, 680mm, 220mm, 0m, 0m, 420mm),
-  block(150mm, 680mm, 220mm, w - 150mm, 0m, 420mm)])
+sofa = w -> piece(:sofa, cloth, [
+  box(w, 850mm, 420mm),
+  block(w, 170mm, 430mm, 0m, 680mm, 420mm),
+  block(150mm, 680mm, 220mm, 0m, 0m, 420mm),
+  block(150mm, 680mm, 220mm, w - 150mm, 0m, 420mm)
+])
 cabinet = (w, depth, h) -> piece(:cabinet, d.board, [
   block(w - 100mm, depth - 100mm, 100mm, 50mm, 50mm, 0m),
-  block(w, depth, h - 140mm, 0m, 0m, 100mm), block(w, depth, 40mm, 0m, 0m, h - 40mm)])
+  block(w, depth, h - 140mm, 0m, 0m, 100mm),
+  block(w, depth, 40mm, 0m, 0m, h - 40mm)
+])
 bed = w -> assemble(
-  frame: piece(:bed, d.oak, [box(w, 2m, 300mm), block(w, 80mm, 600mm, 0m, 0m, 300mm)]),
-  bedding: piece(:mattress, linen, [block(w, 1.92m, 200mm, 0m, 80mm, 300mm),
-    block(w - 200mm, 400mm, 100mm, 100mm, 150mm, 500mm)]))
-wc = piece(:toilet, ceramic, [box(420mm, 600mm, 420mm), block(420mm, 180mm, 380mm, 0m, 420mm, 420mm)])
+  frame: piece(:bed, d.oak, [
+    box(w, 2m, 300mm),
+    block(w, 80mm, 600mm, 0m, 0m, 300mm)
+  ]),
+  bedding: piece(:mattress, linen, [
+    block(w, 1.92m, 200mm, 0m, 80mm, 300mm),
+    block(w - 200mm, 400mm, 100mm, 100mm, 150mm, 500mm)
+  ])
+)
+wc = piece(:toilet, ceramic, [
+  box(420mm, 600mm, 420mm),
+  block(420mm, 180mm, 380mm, 0m, 420mm, 420mm)
+])
 
 x = d.living + 1.6m
 y = (d.kitchen + d.north) / 2
 chairs = repeat(3, i -> assemble(
   near: chair |> move(x - 710mm + i * 500mm, y - 950mm),
-  far: chair |> place((x - 290mm + i * 500mm, y + 950mm, 0m), turn: 180deg)))
+  far: chair |> place((x - 290mm + i * 500mm, y + 950mm, 0m), turn: 180deg)
+))
 down = assemble(
-  table: table(1.6m, 900mm, 750mm) |> move(x - 800mm, y - 450mm), chairs: chairs,
-  back: cabinet(d.east - d.patio - 950mm, 600mm, 910mm) |> move(d.patio + 950mm, d.north - 600mm),
+  table: table(1.6m, 900mm, 750mm) |> move(x - 800mm, y - 450mm),
+  chairs: chairs,
+  back: cabinet(d.east - d.patio - 950mm, 600mm, 910mm)
+    |> move(d.patio + 950mm, d.north - 600mm),
   side: cabinet(600mm, 1.8m, 910mm) |> move(d.east - 600mm, d.north - 2.4m),
-  sofa: sofa(2.1m) |> place((d.living - d.half - 850mm, 3.7m, 0m), turn: -90deg),
+  sofa: sofa(2.1m)
+    |> place((d.living - d.half - 850mm, 3.7m, 0m), turn: -90deg),
   coffee: table(600mm, 1.2m, 420mm) |> move(d.living - 2.1m, 2.05m),
   armchair: sofa(1m) |> move(1.7m, 4.3m),
   bookcase: cabinet(350mm, 1.6m, 1.9m) |> move(d.outer, 5.8m),
@@ -44,15 +72,25 @@ down = assemble(
   chair: chair |> place((d.east - 1.3m, 1.81m, 0m), turn: -90deg),
   shelf: cabinet(1.2m, 300mm, 1.4m) |> move(d.hall + 200mm, d.study - 350mm),
   wc: wc |> move(d.hall + 500mm, d.kitchen - 650mm),
-  washer: cabinet(600mm, 600mm, 900mm) |> move(d.utility + 100mm, d.study + d.half))
+  washer: cabinet(600mm, 600mm, 900mm)
+    |> move(d.utility + 100mm, d.study + d.half)
+)
 up = assemble(
   front: bed(1.5m) |> place((2.85m, d.mid - d.half, 0m), turn: 180deg),
   rear: bed(1.5m) |> move(1.15m, d.mid + d.half),
   single: bed(900mm) |> place((d.east, 550mm, 0m), turn: 90deg),
   double: bed(1.5m) |> place((d.east, d.mid + 1.4m, 0m), turn: 90deg),
   wardrobe: cabinet(600mm, 1.6m, 2.1m) |> move(d.living - 650mm, 1.6m),
-  bath: piece(:bath, ceramic, [box(750mm, 1.55m, 120mm),
-    block(750mm, 80mm, 430mm, 0m, 0m, 120mm), block(750mm, 80mm, 430mm, 0m, 1.47m, 120mm),
-    block(80mm, 1.39m, 430mm, 0m, 80mm, 120mm), block(80mm, 1.39m, 430mm, 670mm, 80mm, 120mm)]) |> move(d.living + d.half, d.north - 1.55m),
-  wc: wc |> move(d.living + 1.2m, d.north - 600mm))
-model = assemble(down: down |> place(on: d.ground), up: up |> place(on: d.first))
+  bath: piece(:bath, ceramic, [
+    box(750mm, 1.55m, 120mm),
+    block(750mm, 80mm, 430mm, 0m, 0m, 120mm),
+    block(750mm, 80mm, 430mm, 0m, 1.47m, 120mm),
+    block(80mm, 1.39m, 430mm, 0m, 80mm, 120mm),
+    block(80mm, 1.39m, 430mm, 670mm, 80mm, 120mm)
+  ]) |> move(d.living + d.half, d.north - 1.55m),
+  wc: wc |> move(d.living + 1.2m, d.north - 600mm)
+)
+model = assemble(
+  down: down |> place(on: d.ground),
+  up: up |> place(on: d.first)
+)

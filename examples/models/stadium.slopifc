@@ -19,10 +19,16 @@ alloy = material("Aluminium", appearance: rgb(98, 104, 110))
 cloth = material("PTFE membrane", appearance: rgb(244, 245, 241, opacity: 0.85))
 clear = material("Polycarbonate", appearance: rgb(186, 210, 222, opacity: 0.4))
 paint = material("Line paint", appearance: rgb(245, 245, 240))
-mown = [material("Grass", appearance: rgb(92, 142, 76)), material("Grass, mown back", appearance: rgb(78, 126, 66))]
+mown = [
+  material("Grass", appearance: rgb(92, 142, 76)),
+  material("Grass, mown back", appearance: rgb(78, 126, 66))
+]
 turf = material("Artificial grass", appearance: rgb(104, 128, 96))
-seats = [material("Navy seats", appearance: rgb(33, 44, 78)), material("Blue seats", appearance: rgb(66, 98, 142)),
-  material("Grey seats", appearance: rgb(166, 169, 170))]
+seats = [
+  material("Navy seats", appearance: rgb(33, 44, 78)),
+  material("Blue seats", appearance: rgb(66, 98, 142)),
+  material("Grey seats", appearance: rgb(166, 169, 170))
+]
 
 # The front edge is a squared ellipse, x^4 + y^4 = 1. A frame leaves it square to the curve.
 cube = x -> x * x * x
@@ -30,10 +36,15 @@ rim = a -> do
   x = 2m * cos(a) / long_axis
   y = 2m * sin(a) / short_axis
   r = 1m / sqrt(sqrt(cube(x) * x + cube(y) * y))
-  ((r * cos(a), r * sin(a), 0m), direction((cube(x), cube(y) * (long_axis / short_axis), 0)))
+  (
+    (r * cos(a), r * sin(a), 0m),
+    direction((cube(x), cube(y) * (long_axis / short_axis), 0))
+  )
 end
 # Walk around behind the bowl and set the frames at equal distances.
-steps = (0 .. 720) |> map(i -> rim(i * 0.5deg)) |> map((p, out) -> p + out * 20m)
+steps = (0 .. 720)
+  |> map(i -> rim(i * 0.5deg))
+  |> map((p, out) -> p + out * 20m)
 walk = scan(1 .. 720, 0m, (s, i) -> s + abs(steps[i] - steps[i - 1]))
 frames = (0 .. bays) |> map(g -> do
   goal = walk[720] * g / bays
@@ -44,11 +55,20 @@ corner = frames |> map((p, out) -> p)
 outward = frames |> map((p, out) -> out)
 at = (g, d, z) -> corner[g] + outward[g] * d + (0m, 0m, z)
 # A section drawn in depth and height, carried over one bay or right around the bowl.
-bay = (g, points) -> loft([g, g + 1] |> map(k -> points |> map((d, z) -> at(k, d, z))))
-hoop = (d0, d1, z0, z1) -> loft((0 .. bays) |> map(k -> [(d0, z0), (d1, z0), (d1, z1), (d0, z1)] |> map((d, z) -> at(k, d, z))))
-girdle = (kind, role, finish, d0, d1, z0, z1) -> part(kind: kind, role: role, material: finish, body: hoop(d0, d1, z0, z1))
+bay = (g, points) ->
+  loft([g, g + 1] |> map(k -> points |> map((d, z) -> at(k, d, z))))
+hoop = (d0, d1, z0, z1) -> loft(
+  (0 .. bays) |> map(k ->
+    [(d0, z0), (d1, z0), (d1, z1), (d0, z1)] |> map((d, z) -> at(k, d, z))
+  )
+)
+girdle = (kind, role, finish, d0, d1, z0, z1) ->
+  part(kind: kind, role: role, material: finish, body: hoop(d0, d1, z0, z1))
 # A spectator looks over the head in front at the touchline. Each riser keeps that line `clearance` above it.
-focus = scan(corner, 40m, (near, p) -> min(near, abs((max(0m, abs(p.x) - 52.5m), max(0m, abs(p.y) - 34m)))))[bays + 1]
+focus = scan(corner, 40m, (near, p) -> min(
+  near,
+  abs((max(0m, abs(p.x) - 52.5m), max(0m, abs(p.y) - 34m)))
+))[bays + 1]
 rake = (rows, start, z, clearance) -> scan(1 .. rows - 1, z, (z, i) -> do
   view = focus + start + i * tread - 400mm
   round_to((z + 1.2m + clearance) * ((view + tread) / view) - 1.2m + 2mm, 5mm)
@@ -58,44 +78,98 @@ start = (lower_rows - overlap) * tread
 upper = rake(upper_rows, start, lower[lower_rows - 1] + 4.2m, upper_sight)
 rear = start + upper_rows * tread
 top = upper[upper_rows - 1]
-under = (heights, start) -> (0 .. count(heights)) |> map(i ->
-    (start + (count(heights) - i) * tread, heights[max(0, count(heights) - i - 1)] - 300mm))
+under = (heights, start) ->
+  (0 .. count(heights)) |> map(i -> (
+    start + (count(heights) - i) * tread,
+    heights[max(0, count(heights) - i - 1)] - 300mm
+  ))
 # The frame of a bay has X along the front edge, -Y away from the pitch.
-facing = g -> frame(lerp(corner[g], corner[g + 1], 0.5), z: :z, x: direction(corner[g + 1] - corner[g]))
-bench = profile(ring([(0mm, 0mm), (450mm, 0mm), (450mm, 60mm), (60mm, 60mm), (60mm, 410mm), (0mm, 410mm)]))
+facing = g -> frame(
+  lerp(corner[g], corner[g + 1], 0.5),
+  z: :z,
+  x: direction(corner[g + 1] - corner[g])
+)
+bench = profile(ring([
+  (0mm, 0mm), (450mm, 0mm), (450mm, 60mm), (60mm, 60mm), (60mm, 410mm),
+  (0mm, 410mm)
+]))
 # Every other bay has a way in: a cut through four rows, with short rows of seats beside it.
 tier = (heights, start, door) -> repeat(bays, g -> do
   n = count(heights) - 1
   gate = mod(g, 2) == 0
-  treads = (0 .. 2 * n + 1) |> map(i -> (start + ceil_count(i / 2) * tread, heights[floor_count(i / 2)]))
-  hole = box(3m, 4 * tread, 2.6m, centred: true) |> move(0m, -start - (door + 2) * tread, heights[door]) |> place(facing(g))
+  treads = (0 .. 2 * n + 1) |> map(i ->
+    (start + ceil_count(i / 2) * tread, heights[floor_count(i / 2)])
+  )
+  hole = box(3m, 4 * tread, 2.6m, centred: true)
+    |> move(0m, -start - (door + 2) * tread, heights[door])
+    |> place(facing(g))
   seat = (i, hand) -> do
     d = start + (i + 0.95) * tread
     half = abs(at(g + 1, d, 0m) - at(g, d, 0m)) / 2 - 100mm
     from = if(gate and i >= door and i < door + 5, 1.8m, 600mm)
-    extrude(bench, half - from) |> place(frame((if(hand > 0, from, -half), -d, heights[i] + 400mm), z: :x, x: :y)) |> place(facing(g))
+    extrude(bench, half - from)
+      |> place(frame(
+        (if(hand > 0, from, -half), -d, heights[i] + 400mm),
+        z: :x,
+        x: :y
+      ))
+      |> place(facing(g))
   end
   assemble(
-    steps: part(kind: :slab, role: :terrace, material: cast,
-      body: if(gate, bay(g, treads <> under(heights, start)) |> subtract(hole), bay(g, treads <> under(heights, start)))),
-    seats: part(kind: :furniture, role: :chair, material: seats[mod(floor_count(g / 2), 3)],
-      body: ((0 .. n) |> map(i -> seat(i, 1))) <> ((0 .. n) |> map(i -> seat(i, -1)))))
+    steps: part(
+      kind: :slab,
+      role: :terrace,
+      material: cast,
+      body: if(gate,
+        bay(g, treads <> under(heights, start)) |> subtract(hole),
+        bay(g, treads <> under(heights, start))
+      )
+    ),
+    seats: part(
+      kind: :furniture,
+      role: :chair,
+      material: seats[mod(floor_count(g / 2), 3)],
+      body: ((0 .. n) |> map(i -> seat(i, 1))) <>
+        ((0 .. n) |> map(i -> seat(i, -1)))
+    )
+  )
 end)
 # A concrete frame on each line: two raking beams on three columns. Floors stop where the rake comes down.
 raker = (g, heights, start) -> do
   edge = under(heights, start)
   n = count(edge) - 1
   low = (0 .. n) |> map(i -> (edge[n - i].x, max(0m, edge[n - i].y - 900mm)))
-  part(kind: :beam, role: :raker, material: grey, body: panel(edge <> low |> map((d, z) -> at(g, d, z)), 500mm))
+  part(
+    kind: :beam,
+    role: :raker,
+    material: grey,
+    body: panel(edge <> low |> map((d, z) -> at(g, d, z)), 500mm)
+  )
 end
-column = (g, d, z) -> part(kind: :column, role: :column, material: grey, body: sweep(circle(600mm), line(at(g, d, 0m), at(g, d, z))))
-frame_at = g -> assemble(lower: raker(g, lower, 0m), upper: raker(g, upper, start),
-  front: column(g, floor_count(lower_rows / 2) * tread, lower[floor_count(lower_rows / 2)] - 900mm), middle: column(g, lower_rows * tread + 600mm, upper[overlap] - 900mm),
-  back: column(g, rear - 1.2m, top - 900mm))
+column = (g, d, z) -> part(
+  kind: :column,
+  role: :column,
+  material: grey,
+  body: sweep(circle(600mm), line(at(g, d, 0m), at(g, d, z)))
+)
+frame_at = g -> assemble(
+  lower: raker(g, lower, 0m),
+  upper: raker(g, upper, start),
+  front: column(
+    g,
+    floor_count(lower_rows / 2) * tread,
+    lower[floor_count(lower_rows / 2)] - 900mm
+  ),
+  middle: column(g, lower_rows * tread + 600mm, upper[overlap] - 900mm),
+  back: column(g, rear - 1.2m, top - 900mm)
+)
 floors = ceil_count(upper[1] / 4.4m)
 floor_at = i -> do
   z = i * upper[1] / floors
-  inner = if(i < floors, count(filter(lower, h -> h < z + 1.5m)) * tread, start + 4 * tread)
+  inner = if(i < floors,
+    count(filter(lower, h -> h < z + 1.5m)) * tread,
+    start + 4 * tread
+  )
   girdle(:slab, :floor, grey, inner, rear + 400mm, z - 300mm, z)
 end
 
@@ -108,42 +182,166 @@ rise = s -> 1.2m + (0.11 * span - 600mm) * s + 2.4m * s * (1 - s)
 high = (g, k) -> low(g, k) + (0m, 0m, rise(1 - k / panels))
 tube = (d, a, b) -> sweep(circle(d), line(a, b))
 truss = g -> assemble(
-  mast: part(kind: :column, role: :mast, material: steel, body: tube(711mm, at(g, mast, 0m), at(g, mast, eave + rise(1) + 4m))),
-  chords: part(kind: :member, role: :chord, material: steel, body: [tube(356mm, low(g, 0), low(g, panels)),
-    sweep(circle(406mm), polyline((0 .. panels) |> map(k -> high(g, k))))]),
-  web: part(kind: :member, role: :brace, material: steel, body: ((1 .. panels) |> map(k -> tube(168mm, low(g, k), high(g, k))))
-    <> ((1 .. panels) |> map(k -> tube(194mm, high(g, k - 1), low(g, k))))),
-  stay: part(kind: :tendon, role: :bar, material: steel, body: tube(70mm, at(g, mast, eave + rise(1) + 3.7m), high(g, ceil_count(panels / 2)))))
-skin = (g, from, to, finish, thickness) -> part(kind: :slab, role: :roof, material: finish,
-  body: surface((from .. to) |> map(k -> (0 .. 8) |> map(j ->
-      lerp(high(g, k), high(g + 1, k), 0.02 + 0.12 * j) + (0m, 0m, 450mm + bulge * sin(j * 22.5deg)))), thickness))
-roof = assemble(trusses: repeat(bays, truss), cloth: repeat(bays, g -> skin(g, 0, ceil_count(0.58 * panels), cloth, 10mm)),
-  glass: repeat(bays, g -> skin(g, ceil_count(0.58 * panels), panels, clear, 40mm)),
-  rope: girdle(:tendon, :strand, steel, 1.2m, 1.35m, eave + 0.05 * span - 300mm, eave + 0.05 * span - 150mm))
+  mast: part(
+    kind: :column,
+    role: :mast,
+    material: steel,
+    body: tube(711mm, at(g, mast, 0m), at(g, mast, eave + rise(1) + 4m))
+  ),
+  chords: part(
+    kind: :member,
+    role: :chord,
+    material: steel,
+    body: [
+      tube(356mm, low(g, 0), low(g, panels)),
+      sweep(circle(406mm), polyline((0 .. panels) |> map(k -> high(g, k))))
+    ]
+  ),
+  web: part(
+    kind: :member,
+    role: :brace,
+    material: steel,
+    body: ((1 .. panels) |> map(k -> tube(168mm, low(g, k), high(g, k)))) <>
+      ((1 .. panels) |> map(k -> tube(194mm, high(g, k - 1), low(g, k))))
+  ),
+  stay: part(
+    kind: :tendon,
+    role: :bar,
+    material: steel,
+    body: tube(
+      70mm,
+      at(g, mast, eave + rise(1) + 3.7m),
+      high(g, ceil_count(panels / 2))
+    )
+  )
+)
+skin = (g, from, to, finish, thickness) -> part(
+  kind: :slab,
+  role: :roof,
+  material: finish,
+  body: surface(
+    (from .. to) |> map(k ->
+      (0 .. 8) |> map(j ->
+        lerp(high(g, k), high(g + 1, k), 0.02 + 0.12 * j) +
+          (0m, 0m, 450mm + bulge * sin(j * 22.5deg))
+      )
+    ),
+    thickness
+  )
+)
+roof = assemble(
+  trusses: repeat(bays, truss),
+  cloth: repeat(bays, g -> skin(g, 0, ceil_count(0.58 * panels), cloth, 10mm)),
+  glass: repeat(bays, g ->
+    skin(g, ceil_count(0.58 * panels), panels, clear, 40mm)
+  ),
+  rope: girdle(
+    :tendon, :strand, steel, 1.2m, 1.35m, eave + 0.05 * span - 300mm,
+    eave + 0.05 * span - 150mm
+  )
+)
 # Fins swell at mid height and hang on four rails. Four bays carry a stair core instead.
 fin = (g, i) -> do
   edge = (d, z) -> lerp(at(g, d, z), at(g + 1, d, z), (i + 0.5) / fins)
-  part(kind: :shading_device, role: :fin, material: alloy, body: panel([edge(rear + 900mm, eave - 500mm), edge(rear + 900mm, 3.2m)] <>
-      ((0 .. 10) |> map(j -> edge(rear + 1.15m + 550mm * sin(j * 18deg), lerp(3.2m, eave - 500mm, j / 10)))), 60mm))
+  part(
+    kind: :shading_device,
+    role: :fin,
+    material: alloy,
+    body: panel(
+      [edge(rear + 900mm, eave - 500mm), edge(rear + 900mm, 3.2m)] <> (
+        (0 .. 10) |> map(j -> edge(
+          rear + 1.15m + 550mm * sin(j * 18deg),
+          lerp(3.2m, eave - 500mm, j / 10)
+        ))
+      ),
+      60mm
+    )
+  )
 end
 every = floor_count(bays / 4)
-facade = assemble(fins: repeat(bays, g -> repeat(if(mod(g, every) == floor_count(every / 2), 0, fins), i -> fin(g, i))), rails: repeat(4, i ->
-    girdle(:member, :rail, alloy, rear + 750mm, rear + 900mm, 3.6m + i * (eave - 4.6m) / 3, 3.75m + i * (eave - 4.6m) / 3)))
-outline = (w, d) -> ring([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)])
-mark = (w, d) -> extrude(profile(outline(w, d), holes: [outline(w - 240mm, d - 240mm)]), 20mm)
+facade = assemble(
+  fins: repeat(bays, g -> repeat(
+    if(mod(g, every) == floor_count(every / 2), 0, fins),
+    i -> fin(g, i)
+  )),
+  rails: repeat(4, i -> girdle(
+    :member, :rail, alloy, rear + 750mm, rear + 900mm,
+    3.6m + i * (eave - 4.6m) / 3, 3.75m + i * (eave - 4.6m) / 3
+  ))
+)
+outline = (w, d) ->
+  ring([(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)])
+mark = (w, d) ->
+  extrude(profile(outline(w, d), holes: [outline(w - 240mm, d - 240mm)]), 20mm)
 box_at = (w, d, side) -> mark(w, d) |> move(side * (52.5m - w / 2), 0m)
 pitch = assemble(
-  grass: repeat(18, i -> part(kind: :covering, role: :flooring, material: mown[mod(i, 2)], body: box(109m / 18, 72m, 100mm))
-      |> move(i * 109m / 18 - 54.5m, -36m, -100mm)),
-  lines: part(kind: :covering, role: :flooring, material: paint, body: [mark(105m, 68m), box(120mm, 68m, 20mm, centred: true),
-    extrude(chs(18.3m, wall: 120mm), 20mm), box_at(16.5m, 40.3m, 1), box_at(16.5m, 40.3m, -1), box_at(5.5m, 18.3m, 1), box_at(5.5m, 18.3m, -1)]), surround: part(kind: :slab, role: :floor, material: turf,
-      body: extrude(profile(ring((0 .. bays - 1) |> map(g -> (corner[g].x, corner[g].y)))), 300mm) |> move(0m, 0m, -400mm)))
-core = part(kind: :building_element_proxy, role: :stair_core, material: grey, body: box(3m, 7.4m, top + 3m) |> move(-1.5m, -rear - 7.9m))
-screen = part(kind: :audio_visual_appliance, role: :display, material: seats[0], body: box(12m, 500mm, 3.6m) |> move(-6m, -5m, eave - 4.2m))
-assemble(lower: tier(lower, 0m, 9), upper: tier(upper, start, 1), frames: repeat(bays, frame_at), floors: repeat(floors + 1, floor_at),
+  grass: repeat(18, i ->
+    part(
+      kind: :covering,
+      role: :flooring,
+      material: mown[mod(i, 2)],
+      body: box(109m / 18, 72m, 100mm)
+    ) |> move(i * 109m / 18 - 54.5m, -36m, -100mm)
+  ),
+  lines: part(
+    kind: :covering,
+    role: :flooring,
+    material: paint,
+    body: [
+      mark(105m, 68m),
+      box(120mm, 68m, 20mm, centred: true),
+      extrude(chs(18.3m, wall: 120mm), 20mm),
+      box_at(16.5m, 40.3m, 1),
+      box_at(16.5m, 40.3m, -1),
+      box_at(5.5m, 18.3m, 1),
+      box_at(5.5m, 18.3m, -1)
+    ]
+  ),
+  surround: part(
+    kind: :slab,
+    role: :floor,
+    material: turf,
+    body: extrude(
+      profile(ring((0 .. bays - 1) |> map(g -> (corner[g].x, corner[g].y)))),
+      300mm
+    ) |> move(0m, 0m, -400mm)
+  )
+)
+core = part(
+  kind: :building_element_proxy,
+  role: :stair_core,
+  material: grey,
+  body: box(3m, 7.4m, top + 3m) |> move(-1.5m, -rear - 7.9m)
+)
+screen = part(
+  kind: :audio_visual_appliance,
+  role: :display,
+  material: seats[0],
+  body: box(12m, 500mm, 3.6m) |> move(-6m, -5m, eave - 4.2m)
+)
+assemble(
+  lower: tier(lower, 0m, 9),
+  upper: tier(upper, start, 1),
+  frames: repeat(bays, frame_at),
+  floors: repeat(floors + 1, floor_at),
   front: girdle(:railing, :balustrade, cast, -150mm, 0m, 0m, lower[0] + 800mm),
-  balcony: girdle(:railing, :balustrade, cast, start - 150mm, start, upper[0] - 600mm, upper[0] + 300mm),
-  back: girdle(:railing, :balustrade, cast, rear, rear + 150mm, top - 300mm, top + 2.2m),
-  roof: roof |> aggregate(:roof, role: :freeform), facade: facade, pitch: pitch,
-  cores: repeat(4, i -> core |> place(facing(floor_count(every / 2) + i * every))),
-  screens: repeat(2, i -> screen |> place(facing(i * floor_count(bays / 2)))))
+  balcony: girdle(
+    :railing,
+    :balustrade,
+    cast,
+    start - 150mm,
+    start,
+    upper[0] - 600mm,
+    upper[0] + 300mm
+  ),
+  back: girdle(
+    :railing, :balustrade, cast, rear, rear + 150mm, top - 300mm, top + 2.2m
+  ),
+  roof: roof |> aggregate(:roof, role: :freeform),
+  facade: facade,
+  pitch: pitch,
+  cores: repeat(4, i ->
+    core |> place(facing(floor_count(every / 2) + i * every))
+  ),
+  screens: repeat(2, i -> screen |> place(facing(i * floor_count(bays / 2))))
+)

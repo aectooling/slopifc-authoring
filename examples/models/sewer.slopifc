@@ -26,18 +26,44 @@ length = runs * spacing
 ground = x -> -fall * (x / 1m)
 at_depth = (x, y, d) -> (x, y, ground(x) - d)
 # A section across the street, drawn as Y and Z, follows the fall. Cuts leave room for the shafts.
-along = (section, a, b, y, d) -> sweep(section, line(at_depth(a, y, d), at_depth(b, y, d)), x: :y)
-strip = (w, h) -> profile(ring([(-w / 2, 0m), (w / 2, 0m), (w / 2, h), (-w / 2, h)]))
+along = (section, a, b, y, d) ->
+  sweep(section, line(at_depth(a, y, d), at_depth(b, y, d)), x: :y)
+strip = (w, h) ->
+  profile(ring([(-w / 2, 0m), (w / 2, 0m), (w / 2, h), (-w / 2, h)]))
 foul_y = -1.4m
 rain_y = 1.4m
-bores = (y, d) -> (0 .. runs) |> map(i -> extrude(circle(d), 8m) |> move(i * spacing, y, ground(i * spacing) - 6m))
+bores = (y, d) ->
+  (0 .. runs) |> map(i ->
+    extrude(circle(d), 8m) |> move(i * spacing, y, ground(i * spacing) - 6m)
+  )
 road = assemble(
-  asphalt: part(kind: :civil_element, role: :carriageway, material: asphalt,
-    body: along(strip(6m, 180mm), 0m, length, 0m, 180mm) |> subtract(bores(foul_y, 860mm) <> bores(rain_y, 860mm))),
-  base: part(kind: :civil_element, role: :subbase, material: base,
-    body: along(strip(6.6m, 420mm), 0m, length, 0m, 600mm) |> subtract(bores(foul_y, 1.3m) <> bores(rain_y, 1.3m))),
-  kerbs: repeat(2, s -> part(kind: :member, role: :kerb, material: kerbstone, body: along(strip(150mm, 300mm), 0m, length, (2 * s - 1) * 3.075m, 180mm))),
-  walks: repeat(2, s -> part(kind: :civil_element, role: :footway, material: kerbstone, body: along(strip(1.65m, 200mm), 0m, length, (2 * s - 1) * 3.975m, 90mm))))
+  asphalt: part(
+    kind: :civil_element,
+    role: :carriageway,
+    material: asphalt,
+    body: along(strip(6m, 180mm), 0m, length, 0m, 180mm)
+      |> subtract(bores(foul_y, 860mm) <> bores(rain_y, 860mm))
+  ),
+  base: part(
+    kind: :civil_element,
+    role: :subbase,
+    material: base,
+    body: along(strip(6.6m, 420mm), 0m, length, 0m, 600mm)
+      |> subtract(bores(foul_y, 1.3m) <> bores(rain_y, 1.3m))
+  ),
+  kerbs: repeat(2, s -> part(
+    kind: :member,
+    role: :kerb,
+    material: kerbstone,
+    body: along(strip(150mm, 300mm), 0m, length, (2 * s - 1) * 3.075m, 180mm)
+  )),
+  walks: repeat(2, s -> part(
+    kind: :civil_element,
+    role: :footway,
+    material: kerbstone,
+    body: along(strip(1.65m, 200mm), 0m, length, (2 * s - 1) * 3.975m, 90mm)
+  ))
+)
 
 # The outside of the pipe is cut from its bedding, and every shaft from its trench.
 sewer = (y, depth, bore, mat) -> do
@@ -46,29 +72,84 @@ sewer = (y, depth, bore, mat) -> do
   axis = depth - bore / 2
   low = axis + outside / 2 + 150mm
   high = axis - outside / 2 - 300mm
-  fill = (d, top, m, bore) -> part(kind: :geographic_element, role: :trench_fill, material: m,
-    body: along(strip(width, d - top), 0m, length, y, d) |> subtract(bores(y, 1.3m) <> if(bore,
-      [along(circle(outside), -100mm, length + 100mm, y, axis)], [])))
-  assemble(bed: fill(low, high, bedding, true), cover: fill(high, 600mm, backfill, false),
-    pipes: repeat(runs, i -> part(kind: :pipe_segment, role: :rigid_segment, material: mat,
-      body: along(chs(outside, wall: bore * 0.1), i * spacing + if(i == 0, 0m, 450mm), (i + 1) * spacing - 450mm, y, axis))))
+  fill = (d, top, m, bore) -> part(
+    kind: :geographic_element,
+    role: :trench_fill,
+    material: m,
+    body: along(strip(width, d - top), 0m, length, y, d)
+      |> subtract(
+        bores(y, 1.3m) <> if(bore,
+          [along(circle(outside), -100mm, length + 100mm, y, axis)],
+          []
+        )
+      )
+  )
+  assemble(
+    bed: fill(low, high, bedding, true),
+    cover: fill(high, 600mm, backfill, false),
+    pipes: repeat(runs, i -> part(
+      kind: :pipe_segment,
+      role: :rigid_segment,
+      material: mat,
+      body: along(
+        chs(outside, wall: bore * 0.1),
+        i * spacing + if(i == 0, 0m, 450mm),
+        (i + 1) * spacing - 450mm,
+        y,
+        axis
+      )
+    ))
+  )
 end
 # A shaft of rings with a cone, a cover and step irons. The upper pair is cut in half to show the inside.
 manhole = (depth, turn) -> do
   h = depth + 100mm
-  shell = [(0m, -h - 250mm), (620mm, -h - 250mm), (620mm, -1m), (430mm, -420mm), (430mm, -120mm), (320mm, -120mm), (320mm, -420mm),
-    (500mm, -1m), (500mm, -h), (0m, -h)]
+  shell = [
+    (0m, -h - 250mm), (620mm, -h - 250mm), (620mm, -1m), (430mm, -420mm),
+    (430mm, -120mm), (320mm, -120mm), (320mm, -420mm), (500mm, -1m),
+    (500mm, -h), (0m, -h)
+  ]
   assemble(
-    shaft: part(kind: :distribution_chamber_element, role: :manhole, material: concrete, body: revolve(profile(ring(shell)), angle: turn)),
-    cover: part(kind: :discrete_accessory, role: :manhole_cover, material: iron, body: revolve(profile(ring([(0m, -120mm), (400mm, -120mm), (400mm, 15mm), (0m, 15mm)])), angle: turn)),
-    irons: part(kind: :member, role: :step_iron, material: iron, body: (1 .. floor_count((h - 500mm) / 300mm)) |> map(i ->
-        box(30mm, 300mm, 30mm, centred: true) |> move(if(i == 1, 350mm, 470mm), 0m, -300mm - i * 300mm))) |> place(turn: if(turn == 180deg, 90deg, 0deg)))
+    shaft: part(
+      kind: :distribution_chamber_element,
+      role: :manhole,
+      material: concrete,
+      body: revolve(profile(ring(shell)), angle: turn)
+    ),
+    cover: part(
+      kind: :discrete_accessory,
+      role: :manhole_cover,
+      material: iron,
+      body: revolve(
+        profile(ring([
+          (0m, -120mm), (400mm, -120mm), (400mm, 15mm), (0m, 15mm)
+        ])),
+        angle: turn
+      )
+    ),
+    irons: part(
+      kind: :member,
+      role: :step_iron,
+      material: iron,
+      body: (1 .. floor_count((h - 500mm) / 300mm)) |> map(i ->
+        box(30mm, 300mm, 30mm, centred: true)
+          |> move(if(i == 1, 350mm, 470mm), 0m, -300mm - i * 300mm)
+      )
+    ) |> place(turn: if(turn == 180deg, 90deg, 0deg))
+  )
 end
-shafts = (y, depth) -> repeat(runs + 1, i -> manhole(depth, if(i == 0, 180deg, 360deg))
-    |> place(at_depth(i * spacing, y, 0m), turn: if(i == 0, -90deg, 0deg)))
+shafts = (y, depth) -> repeat(runs + 1, i ->
+  manhole(depth, if(i == 0, 180deg, 360deg))
+    |> place(at_depth(i * spacing, y, 0m), turn: if(i == 0, -90deg, 0deg))
+)
 
 # Houses on both sides send foul water to the deep sewer and rain to the shallow one.
-pipe = (a, b, d, mat) -> part(kind: :pipe_segment, role: :rigid_segment, material: mat, body: sweep(circle(d), line(a, b)))
+pipe = (a, b, d, mat) -> part(
+  kind: :pipe_segment,
+  role: :rigid_segment,
+  material: mat,
+  body: sweep(circle(d), line(a, b))
+)
 houses = floor_count((length - 4m) / (10m + house_gap))
 lot = length / houses
 house = (i, s) -> do
@@ -77,49 +158,165 @@ house = (i, s) -> do
   front = 11m
   h = 4.5m + mod(i + s, 2) * 1m
   z = ground(x)
-  gable = [(side * front - side * 300mm, h), (side * front + side * 11.3m, h), (side * front + side * 5.5m, h + 4m)]
+  gable = [
+    (side * front - side * 300mm, h), (side * front + side * 11.3m, h),
+    (side * front + side * 5.5m, h + 4m)
+  ]
   link = (dx, y, depth, mat) -> assemble(
-    pipe: pipe((x + dx, side * (front + 1m), z - 1.2m), (x + dx, y, z - depth + 150mm), 180mm, mat),
-    chamber: part(kind: :distribution_chamber_element, role: :inspection_chamber, material: clay, body: extrude(circle(450mm), 1.7m))
-      |> move(x + dx, side * (front - 3m), z - 1.75m))
+    pipe: pipe(
+      (x + dx, side * (front + 1m), z - 1.2m), (x + dx, y, z - depth + 150mm),
+      180mm, mat
+    ),
+    chamber: part(
+      kind: :distribution_chamber_element,
+      role: :inspection_chamber,
+      material: clay,
+      body: extrude(circle(450mm), 1.7m)
+    ) |> move(x + dx, side * (front - 3m), z - 1.75m)
+  )
   assemble(
-    walls: part(kind: :building_element_proxy, role: :house, material: render, body: box(10m, 11m, h + 1.5m, centred: true)) |> move(x, side * 16.5m, z - 1.5m),
-    roof: part(kind: :slab, role: :roof, material: tile, body: extrude(profile(ring(gable)), 10.6m))
-      |> place(frame((x - 5.3m, 0m, z), z: :x, x: :y)),
-    foul: link(-1.5m, foul_y, foul_depth, clay), rain: link(1.5m, rain_y, rain_depth, concrete))
+    walls: part(
+      kind: :building_element_proxy,
+      role: :house,
+      material: render,
+      body: box(10m, 11m, h + 1.5m, centred: true)
+    ) |> move(x, side * 16.5m, z - 1.5m),
+    roof: part(
+      kind: :slab,
+      role: :roof,
+      material: tile,
+      body: extrude(profile(ring(gable)), 10.6m)
+    ) |> place(frame((x - 5.3m, 0m, z), z: :x, x: :y)),
+    foul: link(-1.5m, foul_y, foul_depth, clay),
+    rain: link(1.5m, rain_y, rain_depth, concrete)
+  )
 end
 gullies = repeat(max(1, floor_count(length / 20m)), i -> repeat(2, s -> do
   x = 10m + i * 20m
   y = (2 * s - 1) * 2.7m
-  assemble(pot: part(kind: :waste_terminal, role: :gully_sump, material: concrete, body: extrude(circle(450mm), 1.3m)) |> place(at_depth(x, y, 1.3m)),
-    grate: part(kind: :discrete_accessory, role: :grate, material: iron, body: box(500mm, 500mm, 40mm, centred: true)) |> place(at_depth(x, y, 30mm)),
-    pipe: pipe(at_depth(x, y, 900mm), at_depth(x, rain_y, rain_depth - rain), 180mm, clay))
+  assemble(
+    pot: part(
+      kind: :waste_terminal,
+      role: :gully_sump,
+      material: concrete,
+      body: extrude(circle(450mm), 1.3m)
+    ) |> place(at_depth(x, y, 1.3m)),
+    grate: part(
+      kind: :discrete_accessory,
+      role: :grate,
+      material: iron,
+      body: box(500mm, 500mm, 40mm, centred: true)
+    ) |> place(at_depth(x, y, 30mm)),
+    pipe: pipe(
+      at_depth(x, y, 900mm),
+      at_depth(x, rain_y, rain_depth - rain),
+      180mm,
+      clay
+    )
+  )
 end))
 # Only the north side keeps its ground, so the works can be seen from the south.
-gardens = part(kind: :geographic_element, role: :terrain, material: grass, body: along(strip(20m, 150mm), 0m, length, 14.8m, 250mm))
+gardens = part(
+  kind: :geographic_element,
+  role: :terrain,
+  material: grass,
+  body: along(strip(20m, 150mm), 0m, length, 14.8m, 250mm)
+)
 
 # The wet well and its valve chamber are open toward the south. Two pumps lift the foul water into a rising main.
 pump_floor = foul_depth + 2.4m
-room = (w, d, h, t) -> part(kind: :distribution_chamber_element, role: :sump, material: concrete, body: [box(w, d, t), box(t, d, h), box(t, d, h) |> move(w - t, 0m),
-  box(w, t, h) |> move(0m, d - t), box(w, d, t) |> move(0m, 0m, h - t)])
+room = (w, d, h, t) -> part(
+  kind: :distribution_chamber_element,
+  role: :sump,
+  material: concrete,
+  body: [
+    box(w, d, t),
+    box(t, d, h),
+    box(t, d, h) |> move(w - t, 0m),
+    box(w, t, h) |> move(0m, d - t),
+    box(w, d, t) |> move(0m, 0m, h - t)
+  ]
+)
 station = assemble(
   well: room(3m, 3m, pump_floor, 250mm) |> move(0m, -1.5m, -pump_floor),
-  inlet: pipe((-5.4m, 0m, foul / 2 - foul_depth + 100mm), (400mm, 0m, foul / 2 - foul_depth), foul * 1.2, clay),
+  inlet: pipe(
+    (-5.4m, 0m, foul / 2 - foul_depth + 100mm),
+    (400mm, 0m, foul / 2 - foul_depth), foul * 1.2, clay
+  ),
   valves: room(2.6m, 2m, 1.9m, 200mm) |> move(3.6m, -1m, -1.9m),
-  lids: repeat(2, i -> part(kind: :discrete_accessory, role: :manhole_cover, material: iron, body: extrude(circle(800mm), 120mm)) |> move(1.5m + i * 3.4m, 0m)),
+  lids: repeat(2, i ->
+    part(
+      kind: :discrete_accessory,
+      role: :manhole_cover,
+      material: iron,
+      body: extrude(circle(800mm), 120mm)
+    ) |> move(1.5m + i * 3.4m, 0m)
+  ),
   pumps: repeat(2, i -> assemble(
-    pump: part(kind: :pump, role: :submersible_pump, material: iron, body: [extrude(circle(520mm), 450mm), extrude(circle(320mm), 1m)])
-      |> move(1.1m, i * 900mm - 700mm, 300mm - pump_floor),
-    riser: part(kind: :pipe_segment, role: :rigid_segment, material: steel, body: sweep(circle(160mm), curve([(1.1m, i * 900mm - 700mm, 500mm - pump_floor),
-      (1.75m, i * 900mm - 700mm, 500mm - pump_floor), (1.9m, i * 900mm - 700mm, 700mm - pump_floor), (1.9m, i * 900mm - 700mm, -1.1m), (2.1m, i * 900mm - 700mm, -900mm),
-      (4.6m, i * 900mm - 700mm, -900mm), (5.6m, -250mm, -900mm)]))),
-    valve: part(kind: :valve, role: :check, material: steel, body: [box(320mm, 300mm, 300mm, centred: true) |> move(0m, 0m, -150mm), extrude(circle(60mm), 500mm)])
-      |> move(4.4m, i * 900mm - 700mm, -900mm))),
-  main: pipe((5.5m, -250mm, -900mm), (18m, -250mm, -900mm), 200mm, steel))
-outfall = assemble(pipe: pipe(at_depth(length, rain_y, rain_depth - rain / 2), at_depth(length + 9m, rain_y + 6m, rain_depth), rain * 1.2, concrete),
-  wall: part(kind: :building_element_proxy, role: :headwall, material: concrete, body: box(400mm, 3m, 2m, centred: true)) |> place(at_depth(length + 9m, rain_y + 6m, rain_depth + 500mm), turn: 34deg))
-assemble(road: road, gardens: gardens, gullies: gullies, outfall: outfall,
-  foul: assemble(sewer: sewer(foul_y, foul_depth, foul, clay), shafts: shafts(foul_y, foul_depth)),
-  rain: assemble(sewer: sewer(rain_y, rain_depth, rain, concrete), shafts: shafts(rain_y, rain_depth)),
+    pump: part(
+      kind: :pump,
+      role: :submersible_pump,
+      material: iron,
+      body: [extrude(circle(520mm), 450mm), extrude(circle(320mm), 1m)]
+    ) |> move(1.1m, i * 900mm - 700mm, 300mm - pump_floor),
+    riser: part(
+      kind: :pipe_segment,
+      role: :rigid_segment,
+      material: steel,
+      body: sweep(
+        circle(160mm),
+        curve([
+          (1.1m, i * 900mm - 700mm, 500mm - pump_floor),
+          (1.75m, i * 900mm - 700mm, 500mm - pump_floor),
+          (1.9m, i * 900mm - 700mm, 700mm - pump_floor),
+          (1.9m, i * 900mm - 700mm, -1.1m), (2.1m, i * 900mm - 700mm, -900mm),
+          (4.6m, i * 900mm - 700mm, -900mm), (5.6m, -250mm, -900mm)
+        ])
+      )
+    ),
+    valve: part(
+      kind: :valve,
+      role: :check,
+      material: steel,
+      body: [
+        box(320mm, 300mm, 300mm, centred: true) |> move(0m, 0m, -150mm),
+        extrude(circle(60mm), 500mm)
+      ]
+    ) |> move(4.4m, i * 900mm - 700mm, -900mm)
+  )),
+  main: pipe((5.5m, -250mm, -900mm), (18m, -250mm, -900mm), 200mm, steel)
+)
+outfall = assemble(
+  pipe: pipe(
+    at_depth(length, rain_y, rain_depth - rain / 2),
+    at_depth(length + 9m, rain_y + 6m, rain_depth),
+    rain * 1.2,
+    concrete
+  ),
+  wall: part(
+    kind: :building_element_proxy,
+    role: :headwall,
+    material: concrete,
+    body: box(400mm, 3m, 2m, centred: true)
+  )
+    |> place(
+      at_depth(length + 9m, rain_y + 6m, rain_depth + 500mm),
+      turn: 34deg
+    )
+)
+assemble(
+  road: road,
+  gardens: gardens,
+  gullies: gullies,
+  outfall: outfall,
+  foul: assemble(
+    sewer: sewer(foul_y, foul_depth, foul, clay),
+    shafts: shafts(foul_y, foul_depth)
+  ),
+  rain: assemble(
+    sewer: sewer(rain_y, rain_depth, rain, concrete),
+    shafts: shafts(rain_y, rain_depth)
+  ),
   houses: repeat(houses, i -> repeat(2, s -> house(i, s))),
-  station: station |> place(at_depth(length + 5m, foul_y, 0m)))
+  station: station |> place(at_depth(length + 5m, foul_y, 0m))
+)

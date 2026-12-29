@@ -25,87 +25,234 @@ length = platform + 36m
 half = length / 2
 bay = (length - 2m) / spans
 block = (w, d, h) -> box(w, d, h, centred: true)
-across = (section, y, z) -> extrude(section, length) |> place(frame((-half, y, z), z: :x, x: :y))
+across = (section, y, z) ->
+  extrude(section, length) |> place(frame((-half, y, z), z: :x, x: :y))
 bar = (a, b, d) -> layout.member(a, b, circle(d), dark, role: :rod)
 fence = (run, height) -> do
   n = ceil_count(run / 2m)
-  posts = (0 .. n) |> map(i -> block(55mm, 55mm, height) |> move(i * (run / n) - run / 2, 0m))
-  rails = (1 .. 4) |> map(i -> block(run, 30mm, 35mm) |> move(0m, -42.5mm, i * height / 4 - 20mm))
+  posts = (0 .. n)
+    |> map(i -> block(55mm, 55mm, height) |> move(i * (run / n) - run / 2, 0m))
+  rails = (1 .. 4) |> map(i ->
+    block(run, 30mm, 35mm) |> move(0m, -42.5mm, i * height / 4 - 20mm)
+  )
   part(kind: :railing, role: :fence, material: dark, body: posts <> rails)
 end
 
 # Heights start at the running surface. Gauge is measured between the heads.
-rail = profile(ring([(-75mm, -172mm), (75mm, -172mm), (75mm, -160mm), (9mm, -145mm),
-  (9mm, -50mm), (36mm, -38mm), (36mm, 0mm), (-36mm, 0mm), (-36mm, -38mm),
-  (-9mm, -50mm), (-9mm, -145mm), (-75mm, -160mm)]))
+rail = profile(ring([
+  (-75mm, -172mm), (75mm, -172mm), (75mm, -160mm), (9mm, -145mm), (9mm, -50mm),
+  (36mm, -38mm), (36mm, 0mm), (-36mm, 0mm), (-36mm, -38mm), (-9mm, -50mm),
+  (-9mm, -145mm), (-75mm, -160mm)
+]))
 offset = gauge / 2 + 36mm
 tie_count = ceil_count(length / sleepers)
 inset = half / tie_count
 tie = assemble(
-  sleeper: part(kind: :beam, role: :sleeper, material: concrete, body: block(250mm, 2.6m, 214mm)) |> move(0m, 0m, -393mm),
-  pads: repeat(2, j -> part(kind: :plate, role: :bearing, material: dark,
-    body: block(220mm, 300mm, 7mm)) |> move(0m, (2 * j - 1) * offset, -179mm)))
+  sleeper: part(
+    kind: :beam,
+    role: :sleeper,
+    material: concrete,
+    body: block(250mm, 2.6m, 214mm)
+  ) |> move(0m, 0m, -393mm),
+  pads: repeat(2, j ->
+    part(
+      kind: :plate,
+      role: :bearing,
+      material: dark,
+      body: block(220mm, 300mm, 7mm)
+    ) |> move(0m, (2 * j - 1) * offset, -179mm)
+  )
+)
 track = assemble(
-  rails: repeat(2, i -> part(kind: :beam, role: :rail, material: iron, body: across(rail, (2 * i - 1) * offset, 0m))),
-  ties: layout.row(tie, (-half + inset, 0m), (half - inset, 0m), n: tie_count))
-  |> aggregate(:assembly, role: :track_panel)
+  rails: repeat(2, i -> part(
+    kind: :beam,
+    role: :rail,
+    material: iron,
+    body: across(rail, (2 * i - 1) * offset, 0m)
+  )),
+  ties: layout.row(tie, (-half + inset, 0m), (half - inset, 0m), n: tie_count)
+) |> aggregate(:assembly, role: :track_panel)
 
 # Contact wire and a sagging messenger meet each mast at the same two heights.
 mast = assemble(
-  base: part(kind: :footing, role: :pad_footing, material: concrete, body: block(700mm, 700mm, 400mm)) |> move(0m, 5.5m, -630mm),
-  post: part(kind: :column, role: :column, material: zinc,
-    body: extrude(steel.wide_flange(240mm, 240mm, 10mm, 17mm), 9m)) |> move(0m, 5.5m, -230mm),
+  base: part(
+    kind: :footing,
+    role: :pad_footing,
+    material: concrete,
+    body: block(700mm, 700mm, 400mm)
+  ) |> move(0m, 5.5m, -630mm),
+  post: part(
+    kind: :column,
+    role: :column,
+    material: zinc,
+    body: extrude(steel.wide_flange(240mm, 240mm, 10mm, 17mm), 9m)
+  ) |> move(0m, 5.5m, -230mm),
   arm: bar((0m, 5.38m, wire + 350mm), (0m, 0m, wire + 1.6m), 75mm),
   brace: bar((0m, 5.38m, wire + 2.6m), (0m, 1m, wire + 1.37m), 45mm),
-  steady: bar((0m, 2m, wire + 1.14m), (0m, 0m, wire), 45mm))
+  steady: bar((0m, 2m, wire + 1.14m), (0m, 0m, wire), 45mm)
+)
 n = ceil_count(bay / 8m)
 high = i -> (bay * i / n, 0m, wire + 1.6m - 2m * (i / n) * (1 - i / n))
 overhead = assemble(
   posts: layout.row(mast, (1m - half, 0m), (half - 1m, 0m), n: spans + 1),
   contact: bar((-half, 0m, wire), (half, 0m, wire), 22mm),
-  spans: repeat(spans, j -> assemble(
-    carrier: part(kind: :member, role: :cable, material: dark, body: sweep(circle(24mm), polyline(0 .. n |> map(high)))),
-    droppers: repeat(n - 1, k -> bar(((k + 1) * (bay / n), 0m, wire), high(k + 1), 15mm)))
-      |> move(j * bay - half + 1m, 0m)))
+  spans: repeat(spans, j ->
+    assemble(
+      carrier: part(
+        kind: :member,
+        role: :cable,
+        material: dark,
+        body: sweep(circle(24mm), polyline(0 .. n |> map(high)))
+      ),
+      droppers: repeat(n - 1, k ->
+        bar(((k + 1) * (bay / n), 0m, wire), high(k + 1), 15mm)
+      )
+    ) |> move(j * bay - half + 1m, 0m)
+  )
+)
 
 shelter = assemble(
-  posts: layout.posts(part(kind: :column, role: :column, material: zinc, body: block(60mm, 60mm, 2.4m)),
-    4.26m, 1.5m, spacing: 4.26m) |> move(-2.13m, -750mm),
-  rear: part(kind: :plate, role: :curtain_panel, material: glass, body: block(4.2m, 12mm, 2.4m)) |> move(0m, 750mm),
-  ends: repeat(2, j -> part(kind: :plate, role: :curtain_panel, material: glass,
-    body: block(12mm, 1.44m, 2.4m)) |> move((2 * j - 1) * 2.13m, 0m)),
-  bench: part(kind: :furniture, role: :bench, material: zinc, body: [block(2.4m, 450mm, 60mm) |> move(0m, 400mm, 420mm),
-    block(1.8m, 150mm, 420mm) |> move(0m, 400mm)]),
-  roof: part(kind: :slab, role: :roof, material: zinc, body: block(4.6m, 1.9m, 100mm)) |> move(0m, 0m, 2.4m))
-  |> aggregate(:assembly, role: :shelter)
+  posts: layout.posts(
+    part(
+      kind: :column,
+      role: :column,
+      material: zinc,
+      body: block(60mm, 60mm, 2.4m)
+    ),
+    4.26m,
+    1.5m,
+    spacing: 4.26m
+  ) |> move(-2.13m, -750mm),
+  rear: part(
+    kind: :plate,
+    role: :curtain_panel,
+    material: glass,
+    body: block(4.2m, 12mm, 2.4m)
+  ) |> move(0m, 750mm),
+  ends: repeat(2, j ->
+    part(
+      kind: :plate,
+      role: :curtain_panel,
+      material: glass,
+      body: block(12mm, 1.44m, 2.4m)
+    ) |> move((2 * j - 1) * 2.13m, 0m)
+  ),
+  bench: part(
+    kind: :furniture,
+    role: :bench,
+    material: zinc,
+    body: [
+      block(2.4m, 450mm, 60mm) |> move(0m, 400mm, 420mm),
+      block(1.8m, 150mm, 420mm) |> move(0m, 400mm)
+    ]
+  ),
+  roof: part(
+    kind: :slab,
+    role: :roof,
+    material: zinc,
+    body: block(4.6m, 1.9m, 100mm)
+  ) |> move(0m, 0m, 2.4m)
+) |> aggregate(:assembly, role: :shelter)
 sign = assemble(
-  legs: repeat(2, j -> bar(((j - 0.5) * 2m, 0m, 0m), ((j - 0.5) * 2m, 0m, 1.8m), 60mm)),
-  name: part(kind: :plate, role: :sign, material: blue, body: block(2.5m, 100mm, 600mm)) |> move(0m, 0m, 1.8m))
-lamp = assemble(post: bar((0m, 0m, 0m), (0m, 0m, 4m), 50mm),
-  head: part(kind: :light_fixture, role: :point_source, material: dark, body: block(200mm, 700mm, 90mm)) |> move(0m, -320mm, 4m))
+  legs: repeat(2, j ->
+    bar(((j - 0.5) * 2m, 0m, 0m), ((j - 0.5) * 2m, 0m, 1.8m), 60mm)
+  ),
+  name: part(
+    kind: :plate,
+    role: :sign,
+    material: blue,
+    body: block(2.5m, 100mm, 600mm)
+  ) |> move(0m, 0m, 1.8m)
+)
+lamp = assemble(
+  post: bar((0m, 0m, 0m), (0m, 0m, 4m), 50mm),
+  head: part(
+    kind: :light_fixture,
+    role: :point_source,
+    material: dark,
+    body: block(200mm, 700mm, 90mm)
+  ) |> move(0m, -320mm, 4m)
+)
 lamps = ceil_count(platform / 25m)
 step = 1.39m / 10
-stairs = part(kind: :stair_flight, role: :straight, material: concrete,
-  body: (1 .. 9) |> map(i -> block(300mm, 2m, step * i) |> move((i - 9.5) * 300mm, 3.31m, -1.39m)))
+stairs = part(
+  kind: :stair_flight,
+  role: :straight,
+  material: concrete,
+  body: (1 .. 9) |> map(i ->
+    block(300mm, 2m, step * i) |> move((i - 9.5) * 300mm, 3.31m, -1.39m)
+  )
+)
 halt = assemble(
-  platform: part(kind: :slab, role: :landing, material: concrete, body: block(platform, 3.3m, 1.35m)) |> move(0m, 3.31m, -1.39m),
-  edge: part(kind: :covering, role: :flooring, material: white, body: block(platform, 800mm, 40mm)) |> move(0m, 2.06m, -40mm),
-  paving: part(kind: :covering, role: :flooring, material: gravel, body: block(platform, 2.5m, 40mm)) |> move(0m, 3.71m, -40mm),
-  tactile: part(kind: :covering, role: :tactile, material: white, body: block(platform, 300mm, 6mm)) |> move(0m, 2.65m),
+  platform: part(
+    kind: :slab,
+    role: :landing,
+    material: concrete,
+    body: block(platform, 3.3m, 1.35m)
+  ) |> move(0m, 3.31m, -1.39m),
+  edge: part(
+    kind: :covering,
+    role: :flooring,
+    material: white,
+    body: block(platform, 800mm, 40mm)
+  ) |> move(0m, 2.06m, -40mm),
+  paving: part(
+    kind: :covering,
+    role: :flooring,
+    material: gravel,
+    body: block(platform, 2.5m, 40mm)
+  ) |> move(0m, 3.71m, -40mm),
+  tactile: part(
+    kind: :covering,
+    role: :tactile,
+    material: white,
+    body: block(platform, 300mm, 6mm)
+  ) |> move(0m, 2.65m),
   stairs: stairs |> move(-platform / 2, 0m),
-  shelter: shelter |> move(platform / (lamps * 3), 3.8m), back: fence(platform, 1.1m) |> move(0m, 4.9m),
+  shelter: shelter |> move(platform / (lamps * 3), 3.8m),
+  back: fence(platform, 1.1m) |> move(0m, 4.9m),
   boards: repeat(2, j -> sign |> move((2 * j - 1) * (platform / 3), 4.4m)),
-  lamps: repeat(lamps, j -> lamp |> move((j + 0.5) * (platform / lamps) - platform / 2, 3.7m)))
-  |> move(0m, 0m, 760mm)
-side = assemble(track: track, overhead: overhead, platform: halt,
-  fence: fence(length, 1.4m) |> move(0m, 11m, -3m)) |> move(0m, spacing / 2)
+  lamps: repeat(lamps, j ->
+    lamp |> move((j + 0.5) * (platform / lamps) - platform / 2, 3.7m)
+  )
+) |> move(0m, 0m, 760mm)
+side = assemble(
+  track: track,
+  overhead: overhead,
+  platform: halt,
+  fence: fence(length, 1.4m) |> move(0m, 11m, -3m)
+) |> move(0m, spacing / 2)
 
 width = spacing + 12m
 bed = width / 2
-bank = profile(ring([(-bed - 3m, -3m), (bed + 3m, -3m), (bed, -930mm), (-bed, -930mm)]))
+bank = profile(ring([
+  (-bed - 3m, -3m), (bed + 3m, -3m), (bed, -930mm), (-bed, -930mm)
+]))
 assemble(
-  north: side, south: side |> place(turn: 180deg),
-  ballast: part(kind: :slab, role: :ballast, material: stone, body: block(length, spacing + 3.32m, 400mm)) |> move(0m, 0m, -630mm),
-  base: part(kind: :slab, role: :formation, material: gravel, body: block(length, width, 300mm)) |> move(0m, 0m, -930mm),
-  bank: part(kind: :slab, role: :embankment, material: earth, body: across(bank, 0m, 0m)),
-  ground: part(kind: :geographic_element, role: :terrain, material: grass, body: block(length, width + 18m, 200mm)) |> move(0m, 0m, -3.2m))
+  north: side,
+  south: side |> place(turn: 180deg),
+  ballast: part(
+    kind: :slab,
+    role: :ballast,
+    material: stone,
+    body: block(length, spacing + 3.32m, 400mm)
+  ) |> move(0m, 0m, -630mm),
+  base: part(
+    kind: :slab,
+    role: :formation,
+    material: gravel,
+    body: block(length, width, 300mm)
+  ) |> move(0m, 0m, -930mm),
+  bank: part(
+    kind: :slab,
+    role: :embankment,
+    material: earth,
+    body: across(bank, 0m, 0m)
+  ),
+  ground: part(
+    kind: :geographic_element,
+    role: :terrain,
+    material: grass,
+    body: block(length, width + 18m, 200mm)
+  ) |> move(0m, 0m, -3.2m)
+)

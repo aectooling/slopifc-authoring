@@ -1,27 +1,39 @@
 # Roof undersides run counterclockwise. Plumb cuts let neighbours share an edge.
-_sheet = (points, thickness, material) -> part(kind: :slab, role: :roof, material: material,
-  body: panel(points, thickness, edges: :plumb))
+_sheet = (points, thickness, material) -> part(
+  kind: :slab,
+  role: :roof,
+  material: material,
+  body: panel(points, thickness, edges: :plumb)
+)
 
 # Draw a section in Y,Z and run it the full length of the ridge.
 _strip = (plan, overhang, y0, z0, y1, z1, thickness, material) -> do
   west = plan.x - overhang
   east = plan.x + plan.width + overhang
-  _sheet([(west, y0, z0), (east, y0, z0), (east, y1, z1), (west, y1, z1)], thickness, material)
+  _sheet(
+    [(west, y0, z0), (east, y0, z0), (east, y1, z1), (west, y1, z1)],
+    thickness,
+    material
+  )
 end
 
 # The south edge of the plan is at 'from'. Continue the slope past the walls.
 _one = (plan, from, slope, overhang, thickness, material, role) -> do
   south = plan.y - overhang
   north = plan.y + plan.depth + overhang
-  face = _strip(plan, overhang, south, -overhang * slope, north, (north - plan.y) * slope, thickness, material)
+  face = _strip(
+    plan, overhang, south, -overhang * slope, north, (north - plan.y) * slope,
+    thickness, material
+  )
   assemble(cover: face) |> aggregate(:roof, role: role) |> place(on: from)
 end
 
 flat = (plan, from, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
   _one(plan, from, 0, overhang, thickness, material, :flat_roof)
 
-shed = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
-  _one(plan, from, tan(pitch), overhang, thickness, material, :shed_roof)
+shed = (
+  plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc"
+) -> _one(plan, from, tan(pitch), overhang, thickness, material, :shed_roof)
 
 # For a gable 'from' sets the eaves. For a butterfly it sets the valley.
 _pair = (plan, from, pitch, overhang, thickness, material, valley) -> do
@@ -30,38 +42,68 @@ _pair = (plan, from, pitch, overhang, thickness, material, valley) -> do
   edge = if(valley, rise + overhang * tan(pitch), -overhang * tan(pitch))
   centre = if(valley, 0m, rise)
   assemble(
-    south: _strip(plan, overhang, plan.y - overhang, edge, mid, centre, thickness, material),
-    north: _strip(plan, overhang, mid, centre, plan.y + plan.depth + overhang, edge, thickness, material))
+    south: _strip(
+      plan, overhang, plan.y - overhang, edge, mid, centre, thickness, material
+    ),
+    north: _strip(
+      plan, overhang, mid, centre, plan.y + plan.depth + overhang, edge,
+      thickness, material
+    )
+  )
     |> aggregate(:roof, role: if(valley, :butterfly_roof, :gable_roof))
     |> place(on: from)
 end
 
-gable = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") ->
-  _pair(plan, from, pitch, overhang, thickness, material, false)
+gable = (
+  plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate"
+) -> _pair(plan, from, pitch, overhang, thickness, material, false)
 
-butterfly = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
-  _pair(plan, from, pitch, overhang, thickness, material, true)
+butterfly = (
+  plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Zinc"
+) -> _pair(plan, from, pitch, overhang, thickness, material, true)
 
 # Any outline. `pitch` and `overhang` take one value, or a list with one for each edge in the order of
 # the corners. 90deg is a gable. The underside passes over the outline at `from`. All faces are as deep
 # as the flattest when measured plumb, so their tops meet as well. Keys are the edges.
-over = (outline, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") -> do
+over = (
+  outline, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate"
+) -> do
   faces = slopes(outline, pitch, overhang: overhang)
   cosines = faces |> map((edge, angle, points) -> cos(angle))
   gentle = scan(cosines, 0, (a, b) -> max(a, b))[count(cosines)]
-  role = if(count(faces) == 1, :shed_roof, if(count(faces) < count(outline.points), :gable_roof, :hip_roof))
-  assemble(faces
-      |> map((edge, angle, points) -> (edge, _sheet(points, thickness * cos(angle) / gentle, material))) |> to_map())
-    |> aggregate(:roof, role: role) |> place(on: from)
+  role = if(count(faces) == 1,
+    :shed_roof,
+    if(count(faces) < count(outline.points), :gable_roof, :hip_roof)
+  )
+  assemble(
+    faces
+      |> map((edge, angle, points) ->
+        (edge, _sheet(points, thickness * cos(angle) / gentle, material))
+      )
+      |> to_map()
+  )
+    |> aggregate(:roof, role: role)
+    |> place(on: from)
 end
 
 # A slope from every side. The ridge follows the longer side.
-hip = (plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate") ->
-  over(plan, from, pitch, overhang: overhang, thickness: thickness, material: material)
+hip = (
+  plan, from, pitch, overhang: 400mm, thickness: 180mm, material: "Slate"
+) -> over(
+  plan,
+  from,
+  pitch,
+  overhang: overhang,
+  thickness: thickness,
+  material: material
+)
 
 # Repeat a slope and its back along the depth from 'start'. 'lap' continues the
 # first slope down past the wall.
-_bays = (plan, start, depth, lap, pitch, count_, fraction, overhang, thickness, material, back) -> do
+_bays = (
+  plan, start, depth, lap, pitch, count_, fraction, overhang, thickness,
+  material, back
+) -> do
   bay = depth / count_
   run = bay * fraction
   rise = run * tan(pitch)
@@ -71,23 +113,52 @@ _bays = (plan, start, depth, lap, pitch, count_, fraction, overhang, thickness, 
     y = start + i * bay
     south = if(i == 0, lap, 0m)
     assemble(
-      south: _strip(plan, overhang, y - south, -south * tan(pitch), y + run, rise, thickness, material),
-      north: _strip(plan, overhang, y + run, rise, y + bay, 0m, back_thickness, back))
+      south: _strip(
+        plan, overhang, y - south, -south * tan(pitch), y + run, rise,
+        thickness, material
+      ),
+      north: _strip(
+        plan, overhang, y + run, rise, y + bay, 0m, back_thickness, back
+      )
+    )
   end)
 end
 
 # The teeth stand between the walls. A flat eave carries on past the last light.
-_north_light = material("North light", appearance: rgb(140, 182, 191, opacity: 0.6))
-sawtooth = (plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm, material: "Zinc", light: _north_light) -> do
+_north_light = material(
+  "North light",
+  appearance: rgb(140, 182, 191, opacity: 0.6)
+)
+sawtooth = (
+  plan, from, pitch, teeth: 3, overhang: 400mm, thickness: 180mm,
+  material: "Zinc", light: _north_light
+) -> do
   north = plan.y + plan.depth
   assemble(
-    teeth: _bays(plan, plan.y, plan.depth, overhang, pitch, teeth, 0.8, overhang, thickness, material, light),
+    teeth: _bays(
+      plan, plan.y, plan.depth, overhang, pitch, teeth, 0.8, overhang,
+      thickness, material, light
+    ),
     eave: if(overhang > 0mm,
-      _strip(plan, overhang, north, 0m, north + overhang, 0m, thickness / cos(pitch), material), {}))
-    |> aggregate(:roof, role: :sawtooth) |> place(on: from)
+      _strip(
+        plan, overhang, north, 0m, north + overhang, 0m, thickness / cos(pitch),
+        material
+      ),
+      {}
+    )
+  )
+    |> aggregate(:roof, role: :sawtooth)
+    |> place(on: from)
 end
 
 # The folds divide the whole cover, including its overhang.
-folded_plate = (plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm, material: "Zinc") ->
-  _bays(plan, plan.y - overhang, plan.depth + 2 * overhang, 0m, pitch, folds, 0.5, overhang, thickness, material, material)
-  |> aggregate(:roof, role: :folded_plate) |> place(on: from)
+folded_plate = (
+  plan, from, pitch, folds: 4, overhang: 400mm, thickness: 180mm,
+  material: "Zinc"
+) ->
+  _bays(
+    plan, plan.y - overhang, plan.depth + 2 * overhang, 0m, pitch, folds, 0.5,
+    overhang, thickness, material, material
+  )
+    |> aggregate(:roof, role: :folded_plate)
+    |> place(on: from)

@@ -25,8 +25,11 @@ section = i -> do
   lift = summit * bump((i / bays - 0.58) / 0.27)
   mouth = west(i)
   lip = -overhang - 10m * mouth + 14m * (i / bays - 0.55)
-  knot = (flat, by, bz, y, z) -> (x(i), lerp(flat, by, bank) + full * (y - by),
-    lerp(flat / 30, bz, bank) + full * (z - bz))
+  knot = (flat, by, bz, y, z) -> (
+    x(i),
+    lerp(flat, by, bank) + full * (y - by),
+    lerp(flat / 30, bz, bank) + full * (z - bz)
+  )
   [
     knot(-106m, -106m, -fall, -106m, -fall),
     knot(-86m, -86m, -fall, -86m, -fall),
@@ -73,7 +76,10 @@ sample = (knots, j) -> do
   a = knots[i]
   b = knots[i + 1]
   c = knots[i + 2]
-  if(mod(j, 2) == 0, (a + 4 * b + c) / 6, (a + 23 * b + 23 * c + knots[i + 3]) / 48)
+  if(mod(j, 2) == 0,
+    (a + 4 * b + c) / 6,
+    (a + 23 * b + 23 * c + knots[i + 3]) / 48
+  )
 end
 samples = stations |> map(knots -> (0 .. 64) |> map(j -> sample(knots, j)))
 facets = (i, j, k, thick) -> do
@@ -86,22 +92,46 @@ end
 
 # The two glass walls run between seams on opposite sides of a fold.
 screen = (i, j, k) -> assemble(
-  pane: part(kind: :plate, role: :curtain_panel, material: glass, body: facets(i, j, k, 30mm)),
-  post: layout.member(samples[i][j], samples[i][k], circle(180mm), steel, role: :mullion))
+  pane: part(
+    kind: :plate,
+    role: :curtain_panel,
+    material: glass,
+    body: facets(i, j, k, 30mm)
+  ),
+  post: layout.member(
+    samples[i][j],
+    samples[i][k],
+    circle(180mm),
+    steel,
+    role: :mullion
+  )
+)
 wall = (strength, j, k) -> do
-  cheek = i -> part(kind: :plate, role: :curtain_panel, material: glass,
-    body: panel((j .. k) |> map(n -> samples[i][n]), 30mm))
-  runs(0 .. bays - 1, i -> strength(i + 0.5) > 0.63) |> map((start, finish) -> assemble(
-    west: cheek(start), east: cheek(finish + 1),
-    panes: repeat(finish - start + 1, i -> screen(i + start, j, k))))
+  cheek = i -> part(
+    kind: :plate,
+    role: :curtain_panel,
+    material: glass,
+    body: panel((j .. k) |> map(n -> samples[i][n]), 30mm)
+  )
+  runs(0 .. bays - 1, i -> strength(i + 0.5) > 0.63)
+    |> map((start, finish) -> assemble(
+      west: cheek(start),
+      east: cheek(finish + 1),
+      panes: repeat(finish - start + 1, i -> screen(i + start, j, k))
+    ))
     |> aggregate(:curtain_wall)
 end
-bay = i -> assemble(
-  skin: repeat(64, j -> do
-    skylight = (j == 57 and abs(i / bays - 0.56) < 0.17) or (j == 59 and abs(i / bays - 0.47) < 0.17)
-    finish = if(j < 7, paving, if(skylight, glass, shell))
-    part(kind: :slab, role: if(j < 16, :floor, :roof), material: finish, body: facets(i, j, j + 1, 80mm))
-  end))
+bay = i -> assemble(skin: repeat(64, j -> do
+  skylight = (j == 57 and abs(i / bays - 0.56) < 0.17) or
+    (j == 59 and abs(i / bays - 0.47) < 0.17)
+  finish = if(j < 7, paving, if(skylight, glass, shell))
+  part(
+    kind: :slab,
+    role: if(j < 16, :floor, :roof),
+    material: finish,
+    body: facets(i, j, j + 1, 80mm)
+  )
+end))
 
 # Return the edges of the square to the foundation.
 base = -fall - 3m
@@ -109,15 +139,36 @@ skirt = (a, b) -> do
   feet = [b, a] |> map((x, y, z) -> (x, y, base))
   panel([a, b] <> feet, 150mm)
 end
-side = i -> part(kind: :plate, role: :sheet, material: paving,
-  body: (0 .. 63) |> map(j -> skirt(samples[i][j], samples[i][j + 1])))
-edge = j -> part(kind: :plate, role: :sheet, material: paving,
-  body: (0 .. bays - 1) |> map(i -> skirt(samples[i][j], samples[i + 1][j])))
+side = i -> part(
+  kind: :plate,
+  role: :sheet,
+  material: paving,
+  body: (0 .. 63) |> map(j -> skirt(samples[i][j], samples[i][j + 1]))
+)
+edge = j -> part(
+  kind: :plate,
+  role: :sheet,
+  material: paving,
+  body: (0 .. bays - 1) |> map(i -> skirt(samples[i][j], samples[i + 1][j]))
+)
 
 # White diagonal struts under the cantilever.
-strut = (a, b) -> layout.member(a, b, circle(440mm), steel, kind: :column, role: :column)
+strut = (a, b) ->
+  layout.member(a, b, circle(440mm), steel, kind: :column, role: :column)
 supports = repeat(bays, i -> if(fold(i + 0.5) > 0.85 and mod(i, 3) == 0,
-  assemble(left: strut(samples[i][8], samples[i + 1][26]), right: strut(samples[i][8], samples[i - 1][26])), {}))
-assemble(surface: repeat(bays, bay), supports: supports,
-  foyer: wall(fold, 7, 27), cafe: wall(west, 40, 44),
-  west: side(0), east: side(bays), north: edge(64), south: edge(0))
+  assemble(
+    left: strut(samples[i][8], samples[i + 1][26]),
+    right: strut(samples[i][8], samples[i - 1][26])
+  ),
+  {}
+))
+assemble(
+  surface: repeat(bays, bay),
+  supports: supports,
+  foyer: wall(fold, 7, 27),
+  cafe: wall(west, 40, 44),
+  west: side(0),
+  east: side(bays),
+  north: edge(64),
+  south: edge(0)
+)

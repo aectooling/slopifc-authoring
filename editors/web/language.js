@@ -15,7 +15,7 @@ const std = /^(?:slopifc-std:|file:\/\/\/std)\/(\w+)\.slopifc$/;
 
 // `findings` is called with a file and what is wrong in its text.
 export function languageServer(start, findings) {
-  let worker, sent, waiting;
+  let worker, sent, waiting, legend;
   let last = 0;
   // Each project has a folder of its own, so that late news of the one before
   // is not taken for this one.
@@ -60,7 +60,11 @@ export function languageServer(start, findings) {
       for (const { fail } of waiting.values())
         fail(Error("The language server has stopped."));
     };
-    request("initialize", { rootUri: root }).catch(() => {});
+    request("initialize", { rootUri: root }).then(
+      ({ capabilities }) =>
+        (legend = capabilities.semanticTokensProvider.legend),
+      () => {},
+    );
   }
   function sync(id, sources) {
     if (!worker) begin();
@@ -88,17 +92,41 @@ export function languageServer(start, findings) {
         send("textDocument/didOpen", { textDocument: { uri, version, text } });
     }
   }
-  return {
-    fileOf,
-    ask(method, { id, sources, file, position }, more) {
-      sync(id, sources);
-      return request("textDocument/" + method, {
-        textDocument: { uri: uriOf(id, file) },
-        position,
-        ...more,
+  function ask(method, { id, sources, file, position }, more) {
+    sync(id, sources);
+    return request("textDocument/" + method, {
+      textDocument: { uri: uriOf(id, file) },
+      position,
+      ...more,
+    });
+  }
+  // Each name in a file with its classes: what it is to the language, where it
+  // comes from and what its value is.
+  async function names(at) {
+    const { data } = await ask("semanticTokens/full", at);
+    const { tokenTypes, tokenModifiers } = legend;
+    const starts = [0];
+    for (const { index } of at.sources[at.file].matchAll(/\n/g))
+      starts.push(index + 1);
+    const found = [];
+    let line = 0,
+      character = 0;
+    for (let i = 0; i < data.length; i += 5) {
+      const [down, right, length, type, modifiers] = data.slice(i, i + 5);
+      if (down) character = 0;
+      line += down;
+      character += right;
+      const from = starts[line] + character;
+      const is = tokenModifiers.filter((_, bit) => (modifiers >> bit) & 1);
+      found.push({
+        from,
+        to: from + length,
+        class: ["n-" + tokenTypes[type], ...is.map((m) => "is-" + m)].join(" "),
       });
-    },
-  };
+    }
+    return found;
+  }
+  return { fileOf, ask, names };
 }
 
 // ---- Places ----
@@ -164,6 +192,24 @@ export function colours(server) {
     EditorState.languageData.of(() => [{ commentTokens: { line: "#" } }]),
   ];
 }
+
+// The names, coloured by the language server. Until it answers, the marks move
+// along with the text and a name that is typed on keeps its colour.
+export const setNames = StateEffect.define();
+export const nameMarks = StateField.define({
+  create: () => Decoration.none,
+  update(marks, tr) {
+    marks = marks.map(tr.changes);
+    for (const { value } of tr.effects.filter((e) => e.is(setNames)))
+      marks = Decoration.set(
+        value.map(({ from, to, class: name }) =>
+          Decoration.mark({ class: name, inclusiveEnd: true }).range(from, to),
+        ),
+      );
+    return marks;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
 
 export const setFindings = StateEffect.define();
 export const findingMarks = StateField.define({

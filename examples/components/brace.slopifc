@@ -4,16 +4,25 @@ height = 4m
 spacing = 2m
 steel = material("Oxide red") |> appearance(rgb(173, 68, 44))
 section = profile(ring([
-  (0mm, 0mm), (120mm, 0mm), (120mm, 30mm),
-  (30mm, 30mm), (30mm, 180mm), (0mm, 180mm)
+  (0mm, 0mm), (120mm, 0mm), (120mm, 30mm), (30mm, 30mm), (30mm, 180mm),
+  (0mm, 180mm)
 ]))
 slope = line((0m, 0m, 0m), (run, 0m, height))
-brace = part(kind: :member, role: :brace, material: steel,
-  body: section |> sweep(slope, x: (0, 1, 0)))
-rail = part(kind: :member, role: :member, material: steel,
-  body: section |> extrude(spacing))
+brace = part(
+  kind: :member,
+  role: :brace,
+  material: steel,
+  body: section |> sweep(slope, x: (0, 1, 0))
+)
+rail = part(
+  kind: :member,
+  role: :member,
+  material: steel,
+  body: section |> extrude(spacing)
+)
 top = frame((run, 0m, height), z: (0, 1, 0), x: (-1, 0, 0))
 assemble(
   front: brace,
   back: brace |> place((0m, spacing, 0m)),
-  return_rail: rail |> place(top))
+  return_rail: rail |> place(top)
+)

@@ -16,29 +16,69 @@ stone = material("Stone", appearance: rgb(175, 169, 154))
 iron = material("Iron", appearance: rgb(68, 64, 57))
 each = face -> repeat(8, j -> face |> place(turn: 45deg * j))
 half = r -> r * tan(22.5deg)
-octagon = r -> ring((0 .. 7) |> map(j -> do
-  angle = 45deg * j - 22.5deg
-  (r * cos(angle) / cos(22.5deg), r * sin(angle) / cos(22.5deg))
-end))
-deck = (r, h, mat) -> part(kind: :slab, role: :floor, material: mat, body: extrude(profile(octagon(r)), h))
-flight = part(kind: :stair_flight, role: :straight, material: stone,
-  body: (1 .. 10) |> map(i -> box(4.47m, 320mm, i * 200mm) |> move(-2.235m, (i - 11) * 320mm)))
-base = assemble(lower: part(kind: :slab, role: :base_slab, material: stone,
-  body: box(45m, 45m, 2m)) |> move(-22.5m, -22.5m), upper: deck(17.9m, 2m, stone) |> move(0m, 0m, 2m),
-  steps: repeat(4, i -> assemble(lower: flight |> move(0m, -22.5m), upper: flight |> move(0m, -17.9m, 2m))
-      |> aggregate(:stair, role: :straight_run_stair) |> place(turn: i * 90deg)))
+octagon = r -> ring(
+  (0 .. 7) |> map(j -> do
+    angle = 45deg * j - 22.5deg
+    (r * cos(angle) / cos(22.5deg), r * sin(angle) / cos(22.5deg))
+  end)
+)
+deck = (r, h, mat) -> part(
+  kind: :slab,
+  role: :floor,
+  material: mat,
+  body: extrude(profile(octagon(r)), h)
+)
+flight = part(
+  kind: :stair_flight,
+  role: :straight,
+  material: stone,
+  body: (1 .. 10) |> map(i ->
+    box(4.47m, 320mm, i * 200mm) |> move(-2.235m, (i - 11) * 320mm)
+  )
+)
+base = assemble(
+  lower: part(
+    kind: :slab,
+    role: :base_slab,
+    material: stone,
+    body: box(45m, 45m, 2m)
+  ) |> move(-22.5m, -22.5m),
+  upper: deck(17.9m, 2m, stone) |> move(0m, 0m, 2m),
+  steps: repeat(4, i ->
+    assemble(
+      lower: flight |> move(0m, -22.5m),
+      upper: flight |> move(0m, -17.9m, 2m)
+    )
+      |> aggregate(:stair, role: :straight_run_stair)
+      |> place(turn: i * 90deg)
+  )
+)
 
 # A shallow outer field turns up at the hips. The upper courses steepen toward the mast.
 roof = (r, out, top) -> do
   e = r + out
   corner = (a, z) -> (half(a), -a, z)
-  sheet = (points, angle) -> part(kind: :slab, role: :roof, material: tile,
-    body: panel(points, 240mm * cos(angle), edges: :plumb))
+  sheet = (points, angle) -> part(
+    kind: :slab,
+    role: :roof,
+    material: tile,
+    body: panel(points, 240mm * cos(angle), edges: :plumb)
+  )
   strip = (a, b, z, h) -> do
     p = corner(a, z)
     q = corner(b, h)
-    assemble(tile: sheet([(-half(a), -a, z), p, q, (-half(b), -b, h)], atan2(h - z, a - b)),
-      ridge: part(kind: :beam, role: :hip, material: tile, body: sweep(circle(310mm), line(p, q))) |> move(0m, 0m, 260mm))
+    assemble(
+      tile: sheet(
+        [(-half(a), -a, z), p, q, (-half(b), -b, h)],
+        atan2(h - z, a - b)
+      ),
+      ridge: part(
+        kind: :beam,
+        role: :hip,
+        material: tile,
+        body: sweep(circle(310mm), line(p, q))
+      ) |> move(0m, 0m, 260mm)
+    )
   end
   tip = corner(e, lift)
   edge = corner(e - 1m, 0m)
@@ -49,13 +89,32 @@ roof = (r, out, top) -> do
   rise = (out - 1m) * tan(pitch)
   mid = (r + 1m) / 2
   each(assemble(
-    front: sheet([(-end_x, -e, 0m), (end_x, -e, 0m), edge, (-half(e - 1m), 1m - e, 0m)], 0deg),
-    right: wing, left: sheet([(-half(e), -e, lift), (-end_x, -e, 0m), (-half(e - 1m), 1m - e, 0m)],
-      turn_up),
-    hip: part(kind: :beam, role: :hip, material: tile, body: sweep(circle(310mm), line(tip, edge))) |> move(0m, 0m, 260mm),
+    front: sheet(
+      [(-end_x, -e, 0m), (end_x, -e, 0m), edge, (-half(e - 1m), 1m - e, 0m)],
+      0deg
+    ),
+    right: wing,
+    left: sheet(
+      [(-half(e), -e, lift), (-end_x, -e, 0m), (-half(e - 1m), 1m - e, 0m)],
+      turn_up
+    ),
+    hip: part(
+      kind: :beam,
+      role: :hip,
+      material: tile,
+      body: sweep(circle(310mm), line(tip, edge))
+    ) |> move(0m, 0m, 260mm),
     skirt: strip(e - 1m, r, 0m, rise),
-    cap: if(top, assemble(low: strip(r, mid, rise, rise + 2.3m), high: strip(mid, 1m, rise + 2.3m, rise + 5.8m)), {})))
-    |> aggregate(:roof, role: :hip_roof) |> move(0m, 0m, -rise)
+    cap: if(top,
+      assemble(
+        low: strip(r, mid, rise, rise + 2.3m),
+        high: strip(mid, 1m, rise + 2.3m, rise + 5.8m)
+      ),
+      {}
+    )
+  ))
+    |> aggregate(:roof, role: :hip_roof)
+    |> move(0m, 0m, -rise)
 end
 
 # Each post carries a pair of stepped bracket arms under the eave.
@@ -63,19 +122,46 @@ arcade = (r, h, out) -> do
   bay = 2 * half(r) / bays
   arm = (w, d, z) -> box(w, d, 200mm) |> move(-w / 2, -d + 200mm, z)
   post = assemble(
-    shaft: part(kind: :column, role: :column, material: wood, body: extrude(circle(530mm), h)),
-    bracket: part(kind: :member, role: :bracket, material: wood,
-      body: [arm(650mm, 700mm, h), arm(1.4m, 500mm, h + 200mm), arm(330mm, out, h + 400mm),
-        arm(1.9m, 350mm, h + 600mm) |> move(0m, 400mm - out)]))
-  each(assemble(posts: repeat(bays, i -> post |> move(i * bay - half(r), -r)),
-    lintel: part(kind: :beam, role: :lintel, material: dark, body: box(2 * half(r), 400mm, 320mm))
-      |> move(-half(r), -r - 200mm, h + 400mm)))
+    shaft: part(
+      kind: :column,
+      role: :column,
+      material: wood,
+      body: extrude(circle(530mm), h)
+    ),
+    bracket: part(
+      kind: :member,
+      role: :bracket,
+      material: wood,
+      body: [
+        arm(650mm, 700mm, h),
+        arm(1.4m, 500mm, h + 200mm),
+        arm(330mm, out, h + 400mm),
+        arm(1.9m, 350mm, h + 600mm) |> move(0m, 400mm - out)
+      ]
+    )
+  )
+  each(assemble(
+    posts: repeat(bays, i -> post |> move(i * bay - half(r), -r)),
+    lintel: part(
+      kind: :beam,
+      role: :lintel,
+      material: dark,
+      body: box(2 * half(r), 400mm, 320mm)
+    ) |> move(-half(r), -r - 200mm, h + 400mm)
+  ))
 end
 gallery = r -> do
   w = 2 * half(r)
   rail = z -> box(w, 90mm, 85mm) |> move(-w / 2, -r, z)
-  each(part(kind: :railing, role: :balustrade, material: wood,
-    body: [rail(450mm), rail(920mm)] <> ((0 .. 11) |> map(i -> box(95mm, 95mm, 1.05m) |> move(i * w / 12 - w / 2, -r)))))
+  each(part(
+    kind: :railing,
+    role: :balustrade,
+    material: wood,
+    body: [rail(450mm), rail(920mm)] <> (
+      (0 .. 11)
+        |> map(i -> box(95mm, 95mm, 1.05m) |> move(i * w / 12 - w / 2, -r))
+    )
+  ))
 end
 floor_z = i -> 4m + if(i == 0, 0m, first + (i - 1) * height)
 tier = i -> do
@@ -92,31 +178,97 @@ tier = i -> do
     porch: arcade(r, high - (out - 1m) * tan(pitch) - 800mm, out),
     head: deck(r, 240mm, dark) |> move(0m, 0m, high - 240mm),
     screens: each(assemble(
-      wall: part(kind: :plate, role: :sheet, material: if(i == 0, clay, dark), body: box(w, 120mm, high - 240mm))
-        |> move(-w / 2, -sill),
-      bars: repeat(40, j -> part(kind: :member, role: :mullion, material: wood, body: box(55mm, 90mm, high - 1.24m))
-          |> move((j / 40 - 0.5) * w, -sill - 90mm, 1m)))),
-    attic: if(last, {}, assemble(
-      drum: part(kind: :covering, role: :cladding, material: wood,
-        body: extrude(profile(octagon(r), holes: [octagon(r - 200mm)]), floor_z(i + 1) - floor_z(i) - high - 300mm)),
-      band: each(part(kind: :beam, role: :beam, material: dark,
-        body: box(2 * half(r), 160mm, 200mm)) |> move(-half(r), -r - 160mm, floor_z(i + 1) - floor_z(i) - high - 1m)))
-        |> move(0m, 0m, high)),
-    roof: roof(r, out, last) |> move(0m, 0m, high))
-    |> place(on: level("Tier " <> text(i + 1), floor_z(i)))
+      wall: part(
+        kind: :plate,
+        role: :sheet,
+        material: if(i == 0, clay, dark),
+        body: box(w, 120mm, high - 240mm)
+      ) |> move(-w / 2, -sill),
+      bars: repeat(40, j ->
+        part(
+          kind: :member,
+          role: :mullion,
+          material: wood,
+          body: box(55mm, 90mm, high - 1.24m)
+        ) |> move((j / 40 - 0.5) * w, -sill - 90mm, 1m)
+      )
+    )),
+    attic: if(last,
+      {},
+      assemble(
+        drum: part(
+          kind: :covering,
+          role: :cladding,
+          material: wood,
+          body: extrude(
+            profile(octagon(r), holes: [octagon(r - 200mm)]),
+            floor_z(i + 1) - floor_z(i) - high - 300mm
+          )
+        ),
+        band: each(
+          part(
+            kind: :beam,
+            role: :beam,
+            material: dark,
+            body: box(2 * half(r), 160mm, 200mm)
+          )
+            |> move(
+              -half(r),
+              -r - 160mm,
+              floor_z(i + 1) - floor_z(i) - high - 1m
+            )
+        )
+      ) |> move(0m, 0m, high)
+    ),
+    roof: roof(r, out, last) |> move(0m, 0m, high)
+  ) |> place(on: level("Tier " <> text(i + 1), floor_z(i)))
 end
 edge_radius = radius - (storeys - 1) * taper + if(storeys <= 2, 3.8m, 3m)
-edge_z = lift - 5.8m - (edge_radius - radius + (storeys - 1) * taper - 1m) * tan(pitch)
+edge_z =
+  lift - 5.8m - (edge_radius - radius + (storeys - 1) * taper - 1m) * tan(pitch)
 spire = assemble(
-  stays: each(part(kind: :member, role: :tiebar, material: iron,
-    body: sweep(circle(36mm), line((0m, 0m, 8.7m), (half(edge_radius), -edge_radius, edge_z + 260mm))))),
-  jewel: part(kind: :member, role: :finial, material: iron, body: extrude(circle(620mm), 700mm)) |> move(0m, 0m, 10.398m),
+  stays: each(part(
+    kind: :member,
+    role: :tiebar,
+    material: iron,
+    body: sweep(
+      circle(36mm),
+      line((0m, 0m, 8.7m), (half(edge_radius), -edge_radius, edge_z + 260mm))
+    )
+  )),
+  jewel: part(
+    kind: :member,
+    role: :finial,
+    material: iron,
+    body: extrude(circle(620mm), 700mm)
+  ) |> move(0m, 0m, 10.398m),
 
   foot: deck(1m, 1.5m, iron),
-  mast: part(kind: :member, role: :post, material: iron, body: extrude(circle(340mm), 8.898m)) |> move(0m, 0m, 1.5m),
-  rings: repeat(9, i -> part(kind: :plate, role: :sheet, material: iron, body: extrude(circle(2.7m - i * 245mm), 220mm))
-      |> move(0m, 0m, 1.5m + i * 740mm)))
-assemble(base: base, tiers: repeat(storeys, tier),
+  mast: part(
+    kind: :member,
+    role: :post,
+    material: iron,
+    body: extrude(circle(340mm), 8.898m)
+  ) |> move(0m, 0m, 1.5m),
+  rings: repeat(9, i ->
+    part(
+      kind: :plate,
+      role: :sheet,
+      material: iron,
+      body: extrude(circle(2.7m - i * 245mm), 220mm)
+    ) |> move(0m, 0m, 1.5m + i * 740mm)
+  )
+)
+assemble(
+  base: base,
+  tiers: repeat(storeys, tier),
   porch: arcade(radius + 3.29m, 4.2m, 2.8m) |> move(0m, 0m, 4m),
   skirt: roof(radius, 6.09m, false) |> move(0m, 0m, 9m + 5.09m * tan(pitch)),
-  spire: spire |> move(0m, 0m, floor_z(storeys - 1) + if(storeys == 1, first - 4.2m, height - 3.6m) + 5.8m))
+  spire: spire
+    |> move(
+      0m,
+      0m,
+      floor_z(storeys - 1) + if(storeys == 1, first - 4.2m, height - 3.6m) +
+        5.8m
+    )
+)

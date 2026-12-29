@@ -18,14 +18,25 @@ grass = material("Grass", appearance: rgb(139, 158, 104))
 road = material("Asphalt", appearance: rgb(94, 91, 91))
 sand = material("Panel", appearance: rgb(214, 208, 192))
 grade = level("Works", 0m)
-box_part = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
-tube = points -> part(kind: :pipe_segment, role: :rigid_segment, material: blue, body: sweep(circle(350mm), polyline(points)))
-ring_wall = (r, h) -> part(kind: :building_element_part, role: :tank_wall, material: concrete,
-  body: extrude(chs(2 * r + 700mm, wall: 350mm), h))
+box_part = (kind, role, mat, w, d, h) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+tube = points -> part(
+  kind: :pipe_segment,
+  role: :rigid_segment,
+  material: blue,
+  body: sweep(circle(350mm), polyline(points))
+)
+ring_wall = (r, h) -> part(
+  kind: :building_element_part,
+  role: :tank_wall,
+  material: concrete,
+  body: extrude(chs(2 * r + 700mm, wall: 350mm), h)
+)
 
 # Allow five per cent for washing. Size each settling area at 1.6 m per hour.
 flow = daily * 1.05 / 24 / streams
-radius = ceil_count((sqrt(flow / 1.6 / 3.14159 + 0.45 * 0.45) + 0.52) * 4) * 250mm
+radius =
+  ceil_count((sqrt(flow / 1.6 / 3.14159 + 0.45 * 0.45) + 0.52) * 4) * 250mm
 side = ceil_count(sqrt(flow * 22 / 60 / 3.4 / 2) * 10) * 100mm
 spacing = 2 * radius + 5.7m
 offset = (streams - 1) * spacing / 2
@@ -42,67 +53,165 @@ depth = 2 * edge + 28m
 # The radial walk turns about a central pier, with a rail on each edge.
 walk = l -> do
   n = ceil_count(l / 1.6m)
-  guard = stairs.railing((0 .. n) |> map(i -> (i * l / n, 0m, 120mm)), material: rail)
+  guard = stairs.railing(
+    (0 .. n) |> map(i -> (i * l / n, 0m, 120mm)),
+    material: rail
+  )
   assemble(
     deck: box_part(:slab, :landing, rail, l, 1.4m, 120mm) |> move(l / 2, 0m),
-    left: guard |> move(0m, 650mm), right: guard |> move(0m, -650mm))
+    left: guard |> move(0m, 650mm),
+    right: guard |> move(0m, -650mm)
+  )
 end
-clarifier = r -> assemble(
-  bed: part(kind: :slab, role: :base_slab, material: concrete, body: extrude(circle(r), 180mm)),
-  wall: ring_wall(r, 3.35m),
-  weir: part(kind: :plate, role: :sheet, material: zinc, body: extrude(chs(2 * r - 800mm, wall: 40mm), 3m)),
-  water: part(kind: :building_element_part, role: :water, material: water,
-    body: extrude(chs(2 * r - 880mm, wall: r - 890mm), 2.775m)) |> move(0m, 0m, 180mm),
-  pier: part(kind: :column, role: :column, material: concrete, body: extrude(circle(900mm), 3.35m)),
-  well: part(kind: :tank, role: :basin, material: zinc, body: extrude(chs(2.4m, wall: 40mm), 1.4m))
-    |> move(0m, 0m, 1.8m),
-  bridge: walk(r + 300mm) |> place((0m, 0m, 3.35m), turn: 180deg + bridge_angle))
-  |> aggregate(:interceptor, role: :clarifier)
+clarifier = r ->
+  assemble(
+    bed: part(
+      kind: :slab,
+      role: :base_slab,
+      material: concrete,
+      body: extrude(circle(r), 180mm)
+    ),
+    wall: ring_wall(r, 3.35m),
+    weir: part(
+      kind: :plate,
+      role: :sheet,
+      material: zinc,
+      body: extrude(chs(2 * r - 800mm, wall: 40mm), 3m)
+    ),
+    water: part(
+      kind: :building_element_part,
+      role: :water,
+      material: water,
+      body: extrude(chs(2 * r - 880mm, wall: r - 890mm), 2.775m)
+    ) |> move(0m, 0m, 180mm),
+    pier: part(
+      kind: :column,
+      role: :column,
+      material: concrete,
+      body: extrude(circle(900mm), 3.35m)
+    ),
+    well: part(
+      kind: :tank,
+      role: :basin,
+      material: zinc,
+      body: extrude(chs(2.4m, wall: 40mm), 1.4m)
+    ) |> move(0m, 0m, 1.8m),
+    bridge: walk(r + 300mm)
+      |> place((0m, 0m, 3.35m), turn: 180deg + bridge_angle)
+  ) |> aggregate(:interceptor, role: :clarifier)
 mixing = assemble(
   tank: box_part(:tank, :basin, concrete, 2 * side + 1.9m, side + 600mm, 3.1m),
-  mixers: layout.row(part(kind: :electric_motor, role: :induction, material: blue, body: extrude(circle(560mm), 600mm)),
-    (-side / 2, 0m, 3.1m), (side / 2, 0m, 3.1m), n: 2),
-  walk: walk(2 * side + 1.9m) |> move(-side - 950mm, -1m, 3.1m))
+  mixers: layout.row(
+    part(
+      kind: :electric_motor,
+      role: :induction,
+      material: blue,
+      body: extrude(circle(560mm), 600mm)
+    ),
+    (-side / 2, 0m, 3.1m),
+    (side / 2, 0m, 3.1m),
+    n: 2
+  ),
+  walk: walk(2 * side + 1.9m) |> move(-side - 950mm, -1m, 3.1m)
+)
 stream = i -> do
   y = i * spacing - offset
   end_x = floc + 2 * side + 1.9m
   assemble(
     inlet: tube([(0m, 0m, 2.4m), (floc - 2m, y, 2.4m), (floc, y, 2.4m)]),
-    supports: layout.row(box_part(:column, :column, concrete, 350mm, 350mm, 2.225m),
-      (3m, y * (3m / (floc - 2m))), (floc - 2m, y), spacing: 4m),
-    access: stairs.straight(grade, grade + 3.1m, width: 1.2m, material: zinc, rail: rail)
-      |> move(floc + 1m, y - side / 2 - 300mm - 17 * 280mm),
+    supports: layout.row(
+      box_part(:column, :column, concrete, 350mm, 350mm, 2.225m),
+      (3m, y * (3m / (floc - 2m))),
+      (floc - 2m, y),
+      spacing: 4m
+    ),
+    access: stairs.straight(
+      grade,
+      grade + 3.1m,
+      width: 1.2m,
+      material: zinc,
+      rail: rail
+    ) |> move(floc + 1m, y - side / 2 - 300mm - 17 * 280mm),
     mixing: mixing |> move(floc + side + 950mm, y),
     feed: tube([(end_x, y, 2.4m), (settle - radius - 350mm, y, 2.4m)]),
     clarifier: clarifier(radius) |> move(settle, y),
-    outlet: tube([(settle + radius + 350mm, y, 1.5m), (filters - 3m, y, 1.5m),
-      (filters - 125mm, y * 0.5, 1.5m)]))
+    outlet: tube([
+      (settle + radius + 350mm, y, 1.5m), (filters - 3m, y, 1.5m),
+      (filters - 125mm, y * 0.5, 1.5m)
+    ])
+  )
 end
 
 house = (w, d, h, n) -> assemble(
   walls: walls(rect(w, d), 250mm, from: grade, to: grade + h, material: sand)
-    |> host(north: {door: win.door(1.6m, 2.5m, material: rail) |> at(w / 3)},
-      west: repeat(n, i -> win.window(2m, 1.5m, panes: 2, sill: 2m, material: rail) |> at((i + 0.5) * d / n))),
-  cover: box_part(:slab, :roof, zinc, w + 700mm, d + 700mm, 220mm) |> move(w / 2, d / 2, h))
+    |> host(
+      north: {door: win.door(1.6m, 2.5m, material: rail) |> at(w / 3)},
+      west: repeat(n, i ->
+        win.window(2m, 1.5m, panes: 2, sill: 2m, material: rail)
+          |> at((i + 0.5) * d / n)
+      )
+    ),
+  cover: box_part(:slab, :roof, zinc, w + 700mm, d + 700mm, 220mm)
+    |> move(w / 2, d / 2, h)
+)
 site = assemble(
-  ground: box_part(:geographic_element, :terrain, grass, width + 10m, depth + 10m, 450mm)
-    |> move(width / 2, depth / 2, -450mm),
-  fence: layout.posts(box_part(:member, :post, rail, 90mm, 90mm, 2.2m), width, depth, spacing: 3m),
-  rails: repeat(3, i -> part(kind: :railing, role: :fence, material: rail,
-    body: sweep(circle(55mm), polyline([(0m, 0m, 0m), (width, 0m, 0m), (width, depth, 0m),
-      (0m, depth, 0m), (0m, 0m, 0m)]))) |> move(0m, 0m, 300mm + 900mm * i)))
-  |> move(-16m, -edge - 5m)
+  ground: box_part(
+    :geographic_element, :terrain, grass, width + 10m, depth + 10m, 450mm
+  ) |> move(width / 2, depth / 2, -450mm),
+  fence: layout.posts(
+    box_part(:member, :post, rail, 90mm, 90mm, 2.2m),
+    width,
+    depth,
+    spacing: 3m
+  ),
+  rails: repeat(3, i ->
+    part(
+      kind: :railing,
+      role: :fence,
+      material: rail,
+      body: sweep(
+        circle(55mm),
+        polyline([
+          (0m, 0m, 0m), (width, 0m, 0m), (width, depth, 0m), (0m, depth, 0m),
+          (0m, 0m, 0m)
+        ])
+      )
+    ) |> move(0m, 0m, 300mm + 900mm * i)
+  )
+) |> move(-16m, -edge - 5m)
 assemble(
-  site: site, road: box_part(:civil_element, :road, road, width, 5m, 50mm) |> move(width / 2 - 16m, edge + 2.5m),
-  raw: tube([(-16m, 0m, 1m), (-2.35m, 0m, 1m)]), inlet: ring_wall(2m, 3.8m),
-  pool: part(kind: :tank, role: :basin, material: water, body: extrude(circle(4m), 3.5m)), streams: repeat(streams, stream),
+  site: site,
+  road: box_part(:civil_element, :road, road, width, 5m, 50mm)
+    |> move(width / 2 - 16m, edge + 2.5m),
+  raw: tube([(-16m, 0m, 1m), (-2.35m, 0m, 1m)]),
+  inlet: ring_wall(2m, 3.8m),
+  pool: part(
+    kind: :tank,
+    role: :basin,
+    material: water,
+    body: extrude(circle(4m), 3.5m)
+  ),
+  streams: repeat(streams, stream),
   filters: house(11.5m, hall, 6m, cells + 1) |> move(filters, -hall / 2),
-  reservoir: box_part(:tank, :storage, grass, 20m, 26m, 500mm) |> move(filters + 28m, 0m),
-  hatches: layout.grid(2, 3, 10m, 10m, box_part(:plate, :sheet, zinc, 1m, 1m, 160mm))
-    |> move(filters + 23m, -10m, 500mm),
+  reservoir: box_part(:tank, :storage, grass, 20m, 26m, 500mm)
+    |> move(filters + 28m, 0m),
+  hatches: layout.grid(
+    2,
+    3,
+    10m,
+    10m,
+    box_part(:plate, :sheet, zinc, 1m, 1m, 160mm)
+  ) |> move(filters + 23m, -10m, 500mm),
   pumps: house(9m, 19m, 5.5m, 5) |> move(pump, -9.5m),
-  drive: box_part(:civil_element, :road, road, 5m, edge - 9.5m, 50mm) |> move(pump + 6m, (edge + 9.5m) / 2),
+  drive: box_part(:civil_element, :road, road, 5m, edge - 9.5m, 50mm)
+    |> move(pump + 6m, (edge + 9.5m) / 2),
   chemicals: house(13m, 8m, 5m, 2) |> move(5m, edge + 10m),
   sludge: clarifier(3.5m) |> move(filters, edge + 13m),
-  recovery: walls(rect(8m, 7m), 350mm, from: grade, to: grade + 1.1m, material: concrete)
-    |> move(filters + 8m, edge + 9.5m))
+  recovery: walls(
+    rect(8m, 7m),
+    350mm,
+    from: grade,
+    to: grade + 1.1m,
+    material: concrete
+  ) |> move(filters + 8m, edge + 9.5m)
+)

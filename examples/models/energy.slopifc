@@ -19,11 +19,28 @@ wood = material("Bark", appearance: rgb(118, 94, 72))
 lime = material("Linden", appearance: rgb(144, 163, 113))
 tree = (h, leaves) -> do
   r = h / 4
-  outline = (0 .. 8) |> map(i -> (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1)))
-  crown = sweep(profile(ring(outline)), arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)), x: :z)
-  assemble(trunk: part(kind: :geographic_element, role: :tree, material: wood, body: extrude(circle(h / 22), h * 0.45)),
-    crown: part(kind: :geographic_element, role: :tree, material: leaves,
-      body: [crown, crown |> place(turn: 180deg)]) |> move(0m, 0m, h * 0.72))
+  outline = (0 .. 8) |> map(i ->
+    (h * 0.28 * sin((4 - i) * 22deg), r * (cos((4 - i) * 22deg) - 1))
+  )
+  crown = sweep(
+    profile(ring(outline)),
+    arc((r, 0m, 0m), (0m, r, 0m), (-r, 0m, 0m)),
+    x: :z
+  )
+  assemble(
+    trunk: part(
+      kind: :geographic_element,
+      role: :tree,
+      material: wood,
+      body: extrude(circle(h / 22), h * 0.45)
+    ),
+    crown: part(
+      kind: :geographic_element,
+      role: :tree,
+      material: leaves,
+      body: [crown, crown |> place(turn: 180deg)]
+    ) |> move(0m, 0m, h * 0.72)
+  )
 end
 
 bay = 7.2m
@@ -34,56 +51,191 @@ ground = level("Ground", 0m)
 top = level("Roof", height)
 atrium = 3 * bay
 court = rect(bay - 480mm, 5.16m) |> move(atrium + 240mm, 0m)
-screen = win.screen(bay - 480mm, height - 300mm, columns: 6, rows: storeys, material: frame, glass: glass)
-  |> aggregate(:curtain_wall)
-blind = part(kind: :shading_device, role: :jalousie, material: frame,
-  body: [box(20mm, 120mm, 2.4m) |> move(-980mm, -120mm, 300mm),
-    box(20mm, 120mm, 2.4m) |> move(960mm, -120mm, 300mm)] <>
-    ((0 .. 11) |> map(i -> box(1.92m, 120mm, 20mm) |> move(-960mm, -120mm, 420mm + i * 200mm))))
-shelf = part(kind: :shading_device, role: :awning, material: zinc, body: box(bay, shade, 80mm))
-shading = i -> if(i == 3, {}, if(i == 0 or mod(i, 4) == 2,
-  layout.row(blind, (1.2m, 0m), (6m, 0m), n: 3), shelf |> move(0m, -shade, 2.76m))) |> move(i * bay, 0m)
-lights = (w, h, sill) -> win.window(w, h, sill: sill, material: frame, glass: glass)
-south = (i, j) -> if(i == 3, {}, repeat(3, k -> if(i == 4 and j == 0 and k == 0,
-  win.door(1.8m, 2.4m, material: frame), lights(1.8m, 2.4m, 300mm)) |> at((k + 0.5) * 2.4m)))
+screen = win.screen(
+  bay - 480mm,
+  height - 300mm,
+  columns: 6,
+  rows: storeys,
+  material: frame,
+  glass: glass
+) |> aggregate(:curtain_wall)
+blind = part(
+  kind: :shading_device,
+  role: :jalousie,
+  material: frame,
+  body: [
+    box(20mm, 120mm, 2.4m) |> move(-980mm, -120mm, 300mm),
+    box(20mm, 120mm, 2.4m) |> move(960mm, -120mm, 300mm)
+  ] <> (
+    (0 .. 11) |> map(i ->
+      box(1.92m, 120mm, 20mm) |> move(-960mm, -120mm, 420mm + i * 200mm)
+    )
+  )
+)
+shelf = part(
+  kind: :shading_device,
+  role: :awning,
+  material: zinc,
+  body: box(bay, shade, 80mm)
+)
+shading = i ->
+  if(i == 3,
+    {},
+    if(i == 0 or mod(i, 4) == 2,
+      layout.row(blind, (1.2m, 0m), (6m, 0m), n: 3),
+      shelf |> move(0m, -shade, 2.76m)
+    )
+  ) |> move(i * bay, 0m)
+lights = (w, h, sill) ->
+  win.window(w, h, sill: sill, material: frame, glass: glass)
+south = (i, j) -> if(i == 3,
+  {},
+  repeat(3, k ->
+    if(i == 4 and j == 0 and k == 0,
+      win.door(1.8m, 2.4m, material: frame),
+      lights(1.8m, 2.4m, 300mm)
+    ) |> at((k + 0.5) * 2.4m)
+  )
+)
 floor = j -> do
   base = if(j == 0, ground, level("Office " <> text(j + 1), j * 3m))
   head = base + 2.7m
-  front = i -> if(i == 3, {}, wall((0m, 180mm), (bay, 180mm), 360mm, from: base, to: head, material: render)
-      |> host(south(i, j)) |> move(i * bay, 0m))
-  side = x -> wall((x, 360mm), (x, depth - 360mm), 360mm, from: base, to: head, material: render)
+  front = i -> if(i == 3,
+    {},
+    wall(
+      (0m, 180mm),
+      (bay, 180mm),
+      360mm,
+      from: base,
+      to: head,
+      material: render
+    )
+      |> host(south(i, j))
+      |> move(i * bay, 0m)
+  )
+  side = x -> wall(
+    (x, 360mm),
+    (x, depth - 360mm),
+    360mm,
+    from: base,
+    to: head,
+    material: render
+  )
   plate = slab(rect(length, depth), 300mm, top: base + 3m, material: stone)
   hole = i -> rect(1.5m, 3m) |> move(atrium + 450mm + i * 2.4m, 1.32m)
   assemble(
     front: repeat(strips, front),
-    jambs: layout.row(wall((0m, 180mm), (240mm, 180mm), 360mm, from: base, to: head, material: render),
-      (atrium, 0m), (atrium + bay - 240mm, 0m), n: 2),
-    back: wall((0m, depth - 180mm), (length, depth - 180mm), 360mm, from: base, to: head, material: render)
-      |> host(repeat(3 * strips, i -> lights(1.2m, 1.8m, 900mm) |> at((i + 0.5) * 2.4m))),
-    west: side(180mm) |> host({front: lights(1.2m, 1.8m, 900mm) |> at(2.4m),
-      rear: lights(1.2m, 1.8m, 900mm) |> at(9.84m)}), east: side(length - 180mm),
+    jambs: layout.row(
+      wall(
+        (0m, 180mm),
+        (240mm, 180mm),
+        360mm,
+        from: base,
+        to: head,
+        material: render
+      ),
+      (atrium, 0m),
+      (atrium + bay - 240mm, 0m),
+      n: 2
+    ),
+    back: wall(
+      (0m, depth - 180mm),
+      (length, depth - 180mm),
+      360mm,
+      from: base,
+      to: head,
+      material: render
+    )
+      |> host(repeat(3 * strips, i ->
+        lights(1.2m, 1.8m, 900mm) |> at((i + 0.5) * 2.4m)
+      )),
+    west: side(180mm)
+      |> host({
+        front: lights(1.2m, 1.8m, 900mm) |> at(2.4m),
+        rear: lights(1.2m, 1.8m, 900mm) |> at(9.84m)
+      }),
+    east: side(length - 180mm),
     shade: repeat(strips, shading) |> place(on: base),
-    deck: if(j == storeys - 1, plate |> cut(repeat(3, hole)), plate |> cut({atrium: court})))
+    deck: if(j == storeys - 1,
+      plate |> cut(repeat(3, hole)),
+      plate |> cut({atrium: court})
+    )
+  )
 end
 
 # Three roof lights sit above the full-height void.
-light = i -> win.screen(1.5m, 3m, rows: 2, material: frame, glass: glass, depth: 120mm)
-  |> aggregate(:window) |> place((atrium + 450mm + i * 2.4m, 4.32m, 0m), turn: 90deg, about: :x) |> place(on: top)
-roof = roofs.gable(rect(bay, depth), from: top, pitch: pitch, overhang: 0m, thickness: 300mm, material: zinc)
-gable = part(kind: :covering, role: :cladding, material: render, body: panel([
-  (0m, 0m, 0m), (0m, depth, 0m), (0m, depth / 2, depth / 2 * tan(pitch))], 200mm))
-block = (w, d, h) -> part(kind: :building_element_proxy, role: :neighbour, material: render, body: panel([
-  (0m, 0m, 0m), (0m, d, 0m), (0m, d, h), (0m, d / 2, h + 3.5m), (0m, 0m, h)], w))
+light = i ->
+  win.screen(1.5m, 3m, rows: 2, material: frame, glass: glass, depth: 120mm)
+    |> aggregate(:window)
+    |> place((atrium + 450mm + i * 2.4m, 4.32m, 0m), turn: 90deg, about: :x)
+    |> place(on: top)
+roof = roofs.gable(
+  rect(bay, depth),
+  from: top,
+  pitch: pitch,
+  overhang: 0m,
+  thickness: 300mm,
+  material: zinc
+)
+gable = part(
+  kind: :covering,
+  role: :cladding,
+  material: render,
+  body: panel(
+    [(0m, 0m, 0m), (0m, depth, 0m), (0m, depth / 2, depth / 2 * tan(pitch))],
+    200mm
+  )
+)
+block = (w, d, h) -> part(
+  kind: :building_element_proxy,
+  role: :neighbour,
+  material: render,
+  body: panel(
+    [(0m, 0m, 0m), (0m, d, 0m), (0m, d, h), (0m, d / 2, h + 3.5m), (0m, 0m, h)],
+    w
+  )
+)
 assemble(
-  site: part(kind: :geographic_element, role: :terrain, material: lawn,
-    body: box(length + 40m, 57m, 200mm)) |> move(-15m, -35m, -200mm),
+  site: part(
+    kind: :geographic_element,
+    role: :terrain,
+    material: lawn,
+    body: box(length + 40m, 57m, 200mm)
+  ) |> move(-15m, -35m, -200mm),
   floors: repeat(storeys, floor),
-  atrium: screen |> move(atrium + 240mm, 180mm), skylights: repeat(3, light),
-  wing: assemble(roof: roof, ends: layout.row(gable, (0m, 0m), (bay - 200mm, 0m), n: 2) |> place(on: top)),
-  garage: part(kind: :slab, role: :roof, material: stone, body: box(6.4m, depth, 200mm)) |> move(-6.4m, 0m, 2.6m),
-  garage_walls: walls(rect(6.16m, depth - 240mm), 240mm, from: ground, to: ground + 2.6m, material: stone)
-    |> host(south: {gate: win.door(2.5m, 2.3m, material: zinc) |> at(3.08m)}) |> move(-6.28m, 120mm),
+  atrium: screen |> move(atrium + 240mm, 180mm),
+  skylights: repeat(3, light),
+  wing: assemble(
+    roof: roof,
+    ends: layout.row(gable, (0m, 0m), (bay - 200mm, 0m), n: 2)
+      |> place(on: top)
+  ),
+  garage: part(
+    kind: :slab,
+    role: :roof,
+    material: stone,
+    body: box(6.4m, depth, 200mm)
+  ) |> move(-6.4m, 0m, 2.6m),
+  garage_walls: walls(
+    rect(6.16m, depth - 240mm),
+    240mm,
+    from: ground,
+    to: ground + 2.6m,
+    material: stone
+  )
+    |> host(south: {gate: win.door(2.5m, 2.3m, material: zinc) |> at(3.08m)})
+    |> move(-6.28m, 120mm),
   neighbour: block(15m, depth, height) |> move(length, 0m),
-  avenue: layout.grid(ceil_count((length - 4.5m) / spacing), 1, spacing, 0m, tree(7.2m, lime)) |> move(4.5m, -7.6m),
-  houses: assemble(west: block(21m, 12m, 10.5m), middle: block(18m, 14m, 17.5m) |> move(25m, -3m),
-    east: block(23m, 12m, 13m) |> move(47m, 0m)) |> move(0m, -27m))
+  avenue: layout.grid(
+    ceil_count((length - 4.5m) / spacing),
+    1,
+    spacing,
+    0m,
+    tree(7.2m, lime)
+  ) |> move(4.5m, -7.6m),
+  houses: assemble(
+    west: block(21m, 12m, 10.5m),
+    middle: block(18m, 14m, 17.5m) |> move(25m, -3m),
+    east: block(23m, 12m, 13m) |> move(47m, 0m)
+  ) |> move(0m, -27m)
+)

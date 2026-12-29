@@ -323,7 +323,7 @@ async function libraries() {
   spec.change(spec.original.replace('20mm', '-5mm'));
   await spec.symbols();
   assert.ok(spec.issues().some(d => /positive finite length/.test(d.message)));
-  spec.change(spec.original.replace('0.3, yield_strength', '0.8, yield_strength'));
+  spec.change(spec.original.replace('poisson_ratio: 0.3', 'poisson_ratio: 0.8'));
   await spec.symbols();
   assert.ok(spec.issues().some(d => /poisson_ratio/.test(d.message)));
   spec.change(spec.original);
@@ -379,6 +379,9 @@ try {
     capabilities: { workspace: { workspaceEdit: { documentChanges: true } }, general: { positionEncodings: ['utf-16'] } },
   });
   assert.equal(capabilities.textDocumentSync.change ?? capabilities.textDocumentSync, 1);
+  const { tokenModifiers } = capabilities.semanticTokensProvider.legend;
+  const extension = JSON.parse(readFileSync(resolve(root, 'editors/vscode/package.json'), 'utf8'));
+  assert.deepEqual(extension.contributes.semanticTokenModifiers.map(m => m.id), tokenModifiers.filter(m => !['declaration', 'defaultLibrary'].includes(m)));
   send('initialized', {});
   await projects();
   await alder();
@@ -420,7 +423,7 @@ try {
   assert.ok(gridDoc.issues().some(d => /angle/.test(d.message)));
   gridDoc.change(gridDoc.original.replace('2003.625231m', '2003.6m'));
   await gridDoc.symbols();
-  assert.ok(gridDoc.issues().some(d => /A2.*tolerance/.test(d.message)));
+  assert.ok(gridDoc.issues().some(d => /A2.*surveyed position/.test(d.message)));
   gridDoc.change(gridDoc.original);
   await gridDoc.symbols();
   assert.deepEqual(gridDoc.issues().filter(d => d.severity === 1), []);

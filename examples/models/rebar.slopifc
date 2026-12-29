@@ -14,40 +14,112 @@ main = material("B500B main bars", appearance: rgb(139, 81, 62))
 link = material("B500B links", appearance: rgb(130, 145, 150))
 mesh = material("B500B slab bars", appearance: rgb(86, 121, 114))
 gold = material("B500B footing and stair bars", appearance: rgb(158, 134, 88))
-bar = (a, b, d, mat) -> layout.member(a, b, circle(d), mat, kind: :reinforcing_bar, role: :main)
-tie = (w, h) -> part(kind: :reinforcing_bar, role: :ligature, material: link, body: sweep(circle(8mm),
-  polyline([(0m, 0m, 0m), (w, 0m, 0m), (w, h, 0m), (0m, h, 0m), (0m, 0m, 0m)])))
+bar = (a, b, d, mat) ->
+  layout.member(a, b, circle(d), mat, kind: :reinforcing_bar, role: :main)
+tie = (w, h) -> part(
+  kind: :reinforcing_bar,
+  role: :ligature,
+  material: link,
+  body: sweep(
+    circle(8mm),
+    polyline([
+      (0m, 0m, 0m), (w, 0m, 0m), (w, h, 0m), (0m, h, 0m), (0m, 0m, 0m)
+    ])
+  )
+)
 mat = (w, d, size, steel) -> assemble(
-  x: layout.row(bar((0m, 0m, 0m), (w, 0m, 0m), size, steel), (0m, 0m), (0m, d), spacing: pitch),
-  y: layout.row(bar((0m, 0m, 0m), (0m, d, 0m), size, steel), (0m, 0m, size), (w, 0m, size), spacing: pitch))
+  x: layout.row(
+    bar((0m, 0m, 0m), (w, 0m, 0m), size, steel),
+    (0m, 0m),
+    (0m, d),
+    spacing: pitch
+  ),
+  y: layout.row(
+    bar((0m, 0m, 0m), (0m, d, 0m), size, steel),
+    (0m, 0m, size),
+    (w, 0m, size),
+    spacing: pitch
+  )
+)
 pad = w -> do
-  u = length -> part(kind: :reinforcing_bar, role: :main, material: gold, body: sweep(circle(16mm),
-    polyline([(0m, 0m, 470mm), (0m, 0m, 0m), (length, 0m, 0m), (length, 0m, 470mm)])))
+  u = length -> part(
+    kind: :reinforcing_bar,
+    role: :main,
+    material: gold,
+    body: sweep(
+      circle(16mm),
+      polyline([
+        (0m, 0m, 470mm), (0m, 0m, 0m), (length, 0m, 0m), (length, 0m, 470mm)
+      ])
+    )
+  )
   run = w - 120mm
-  assemble(concrete: part(kind: :footing, role: if(w > 2.4m, :strip_footing, :pad_footing), material: cast,
-    body: box(w, 2.4m, 600mm)),
-    long: layout.row(u(run), (60mm, 90mm, 60mm), (60mm, 2.31m, 60mm), spacing: pitch),
-    cross: layout.row(u(2.28m) |> place(turn: 90deg), (90mm, 60mm, 76mm), (w - 90mm, 60mm, 76mm), spacing: pitch))
-    |> move(-1.2m, -1.2m, -800mm)
+  assemble(
+    concrete: part(
+      kind: :footing,
+      role: if(w > 2.4m, :strip_footing, :pad_footing),
+      material: cast,
+      body: box(w, 2.4m, 600mm)
+    ),
+    long: layout.row(
+      u(run),
+      (60mm, 90mm, 60mm),
+      (60mm, 2.31m, 60mm),
+      spacing: pitch
+    ),
+    cross: layout.row(
+      u(2.28m) |> place(turn: 90deg),
+      (90mm, 60mm, 76mm),
+      (w - 90mm, 60mm, 76mm),
+      spacing: pitch
+    )
+  ) |> move(-1.2m, -1.2m, -800mm)
 end
 column = (w, size) -> do
   side = w - 68mm
   bars = side - size - 8mm
   leg = bar((0m, 0m, -120mm), (0m, 0m, height - 120mm), size, main)
-  assemble(concrete: part(kind: :column, role: :column, material: cast, body: box(w, w, height - 200mm, centred: true)),
-    steel: layout.posts(leg, bars, bars, spacing: bars / 2) |> move(-bars / 2, -bars / 2),
-    links: layout.row(tie(side, side), (0m, 0m, 50mm), (0m, 0m, height - 250mm), spacing: 150mm)
-      |> move(-side / 2, -side / 2))
+  assemble(
+    concrete: part(
+      kind: :column,
+      role: :column,
+      material: cast,
+      body: box(w, w, height - 200mm, centred: true)
+    ),
+    steel: layout.posts(leg, bars, bars, spacing: bars / 2)
+      |> move(-bars / 2, -bars / 2),
+    links: layout.row(
+      tie(side, side),
+      (0m, 0m, 50mm),
+      (0m, 0m, height - 250mm),
+      spacing: 150mm
+    ) |> move(-side / 2, -side / 2)
+  )
 end
 beam = (length, h, w) -> do
   a = w / 2
-  row = (d, n, z) -> layout.row(bar((0m, 0m, z), (length, 0m, z), d, main), (0m, -100mm), (0m, 100mm), n: n)
-  assemble(concrete: part(kind: :beam, role: :beam, material: cast, body: box(length - w, 300mm, h - 200mm))
-      |> move(a, -150mm),
-    bottom: row(20mm, 4, 48mm), top: row(12mm, 2, h - 68mm),
-    shear: layout.row(tie(h - 68mm, 232mm) |> place(turn: -90deg, about: :y),
-      (a + 50mm, -116mm, 34mm), (length - a - 50mm, -116mm, 34mm), spacing: pitch))
-    |> move(0m, 0m, height - h)
+  row = (d, n, z) -> layout.row(
+    bar((0m, 0m, z), (length, 0m, z), d, main),
+    (0m, -100mm),
+    (0m, 100mm),
+    n: n
+  )
+  assemble(
+    concrete: part(
+      kind: :beam,
+      role: :beam,
+      material: cast,
+      body: box(length - w, 300mm, h - 200mm)
+    ) |> move(a, -150mm),
+    bottom: row(20mm, 4, 48mm),
+    top: row(12mm, 2, h - 68mm),
+    shear: layout.row(
+      tie(h - 68mm, 232mm) |> place(turn: -90deg, about: :y),
+      (a + 50mm, -116mm, 34mm),
+      (length - a - 50mm, -116mm, 34mm),
+      spacing: pitch
+    )
+  ) |> move(0m, 0m, height - h)
 end
 
 # Leave the well clear in both directions of both mats.
@@ -56,44 +128,102 @@ end_x = span - 150mm
 start = end_x - run
 well = start + 340mm
 offset = depth / 3
-deck = part(kind: :slab, role: :floor, material: cast, body: box(span + 600mm, depth + 600mm, 200mm))
-  |> move(-300mm, -300mm, -200mm)
+deck = part(
+  kind: :slab,
+  role: :floor,
+  material: cast,
+  body: box(span + 600mm, depth + 600mm, 200mm)
+) |> move(-300mm, -300mm, -200mm)
 floor = deck |> cut({well: rect(end_x - well, 1.4m) |> move(well, offset)})
 steelwork = d -> assemble(
   front: mat(span + 520mm, offset + 220mm, d, mesh) |> move(-260mm, -260mm),
-  rear: mat(span + 520mm, depth - offset - 1.18m, d, mesh) |> move(-260mm, offset + 1.44m),
+  rear: mat(span + 520mm, depth - offset - 1.18m, d, mesh)
+    |> move(-260mm, offset + 1.44m),
   foot: mat(well + 220mm, 1.4m, d, mesh) |> move(-260mm, offset),
-  head: mat(370mm, 1.4m, d, mesh) |> move(end_x + 40mm, offset))
+  head: mat(370mm, 1.4m, d, mesh) |> move(end_x + 40mm, offset)
+)
 rise = height / steps
 # Trace the nosings back down from the landing.
 edge = (0 .. 2 * steps - 3) |> map(i ->
-    (run - ceil_count(i / 2) * going, (steps - 1 - floor_count(i / 2)) * rise))
-flight = part(kind: :stair_flight, role: :straight, material: cast, body: extrude(profile(ring(
-  [(0m, 0m), (340mm, 0m), (run, height - rise - 340mm * (rise / going))] <>
-    edge)), 1.2m)) |> place(turn: 90deg, about: :x)
-stair = assemble(flight: flight, bars: layout.row(
-  bar((0m, 0m, -135mm), (run + 100mm, 0m, height - rise - 135mm + 100mm * (rise / going)), 16mm, gold),
-  (0m, -1.15m), (0m, -50mm), spacing: pitch)) |> aggregate(:stair, role: :straight_run_stair)
+  (run - ceil_count(i / 2) * going, (steps - 1 - floor_count(i / 2)) * rise)
+)
+flight = part(
+  kind: :stair_flight,
+  role: :straight,
+  material: cast,
+  body: extrude(
+    profile(ring(
+      [(0m, 0m), (340mm, 0m), (run, height - rise - 340mm * (rise / going))] <>
+        edge
+    )),
+    1.2m
+  )
+) |> place(turn: 90deg, about: :x)
+stair = assemble(
+  flight: flight,
+  bars: layout.row(
+    bar(
+      (0m, 0m, -135mm),
+      (run + 100mm, 0m, height - rise - 135mm + 100mm * (rise / going)), 16mm,
+      gold
+    ),
+    (0m, -1.15m),
+    (0m, -50mm),
+    spacing: pitch
+  )
+)
+  |> aggregate(:stair, role: :straight_run_stair)
   |> move(start, offset + 1.3m)
 
 storey = i -> do
   base = level("Pour " <> text(i + 1), i * height)
   w = if(i == 0, 500mm, 400mm)
   clear = height - 200mm
-  wall_bars = (x, length, z, h) -> mat(length - 80mm, h - 80mm, 12mm, mesh)
-    |> place((x + 40mm, 0m, z + 40mm), turn: 90deg, about: :x)
-  face = assemble(left: wall_bars(w / 2, 1.6m - w / 2, 0m, clear), middle: wall_bars(2.6m, 1.6m, 0m, clear),
-    right: wall_bars(5.4m, span - w / 2 - 5.4m, 0m, clear), sill: wall_bars(4.2m, 1.2m, 0m, 1m),
-    lintel: repeat(2, j -> wall_bars(1.6m + j * 2.6m, 1m + j * 200mm, 2.2m, clear - 2.2m)))
-  assemble(columns: layout.grid(2, 2, span, depth, column(w, if(i == 0, 25mm, 20mm))),
-    front: beam(span, 600mm, w), sides: layout.row(beam(depth, 500mm, w) |> place(turn: 90deg),
-      (0m, 0m), (span, 0m), n: 2),
-    wall: wall((w / 2, depth), (span - w / 2, depth), 200mm, from: base, to: base + clear, material: cast)
-      |> host({door: opening(1m, 2.2m) |> at(2.1m - w / 2), window: opening(1.2m, 1.2m, sill: 1m) |> at(4.8m - w / 2)}),
+  wall_bars = (x, length, z, h) ->
+    mat(length - 80mm, h - 80mm, 12mm, mesh)
+      |> place((x + 40mm, 0m, z + 40mm), turn: 90deg, about: :x)
+  face = assemble(
+    left: wall_bars(w / 2, 1.6m - w / 2, 0m, clear),
+    middle: wall_bars(2.6m, 1.6m, 0m, clear),
+    right: wall_bars(5.4m, span - w / 2 - 5.4m, 0m, clear),
+    sill: wall_bars(4.2m, 1.2m, 0m, 1m),
+    lintel: repeat(2, j ->
+      wall_bars(1.6m + j * 2.6m, 1m + j * 200mm, 2.2m, clear - 2.2m)
+    )
+  )
+  assemble(
+    columns: layout.grid(2, 2, span, depth, column(w, if(i == 0, 25mm, 20mm))),
+    front: beam(span, 600mm, w),
+    sides: layout.row(
+      beam(depth, 500mm, w) |> place(turn: 90deg),
+      (0m, 0m),
+      (span, 0m),
+      n: 2
+    ),
+    wall: wall(
+      (w / 2, depth),
+      (span - w / 2, depth),
+      200mm,
+      from: base,
+      to: base + clear,
+      material: cast
+    )
+      |> host({
+        door: opening(1m, 2.2m) |> at(2.1m - w / 2),
+        window: opening(1.2m, 1.2m, sill: 1m) |> at(4.8m - w / 2)
+      }),
     faces: layout.row(face, (0m, depth - 55mm), (0m, depth + 67mm), n: 2),
-    deck: floor |> move(0m, 0m, height), bottom: steelwork(10mm) |> move(0m, 0m, height - 165mm),
-    top: steelwork(12mm) |> move(0m, 0m, height - 45mm), stairs: stair) |> place(on: base)
+    deck: floor |> move(0m, 0m, height),
+    bottom: steelwork(10mm) |> move(0m, 0m, height - 165mm),
+    top: steelwork(12mm) |> move(0m, 0m, height - 45mm),
+    stairs: stair
+  ) |> place(on: base)
 end
-assemble(pads: layout.row(pad(2.4m), (0m, 0m), (span, 0m), n: 2), strip: pad(span + 2.4m) |> move(0m, depth),
-  ground: deck, ground_bars: mat(span + 520mm, depth + 520mm, 8mm, link) |> move(-260mm, -260mm, -150mm),
-  frame: repeat(storeys, storey))
+assemble(
+  pads: layout.row(pad(2.4m), (0m, 0m), (span, 0m), n: 2),
+  strip: pad(span + 2.4m) |> move(0m, depth),
+  ground: deck,
+  ground_bars: mat(span + 520mm, depth + 520mm, 8mm, link)
+    |> move(-260mm, -260mm, -150mm),
+  frame: repeat(storeys, storey)
+)

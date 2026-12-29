@@ -17,48 +17,103 @@ depth = 24m + 2 * apron
 base = 2 * lobby
 top = base + (storeys - 2) * rise
 both = piece -> layout.around(piece, 2)
-deck = (w, d, t, role: :floor) -> part(kind: :slab, role: role, material: cast,
-  body: box(w, d, t, centred: true)) |> move(0m, 0m, -t)
-core = (floor, h) -> walls(rect(14.7m, 5.7m) |> move(-7.35m, -2.85m), 300mm,
-  from: floor, to: floor + h, material: cast)
+deck = (w, d, t, role: :floor) ->
+  part(
+    kind: :slab,
+    role: role,
+    material: cast,
+    body: box(w, d, t, centred: true)
+  ) |> move(0m, 0m, -t)
+core = (floor, h) -> walls(
+  rect(14.7m, 5.7m) |> move(-7.35m, -2.85m),
+  300mm,
+  from: floor,
+  to: floor + h,
+  material: cast
+)
 podium = i -> do
   floor = level("Podium " <> text(i + 1), i * lobby)
   clear = lobby - 300mm
-  screen = (w, n) -> win.screen(w, clear, columns: n, bar: 60mm, glass: glass, material: metal)
-    |> aggregate(:curtain_wall)
+  screen = (w, n) ->
+    win.screen(w, clear, columns: n, bar: 60mm, glass: glass, material: metal)
+      |> aggregate(:curtain_wall)
   opening_width = width / 15
   flank = (width - opening_width) / 2
-  front = if(i == 1, screen(width, 30), assemble(
-    left: screen(flank, 14), right: screen(flank, 14) |> move(flank + opening_width, 0m),
-    entry: win.screen(opening_width, 2.7m, columns: 2, bar: 100mm, glass: glass, material: metal)
-      |> aggregate(:door, role: :double_door_sliding) |> move(flank, 0m),
-    head: win.screen(opening_width, clear - 2.7m, columns: 2, bar: 60mm, glass: glass, material: metal)
-      |> aggregate(:curtain_wall) |> move(flank, 0m, 2.7m)))
-  post = part(kind: :column, role: :column, material: cast, body: box(500mm, 500mm, clear, centred: true))
-  assemble(slab: deck(width, depth, 300mm), core: core(floor, clear),
-    posts: layout.posts(post, width - 2m, depth - 2m, spacing: 6m) |> move(1m - width / 2, 1m - depth / 2),
+  front = if(i == 1,
+    screen(width, 30),
+    assemble(
+      left: screen(flank, 14),
+      right: screen(flank, 14) |> move(flank + opening_width, 0m),
+      entry: win.screen(
+        opening_width,
+        2.7m,
+        columns: 2,
+        bar: 100mm,
+        glass: glass,
+        material: metal
+      )
+        |> aggregate(:door, role: :double_door_sliding)
+        |> move(flank, 0m),
+      head: win.screen(
+        opening_width,
+        clear - 2.7m,
+        columns: 2,
+        bar: 60mm,
+        glass: glass,
+        material: metal
+      )
+        |> aggregate(:curtain_wall)
+        |> move(flank, 0m, 2.7m)
+    )
+  )
+  post = part(
+    kind: :column,
+    role: :column,
+    material: cast,
+    body: box(500mm, 500mm, clear, centred: true)
+  )
+  assemble(
+    slab: deck(width, depth, 300mm),
+    core: core(floor, clear),
+    posts: layout.posts(post, width - 2m, depth - 2m, spacing: 6m)
+      |> move(1m - width / 2, 1m - depth / 2),
     front: both(front |> move(-width / 2, 30mm - depth / 2)),
-    side: both(screen(depth - 120mm, 20) |> place((width / 2 - 30mm, 60mm - depth / 2, 0m), turn: 90deg)))
-    |> place(on: floor)
+    side: both(
+      screen(depth - 120mm, 20)
+        |> place((width / 2 - 30mm, 60mm - depth / 2, 0m), turn: 90deg)
+    )
+  ) |> place(on: floor)
 end
 
 # The first flats open onto the podium terrace instead of individual balconies.
-rail = w -> win.screen(w, 1.1m, columns: ceil_count(w / 1m), bar: 40mm, material: metal, glass: glass)
-  |> aggregate(:railing, role: :balustrade)
+rail = w ->
+  win.screen(
+    w,
+    1.1m,
+    columns: ceil_count(w / 1m),
+    bar: 40mm,
+    material: metal,
+    glass: glass
+  ) |> aggregate(:railing, role: :balustrade)
 porch = assemble(
   floor: deck(3.9m, balcony, 180mm) |> move(0m, balcony / 2),
   front: rail(3.9m) |> move(-1.95m, 20mm),
-  ends: repeat(2, i -> rail(balcony - 40mm) |> place((i * 3.86m - 1.93m, 40mm, 0m), turn: 90deg)))
+  ends: repeat(2, i ->
+    rail(balcony - 40mm) |> place((i * 3.86m - 1.93m, 40mm, 0m), turn: 90deg)
+  )
+)
 flat = i -> do
   floor = level("Residential " <> text(i + 1), base + i * rise)
   clear = rise - 200mm
-  light = (x, w: 1.8m, n: 2) -> win.window(w, 1.5m, panes: n, glass: glass, material: metal) |> at(x)
+  light = (x, w: 1.8m, n: 2) ->
+    win.window(w, 1.5m, panes: n, glass: glass, material: metal) |> at(x)
   centre = j -> [2.85m, 11.25m, 24.75m, 33.15m][j]
   door = win.screen(2.9m, 2.4m, columns: 3, material: metal, glass: glass)
     |> aggregate(:door, role: :sliding_to_left)
   openings = repeat(8, j -> if(j < 4,
     light([7.25m, 15.75m, 20.25m, 28.75m][j] - 300mm),
-    opening(2.9m, 2.4m, fill: door) |> at(centre(j - 4) - 300mm)))
+    opening(2.9m, 2.4m, fill: door) |> at(centre(j - 4) - 300mm)
+  ))
   side = repeat(6, j -> do
     k = min(j, 5 - j)
     x = [3m, 7.55m, 10.45m][k]
@@ -67,24 +122,72 @@ flat = i -> do
   assemble(
     slab: if(i == 0, deck(width, depth, 300mm), deck(36m, 24m, 200mm)),
     core: core(floor, clear),
-    terrace: if(i == 0, walls(rect(width, depth) |> move(-width / 2, -depth / 2) |> offset(-80mm),
-      160mm, from: floor, to: floor + 1.3m, material: cast), {}),
+    terrace: if(i == 0,
+      walls(
+        rect(width, depth) |> move(-width / 2, -depth / 2) |> offset(-80mm),
+        160mm,
+        from: floor,
+        to: floor + 1.3m,
+        material: cast
+      ),
+      {}
+    ),
     flats: both(assemble(
-      front: wall((-17.7m, -11.85m), (17.7m, -11.85m), 300mm, from: floor, to: floor + clear, material: stone)
-        |> host(openings),
-      side: wall((17.85m, -12m), (17.85m, 12m), 300mm, from: floor, to: floor + clear, material: stone) |> host(side),
+      front: wall(
+        (-17.7m, -11.85m),
+        (17.7m, -11.85m),
+        300mm,
+        from: floor,
+        to: floor + clear,
+        material: stone
+      ) |> host(openings),
+      side: wall(
+        (17.85m, -12m),
+        (17.85m, 12m),
+        300mm,
+        from: floor,
+        to: floor + clear,
+        material: stone
+      ) |> host(side),
       divisions: repeat(3, j -> do
         x = (j - 1) * 9m
-        wall((x, -11.7m), (x, -4.5m), 200mm, from: floor, to: floor + clear, material: cast)
+        wall(
+          (x, -11.7m),
+          (x, -4.5m),
+          200mm,
+          from: floor,
+          to: floor + clear,
+          material: cast
+        )
       end),
-      porches: if(i == 0, {}, repeat(4, j -> porch |> move(centre(j) - 18m, -12m - balcony))))))
-    |> place(on: floor)
+      porches: if(i == 0,
+        {},
+        repeat(4, j -> porch |> move(centre(j) - 18m, -12m - balcony))
+      )
+    ))
+  ) |> place(on: floor)
 end
 roof = level("Roof", top)
-plant = part(kind: :unitary_equipment, role: :rooftop_unit, material: metal, body: box(2m, 3m, 1.8m, centred: true))
-assemble(podium: repeat(2, podium), flats: repeat(storeys - 2, flat),
+plant = part(
+  kind: :unitary_equipment,
+  role: :rooftop_unit,
+  material: metal,
+  body: box(2m, 3m, 1.8m, centred: true)
+)
+assemble(
+  podium: repeat(2, podium),
+  flats: repeat(storeys - 2, flat),
   roof: assemble(
     slab: deck(36m, 24m, 200mm, role: :roof),
-    parapet: walls(rect(35.8m, 23.8m) |> move(-17.9m, -11.9m), 200mm, from: roof, to: roof + 1.3m, material: stone),
-    core: core(roof, 3.3m), cap: deck(15m, 6m, 200mm, role: :roof) |> move(0m, 0m, 3.5m),
-    plant: both(layout.grid(2, 3, 3m, 6m, plant) |> move(11m, -6m))) |> place(on: roof))
+    parapet: walls(
+      rect(35.8m, 23.8m) |> move(-17.9m, -11.9m),
+      200mm,
+      from: roof,
+      to: roof + 1.3m,
+      material: stone
+    ),
+    core: core(roof, 3.3m),
+    cap: deck(15m, 6m, 200mm, role: :roof) |> move(0m, 0m, 3.5m),
+    plant: both(layout.grid(2, 3, 3m, 6m, plant) |> move(11m, -6m))
+  ) |> place(on: roof)
+)

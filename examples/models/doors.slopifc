@@ -21,85 +21,201 @@ glass = material("Glass", appearance: rgb(147, 188, 195, opacity: 0.36))
 iron = material("Wrought iron", appearance: rgb(54, 58, 59))
 zinc = material("Galvanised steel", appearance: rgb(140, 148, 152))
 
-bar = (mat, w, d, h, x, y, z) -> part(kind: :member, role: :member, material: mat,
-  body: box(w, d, h)) |> move(x, y, z)
-sheet = (mat, w, d, h) -> part(kind: :plate, role: :sheet, material: mat, body: box(w, d, h))
+bar = (mat, w, d, h, x, y, z) ->
+  part(kind: :member, role: :member, material: mat, body: box(w, d, h))
+    |> move(x, y, z)
+sheet = (mat, w, d, h) ->
+  part(kind: :plate, role: :sheet, material: mat, body: box(w, d, h))
 pair = (piece, x, z) -> repeat(2, i -> piece |> move(i * x, 0m, i * z))
 surround = (door, w, h, width, height, d, mat) ->
-  wall((-width / 2, 0m), (width / 2, 0m), d, from: ground, to: ground + height, material: mat)
-  |> host({entry: opening(w, h, fill: door) |> at(width / 2)})
+  wall(
+    (-width / 2, 0m),
+    (width / 2, 0m),
+    d,
+    from: ground,
+    to: ground + height,
+    material: mat
+  ) |> host({entry: opening(w, h, fill: door) |> at(width / 2)})
 
 # Two walls leave a slot over the gate. The teeth and the rails rise together.
-tooth = part(kind: :plate, role: :spike, material: iron,
-  body: panel([(-45mm, 0m, 180mm), (0m, 0m, 0m), (45mm, 0m, 180mm)], 55mm))
+tooth = part(
+  kind: :plate,
+  role: :spike,
+  material: iron,
+  body: panel([(-45mm, 0m, 180mm), (0m, 0m, 0m), (45mm, 0m, 180mm)], 55mm)
+)
 grille = assemble(
-  posts: layout.row(assemble(shaft: bar(oak, 90mm, 55mm, 2310mm, -45mm, -55mm, 180mm), point: tooth),
-    (45mm, 0m), (1755mm, 0m), n: bars),
-  rails: repeat(8, i -> bar(oak, 1.8m, 55mm, 90mm, 0m, 0m, 270mm + i * 280mm)))
-  |> move(-900mm, 0m, lift) |> aggregate(:door, role: :lifting_upwards)
+  posts: layout.row(
+    assemble(
+      shaft: bar(oak, 90mm, 55mm, 2310mm, -45mm, -55mm, 180mm),
+      point: tooth
+    ),
+    (45mm, 0m),
+    (1755mm, 0m),
+    n: bars
+  ),
+  rails: repeat(8, i -> bar(oak, 1.8m, 55mm, 90mm, 0m, 0m, 270mm + i * 280mm))
+)
+  |> move(-900mm, 0m, lift)
+  |> aggregate(:door, role: :lifting_upwards)
 gate = assemble(
-  masonry: repeat(2, i -> wall((-1.5m, 0m), (1.5m, 0m), 330mm, from: ground, to: ground + 3m, material: lime)
-      |> host({passage: opening(1.8m, 2310mm) |> at(1.5m)}) |> move(0m, i * 470mm - 235mm)),
+  masonry: repeat(2, i ->
+    wall(
+      (-1.5m, 0m),
+      (1.5m, 0m),
+      330mm,
+      from: ground,
+      to: ground + 3m,
+      material: lime
+    )
+      |> host({passage: opening(1.8m, 2310mm) |> at(1.5m)})
+      |> move(0m, i * 470mm - 235mm)
+  ),
   guides: pair(bar(iron, 40mm, 140mm, 3m, -940mm, -70mm, 0m), 1840mm, 0m),
   grille: grille,
-  winch: layout.member((-1.2m, 0m, 3.5m), (1.2m, 0m, 3.5m), circle(190mm), oak, role: :roller),
-  chains: pair(bar(iron, 25mm, 25mm, if(lift < 915mm, 915mm - lift, fail("Keep lift below 915mm to clear the winch")), -870mm, -25mm, lift + 2490mm), 1710mm, 0m),
-  supports: pair(bar(oak, 120mm, 140mm, 3.405m, -1.2m, -70mm, 0m), 2280mm, 0m))
+  winch: layout.member(
+    (-1.2m, 0m, 3.5m),
+    (1.2m, 0m, 3.5m),
+    circle(190mm),
+    oak,
+    role: :roller
+  ),
+  chains: pair(
+    bar(
+      iron,
+      25mm,
+      25mm,
+      if(lift < 915mm,
+        915mm - lift,
+        fail("Keep lift below 915mm to clear the winch")
+      ),
+      -870mm,
+      -25mm,
+      lift + 2490mm
+    ),
+    1710mm,
+    0m
+  ),
+  supports: pair(bar(oak, 120mm, 140mm, 3.405m, -1.2m, -70mm, 0m), 2280mm, 0m)
+)
 
 screen = assemble(
   paper: sheet(paper, 930mm, 3mm, 1.8m),
   stiles: pair(bar(oak, 38mm, 32mm, 1.8m, 0m, -32mm, 0m), 892mm, 0m),
-  slats: repeat(4, i -> bar(oak, 14mm, 12mm, 1.6m, 200mm + i * 175mm, -12mm, 160mm)),
-  rails: repeat(8, i -> bar(oak, 854mm, 16mm, 18mm, 38mm, -28mm, 260mm + i * 200mm)),
+  slats: repeat(4, i ->
+    bar(oak, 14mm, 12mm, 1.6m, 200mm + i * 175mm, -12mm, 160mm)
+  ),
+  rails: repeat(8, i ->
+    bar(oak, 854mm, 16mm, 18mm, 38mm, -28mm, 260mm + i * 200mm)
+  ),
   foot: bar(oak, 854mm, 30mm, 160mm, 38mm, -30mm, 0m),
-  head: bar(oak, 854mm, 30mm, 40mm, 38mm, -30mm, 1760mm))
+  head: bar(oak, 854mm, 30mm, 40mm, 38mm, -30mm, 1760mm)
+)
 shoji = assemble(
   posts: pair(bar(oak, 110mm, 40mm, 2.23m, -110mm, -93mm, 0m), 1910mm, 0m),
   lintel: bar(oak, 1.8m, 40mm, 100mm, 0m, -93mm, 1.85m),
-  mats: pair(part(kind: :covering, role: :flooring,
-    material: material("Rush", appearance: rgb(192, 178, 113)),
-    body: box(1.26m, 1.08m, 50mm)) |> move(-370mm, -1173mm), 1.28m, 0m),
+  mats: pair(
+    part(
+      kind: :covering,
+      role: :flooring,
+      material: material("Rush", appearance: rgb(192, 178, 113)),
+      body: box(1.26m, 1.08m, 50mm)
+    ) |> move(-370mm, -1173mm),
+    1.28m,
+    0m
+  ),
   sill: bar(oak, 1.8m, 106mm, 50mm, 0m, -53mm, 0m),
-  left: screen |> move(0m, -14mm, 50mm), right: screen |> move(870mm - slide, 35mm, 50mm))
-  |> aggregate(:door, role: :double_door_sliding)
+  left: screen |> move(0m, -14mm, 50mm),
+  right: screen |> move(870mm - slide, 35mm, 50mm)
+) |> aggregate(:door, role: :double_door_sliding)
 
 half = assemble(
   boards: repeat(4, i -> bar(green, 209mm, 36mm, 1m, i * 210mm, 0m, 0m)),
   rails: pair(bar(green, 840mm, 25mm, 130mm, 0m, -25mm, 100mm), 0m, 670mm),
   straps: pair(bar(iron, 620mm, 6mm, 40mm, 0m, -31mm, 145mm), 0m, 670mm),
-  brace: part(kind: :member, role: :brace, material: green,
-    body: panel([(40mm, 0m, 230mm), (170mm, 0m, 230mm), (800mm, 0m, 770mm), (670mm, 0m, 770mm)], 25mm)))
+  brace: part(
+    kind: :member,
+    role: :brace,
+    material: green,
+    body: panel(
+      [
+        (40mm, 0m, 230mm), (170mm, 0m, 230mm), (800mm, 0m, 770mm),
+        (670mm, 0m, 770mm)
+      ],
+      25mm
+    )
+  )
+)
 dutch = assemble(
   jambs: pair(bar(green, 80mm, 90mm, 2.02m, 0m, -107.5mm, 0m), 920mm, 0m),
   head: bar(green, 1m, 90mm, 80mm, 0m, -108mm, 2.02m),
   lower: half |> move(80mm, -107.5mm),
   shelf: bar(oak, 840mm, 150mm, 22mm, 80mm, -257.5mm, 978mm),
-  upper: half |> place((80mm, -107.5mm, 1.02m), turn: -swing)) |> aggregate(:door, role: :dutch)
+  upper: half |> place((80mm, -107.5mm, 1.02m), turn: -swing)
+) |> aggregate(:door, role: :dutch)
 
 slats = ceil_count((2.31m - shutter) / 75mm)
 pitch = (2.31m - shutter) / slats
 roller = assemble(
   guides: pair(bar(iron, 50mm, 80mm, 2.31m, 0m, -40mm, 0m), 2.35m, 0m),
-  curtain: repeat(slats, i -> sheet(zinc, 2.3m, 34mm, pitch) |> move(50mm, -17mm, shutter + i * pitch)),
-  seams: repeat(slats, i -> bar(iron, 2.3m, 3mm, 4mm, 50mm, -20mm, shutter + i * pitch)),
+  curtain: repeat(slats, i ->
+    sheet(zinc, 2.3m, 34mm, pitch) |> move(50mm, -17mm, shutter + i * pitch)
+  ),
+  seams: repeat(slats, i ->
+    bar(iron, 2.3m, 3mm, 4mm, 50mm, -20mm, shutter + i * pitch)
+  ),
   box: bar(zinc, 2.4m, 320mm, 320mm, 0m, -440mm, 2.15m),
-  bottom: bar(iron, 2.3m, 50mm, 45mm, 50mm, -25mm, shutter - 45mm)) |> aggregate(:door, role: :rolling_up)
+  bottom: bar(iron, 2.3m, 50mm, 45mm, 50mm, -25mm, shutter - 45mm)
+) |> aggregate(:door, role: :rolling_up)
 
 # A framed light serves both the revolving and the folding doors.
-light = (mat, w, h) -> win.screen(w, h, bar: 55mm, rail: 90mm, depth: 54mm, material: mat, glass: glass, pane: 10mm)
-arc_panel = (mat, t, z, h) -> part(kind: :plate, role: :sheet, material: mat,
-  body: sweep(rectangle(h, t), arc((512.5mm, -887.676mm, z), (1025mm, 0m, z), (512.5mm, 887.676mm, z)), x: :z))
+light = (mat, w, h) -> win.screen(
+  w,
+  h,
+  bar: 55mm,
+  rail: 90mm,
+  depth: 54mm,
+  material: mat,
+  glass: glass,
+  pane: 10mm
+)
+arc_panel = (mat, t, z, h) -> part(
+  kind: :plate,
+  role: :sheet,
+  material: mat,
+  body: sweep(
+    rectangle(h, t),
+    arc((512.5mm, -887.676mm, z), (1025mm, 0m, z), (512.5mm, 887.676mm, z)),
+    x: :z
+  )
+)
 drum = assemble(
-  stiles: repeat(3, i -> bar(wood, 18mm, 55mm, 1730mm, 1001mm, -27.5mm, 260mm)
-      |> place(turn: (i - 1) * 58deg)),
-  base: arc_panel(wood, 50mm, 130mm, 260mm), pane: arc_panel(glass, 10mm, 1125mm, 1730mm),
-  rim: arc_panel(wood, 50mm, 2145mm, 310mm))
+  stiles: repeat(3, i ->
+    bar(wood, 18mm, 55mm, 1730mm, 1001mm, -27.5mm, 260mm)
+      |> place(turn: (i - 1) * 58deg)
+  ),
+  base: arc_panel(wood, 50mm, 130mm, 260mm),
+  pane: arc_panel(glass, 10mm, 1125mm, 1730mm),
+  rim: arc_panel(wood, 50mm, 2145mm, 310mm)
+)
 revolving = assemble(
   sides: layout.around(drum, 2),
-  canopy: part(kind: :plate, role: :canopy, material: wood, body: extrude(circle(2.1m), 300mm)) |> move(0m, 0m, 2.3m),
-  shaft: part(kind: :member, role: :post, material: iron, body: extrude(circle(80mm), 2.3m)),
-  wings: layout.around(light(wood, 952mm, 2.3m), 3, radius: 40mm, start: turn))
-  |> move(1060mm, 0m) |> aggregate(:door, role: :revolving)
+  canopy: part(
+    kind: :plate,
+    role: :canopy,
+    material: wood,
+    body: extrude(circle(2.1m), 300mm)
+  ) |> move(0m, 0m, 2.3m),
+  shaft: part(
+    kind: :member,
+    role: :post,
+    material: iron,
+    body: extrude(circle(80mm), 2.3m)
+  ),
+  wings: layout.around(light(wood, 952mm, 2.3m), 3, radius: 40mm, start: turn)
+)
+  |> move(1060mm, 0m)
+  |> aggregate(:door, role: :revolving)
 
 # Alternating hinge lines run along opposite faces of the leaves.
 run = 806mm * cos(fold) + 54mm * sin(fold)
@@ -108,18 +224,53 @@ folding = assemble(
   track: bar(iron, 3.4m, 100mm, 60mm, 0m, -50mm, 2.34m),
   leaves: repeat(4, i -> do
     even = mod(i, 2) == 0
-    light(iron, 806mm, 2.34m) |> move(0m, if(even, 27mm, -27mm))
-      |> place((75mm + i * run, if(even, -27mm, -27mm - out), 0m), turn: if(even, -fold, fold))
-  end)) |> aggregate(:door, role: :folding_to_left)
+    light(iron, 806mm, 2.34m)
+      |> move(0m, if(even, 27mm, -27mm))
+      |> place(
+        (75mm + i * run, if(even, -27mm, -27mm - out), 0m),
+        turn: if(even, -fold, fold)
+      )
+  end)
+) |> aggregate(:door, role: :folding_to_left)
 
-show = (piece, width, x, y) -> assemble(
-  base: slab(rect(width, 2.6m), 150mm, top: ground, material: lime) |> move(-width / 2, -1.3m),
-  entry: piece) |> move(x, y)
+show = (piece, width, x, y) ->
+  assemble(
+    base: slab(rect(width, 2.6m), 150mm, top: ground, material: lime)
+      |> move(-width / 2, -1.3m),
+    entry: piece
+  ) |> move(x, y)
 assemble(
-  floor: slab(rect(12.2m, 12.8m), 100mm, top: ground - 150mm, material: lime) |> move(-6.1m, -1.9m),
+  floor: slab(rect(12.2m, 12.8m), 100mm, top: ground - 150mm, material: lime)
+    |> move(-6.1m, -1.9m),
   gate: show(gate, 3.2m, -3.9m, 0m),
-  shoji: show(surround(shoji, 1.8m, 1.85m, 2.72m, 2.23m, 106mm, clay), 2.8m, 0m, 0m),
-  dutch: show(surround(dutch, 1m, 2.1m, 1.88m, 2.55m, 215mm, brick), 2.4m, 3.9m, 0m),
-  roller: show(surround(roller, 2.4m, 2.31m, 3.2m, 2.8m, 240mm, lime), 3.2m, -3.9m, 9m),
-  revolving: show(surround(revolving, 2.12m, 2.6m, 2.98m, 2.9m, 120mm, lime), 3m, -300mm, 9m),
-  folding: show(surround(folding, 3.4m, 2.4m, 3.76m, 2.66m, 200mm, lime), 3.8m, 3.6m, 9m))
+  shoji: show(
+    surround(shoji, 1.8m, 1.85m, 2.72m, 2.23m, 106mm, clay),
+    2.8m,
+    0m,
+    0m
+  ),
+  dutch: show(
+    surround(dutch, 1m, 2.1m, 1.88m, 2.55m, 215mm, brick),
+    2.4m,
+    3.9m,
+    0m
+  ),
+  roller: show(
+    surround(roller, 2.4m, 2.31m, 3.2m, 2.8m, 240mm, lime),
+    3.2m,
+    -3.9m,
+    9m
+  ),
+  revolving: show(
+    surround(revolving, 2.12m, 2.6m, 2.98m, 2.9m, 120mm, lime),
+    3m,
+    -300mm,
+    9m
+  ),
+  folding: show(
+    surround(folding, 3.4m, 2.4m, 3.76m, 2.66m, 200mm, lime),
+    3.8m,
+    3.6m,
+    9m
+  )
+)

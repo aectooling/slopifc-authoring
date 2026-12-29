@@ -14,7 +14,8 @@ clay = material("Terracotta seats", appearance: rgb(174, 66, 49))
 grass = material("Turf", appearance: rgb(91, 126, 77))
 stone = material("Paving", appearance: rgb(177, 169, 154))
 short = r -> r * sqrt(1 - (41.5m / r) * (41.5m / r))
-oval = (r, a, z) -> (r * cos(a), short(r) * sin(a), z * (1 - saddle * cos(2 * a)))
+oval = (r, a, z) ->
+  (r * cos(a), short(r) * sin(a), z * (1 - saddle * cos(2 * a)))
 
 # Distance in from the edge of the flat drawing. Turn through a quarter circle at the shoulder.
 shoulder = 8m
@@ -25,9 +26,13 @@ rim = wall + bend * 0.21 - shoulder
 fold = (r, angle) -> do
   d = foot - r
   t = (d - bend) / 13m * 90deg
-  if(d < bend, oval(wall + 0.21 * d, angle, d),
-    if(r > flat, oval(rim + shoulder * cos(t), angle, bend + shoulder * sin(t)),
-      oval(rim - (flat - r), angle, height + (flat - r) * 0.07)))
+  if(d < bend,
+    oval(wall + 0.21 * d, angle, d),
+    if(r > flat,
+      oval(rim + shoulder * cos(t), angle, bend + shoulder * sin(t)),
+      oval(rim - (flat - r), angle, height + (flat - r) * 0.07)
+    )
+  )
 end
 
 # Two halves of one chord tangent to a smaller oval on the drawing.
@@ -37,11 +42,20 @@ strand = (angle, touch, size) -> do
     t = edge * i / 16
     fold(touch / cos(t), angle + t)
   end
-  bar = i -> sweep(rectangle(size, size), line(point(i), point(i + 1)),
-    x: (cos(angle), sin(angle), 0))
-  part(kind: :member, role: :brace, material: silver, body: (0 .. 31) |> map(i -> bar(i - 16)))
+  bar = i -> sweep(
+    rectangle(size, size),
+    line(point(i), point(i + 1)),
+    x: (cos(angle), sin(angle), 0)
+  )
+  part(
+    kind: :member,
+    role: :brace,
+    material: silver,
+    body: (0 .. 31) |> map(i -> bar(i - 16))
+  )
 end
-family = (n, start, touch, size) -> repeat(n, i -> strand(start + i * 360deg / n, touch, size))
+family = (n, start, touch, size) ->
+  repeat(n, i -> strand(start + i * 360deg / n, touch, size))
 opening = flat - rim + eye
 net = assemble(
   main: family(ribs, 7.5deg, opening, width),
@@ -50,7 +64,8 @@ net = assemble(
   upper: family(ribs - 5, 9deg, opening + 22m, width * 0.85),
   high: family(ribs - 1, 11deg, flat - 9m, width * 0.85),
   low: family(ribs + 7, 2deg, flat + 9m, width * 0.85),
-  skirt: family(ribs - 3, 5deg, flat + 19m, width * 0.75))
+  skirt: family(ribs - 3, 5deg, flat + 19m, width * 0.75)
+)
 
 # Triangulate the saddle beneath the steel, leaving the field open to the sky.
 step = 5deg
@@ -58,23 +73,56 @@ sheet = (a, b, c) -> panel([a, b, c], 45mm, edges: :plumb)
 roof = repeat(72, j -> do
   p = (i, k) -> fold(opening + (flat - opening) * i / 4, (j + k) * step)
   assemble(
-    edge: part(kind: :beam, role: :beam, material: silver,
-      body: sweep(rectangle(width, width), line(p(0, 0), p(0, 1)), x: :z)),
-    cover: repeat(4, i -> part(kind: :slab, role: :roof, material: film,
-      body: [sheet(p(i, 0), p(i + 1, 0), p(i + 1, 1)), sheet(p(i, 0), p(i + 1, 1), p(i, 1))]))
-      |> move(0m, 0m, -width / 2))
+    edge: part(
+      kind: :beam,
+      role: :beam,
+      material: silver,
+      body: sweep(rectangle(width, width), line(p(0, 0), p(0, 1)), x: :z)
+    ),
+    cover: repeat(4, i -> part(
+      kind: :slab,
+      role: :roof,
+      material: film,
+      body: [
+        sheet(p(i, 0), p(i + 1, 0), p(i + 1, 1)),
+        sheet(p(i, 0), p(i + 1, 1), p(i, 1))
+      ]
+    )) |> move(0m, 0m, -width / 2)
+  )
 end)
 
 # The outer edge of each tread carries the next riser.
-edge = i -> ring((0 .. 71) |> map(j -> ((67m + i * 850mm) * cos(j * step), (48m + i * 850mm) * sin(j * step))))
+edge = i -> ring(
+  (0 .. 71) |> map(j ->
+    ((67m + i * 850mm) * cos(j * step), (48m + i * 850mm) * sin(j * step))
+  )
+)
 rise = height * 0.53 / rows
-tier = i -> part(kind: :slab, role: :floor, material: if(mod(i, 8) == 0, red, clay),
-  body: extrude(profile(edge(i + 1), holes: [edge(i)]), (i + 1) * rise))
+tier = i -> part(
+  kind: :slab,
+  role: :floor,
+  material: if(mod(i, 8) == 0, red, clay),
+  body: extrude(profile(edge(i + 1), holes: [edge(i)]), (i + 1) * rise)
+)
 assemble(
   roof: assemble(steel: net, membrane: roof) |> aggregate(:roof),
   terraces: repeat(rows, tier),
-  drum: part(kind: :covering, role: :cladding, material: red,
-    body: extrude(profile(edge(rows + 1), holes: [edge(rows)]), rows * rise)),
-  pitch: part(kind: :covering, role: :flooring, material: grass, body: box(105m, 68m, 80mm)) |> move(-52.5m, -34m),
-  apron: part(kind: :slab, role: :base_slab, material: stone, body: extrude(circle(2 * wall + 42m), 400mm))
-    |> move(0m, 0m, -400mm))
+  drum: part(
+    kind: :covering,
+    role: :cladding,
+    material: red,
+    body: extrude(profile(edge(rows + 1), holes: [edge(rows)]), rows * rise)
+  ),
+  pitch: part(
+    kind: :covering,
+    role: :flooring,
+    material: grass,
+    body: box(105m, 68m, 80mm)
+  ) |> move(-52.5m, -34m),
+  apron: part(
+    kind: :slab,
+    role: :base_slab,
+    material: stone,
+    body: extrude(circle(2 * wall + 42m), 400mm)
+  ) |> move(0m, 0m, -400mm)
+)

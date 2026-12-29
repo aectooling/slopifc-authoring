@@ -21,10 +21,13 @@ half = bay * stations
 depth = 2.2m + (rows - 1) * spacing + 2m
 supply = rise - 510mm
 extract = supply - 400mm
-block = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+block = (kind, role, mat, w, d, h) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
 duct = (w, d, h, mat) -> block(:duct_segment, :rigid_segment, mat, w, d, h)
-air = (ducts, fresh) -> ducts |> system(if(fresh, "Supply air", "Return air"), role: :airconditioning)
-tube = (points, d, mat, back: false) -> runs.pipe(points, d, material: mat, back: back)
+air = (ducts, fresh) ->
+  ducts |> system(if(fresh, "Supply air", "Return air"), role: :airconditioning)
+tube = (points, d, mat, back: false) ->
+  runs.pipe(points, d, material: mat, back: back)
 
 # Leave the first inner bay open for the risers and washrooms.
 branch = (fresh, outer, y) -> do
@@ -33,40 +36,86 @@ branch = (fresh, outer, y) -> do
   x = if(fresh, half, half - 2.6m)
   hand = if(outer, 1, -1)
   n = if(fresh, stations, if(outer, stations - 1, 1))
-  at_x = i -> hand * (if(fresh, bay / 2, if(outer, bay + 2.9m, x - bay)) + i * bay)
+  at_x = i ->
+    hand * (if(fresh, bay / 2, if(outer, bay + 2.9m, x - bay)) + i * bay)
   end_x = at_x(n - 1)
   # A tee for each terminal. Supply necks leave sideways and turn down, return necks hang below.
   side = if(fresh, 250mm, 0m)
   offset = if(fresh, 500mm, 0m)
-  tee = i -> runs.tee(text(i), abs(at_x(i)) - 250mm, d: 160mm, reach: 250mm, toward: if(fresh, (0, 1, 0), (0, 0, -1)))
+  tee = i -> runs.tee(
+    text(i),
+    abs(at_x(i)) - 250mm,
+    d: 160mm,
+    reach: 250mm,
+    toward: if(fresh, (0, 1, 0), (0, 0, -1))
+  )
   tap = i -> do
     drop = (0m, offset, ceiling + 90mm)
-    neck = if(fresh, polyline([(0m, side, z), (0m, offset, z), drop]), line((0m, 0m, z - 250mm), drop))
+    neck = if(fresh,
+      polyline([(0m, side, z), (0m, offset, z), drop]),
+      line((0m, 0m, z - 250mm), drop)
+    )
     assemble(
-      neck: part(kind: :duct_segment, role: if(fresh, :flexible_segment, :rigid_segment),
-        material: mat, body: sweep(circle(160mm), neck)),
-      face: block(:air_terminal, if(fresh, :diffuser, :grille), white, 600mm, 600mm, 90mm)
-        |> move(0m, offset, ceiling)) |> feed("neck", "face", back: not fresh) |> move(at_x(i), 0m)
+      neck: part(
+        kind: :duct_segment,
+        role: if(fresh, :flexible_segment, :rigid_segment),
+        material: mat,
+        body: sweep(circle(160mm), neck)
+      ),
+      face: block(
+        :air_terminal,
+        if(fresh, :diffuser, :grille),
+        white,
+        600mm,
+        600mm,
+        90mm
+      ) |> move(0m, offset, ceiling)
+    )
+      |> feed("neck", "face", back: not fresh)
+      |> move(at_x(i), 0m)
   end
   ducts = assemble(
-    run: runs.round_duct([(hand * 250mm, 0m, z), (end_x + hand * 300mm, 0m, z)], 200mm, material: mat,
-      tees: (0 .. n - 1) |> map(tee), back: not fresh),
-    control: if(fresh, block(:air_terminal_box, :variable_flow_pressure_independant, tin, 650mm, 360mm, 300mm)
-        |> move(hand * 575mm, 0m, z - 150mm), {}),
-    taps: repeat(n, tap))
-    |> runs.connect((0 .. n - 1) |> map(i -> ("run/tees/" <> text(i), "taps/" <> text(i) <> "/neck")), back: not fresh)
-    |> air(fresh) |> move(x, y)
+    run: runs.round_duct(
+      [(hand * 250mm, 0m, z), (end_x + hand * 300mm, 0m, z)],
+      200mm,
+      material: mat,
+      tees: (0 .. n - 1) |> map(tee),
+      back: not fresh
+    ),
+    control: if(fresh,
+      block(
+        :air_terminal_box, :variable_flow_pressure_independant, tin, 650mm,
+        360mm, 300mm
+      ) |> move(hand * 575mm, 0m, z - 150mm),
+      {}
+    ),
+    taps: repeat(n, tap)
+  )
+    |> runs.connect(
+      (0 .. n - 1)
+        |> map(i -> ("run/tees/" <> text(i), "taps/" <> text(i) <> "/neck")),
+      back: not fresh
+    )
+    |> air(fresh)
+    |> move(x, y)
   if(fresh, ducts |> feed("control", "run/legs/start"), ducts)
 end
 bank = sign -> assemble(
   supply: repeat(rows, i -> do
     y = sign * (2.2m + i * spacing)
-    assemble(outer: branch(true, true, y), inner: if(i == 0, {}, branch(true, false, y)))
+    assemble(
+      outer: branch(true, true, y),
+      inner: if(i == 0, {}, branch(true, false, y))
+    )
   end),
   return_air: repeat(rows - 1, i -> do
     y = sign * (2.2m + (i + 0.5) * spacing)
-    assemble(outer: branch(false, true, y), inner: if(i == 0, {}, branch(false, false, y)))
-  end))
+    assemble(
+      outer: branch(false, true, y),
+      inner: if(i == 0, {}, branch(false, false, y))
+    )
+  end)
+)
 
 # Both trunks turn up to the plant floor, where the fresh air goes straight out to the facade.
 trunk = (fresh, side) -> do
@@ -79,60 +128,153 @@ trunk = (fresh, side) -> do
   head = rise + 1.1m
   assemble(
     main: duct(500mm, extent * 2, 300mm, mat) |> move(x, 0m, z - 150mm),
-    feed: duct(x - shaft - 500mm, 1.2m, 250mm, mat) |> move((x + shaft) / 2, y, z - 125mm),
-    riser: duct(500mm, 1.2m, head + 400mm - z + 125mm, mat) |> move(shaft, y, z - 125mm),
-    neck: duct(2.45m, 1.4m, 800mm, mat) |> move(shaft + 1.475m, y, head - 400mm),
-    unit: block(:unitary_equipment, :air_handler, tin, 5.8m, 1.8m, 1.6m) |> move(shaft + 5.6m, y, head - 800mm),
-    outside: if(fresh, duct(2 * half - shaft - 8.5m, 1.4m, 800mm, green)
+    feed: duct(x - shaft - 500mm, 1.2m, 250mm, mat)
+      |> move((x + shaft) / 2, y, z - 125mm),
+    riser: duct(500mm, 1.2m, head + 400mm - z + 125mm, mat)
+      |> move(shaft, y, z - 125mm),
+    neck: duct(2.45m, 1.4m, 800mm, mat)
+      |> move(shaft + 1.475m, y, head - 400mm),
+    unit: block(:unitary_equipment, :air_handler, tin, 5.8m, 1.8m, 1.6m)
+      |> move(shaft + 5.6m, y, head - 800mm),
+    outside: if(fresh,
+      duct(2 * half - shaft - 8.5m, 1.4m, 800mm, green)
         |> move(half + (shaft + 8.5m) / 2, y, head - 400mm),
-      duct(1.4m, depth - 300mm, 800mm, ochre) |> move(shaft + 9.2m, -side * (depth - 300mm) / 2, head - 400mm)))
-    |> feed("outside", "unit", "neck", "riser", "feed", "main", back: not fresh) |> air(fresh)
+      duct(1.4m, depth - 300mm, 800mm, ochre)
+        |> move(shaft + 9.2m, -side * (depth - 300mm) / 2, head - 400mm)
+    )
+  )
+    |> feed("outside", "unit", "neck", "riser", "feed", "main", back: not fresh)
+    |> air(fresh)
 end
 
 # Flow and return follow three edges of each half floor.
 heating = (z, inset, back) -> do
   x = 2 * half - inset
   y = depth - inset
-  tube([(0m, y, z), (x, y, z), (x, -y, z), (0m, -y, z)], 55mm, copper, back: back)
+  tube(
+    [(0m, y, z), (x, y, z), (x, -y, z), (0m, -y, z)],
+    55mm,
+    copper,
+    back: back
+  )
 end
 radiator = block(:space_heater, :radiator, white, 1.5m, 130mm, 600mm)
   |> move(0m, 150mm, 100mm)
-drop = assemble(panel: radiator, pipe: tube([(0m, 750mm, 2.89m), (0m, 750mm, 450mm), (0m, 215mm, 450mm)], 32mm, copper))
-  |> feed("pipe/legs/end", "panel")
-edge = layout.row(drop, (bay / 2, -depth), (2 * half - bay / 2, -depth), n: 2 * stations)
-wing = side -> assemble(
-  supply: trunk(true, side), extract: trunk(false, side), south: bank(-1), north: bank(1),
-  flow: heating(3.03m, 650mm, false), back: heating(2.89m, 750mm, true),
-  front: edge, rear: edge |> place((2 * half, 0m, 0m), turn: 180deg),
-  end_wall: layout.row(drop |> place(turn: 90deg), (2 * half, -depth * 0.82), (2 * half, depth * 0.82), n: 6))
-  |> feed("supply/main", "*/supply/*/*/control") |> feed("extract/main", "*/return_air/*/*/run/legs/start", back: true)
-fan = part(kind: :fan, role: :tube_axial, material: coal, body: extrude(chs(840mm, wall: 130mm), 180mm))
+drop = assemble(
+  panel: radiator,
+  pipe: tube(
+    [(0m, 750mm, 2.89m), (0m, 750mm, 450mm), (0m, 215mm, 450mm)],
+    32mm,
+    copper
+  )
+) |> feed("pipe/legs/end", "panel")
+edge = layout.row(
+  drop,
+  (bay / 2, -depth),
+  (2 * half - bay / 2, -depth),
+  n: 2 * stations
+)
+wing = side ->
+  assemble(
+    supply: trunk(true, side),
+    extract: trunk(false, side),
+    south: bank(-1),
+    north: bank(1),
+    flow: heating(3.03m, 650mm, false),
+    back: heating(2.89m, 750mm, true),
+    front: edge,
+    rear: edge |> place((2 * half, 0m, 0m), turn: 180deg),
+    end_wall: layout.row(
+      drop |> place(turn: 90deg),
+      (2 * half, -depth * 0.82),
+      (2 * half, depth * 0.82),
+      n: 6
+    )
+  )
+    |> feed("supply/main", "*/supply/*/*/control")
+    |> feed("extract/main", "*/return_air/*/*/run/legs/start", back: true)
+fan = part(
+  kind: :fan,
+  role: :tube_axial,
+  material: coal,
+  body: extrude(chs(840mm, wall: 130mm), 180mm)
+)
 chiller = assemble(
   case: block(:chiller, :air_cooled, tin, 4.8m, 1.8m, 1.8m),
-  fans: layout.row(fan, (-1.85m, 0m, 1.8m), (1.85m, 0m, 1.8m), n: 5))
+  fans: layout.row(fan, (-1.85m, 0m, 1.8m), (1.85m, 0m, 1.8m), n: 5)
+)
 assemble(
-  east: wing(1), west: wing(-1) |> place(turn: 180deg),
-  cooling: tube([(0m, 2.7m - depth, rise + 900mm), (0m, -3.4m, rise + 900mm), (0m, -3.4m, 3m),
-    (0m, -6.8m, 3m), (4.6m, -6.8m, 3m)], 110mm, blue),
+  east: wing(1),
+  west: wing(-1) |> place(turn: 180deg),
+  cooling: tube(
+    [
+      (0m, 2.7m - depth, rise + 900mm), (0m, -3.4m, rise + 900mm),
+      (0m, -3.4m, 3m), (0m, -6.8m, 3m), (4.6m, -6.8m, 3m)
+    ],
+    110mm,
+    blue
+  ),
   cross: tube([(-4.6m, -6.8m, 3m), (0m, -6.8m, 3m)], 75mm, blue),
-  branches: layout.around(assemble(
-    main: tube([(4.6m, -6.8m, 3m), (half + 1m, -6.8m, 3m), (half + 1m, 6.8m, 3m),
-      (4.6m, 6.8m, 3m)], 75mm, blue),
-    coils: repeat(2, i -> do
-      y = (i * 2 - 1) * 6.8m
-      assemble(
-        inner: block(:unitary_equipment, :air_conditioning_unit, tin, 950mm, 950mm, 240mm) |> move(4.6m, y, 2.76m),
-        leg: tube([(half + 1m, y, 3m), (half + 4.9m, y, 3m)], 65mm, blue),
-        outer: block(:unitary_equipment, :air_conditioning_unit, tin, 950mm, 950mm, 240mm)
-          |> move(half + 4.9m, y, 2.76m))
-    end)), 2),
-  waste: layout.row(tube([(-3.15m, 0m, 180mm), (4.5m, 0m, 180mm), (4.5m, 0m, rise + 2m)], 110mm, coal),
-    (0m, -400mm), (0m, 400mm), n: 2),
-  drains: layout.grid(8, 2, 900mm, 800mm, tube([(0m, 0m, 180mm), (0m, 0m, 650mm)], 50mm, coal))
-    |> move(-3.15m, -400mm),
+  branches: layout.around(
+    assemble(
+      main: tube(
+        [
+          (4.6m, -6.8m, 3m), (half + 1m, -6.8m, 3m), (half + 1m, 6.8m, 3m),
+          (4.6m, 6.8m, 3m)
+        ],
+        75mm,
+        blue
+      ),
+      coils: repeat(2, i -> do
+        y = (i * 2 - 1) * 6.8m
+        assemble(
+          inner: block(
+            :unitary_equipment, :air_conditioning_unit, tin, 950mm, 950mm,
+            240mm
+          ) |> move(4.6m, y, 2.76m),
+          leg: tube([(half + 1m, y, 3m), (half + 4.9m, y, 3m)], 65mm, blue),
+          outer: block(
+            :unitary_equipment, :air_conditioning_unit, tin, 950mm, 950mm,
+            240mm
+          ) |> move(half + 4.9m, y, 2.76m)
+        )
+      end)
+    ),
+    2
+  ),
+  waste: layout.row(
+    tube(
+      [(-3.15m, 0m, 180mm), (4.5m, 0m, 180mm), (4.5m, 0m, rise + 2m)],
+      110mm,
+      coal
+    ),
+    (0m, -400mm),
+    (0m, 400mm),
+    n: 2
+  ),
+  drains: layout.grid(
+    8,
+    2,
+    900mm,
+    800mm,
+    tube([(0m, 0m, 180mm), (0m, 0m, 650mm)], 50mm, coal)
+  ) |> move(-3.15m, -400mm),
   cold: chiller |> move(0m, 1.8m - depth, rise),
-  hot: block(:boiler, :water, coal, 1.6m, 1.7m, 1.9m) |> move(0m, depth - 1.8m, rise),
-  header: tube([(0m, depth - 2.65m, rise + 700mm), (0m, 5m, rise + 700mm), (0m, 5m, 3.03m),
-    (0m, depth - 650mm, 3.03m)], 90mm, copper),
-  core: layout.grid(8, 2, 900mm, 800mm, block(:sanitary_terminal, :wash_hand_basin, white, 550mm, 440mm, 200mm))
-    |> move(-3.15m, -400mm, 650mm))
+  hot: block(:boiler, :water, coal, 1.6m, 1.7m, 1.9m)
+    |> move(0m, depth - 1.8m, rise),
+  header: tube(
+    [
+      (0m, depth - 2.65m, rise + 700mm), (0m, 5m, rise + 700mm),
+      (0m, 5m, 3.03m), (0m, depth - 650mm, 3.03m)
+    ],
+    90mm,
+    copper
+  ),
+  core: layout.grid(
+    8,
+    2,
+    900mm,
+    800mm,
+    block(:sanitary_terminal, :wash_hand_basin, white, 550mm, 440mm, 200mm)
+  ) |> move(-3.15m, -400mm, 650mm)
+)

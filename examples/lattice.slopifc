@@ -18,9 +18,11 @@ block = tiers -> do
   upright = stick(box(width, width, tiers * pitch))
   courses = repeat(tiers, k -> repeat(stock, i -> assemble(
     east: horizontal |> move(0m, centre(i), centre(k) - width),
-    north: horizontal |> place((centre(i), 0m, centre(k)), turn: 90deg))))
-  posts = repeat(stock, i -> repeat(stock, j ->
-      upright |> move(centre(i), centre(j) - width)))
+    north: horizontal |> place((centre(i), 0m, centre(k)), turn: 90deg)
+  )))
+  posts = repeat(stock, i ->
+    repeat(stock, j -> upright |> move(centre(i), centre(j) - width))
+  )
   assemble(courses: courses, posts: posts)
 end
 full = block(stock)
@@ -38,15 +40,20 @@ filled = (x, y, z) -> do
   front = x >= 30 and x <= street + lean * z / height and y <= 18
   entry = z < 4 and x < 36 and y >= 6 and y <= 12
   wing = x < 30 and y >= 16 and y <= max(18, 21 - 0.24 * x)
-  (front and not entry and not room(x, y, z)) or (wing and z >= 7 - 0.4 * x + 1.8 * (y - 16))
+  (front and not entry and not room(x, y, z)) or
+    (wing and z >= 7 - 0.4 * x + 1.8 * (y - 16))
 end
 
 # Test the centre of each block. Cut the top course to the remaining height.
 course = k -> do
   tiers = min(stock, height - k * stock)
   piece = if(tiers == stock, full, block(tiers))
-  repeat(ceil_count((street + lean) / stock), i -> repeat(ceil_count(21 / stock), j ->
-      if(filled((i + 0.5) * stock, (j + 0.5) * stock, k * stock + tiers / 2),
-        piece |> move(i * span, j * span, k * span), assemble())))
+  repeat(ceil_count((street + lean) / stock), i -> repeat(
+    ceil_count(21 / stock),
+    j -> if(filled((i + 0.5) * stock, (j + 0.5) * stock, k * stock + tiers / 2),
+      piece |> move(i * span, j * span, k * span),
+      assemble()
+    )
+  ))
 end
 assemble(repeat(ceil_count(height / stock), course))

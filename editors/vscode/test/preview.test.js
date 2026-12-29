@@ -314,7 +314,7 @@ test("native survey alignment leaves local geometry, camera bounds and product k
   close(mapped.bounds.max.z, 3.3);
   await assert.rejects(
     worker(path, [{ path, source: src.replace("25deg", "35deg") }]),
-    /A2.*tolerance/,
+    /A2.*surveyed position/,
   );
   const edit = decode(
     await worker(path, [

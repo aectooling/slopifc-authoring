@@ -1,12 +1,14 @@
 # The opening size includes the frame. Sill elevation belongs to each occurrence.
 Casement = record(
-  width: :length, height: :length, panes: :integer,
-  frame_width: :length, frame_depth: :length
+  width: :length,
+  height: :length,
+  panes: :integer,
+  frame_width: :length,
+  frame_depth: :length
 )
 
-_stock = (w, h, n) -> Casement(
-  width: w, height: h, panes: n, frame_width: 60mm, frame_depth: 70mm
-)
+_stock = (w, h, n) ->
+  Casement(width: w, height: h, panes: n, frame_width: 60mm, frame_depth: 70mm)
 W18 = _stock(1800mm, 1350mm, 3)
 W15 = _stock(1500mm, 1200mm, 2)
 W12 = _stock(1200mm, 1200mm, 2)
@@ -15,12 +17,24 @@ W09 = _stock(900mm, 1200mm, 1)
 W06 = _stock(600mm, 900mm, 1)
 WG = _stock(900mm, 900mm, 1)
 WD = _stock(1000mm, 1000mm, 2)
-catalog = {W18: W18, W15: W15, W12: W12, WK: WK, W09: W09, W06: W06, WG: WG, WD: WD}
+catalog = {
+  W18: W18,
+  W15: W15,
+  W12: W12,
+  WK: WK,
+  W09: W09,
+  W06: W06,
+  WG: WG,
+  WD: WD
+}
 
 _glass = material("Glass", appearance: rgb(141, 191, 217, opacity: 0.28))
 _frame = material("Joinery", appearance: rgb(228, 220, 199))
 
-window = (width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material: _frame, glass: _glass) -> do
+window = (
+  width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm,
+  material: _frame, glass: _glass
+) -> do
   clear = height - 2 * bar
   pitch = (width - bar) / panes
   rail = box(width, depth, bar) |> move(0m, -depth / 2)
@@ -29,47 +43,101 @@ window = (width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material
   bars = (0 .. panes) |> map(i -> upright |> move(i * pitch, 0m))
   lights = (1 .. panes) |> map(i -> pane |> move((i - 1) * pitch, 0m))
   unit = assemble(
-    rails: part(kind: :member, material: material, body: [rail, rail |> move(0m, 0m, height - bar)]),
+    rails: part(
+      kind: :member,
+      material: material,
+      body: [rail, rail |> move(0m, 0m, height - bar)]
+    ),
     frame: part(kind: :member, material: material, body: bars),
-    glass: part(kind: :plate, material: glass, body: lights))
-    |> aggregate(:window, role: if(panes == 1, :single_panel, if(panes == 2, :double_panel_vertical, if(panes == 3, :triple_panel_vertical, :notdefined))))
+    glass: part(kind: :plate, material: glass, body: lights)
+  )
+    |> aggregate(
+      :window,
+      role: if(panes == 1,
+        :single_panel,
+        if(panes == 2,
+          :double_panel_vertical,
+          if(panes == 3, :triple_panel_vertical, :notdefined)
+        )
+      )
+    )
   opening(width, height, sill: sill, fill: unit)
 end
 
-door = (width, height, bar: 50mm, depth: 80mm, material: _frame, role: :single_swing_left) -> do
+door = (
+  width, height, bar: 50mm, depth: 80mm, material: _frame,
+  role: :single_swing_left
+) -> do
   jamb = box(bar, depth, height - bar) |> move(0m, -depth / 2)
   head = box(width, depth, bar) |> move(0m, -depth / 2, height - bar)
   leaf = box(width - 2 * bar, depth / 2, height - bar) |> move(bar, -depth / 4)
   unit = assemble(
-    frame: part(kind: :member, material: material, body: [jamb, jamb |> move(width - bar, 0m), head]),
-    leaf: part(kind: :plate, material: material, body: leaf))
-    |> aggregate(:door, role: role)
+    frame: part(
+      kind: :member,
+      material: material,
+      body: [jamb, jamb |> move(width - bar, 0m), head]
+    ),
+    leaf: part(kind: :plate, material: material, body: leaf)
+  ) |> aggregate(:door, role: role)
   opening(width, height, fill: unit)
 end
 
-unit = (spec, sill) -> window(spec.width, spec.height, panes: spec.panes, sill: sill,
-  bar: spec.frame_width, depth: spec.frame_depth)
+unit = (spec, sill) -> window(
+  spec.width,
+  spec.height,
+  panes: spec.panes,
+  sill: sill,
+  bar: spec.frame_width,
+  depth: spec.frame_depth
+)
 
 at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre)
 
 Station = record(code: :text, centre: :length, sill: :length)
-schedule = (rows, types) -> rows |> map(row ->
-    at_centre(lookup(types, row.code), row.centre, row.sill))
+schedule = (rows, types) ->
+  rows |> map(row -> at_centre(lookup(types, row.code), row.centre, row.sill))
 
 # Local X runs across the opening and Z up, with the frame centred in depth.
 # Full-height stiles, rails between them, and one optional pane per cell.
-screen = (width, height, columns: 1, rows: 1, bar: 40mm, depth: bar,
-  material: _frame, glass: _glass, pane: depth / 4, pane_y: 0m, rail: bar) -> do
-    dx = (width - bar) / columns
-    dz = (height - rail) / rows
-    if(dx <= bar or dz <= rail, fail("screen: bars leave no clear opening"), assemble(
-      stiles: repeat(columns + 1, i -> part(kind: :member, role: :member, material: material,
-        body: box(bar, depth, height)) |> move(i * dx, -depth / 2)),
-      rails: repeat(columns, i -> repeat(rows + 1, j -> part(kind: :member, role: :member, material: material,
-        body: box(dx - bar, depth, rail)) |> move(bar + i * dx, -depth / 2, j * dz))),
-      glass: if(pane == 0m, {}, repeat(columns, i -> repeat(rows, j -> part(kind: :plate, role: :sheet, material: glass,
-        body: box(dx - bar, pane, dz - rail)) |> move(bar + i * dx, pane_y - pane / 2, rail + j * dz))))))
-  end
+screen = (
+  width, height, columns: 1, rows: 1, bar: 40mm, depth: bar, material: _frame,
+  glass: _glass, pane: depth / 4, pane_y: 0m, rail: bar
+) -> do
+  dx = (width - bar) / columns
+  dz = (height - rail) / rows
+  if(dx <= bar or dz <= rail,
+    fail("screen: bars leave no clear opening"),
+    assemble(
+      stiles: repeat(columns + 1, i ->
+        part(
+          kind: :member,
+          role: :member,
+          material: material,
+          body: box(bar, depth, height)
+        ) |> move(i * dx, -depth / 2)
+      ),
+      rails: repeat(columns, i -> repeat(rows + 1, j ->
+        part(
+          kind: :member,
+          role: :member,
+          material: material,
+          body: box(dx - bar, depth, rail)
+        ) |> move(bar + i * dx, -depth / 2, j * dz)
+      )),
+      glass: if(pane == 0m,
+        {},
+        repeat(columns, i -> repeat(rows, j ->
+          part(
+            kind: :plate,
+            role: :sheet,
+            material: glass,
+            body: box(dx - bar, pane, dz - rail)
+          ) |> move(bar + i * dx, pane_y - pane / 2, rail + j * dz)
+        ))
+      )
+    )
+  )
+end
 
 # The mullion at a corner is mitred: half of it lies along each side. `_reach` is how far.
 _reach = (turn, bar, depth) -> max(bar / 2, depth / 2 * tan(abs(turn) / 2))
@@ -78,56 +146,116 @@ _mullion = (turn, bar, depth) -> do
   r = depth / 2
   h = _reach(turn, bar, depth)
   # In the frame of the bisector, on side s (-1 right, 1 left) before (-1) or after (1) the corner.
-  at = (s, way) -> (way * h * cos(a) - s * way * r * sin(a), h * sin(a) + s * r * cos(a))
+  at = (s, way) ->
+    (way * h * cos(a) - s * way * r * sin(a), h * sin(a) + s * r * cos(a))
   peak = s -> (0m, s * r / cos(a))
   # A wide mullion or a sharp corner leaves one point on the inner side.
   tight = depth / 2 * tan(abs(a)) > bar / 2 - 0.1mm
-  side = s -> if(tight and s * a > 0deg, [peak(s)],
-    [at(s, s)] <> if(abs(a) < 0.01deg, [], [peak(s)]) <> [at(s, -s)])
+  side = s -> if(tight and s * a > 0deg,
+    [peak(s)],
+    [at(s, s)] <> if(abs(a) < 0.01deg, [], [peak(s)]) <> [at(s, -s)]
+  )
   profile(ring(side(-1) <> side(1)))
 end
-_turn = (a, b) -> round_to(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y), 0.001deg)
+_turn = (a, b) ->
+  round_to(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y), 0.001deg)
 
 # A glazed wall along a line of plan points, with one mitred mullion at each corner. The line is the middle of the
 # mullions. Each side is divided evenly into bays of at most `spacing`, and panes stay flat, so an arc is a line of
 # short sides. `transoms` lists the heights of the rails between bottom and top. `pane` fills a cell. It gets the width
 # and height, the side, the bay along that side and the row, and draws from the lower corner with X along the wall.
-curtain = (points, height, spacing: 1.5m, transoms: [], closed: false, bar: 50mm, depth: 120mm, rail: bar,
-  material: _frame, glass: _glass,
-  pane: (w, h, side, bay, row) -> part(kind: :plate, role: :curtain_panel, material: glass, body: box(w, 28mm, h) |> move(0m, -14mm))) -> do
-    n = count(points)
-    sides = if(closed, n, n - 1)
-    # The underside of each rail.
-    z = [0mm] <> (transoms |> map(t -> t - rail / 2)) <> [height - rail]
-    rows = count(z) - 1
-    ok = if(n < 2 or (closed and n < 3), fail("curtain: give at least two points, or three when closed"),
-      spacing > bar and count((0 .. rows - 1) |> filter(k -> z[k + 1] - z[k] <= rail)) == 0)
-    way = i -> direction(points[mod(i + 1, n)] - points[i])
-    ways = (0 .. sides - 1) |> map(way)
-    turn = i -> if(closed or (i > 0 and i < n - 1), _turn(ways[mod(i + n - 1, n)], ways[mod(i, n)]), 0deg)
-    turns = (0 .. n - 1) |> map(turn)
-    stile = (body, turned) -> part(kind: :member, role: :mullion, material: material, body: extrude(body, height)) |> place(turn: turned)
-    corner = i -> do
-      w = ways[if(i < sides, i, i - 1)]
-      stile(_mullion(turns[i], bar, depth), atan2(w.y, w.x) - turns[i] / 2) |> move(points[i].x, points[i].y)
-    end
-    side = i -> do
-      a = points[i]
-      w = ways[i]
-      length = abs(points[mod(i + 1, n)] - a)
-      bays = ceil_count(length / spacing - 0.000001)
-      step = length / bays
-      from = j -> j * step + if(j == 0, _reach(turns[i], bar, depth), bar / 2)
-      to = j -> (j + 1) * step - if(j == bays - 1, _reach(turns[mod(i + 1, n)], bar, depth), bar / 2)
-      clear = j -> if(to(j) - from(j) > 1mm, to(j) - from(j), fail("curtain: the mullions of side " <> text(i) <> " leave no room for glass. Make it longer or less sharp"))
-      assemble(
-        mullions: repeat(bays - 1, j -> part(kind: :member, role: :mullion, material: material,
-          body: box(bar, depth, height)) |> move((j + 1) * step - bar / 2, -depth / 2)),
-        transoms: repeat(bays, j -> repeat(rows + 1, k -> part(kind: :member, role: :transom, material: material,
-          body: box(clear(j), depth, rail)) |> move(from(j), -depth / 2, z[k]))),
-        panes: repeat(bays, j -> repeat(rows, k -> pane(clear(j), z[k + 1] - z[k] - rail, i, j, k) |> move(from(j), 0m, z[k] + rail))))
-        |> place((a.x, a.y, 0m), turn: atan2(w.y, w.x))
-    end
-    if(ok, assemble(corners: repeat(n, corner), sides: repeat(sides, side)) |> aggregate(:curtain_wall),
-      fail("curtain: the bars leave no clear opening. Give the transoms from bottom to top"))
+curtain = (
+  points,
+  height,
+  spacing: 1.5m,
+  transoms: [],
+  closed: false,
+  bar: 50mm,
+  depth: 120mm,
+  rail: bar,
+  material: _frame,
+  glass: _glass,
+  pane: (w, h, side, bay, row) -> part(
+    kind: :plate,
+    role: :curtain_panel,
+    material: glass,
+    body: box(w, 28mm, h) |> move(0m, -14mm)
+  )
+) -> do
+  n = count(points)
+  sides = if(closed, n, n - 1)
+  # The underside of each rail.
+  z = [0mm] <> (transoms |> map(t -> t - rail / 2)) <> [height - rail]
+  rows = count(z) - 1
+  ok = if(n < 2 or (closed and n < 3),
+    fail("curtain: give at least two points, or three when closed"),
+    spacing > bar and
+      count((0 .. rows - 1) |> filter(k -> z[k + 1] - z[k] <= rail)) == 0
+  )
+  way = i -> direction(points[mod(i + 1, n)] - points[i])
+  ways = (0 .. sides - 1) |> map(way)
+  turn = i -> if(closed or (i > 0 and i < n - 1),
+    _turn(ways[mod(i + n - 1, n)], ways[mod(i, n)]),
+    0deg
+  )
+  turns = (0 .. n - 1) |> map(turn)
+  stile = (body, turned) ->
+    part(
+      kind: :member,
+      role: :mullion,
+      material: material,
+      body: extrude(body, height)
+    ) |> place(turn: turned)
+  corner = i -> do
+    w = ways[if(i < sides, i, i - 1)]
+    stile(_mullion(turns[i], bar, depth), atan2(w.y, w.x) - turns[i] / 2)
+      |> move(points[i].x, points[i].y)
   end
+  side = i -> do
+    a = points[i]
+    w = ways[i]
+    length = abs(points[mod(i + 1, n)] - a)
+    bays = ceil_count(length / spacing - 0.000001)
+    step = length / bays
+    from = j -> j * step + if(j == 0, _reach(turns[i], bar, depth), bar / 2)
+    to = j ->
+      (j + 1) * step -
+        if(j == bays - 1, _reach(turns[mod(i + 1, n)], bar, depth), bar / 2)
+    clear = j -> if(to(j) - from(j) > 1mm,
+      to(j) - from(j),
+      fail(
+        "curtain: the mullions of side " <> text(i) <>
+          " leave no room for glass. Make it longer or less sharp"
+      )
+    )
+    assemble(
+      mullions: repeat(bays - 1, j ->
+        part(
+          kind: :member,
+          role: :mullion,
+          material: material,
+          body: box(bar, depth, height)
+        ) |> move((j + 1) * step - bar / 2, -depth / 2)
+      ),
+      transoms: repeat(bays, j -> repeat(rows + 1, k ->
+        part(
+          kind: :member,
+          role: :transom,
+          material: material,
+          body: box(clear(j), depth, rail)
+        ) |> move(from(j), -depth / 2, z[k])
+      )),
+      panes: repeat(bays, j -> repeat(rows, k ->
+        pane(clear(j), z[k + 1] - z[k] - rail, i, j, k)
+          |> move(from(j), 0m, z[k] + rail)
+      ))
+    ) |> place((a.x, a.y, 0m), turn: atan2(w.y, w.x))
+  end
+  if(ok,
+    assemble(corners: repeat(n, corner), sides: repeat(sides, side))
+      |> aggregate(:curtain_wall),
+    fail(
+      "curtain: the bars leave no clear opening. Give the transoms from bottom to top"
+    )
+  )
+end

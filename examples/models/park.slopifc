@@ -22,37 +22,97 @@ glass = material("Glass", appearance: rgb(120, 146, 152))
 steel = material("Dark steel", appearance: rgb(66, 70, 74))
 soil = material("Bark mulch", appearance: rgb(112, 90, 72))
 chips = material("Wood chips", appearance: rgb(188, 148, 112))
-bloom = [material("Lavender", appearance: rgb(142, 128, 160)), material("Hydrangea", appearance: rgb(222, 218, 206))]
-leaves = [material("Lime leaves", appearance: rgb(112, 140, 84)), material("Birch leaves", appearance: rgb(142, 158, 98)),
-  material("Pine needles", appearance: rgb(78, 106, 84)), material("Willow leaves", appearance: rgb(156, 172, 134))]
-piece = (kind, role, material, body) -> part(kind: kind, role: role, material: material, body: body)
+bloom = [
+  material("Lavender", appearance: rgb(142, 128, 160)),
+  material("Hydrangea", appearance: rgb(222, 218, 206))
+]
+leaves = [
+  material("Lime leaves", appearance: rgb(112, 140, 84)),
+  material("Birch leaves", appearance: rgb(142, 158, 98)),
+  material("Pine needles", appearance: rgb(78, 106, 84)),
+  material("Willow leaves", appearance: rgb(156, 172, 134))
+]
+piece = (kind, role, material, body) ->
+  part(kind: kind, role: role, material: material, body: body)
 
 # X runs along the lake and Y uphill. The old hill rolls a little and dips below the water at the shore.
 width = 220m
 depth = 140m
 wave = v -> sin(v * 57.3deg)
-hill = (x, y) -> y * slope - 600mm - max(0m, 22m - y) * 0.06 +
-  150mm * (wave(x / 9m + y / 14m) + wave(y / 8m - x / 17m)) * min(1, y / 40m)
+hill = (x, y) ->
+  y * slope - 600mm - max(0m, 22m - y) * 0.06 +
+    150mm * (wave(x / 9m + y / 14m) + wave(y / 8m - x / 17m)) * min(1, y / 40m)
 # Level places: middle, half width, south and north edge, and the middle of the stair that climbs to them.
-Pad = record(x: :length, half: :length, south: :length, north: :length, stair: :length)
-lake_terrace = Pad(x: 98m, half: paved / 2 - 2m, south: 28m, north: 38m, stair: 98m)
-rose_terrace = Pad(x: 98m, half: paved / 2 + 2m, south: 56m, north: 68m, stair: 98m)
-upper_terrace = Pad(x: 98m, half: paved / 2 - 2m, south: 78m, north: 92m, stair: 102m - paved / 2 + 2m)
-parking = Pad(x: 167m, half: stalls * 1.25m + 3.75m, south: 106m, north: 122m, stair: 0m)
+Pad = record(
+  x: :length,
+  half: :length,
+  south: :length,
+  north: :length,
+  stair: :length
+)
+lake_terrace = Pad(
+  x: 98m,
+  half: paved / 2 - 2m,
+  south: 28m,
+  north: 38m,
+  stair: 98m
+)
+rose_terrace = Pad(
+  x: 98m,
+  half: paved / 2 + 2m,
+  south: 56m,
+  north: 68m,
+  stair: 98m
+)
+upper_terrace = Pad(
+  x: 98m,
+  half: paved / 2 - 2m,
+  south: 78m,
+  north: 92m,
+  stair: 102m - paved / 2 + 2m
+)
+parking = Pad(
+  x: 167m,
+  half: stalls * 1.25m + 3.75m,
+  south: 106m,
+  north: 122m,
+  stair: 0m
+)
 pads = [lake_terrace, rose_terrace, upper_terrace, parking]
 level_of = pad -> ((pad.south + pad.north) / 2) * slope - 200mm
 pond = (140m, 62m)
 pond_level = pond.y * slope - 1m
-in_pond = (x, y) -> abs(((x - pond.x) / pond_size * 2, (y - pond.y) / pond_size * 2.75))
+in_pond = (x, y) ->
+  abs(((x - pond.x) / pond_size * 2, (y - pond.y) / pond_size * 2.75))
 # Each place fades into the hill over eight metres, but stops short at the wall on its south side.
-fade = (pad, x, y) -> if(y < pad.south - 1mm, 0, max(0, 1 - max(0m, max(abs(x - pad.x) - pad.half, y - pad.north)) / 8m))
+fade = (pad, x, y) -> if(y < pad.south - 1mm,
+  0,
+  max(0, 1 - max(0m, max(abs(x - pad.x) - pad.half, y - pad.north)) / 8m)
+)
 ground = (x, y) -> do
-  made = scan(pads, hill(x, y), (z, pad) -> lerp(z, level_of(pad), fade(pad, x, y)))[count(pads)]
-  min(made, max(pond_level - 900mm, pond_level + (in_pond(x, y) - 1) * 3m + 100mm))
+  made = scan(pads, hill(x, y), (z, pad) ->
+    lerp(z, level_of(pad), fade(pad, x, y))
+  )[count(pads)]
+  min(
+    made,
+    max(pond_level - 900mm, pond_level + (in_pond(x, y) - 1) * 3m + 100mm)
+  )
 end
 on = (x, y, lift) -> (x, y, ground(x, y) + lift)
-row = j -> if(count(filter(pads, pad -> abs(pad.south - (j + 1) * 2m) < 1mm)) > 0, j * 2m + 1.95m, j * 2m)
-land = piece(:geographic_element, :terrain, lawn, surface((0 .. 70) |> map(j -> (0 .. 110) |> map(i -> on(i * 2m, row(j), -250mm))), 250mm))
+row = j ->
+  if(count(filter(pads, pad -> abs(pad.south - (j + 1) * 2m) < 1mm)) > 0,
+    j * 2m + 1.95m,
+    j * 2m
+  )
+land = piece(
+  :geographic_element,
+  :terrain,
+  lawn,
+  surface(
+    (0 .. 70) |> map(j -> (0 .. 110) |> map(i -> on(i * 2m, row(j), -250mm))),
+    250mm
+  )
+)
 
 # A trail is a smooth line of plan points, in metres, laid over the ground.
 trail = (points, w, finish, lift: 40mm) -> do
@@ -64,24 +124,71 @@ trail = (points, w, finish, lift: 40mm) -> do
     out = (b - p(i - 1)[0]) * 0.5
     into = (p(i + 2)[0] - a) * 0.5
     steps = ceil_count(abs(b - a) / 2m)
-    piece(:slab, :path, finish, surface([-1, 0, 1] |> map(side -> (0 .. steps) |> map(k -> do
-      t = k / steps
-      way = direction((b - a) * (6 * t * (1 - t)) + out * ((1 - t) * (1 - 3 * t)) + into * (t * (3 * t - 2)))
-      q = lerp(a, b, t * t * (3 - 2 * t)) + out * (t * (1 - t) * (1 - t)) - into * (t * t * (1 - t))
-      on(q.x - way.y * side * w / 2, q.y + way.x * side * w / 2, lift - 200mm)
-    end)), 200mm))
+    piece(
+      :slab,
+      :path,
+      finish,
+      surface(
+        [-1, 0, 1] |> map(side ->
+          (0 .. steps) |> map(k -> do
+            t = k / steps
+            way = direction(
+              (b - a) * (6 * t * (1 - t)) + out * ((1 - t) * (1 - 3 * t)) +
+                into * (t * (3 * t - 2))
+            )
+            q = lerp(a, b, t * t * (3 - 2 * t)) +
+              out * (t * (1 - t) * (1 - t)) - into * (t * t * (1 - t))
+            on(
+              q.x - way.y * side * w / 2, q.y + way.x * side * w / 2,
+              lift - 200mm
+            )
+          end)
+        ),
+        200mm
+      )
+    )
   end)
 end
-walks = [[(5, 27), (40, 26), (70, 24.4), (98, 24.5), (125, 25), (165, 25), (190, 28), (215, 29)],
-  [(58, 137), (60, 126), (84, 118), (118, 112), (124, 102), (118, 92), (111, 87)],
-  [(85, 85), (70, 88), (44, 84), (24, 70), (20, 52), (30, 36), (40, 26.3)], [(82, 62), (70, 60), (62, 48), (66, 36), (85, 33)],
-  [(98, 53), (98, 37.5)], [(114, 61.5), (125, 60), (127, 51), (136, 44.5), (147, 42), (158, 44), (177, 46.5), (190, 45), (192, 54)],
-  [(111, 83), (123, 81), (125, 70), (113, 64)], [(198, 57), (210, 52), (211, 40), (196, 37), (186, 36), (184, 27.6)],
-  [(parking.x / 1m + parking.half / 1m - 1, 112), (210, 111), (213, 98), (201, 92), (212, 82), (206, 72), (196, 65)]]
+walks = [
+  [
+    (5, 27), (40, 26), (70, 24.4), (98, 24.5), (125, 25), (165, 25), (190, 28),
+    (215, 29)
+  ],
+  [
+    (58, 137), (60, 126), (84, 118), (118, 112), (124, 102), (118, 92),
+    (111, 87)
+  ],
+  [(85, 85), (70, 88), (44, 84), (24, 70), (20, 52), (30, 36), (40, 26.3)],
+  [(82, 62), (70, 60), (62, 48), (66, 36), (85, 33)],
+  [(98, 53), (98, 37.5)],
+  [
+    (114, 61.5), (125, 60), (127, 51), (136, 44.5), (147, 42), (158, 44),
+    (177, 46.5), (190, 45), (192, 54)
+  ],
+  [(111, 83), (123, 81), (125, 70), (113, 64)],
+  [(198, 57), (210, 52), (211, 40), (196, 37), (186, 36), (184, 27.6)],
+  [
+    (parking.x / 1m + parking.half / 1m - 1, 112), (210, 111), (213, 98),
+    (201, 92), (212, 82), (206, 72), (196, 65)
+  ]
+]
 brook = [(140.7, 55), (141, 50), (146, 42), (141, 34), (144, 24.5), (143.6, 14)]
 # A round patch of wood chips follows the slope below a playground.
-patch = (x, y, a, b) -> piece(:covering, :play_area, chips, surface((0 .. 4) |> map(k -> (0 .. 32) |> map(i ->
-    on(x + a * (1 - k / 4) * cos(i * 11.25deg), y + b * (1 - k / 4) * sin(i * 11.25deg), 60mm))), 60mm))
+patch = (x, y, a, b) -> piece(
+  :covering,
+  :play_area,
+  chips,
+  surface(
+    (0 .. 4) |> map(k ->
+      (0 .. 32) |> map(i -> on(
+        x + a * (1 - k / 4) * cos(i * 11.25deg),
+        y + b * (1 - k / 4) * sin(i * 11.25deg),
+        60mm
+      ))
+    ),
+    60mm
+  )
+)
 
 # Paving, a wall along the lower side, a stair through it, a railing and a flower bed at its foot.
 terrace = pad -> do
@@ -91,55 +198,192 @@ terrace = pad -> do
   from = pad.x - pad.half
   to = pad.x + pad.half
   run = (a, b) -> assemble(
-    wall: piece(:beam, :retaining_wall, cast, box(b - a, 300mm, top - low + 800mm)) |> move(a, pad.south - 250mm, low - 700mm),
-    rails: repeat(2, i -> piece(:railing, :guardrail, steel, box(b - a, 50mm, 50mm)) |> move(a, pad.south - 100mm, top + 550mm + i * 500mm)),
-    posts: layout.row(piece(:member, :post, steel, box(50mm, 50mm, 1.05m)), (a, pad.south - 100mm, top), (b - 50mm, pad.south - 100mm, top), spacing: 1.5m),
-    bed: piece(:covering, :flower_bed, soil, box(b - a, 2.2m, 500mm)) |> move(a, pad.south - 2.5m, low - 250mm),
-    flowers: layout.grid(ceil_count((b - a) / 1m), 2, 1m, 1m, piece(:geographic_element, :vegetation, bloom[mod(ceil_count(low / 1m), 2)],
-      solids.dome(800mm, 390mm, sides: 3))) |> move(a + 500mm, pad.south - 1.9m, low + 250mm))
-  assemble(paving: piece(:slab, :paving, stone, box(2 * pad.half, pad.north - pad.south, 300mm)) |> move(from, pad.south, top - 250mm),
-    joints: layout.grid(ceil_count(pad.half / 1m), 1, 2m, 0m, piece(:covering, :joint, cast, box(40mm, pad.north - pad.south, 5mm))) |> move(from + 1m, pad.south, top + 50mm),
-    west: run(from, pad.stair - 3m), east: run(pad.stair + 3m, to),
-    stair: piece(:stair_flight, :straight, stone, (1 .. n) |> map(i -> box(6m, i * 360mm, (top - low) / n) |> move(pad.stair - 3m, pad.south - i * 360mm, top - i * (top - low) / n + 50mm))),
-    benches: repeat(3, i -> piece(:furniture, :bench, timber, [box(1.8m, 450mm, 80mm) |> move(0m, 0m, 400mm), box(1.6m, 300mm, 400mm) |> move(100mm, 80mm)])
-        |> move(pad.x - 9m + i * 8m, pad.north - 1.2m, top + 50mm)))
+    wall: piece(
+      :beam,
+      :retaining_wall,
+      cast,
+      box(b - a, 300mm, top - low + 800mm)
+    ) |> move(a, pad.south - 250mm, low - 700mm),
+    rails: repeat(2, i ->
+      piece(:railing, :guardrail, steel, box(b - a, 50mm, 50mm))
+        |> move(a, pad.south - 100mm, top + 550mm + i * 500mm)
+    ),
+    posts: layout.row(
+      piece(:member, :post, steel, box(50mm, 50mm, 1.05m)),
+      (a, pad.south - 100mm, top),
+      (b - 50mm, pad.south - 100mm, top),
+      spacing: 1.5m
+    ),
+    bed: piece(:covering, :flower_bed, soil, box(b - a, 2.2m, 500mm))
+      |> move(a, pad.south - 2.5m, low - 250mm),
+    flowers: layout.grid(
+      ceil_count((b - a) / 1m),
+      2,
+      1m,
+      1m,
+      piece(
+        :geographic_element,
+        :vegetation,
+        bloom[mod(ceil_count(low / 1m), 2)],
+        solids.dome(800mm, 390mm, sides: 3)
+      )
+    ) |> move(a + 500mm, pad.south - 1.9m, low + 250mm)
+  )
+  assemble(
+    paving: piece(
+      :slab,
+      :paving,
+      stone,
+      box(2 * pad.half, pad.north - pad.south, 300mm)
+    ) |> move(from, pad.south, top - 250mm),
+    joints: layout.grid(
+      ceil_count(pad.half / 1m),
+      1,
+      2m,
+      0m,
+      piece(:covering, :joint, cast, box(40mm, pad.north - pad.south, 5mm))
+    ) |> move(from + 1m, pad.south, top + 50mm),
+    west: run(from, pad.stair - 3m),
+    east: run(pad.stair + 3m, to),
+    stair: piece(
+      :stair_flight,
+      :straight,
+      stone,
+      (1 .. n) |> map(i ->
+        box(6m, i * 360mm, (top - low) / n)
+          |> move(
+            pad.stair - 3m, pad.south - i * 360mm,
+            top - i * (top - low) / n + 50mm
+          )
+      )
+    ),
+    benches: repeat(3, i ->
+      piece(:furniture, :bench, timber, [
+        box(1.8m, 450mm, 80mm) |> move(0m, 0m, 400mm),
+        box(1.6m, 300mm, 400mm) |> move(100mm, 80mm)
+      ]) |> move(pad.x - 9m + i * 8m, pad.north - 1.2m, top + 50mm)
+    )
+  )
 end
 # The pavilion on the upper terrace: larch walls, a glass front and a planted roof on slim posts.
 pavilion = assemble(
-  walls: piece(:building_element_proxy, :cabin, timber, box(6.5m, 5m, 2.9m)) |> move(3.5m, 1m),
-  front: piece(:plate, :curtain_panel, glass, box(5m, 60mm, 2.3m)) |> move(4.2m, 940mm, 200mm),
-  posts: layout.posts(piece(:column, :column, timber, box(140mm, 140mm, 2.9m, centred: true)), 10m, 6m, spacing: 3.4m),
-  roof: piece(:slab, :roof, timber, box(12m, 8m, 250mm)) |> move(-1m, -1m, 2.9m),
-  green: piece(:covering, :roofing, lawn, box(11.6m, 7.6m, 120mm)) |> move(-800mm, -800mm, 3.15m))
+  walls: piece(:building_element_proxy, :cabin, timber, box(6.5m, 5m, 2.9m))
+    |> move(3.5m, 1m),
+  front: piece(:plate, :curtain_panel, glass, box(5m, 60mm, 2.3m))
+    |> move(4.2m, 940mm, 200mm),
+  posts: layout.posts(
+    piece(:column, :column, timber, box(140mm, 140mm, 2.9m, centred: true)),
+    10m,
+    6m,
+    spacing: 3.4m
+  ),
+  roof: piece(:slab, :roof, timber, box(12m, 8m, 250mm))
+    |> move(-1m, -1m, 2.9m),
+  green: piece(:covering, :roofing, lawn, box(11.6m, 7.6m, 120mm))
+    |> move(-800mm, -800mm, 3.15m)
+)
 lot = assemble(
-  asphalt: piece(:slab, :paving, tar, box(2 * parking.half, 16m, 300mm)) |> move(parking.x - parking.half, parking.south, level_of(parking) - 240mm),
+  asphalt: piece(:slab, :paving, tar, box(2 * parking.half, 16m, 300mm))
+    |> move(parking.x - parking.half, parking.south, level_of(parking) - 240mm),
   drive: trail([(166, 140), (166, 131), (166, 121)], 6m, tar),
-  lines: layout.grid(stalls + 1, 2, 2.5m, 11m, piece(:covering, :marking, paint, box(120mm, 5m, 5mm))) |> move(parking.x - stalls * 1.25m, parking.south, level_of(parking) + 60mm))
-edge = (0 .. 47) |> map(i -> (pond.x + pond_size / 2 * cos(i * 7.5deg), pond.y + pond_size / 2.75 * sin(i * 7.5deg)))
-bridge = (x, y) -> piece(:slab, :footbridge, timber, [box(5m, path_width + 200mm, 200mm), box(5m, 80mm, 1.1m), box(5m, 80mm, 1.1m) |> move(0m, path_width + 120mm)])
-  |> move(x - 2.5m, y - path_width / 2 - 100mm, ground(x, y) + 150mm)
+  lines: layout.grid(
+    stalls + 1,
+    2,
+    2.5m,
+    11m,
+    piece(:covering, :marking, paint, box(120mm, 5m, 5mm))
+  )
+    |> move(
+      parking.x - stalls * 1.25m, parking.south, level_of(parking) + 60mm
+    )
+)
+edge = (0 .. 47) |> map(i -> (
+  pond.x + pond_size / 2 * cos(i * 7.5deg),
+  pond.y + pond_size / 2.75 * sin(i * 7.5deg)
+))
+bridge = (x, y) ->
+  piece(:slab, :footbridge, timber, [
+    box(5m, path_width + 200mm, 200mm),
+    box(5m, 80mm, 1.1m),
+    box(5m, 80mm, 1.1m) |> move(0m, path_width + 120mm)
+  ]) |> move(x - 2.5m, y - path_width / 2 - 100mm, ground(x, y) + 150mm)
 
 # Trees stand in loose rows wherever the ground is free.
-taken = (x, y) -> count(filter(pads, pad -> abs(x - pad.x) < pad.half + 6m and y > pad.south - 9m and y < pad.north + 5m)) > 0 or
-  in_pond(x, y) < 1.6 or abs((x - 183m, (y - 55m) * 1.2)) < 19m or abs(x - 143m) < 6m and y < 60m or
-  count(filter(walks, walk -> count(filter((0 .. 4 * count(walk) - 5), k -> do
-    q = lerp(walk[floor_count(k / 4)], walk[floor_count(k / 4) + 1], mod(k, 4) / 4)
-    abs((q.x * 1m - x, q.y * 1m - y)) < 4m
-  end)) > 0)) > 0
+taken = (x, y) ->
+  count(filter(pads, pad ->
+    abs(x - pad.x) < pad.half + 6m and y > pad.south - 9m and
+      y < pad.north + 5m
+  )) > 0 or in_pond(x, y) < 1.6 or abs((x - 183m, (y - 55m) * 1.2)) < 19m or
+    abs(x - 143m) < 6m and y < 60m or
+    count(filter(walks, walk ->
+      count(filter((0 .. 4 * count(walk) - 5), k -> do
+        q = lerp(
+          walk[floor_count(k / 4)],
+          walk[floor_count(k / 4) + 1],
+          mod(k, 4) / 4
+        )
+        abs((q.x * 1m - x, q.y * 1m - y)) < 4m
+      end)) > 0
+    )) > 0
 crown = (finish, d, h) -> assemble(
-  trunk: piece(:geographic_element, :vegetation, soil, extrude(circle(250mm), 2m)),
-  crown: piece(:geographic_element, :vegetation, finish, loft([(0.4, 0.2), (0.95, 0.35), (0.8, 0.62), (0.45, 0.85), (0, 1)]
-      |> map((r, z) -> solids.circle_at(d * r, 700mm + (h - 700mm) * z, sides: 9)))))
-kinds = [crown(leaves[0], 4.4m, 6.5m), crown(leaves[1], 3.6m, 7m), crown(leaves[2], 3.2m, 8m), crown(leaves[3], 5m, 7m)]
-wood = repeat(floor_count(width / grove), i -> repeat(floor_count((depth - 24m) / grove), j -> do
-  x = (i + 0.5 + 0.3 * wave(i * 3 + j * 7)) * grove
-  y = 22m + (j + 0.5 + 0.3 * wave(i * 5 + j * 2)) * grove
-  if(taken(x, y), {}, kinds[mod(i * i + 3 * j + i * j, 4)] |> place(on(x, y, -100mm)))
-end))
-assemble(land: land, lake: piece(:geographic_element, :water, water, box(width, 24m, 2m)) |> move(0m, 0m, lake_level - 2m),
-  terraces: assemble(lake: terrace(lake_terrace), rose: terrace(rose_terrace), upper: terrace(upper_terrace)),
-  pavilion: pavilion |> move(97m, 83m, level_of(upper_terrace) + 50mm), parking: lot,
+  trunk: piece(
+    :geographic_element,
+    :vegetation,
+    soil,
+    extrude(circle(250mm), 2m)
+  ),
+  crown: piece(
+    :geographic_element,
+    :vegetation,
+    finish,
+    loft(
+      [(0.4, 0.2), (0.95, 0.35), (0.8, 0.62), (0.45, 0.85), (0, 1)]
+        |> map((r, z) ->
+          solids.circle_at(d * r, 700mm + (h - 700mm) * z, sides: 9)
+        )
+    )
+  )
+)
+kinds = [
+  crown(leaves[0], 4.4m, 6.5m),
+  crown(leaves[1], 3.6m, 7m),
+  crown(leaves[2], 3.2m, 8m),
+  crown(leaves[3], 5m, 7m)
+]
+wood = repeat(floor_count(width / grove), i -> repeat(
+  floor_count((depth - 24m) / grove),
+  j -> do
+    x = (i + 0.5 + 0.3 * wave(i * 3 + j * 7)) * grove
+    y = 22m + (j + 0.5 + 0.3 * wave(i * 5 + j * 2)) * grove
+    if(taken(x, y),
+      {},
+      kinds[mod(i * i + 3 * j + i * j, 4)] |> place(on(x, y, -100mm))
+    )
+  end
+))
+assemble(
+  land: land,
+  lake: piece(:geographic_element, :water, water, box(width, 24m, 2m))
+    |> move(0m, 0m, lake_level - 2m),
+  terraces: assemble(
+    lake: terrace(lake_terrace),
+    rose: terrace(rose_terrace),
+    upper: terrace(upper_terrace)
+  ),
+  pavilion: pavilion |> move(97m, 83m, level_of(upper_terrace) + 50mm),
+  parking: lot,
   paths: repeat(count(walks), i -> trail(walks[i], path_width, gravel)),
-  pond: piece(:geographic_element, :water, water, extrude(profile(ring(edge)), 800mm)) |> move(0m, 0m, pond_level - 800mm),
-  brook: trail(brook, 1.6m, water, lift: 50mm), bridges: assemble(south: bridge(144m, 24.7m), north: bridge(146m, 42m)),
-  play: assemble(large: patch(188m, 60m, 12m, 9m), small: patch(172m, 47m, 7m, 5m)), trees: wood)
+  pond: piece(
+    :geographic_element,
+    :water,
+    water,
+    extrude(profile(ring(edge)), 800mm)
+  ) |> move(0m, 0m, pond_level - 800mm),
+  brook: trail(brook, 1.6m, water, lift: 50mm),
+  bridges: assemble(south: bridge(144m, 24.7m), north: bridge(146m, 42m)),
+  play: assemble(
+    large: patch(188m, 60m, 12m, 9m),
+    small: patch(172m, 47m, 7m, 5m)
+  ),
+  trees: wood
+)

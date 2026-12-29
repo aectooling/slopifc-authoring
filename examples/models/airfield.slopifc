@@ -20,91 +20,279 @@ yellow = material("Yellow paint", appearance: rgb(222, 184, 58))
 red = material("Red paint", appearance: rgb(176, 70, 58))
 steel = material("Galvanised steel", appearance: rgb(150, 155, 158))
 render = material("Render", appearance: rgb(216, 211, 198))
-air = material("Obstacle surface", appearance: rgb(112, 160, 190, opacity: 0.35))
+air = material(
+  "Obstacle surface",
+  appearance: rgb(112, 160, 190, opacity: 0.35)
+)
 water = material("Pond", appearance: rgb(120, 152, 164))
 half = length / 2
 centred = (w, d, h) -> box(w, d, h, centred: true)
 
 # Everything paved stands 100 mm above the grass, and paint lies on top.
-pave = (mat, body) -> part(kind: :civil_element, role: :pavement, material: mat, body: body)
-paint = (mat, w, d) -> part(kind: :covering, role: :marking, material: mat, body: centred(w, d, 30mm))
-strip = (w, d) -> assemble(edge: pave(shoulder, centred(w + 15m, d + 15m, 300mm)) |> move(0m, 0m, -320mm), top: pave(asphalt, centred(w, d, 300mm)) |> move(0m, 0m, -300mm))
-row = (n, step, piece) -> repeat(n, i -> piece |> move((i - (n - 1) / 2) * step, 0m))
+pave = (mat, body) ->
+  part(kind: :civil_element, role: :pavement, material: mat, body: body)
+paint = (mat, w, d) -> part(
+  kind: :covering,
+  role: :marking,
+  material: mat,
+  body: centred(w, d, 30mm)
+)
+strip = (w, d) -> assemble(
+  edge: pave(shoulder, centred(w + 15m, d + 15m, 300mm))
+    |> move(0m, 0m, -320mm),
+  top: pave(asphalt, centred(w, d, 300mm)) |> move(0m, 0m, -300mm)
+)
+row = (n, step, piece) ->
+  repeat(n, i -> piece |> move((i - (n - 1) / 2) * step, 0m))
 
 # Runway numbers are drawn from straight strokes on a grid three wide and nine high.
-strokes = {"0": [(0, 0, 0, 2), (3, 0, 3, 2), (0, 0, 3, 0), (0, 2, 3, 2)], "7": [(0, 2, 3, 2), (3, 2, 1, 0)],
-  "2": [(0, 2, 3, 2), (3, 2, 3, 1), (3, 1, 0, 1), (0, 1, 0, 0), (0, 0, 3, 0)], "5": [(3, 2, 0, 2), (0, 2, 0, 1), (0, 1, 3, 1), (3, 1, 3, 0), (3, 0, 0, 0)]}
-digit = key -> part(kind: :covering, role: :marking, material: white, body: lookup(strokes, key) |> map((a, b, c, d) ->
-    sweep(rectangle(900mm, 30mm), line((b * 4.5m, -a * 1.3m, 15mm), (d * 4.5m, -c * 1.3m, 15mm)), x: if(b == d, :x, :y))))
-lamp = part(kind: :light_fixture, role: :point_source, material: white, body: solids.cone(400mm, 250mm, 500mm))
+strokes = {
+  "0": [(0, 0, 0, 2), (3, 0, 3, 2), (0, 0, 3, 0), (0, 2, 3, 2)],
+  "7": [(0, 2, 3, 2), (3, 2, 1, 0)],
+  "2": [(0, 2, 3, 2), (3, 2, 3, 1), (3, 1, 0, 1), (0, 1, 0, 0), (0, 0, 3, 0)],
+  "5": [(3, 2, 0, 2), (0, 2, 0, 1), (0, 1, 3, 1), (3, 1, 3, 0), (3, 0, 0, 0)]
+}
+digit = key -> part(
+  kind: :covering,
+  role: :marking,
+  material: white,
+  body: lookup(strokes, key) |> map((a, b, c, d) -> sweep(
+    rectangle(900mm, 30mm),
+    line((b * 4.5m, -a * 1.3m, 15mm), (d * 4.5m, -c * 1.3m, 15mm)),
+    x: if(b == d, :x, :y)
+  ))
+)
+lamp = part(
+  kind: :light_fixture,
+  role: :point_source,
+  material: white,
+  body: solids.cone(400mm, 250mm, 500mm)
+)
 
 # One end of the runway, measured from its threshold toward +X.
 end_marks = (left, right) -> assemble(
-  bars: repeat(12, i -> paint(white, 30m, 1.6m) |> move(21m, (i - 5.5) * width / 14 + if(i < 6, -900mm, 900mm))),
-  left: digit(left) |> move(48m, 5.2m), right: digit(right) |> move(48m, -1.3m),
-  aiming: repeat(2, s -> paint(white, 45m, 6m) |> move(322m, (2 * s - 1) * 12m)),
-  touchdown: repeat(2, s -> repeat(3, i -> paint(white, 22.5m, 3m) |> move([150m, 450m, 600m][i], (2 * s - 1) * 10.5m))),
-  glide: repeat(4, i -> part(kind: :light_fixture, role: :direction_source, material: red, body: centred(1.2m, 1.5m, 900mm)) |> move(320m, width / 2 + 15m + i * 9m)),
-  approach: repeat(14, i -> assemble(
-    lamps: row(if(i == 9, 11, 1), 3m, lamp) |> place(turn: 90deg)) |> move(-30m - i * 30m, 0m)))
+  bars: repeat(12, i ->
+    paint(white, 30m, 1.6m)
+      |> move(21m, (i - 5.5) * width / 14 + if(i < 6, -900mm, 900mm))
+  ),
+  left: digit(left) |> move(48m, 5.2m),
+  right: digit(right) |> move(48m, -1.3m),
+  aiming: repeat(2, s ->
+    paint(white, 45m, 6m) |> move(322m, (2 * s - 1) * 12m)
+  ),
+  touchdown: repeat(2, s -> repeat(3, i ->
+    paint(white, 22.5m, 3m)
+      |> move([150m, 450m, 600m][i], (2 * s - 1) * 10.5m)
+  )),
+  glide: repeat(4, i ->
+    part(
+      kind: :light_fixture,
+      role: :direction_source,
+      material: red,
+      body: centred(1.2m, 1.5m, 900mm)
+    ) |> move(320m, width / 2 + 15m + i * 9m)
+  ),
+  approach: repeat(14, i ->
+    assemble(lamps: row(if(i == 9, 11, 1), 3m, lamp) |> place(turn: 90deg))
+      |> move(-30m - i * 30m, 0m)
+  )
+)
 dashes = floor_count((length - 170m) / 50m)
 lights = floor_count(length / light_gap) + 1
 runway = assemble(
   pavement: strip(length, width),
   centre: row(dashes, 50m, paint(white, 30m, 900mm)),
-  sides: repeat(2, s -> paint(white, length, 900mm) |> move(0m, (2 * s - 1) * (width / 2 - 1m))),
-  west: end_marks("0", "7") |> move(-half, 0m), east: end_marks("2", "5") |> place((half, 0m), turn: 180deg),
-  lights: repeat(2, s -> row(lights, length / (lights - 1), lamp) |> move(0m, (2 * s - 1) * (width / 2 + 1.5m))))
+  sides: repeat(2, s ->
+    paint(white, length, 900mm) |> move(0m, (2 * s - 1) * (width / 2 - 1m))
+  ),
+  west: end_marks("0", "7") |> move(-half, 0m),
+  east: end_marks("2", "5") |> place((half, 0m), turn: 180deg),
+  lights: repeat(2, s ->
+    row(lights, length / (lights - 1), lamp)
+      |> move(0m, (2 * s - 1) * (width / 2 + 1.5m))
+  )
+)
 
 # A link widens with round fillets where it meets the runway and the taxiway.
 link_shape = (w, r) -> do
   low = width / 2
   high = taxi - 7.5m
-  corner = (x, y, start, turn) -> (0 .. 8) |> map(i -> (x + r * cos(start + turn * i / 8), y + r * sin(start + turn * i / 8)))
-  profile(ring(corner(w + r, low + r, -90deg, -90deg) <> corner(w + r, high - r, 180deg, -90deg) <>
-      corner(-w - r, high - r, 90deg, -90deg) <> corner(-w - r, low + r, 0deg, -90deg)))
+  corner = (x, y, start, turn) ->
+    (0 .. 8) |> map(i ->
+      (x + r * cos(start + turn * i / 8), y + r * sin(start + turn * i / 8))
+    )
+  profile(ring(
+    corner(w + r, low + r, -90deg, -90deg) <>
+      corner(w + r, high - r, 180deg, -90deg) <>
+      corner(-w - r, high - r, 90deg, -90deg) <>
+      corner(-w - r, low + r, 0deg, -90deg)
+  ))
 end
-guide = path -> part(kind: :covering, role: :marking, material: yellow, body: sweep(rectangle(30mm, 400mm), path, x: :z))
-turn_off = (y, side, up) -> guide(arc((side * 40m, y, 15mm), (side * 11.716m, y + up * 11.716m, 15mm), (0m, y + up * 40m, 15mm)))
+guide = path -> part(
+  kind: :covering,
+  role: :marking,
+  material: yellow,
+  body: sweep(rectangle(30mm, 400mm), path, x: :z)
+)
+turn_off = (y, side, up) -> guide(arc(
+  (side * 40m, y, 15mm), (side * 11.716m, y + up * 11.716m, 15mm),
+  (0m, y + up * 40m, 15mm)
+))
 link = assemble(
-  edge: pave(shoulder, extrude(link_shape(12.5m, 25m), 300mm)) |> move(0m, 0m, -330mm),
-  top: pave(asphalt, extrude(link_shape(7.5m, 30m), 300mm)) |> move(0m, 0m, -305mm),
+  edge: pave(shoulder, extrude(link_shape(12.5m, 25m), 300mm))
+    |> move(0m, 0m, -330mm),
+  top: pave(asphalt, extrude(link_shape(7.5m, 30m), 300mm))
+    |> move(0m, 0m, -305mm),
   centre: guide(line((0m, 40m, 15mm), (0m, taxi - 40m, 15mm))),
-  turns: repeat(2, s -> assemble(runway: turn_off(0m, 2 * s - 1, 1), taxiway: turn_off(taxi, 2 * s - 1, -1))),
+  turns: repeat(2, s -> assemble(
+    runway: turn_off(0m, 2 * s - 1, 1),
+    taxiway: turn_off(taxi, 2 * s - 1, -1)
+  )),
   hold: repeat(2, i -> paint(yellow, 15m, 300mm) |> move(0m, 76m + i * 600mm)),
-  dashes: repeat(2, i -> row(8, 1.8m, paint(yellow, 900mm, 300mm)) |> move(0m, 77.2m + i * 600mm)),
-  signs: repeat(2, s -> part(kind: :discrete_accessory, role: :sign, material: red, body: box(3m, 200mm, 900mm, centred: true)) |> move((2 * s - 1) * 20m, 78m)))
+  dashes: repeat(2, i ->
+    row(8, 1.8m, paint(yellow, 900mm, 300mm)) |> move(0m, 77.2m + i * 600mm)
+  ),
+  signs: repeat(2, s ->
+    part(
+      kind: :discrete_accessory,
+      role: :sign,
+      material: red,
+      body: box(3m, 200mm, 900mm, centred: true)
+    ) |> move((2 * s - 1) * 20m, 78m)
+  )
+)
 
 # Stands lie side by side on the apron, each with a lead-in line, a stop bar and red limits.
 apron_w = stands * 41m + 10m
-stand = assemble(lead: guide(line((0m, 0m, 15mm), (0m, 58m, 15mm))), stop: paint(yellow, 6m, 400mm) |> move(0m, 58m),
-  limit: paint(red, 300mm, 50m) |> move(20.5m, 38m))
-apron = assemble(slabs: repeat(stands * 2, i -> repeat(4, j -> pave(slab_mat, centred(apron_w / (stands * 2) - 60mm, 17.44m, 300mm))
-    |> move((i - stands + 0.5) * (apron_w / (stands * 2)), 8.75m + j * 17.5m, -300mm))),
+stand = assemble(
+  lead: guide(line((0m, 0m, 15mm), (0m, 58m, 15mm))),
+  stop: paint(yellow, 6m, 400mm) |> move(0m, 58m),
+  limit: paint(red, 300mm, 50m) |> move(20.5m, 38m)
+)
+apron = assemble(
+  slabs: repeat(stands * 2, i -> repeat(4, j ->
+    pave(slab_mat, centred(apron_w / (stands * 2) - 60mm, 17.44m, 300mm))
+      |> move(
+        (i - stands + 0.5) * (apron_w / (stands * 2)), 8.75m + j * 17.5m,
+        -300mm
+      )
+  )),
   stands: row(stands, 41m, stand),
-  masts: row(3, apron_w / 2 - 6m, assemble(pole: part(kind: :column, role: :lighting_mast, material: steel, body: solids.cone(500mm, 200mm, 22m)),
-    lamps: part(kind: :light_fixture, role: :direction_source, material: steel, body: centred(3.5m, 700mm, 500mm)) |> move(0m, 0m, 22m))) |> move(0m, 76m))
-sock = assemble(pole: part(kind: :column, role: :post, material: steel, body: extrude(circle(150mm), 6m)),
-  sock: part(kind: :flow_instrument, role: :wind_cone, material: red, body: solids.cone(900mm, 400mm, 3.6m)
-      |> place(frame((0m, 0m, 5.8m), z: (cos(wind), sin(wind), -0.15), x: :z))))
+  masts: row(
+    3,
+    apron_w / 2 - 6m,
+    assemble(
+      pole: part(
+        kind: :column,
+        role: :lighting_mast,
+        material: steel,
+        body: solids.cone(500mm, 200mm, 22m)
+      ),
+      lamps: part(
+        kind: :light_fixture,
+        role: :direction_source,
+        material: steel,
+        body: centred(3.5m, 700mm, 500mm)
+      ) |> move(0m, 0m, 22m)
+    )
+  ) |> move(0m, 76m)
+)
+sock = assemble(
+  pole: part(
+    kind: :column,
+    role: :post,
+    material: steel,
+    body: extrude(circle(150mm), 6m)
+  ),
+  sock: part(
+    kind: :flow_instrument,
+    role: :wind_cone,
+    material: red,
+    body: solids.cone(900mm, 400mm, 3.6m)
+      |> place(frame((0m, 0m, 5.8m), z: (cos(wind), sin(wind), -0.15), x: :z))
+  )
+)
 
-land = (mat, w, d, y, z) -> part(kind: :geographic_element, role: :terrain, material: mat, body: centred(w, d, 2m)) |> move(0m, y, z - 2m)
+land = (mat, w, d, y, z) ->
+  part(
+    kind: :geographic_element,
+    role: :terrain,
+    material: mat,
+    body: centred(w, d, 2m)
+  ) |> move(0m, y, z - 2m)
 wide = length + 700m
-fence = part(kind: :railing, role: :fence, material: steel, body: [box(wide, 60mm, 60mm) |> move(-wide / 2, 0m, 2.3m)] <>
-    ((0 .. 135) |> map(i -> box(80mm, 80mm, 2.4m) |> move(-wide / 2 + i * wide / 135, 0m))))
-airspace = if(surfaces, assemble(
-  sides: repeat(2, s -> part(kind: :building_element_proxy, role: :provision_for_space, material: air, body: panel(
-    [(-half - 60m, 140m, 0m), (half + 60m, 140m, 0m), (half + 60m, 455m, 45m), (-half - 60m, 455m, 45m)], 500mm)) |> place(turn: s * 180deg)),
-  ends: repeat(2, s -> part(kind: :building_element_proxy, role: :provision_for_space, material: air, body: panel(
-    [(half + 60m, -140m, 0m), (half + 1060m, -290m, 20m), (half + 1060m, 290m, 20m), (half + 60m, 140m, 0m)], 500mm)) |> place(turn: s * 180deg))), {})
+fence = part(
+  kind: :railing,
+  role: :fence,
+  material: steel,
+  body: [box(wide, 60mm, 60mm) |> move(-wide / 2, 0m, 2.3m)] <> (
+    (0 .. 135) |> map(i ->
+      box(80mm, 80mm, 2.4m) |> move(-wide / 2 + i * wide / 135, 0m)
+    )
+  )
+)
+airspace = if(surfaces,
+  assemble(
+    sides: repeat(2, s ->
+      part(
+        kind: :building_element_proxy,
+        role: :provision_for_space,
+        material: air,
+        body: panel(
+          [
+            (-half - 60m, 140m, 0m), (half + 60m, 140m, 0m),
+            (half + 60m, 455m, 45m), (-half - 60m, 455m, 45m)
+          ],
+          500mm
+        )
+      ) |> place(turn: s * 180deg)
+    ),
+    ends: repeat(2, s ->
+      part(
+        kind: :building_element_proxy,
+        role: :provision_for_space,
+        material: air,
+        body: panel(
+          [
+            (half + 60m, -140m, 0m), (half + 1060m, -290m, 20m),
+            (half + 1060m, 290m, 20m), (half + 60m, 140m, 0m)
+          ],
+          500mm
+        )
+      ) |> place(turn: s * 180deg)
+    )
+  ),
+  {}
+)
 assemble(
-  runway: runway, links: row(links, (length - 760m) / max(1, links - 1), link),
-  taxiway: assemble(pavement: strip(length, 15m), centre: guide(line((-half, 0m, 15mm), (half, 0m, 15mm)))) |> move(0m, taxi),
+  runway: runway,
+  links: row(links, (length - 760m) / max(1, links - 1), link),
+  taxiway: assemble(
+    pavement: strip(length, 15m),
+    centre: guide(line((-half, 0m, 15mm), (half, 0m, 15mm)))
+  ) |> move(0m, taxi),
   apron: apron |> move(length * 0.13, taxi + 7.5m),
   sock: sock |> move(-half + 420m, -90m),
-  substation: part(kind: :building_element_proxy, role: :substation, material: render, body: centred(18m, 8m, 3.6m)) |> move(-length * 0.1, taxi + 90m),
-  grass: land(grass, length + 600m, 520m, 110m, -100mm), meadow: land(meadow, length + 900m, 900m, 110m, -300mm),
-  track: part(kind: :civil_element, role: :access_road, material: slab_mat, body: centred(wide, 4m, 200mm)) |> move(0m, 385m, -300mm),
+  substation: part(
+    kind: :building_element_proxy,
+    role: :substation,
+    material: render,
+    body: centred(18m, 8m, 3.6m)
+  ) |> move(-length * 0.1, taxi + 90m),
+  grass: land(grass, length + 600m, 520m, 110m, -100mm),
+  meadow: land(meadow, length + 900m, 900m, 110m, -300mm),
+  track: part(
+    kind: :civil_element,
+    role: :access_road,
+    material: slab_mat,
+    body: centred(wide, 4m, 200mm)
+  ) |> move(0m, 385m, -300mm),
   fences: repeat(2, s -> fence |> move(0m, 110m + (2 * s - 1) * 285m, -300mm)),
-  pond: part(kind: :geographic_element, role: :water, material: water, body: centred(110m, 40m, 200mm)) |> move(length * 0.05, -230m, -320mm),
-  airspace: airspace)
+  pond: part(
+    kind: :geographic_element,
+    role: :water,
+    material: water,
+    body: centred(110m, 40m, 200mm)
+  ) |> move(length * 0.05, -230m, -320mm),
+  airspace: airspace
+)

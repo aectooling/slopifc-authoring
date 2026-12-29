@@ -6,8 +6,7 @@ import "std:windows" as glazing
 ground = level("Ground", 0m)
 eaves = level("Eaves", 3m)
 
-studio =
-  rect(8m, 6m)
+studio = rect(8m, 6m)
   |> walls(spec.exterior, from: ground, to: eaves)
   |> host(south: {
     W01: glazing.at_centre(glazing.W18, 1.9m, 750mm),

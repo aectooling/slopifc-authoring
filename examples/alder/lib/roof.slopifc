@@ -5,16 +5,35 @@ import "./datums.slopifc" as d
 skin = 250mm
 slope = tan(d.pitch)
 top = y -> d.plate + skin / cos(d.pitch) + y * slope
-gable = roofs.gable(rect(d.width, d.depth), thickness: skin, from: d.plate, pitch: d.pitch,
-  overhang: 500mm, material: d.slate)
+gable = roofs.gable(
+  rect(d.width, d.depth),
+  thickness: skin,
+  from: d.plate,
+  pitch: d.pitch,
+  overhang: 500mm,
+  material: d.slate
+)
 stack = d.stack
 height = top(d.mid) - d.ground + 350mm
 chimney = assemble(
-  shaft: part(kind: :chimney, material: d.brick, body: box(stack.width, stack.depth, height)),
-  cap: part(kind: :plate, material: d.concrete, body: box(550mm, 1m, 70mm) |> move(-50mm, -50mm, height)),
-  pot: part(kind: :member, material: d.brick, body: chs(260mm, wall: 30mm)
-      |> extrude(350mm) |> move(stack.width / 2, stack.depth / 2, height + 70mm)))
-  |> place((stack.x, stack.y, 0m), on: d.ground)
+  shaft: part(
+    kind: :chimney,
+    material: d.brick,
+    body: box(stack.width, stack.depth, height)
+  ),
+  cap: part(
+    kind: :plate,
+    material: d.concrete,
+    body: box(550mm, 1m, 70mm) |> move(-50mm, -50mm, height)
+  ),
+  pot: part(
+    kind: :member,
+    material: d.brick,
+    body: chs(260mm, wall: 30mm)
+      |> extrude(350mm)
+      |> move(stack.width / 2, stack.depth / 2, height + 70mm)
+  )
+) |> place((stack.x, stack.y, 0m), on: d.ground)
 
 # Cut to the outside of the face, then between the two cheeks.
 face = 800mm
@@ -24,19 +43,38 @@ b = d.centre + 800mm
 sill = top(face) + 100mm
 head = sill + 1.2m
 meet = face + 1.3m / slope
-aperture = ring([(a, face), (b, face), (b, behind), (b - 100mm, behind),
-  (b - 100mm, meet), (a + 100mm, meet), (a + 100mm, behind), (a, behind)])
+aperture = ring([
+  (a, face), (b, face), (b, behind), (b - 100mm, behind), (b - 100mm, meet),
+  (a + 100mm, meet), (a + 100mm, behind), (a, behind)
+])
 larch = material("Larch", appearance: rgb(140, 107, 77))
-cheek = x -> wall((x, behind), (x, meet), 100mm, from: gable, to: head, material: larch)
+cheek = x ->
+  wall((x, behind), (x, meet), 100mm, from: gable, to: head, material: larch)
 # Draw the lid in side elevation so its back edge follows the slate.
 edge = (y, z) -> (a - 100mm, y, z)
-lid = panel([edge(face - 200mm, 0m), edge(meet, 0m),
-  edge(meet + 120mm / slope, 120mm), edge(face - 200mm, 120mm)], 1.8m)
+lid = panel(
+  [
+    edge(face - 200mm, 0m),
+    edge(meet, 0m),
+    edge(meet + 120mm / slope, 120mm),
+    edge(face - 200mm, 120mm)
+  ],
+  1.8m
+)
 dormer = assemble(
-  front: wall((a, face + 75mm), (b, face + 75mm), 150mm, from: d.loft, to: head, material: larch)
-    |> host({W13: win.at_centre(win.WD, 800mm, sill - d.loft)}),
-  left: cheek(a + 50mm), right: cheek(b - 50mm),
-  lid: part(kind: :slab, role: :roof, material: d.paint, body: lid) |> place(on: head))
+  front: wall(
+    (a, face + 75mm),
+    (b, face + 75mm),
+    150mm,
+    from: d.loft,
+    to: head,
+    material: larch
+  ) |> host({W13: win.at_centre(win.WD, 800mm, sill - d.loft)}),
+  left: cheek(a + 50mm),
+  right: cheek(b - 50mm),
+  lid: part(kind: :slab, role: :roof, material: d.paint, body: lid)
+    |> place(on: head)
+)
 # Rainwater goods follow both eaves.
 iron = material("Cast iron", appearance: rgb(38, 39, 42))
 eave = d.plate - d.ground - 500mm * slope
@@ -44,15 +82,30 @@ drain = (y, out) -> do
   x = 100mm
   lip = y + out * 550mm
   toe = y + out * 50mm
-  pipe = polyline([(x, lip, eave), (x, lip, eave - 150mm),
-    (x, toe, eave - 450mm), (x, toe, -150mm)])
+  pipe = polyline([
+    (x, lip, eave), (x, lip, eave - 150mm), (x, toe, eave - 450mm),
+    (x, toe, -150mm)
+  ])
   assemble(
-    gutter: part(kind: :member, role: :gutter, material: iron,
-      body: box(d.width + 1m, 100mm, 80mm) |> move(-500mm, lip - 50mm, eave)),
-    pipe: part(kind: :member, role: :downpipe, material: iron, body: sweep(circle(68mm), pipe)))
-    |> place(on: d.ground)
+    gutter: part(
+      kind: :member,
+      role: :gutter,
+      material: iron,
+      body: box(d.width + 1m, 100mm, 80mm) |> move(-500mm, lip - 50mm, eave)
+    ),
+    pipe: part(
+      kind: :member,
+      role: :downpipe,
+      material: iron,
+      body: sweep(circle(68mm), pipe)
+    )
+  ) |> place(on: d.ground)
 end
 cover = gable |> cut({chimney: stack})
-model = assemble(front: drain(0m, -1), rear: drain(d.depth, 1),
+model = assemble(
+  front: drain(0m, -1),
+  rear: drain(d.depth, 1),
   main: if(d.dormer, cover |> cut({dormer: aperture}), cover),
-  dormer: if(d.dormer, dormer, assemble()), chimney: chimney)
+  dormer: if(d.dormer, dormer, assemble()),
+  chimney: chimney
+)

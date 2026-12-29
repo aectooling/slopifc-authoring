@@ -23,8 +23,10 @@ plush = material("Red plush", appearance: rgb(96, 38, 36))
 black = material("Black cloth", appearance: rgb(38, 38, 42))
 cellar = level("Understage", -3.6m)
 ground = level("Foyer", 0m)
-piece = (kind, role, finish, body) -> part(kind: kind, role: role, material: finish, body: body)
-block = (kind, role, finish, x0, x1, y0, y1, z0, z1) -> piece(kind, role, finish, box(x1 - x0, y1 - y0, z1 - z0) |> move(x0, y0, z0))
+piece = (kind, role, finish, body) ->
+  part(kind: kind, role: role, material: finish, body: body)
+block = (kind, role, finish, x0, x1, y0, y1, z0, z1) ->
+  piece(kind, role, finish, box(x1 - x0, y1 - y0, z1 - z0) |> move(x0, y0, z0))
 
 # The hall is drawn around a point upstage, by radius and angle. A sector turns a section through it. The curtain hangs on Y = 0.
 heart = 20m
@@ -33,117 +35,462 @@ back = 42m
 at_seat = (r, a) -> (r * sin(a), heart - r * cos(a))
 angle_of = (length, r) -> length / r * 57.29578deg
 fan = (x, a) -> x |> place((0m, heart, 0m), turn: a)
-sector = section -> revolve(profile(ring(section)), angle: 2 * edge) |> place((0m, heart, 0m), turn: -90deg - edge)
+sector = section ->
+  revolve(profile(ring(section)), angle: 2 * edge)
+    |> place((0m, heart, 0m), turn: -90deg - edge)
 band = (r0, r1, z0, z1) -> sector([(r0, z0), (r1, z0), (r1, z1), (r0, z1)])
 
 # An eye 1.12 m above its row looks over the head in front to the stage. `near` is how far off that point lies.
-rake = (n, z, near, clearance) -> scan(1 .. n - 1, z, (z, i) ->
-    round_to(max(z + 100mm, (z - 80mm + clearance) * (1 + tread / (near + (i - 1) * tread + 650mm)) + 80mm), 5mm))
+rake = (n, z, near, clearance) -> scan(1 .. n - 1, z, (z, i) -> round_to(
+  max(
+    z + 100mm,
+    (z - 80mm + clearance) * (1 + tread / (near + (i - 1) * tread + 650mm)) +
+      80mm
+  ),
+  5mm
+))
 front = back - 2m - rows * tread
 stalls = rake(rows, 0m, front - lip, sight)
 high = back - 1.1m - balcony_rows * tread
 balcony = rake(balcony_rows, 5.7m, high - heart, sight + 15mm)
-treads = (heights, start) -> (0 .. 2 * count(heights) - 1) |> map(i -> (start + ceil_count(i / 2) * tread, heights[floor_count(i / 2)]))
-chair = piece(:furniture, :chair, plush, [box(480mm, 460mm, 130mm, centred: true) |> move(0m, 0m, 340mm),
-  box(480mm, 90mm, 560mm, centred: true) |> place((0m, -240mm, 400mm), turn: 10deg, about: :x), box(60mm, 300mm, 340mm, centred: true)])
+treads = (heights, start) ->
+  (0 .. 2 * count(heights) - 1) |> map(i ->
+    (start + ceil_count(i / 2) * tread, heights[floor_count(i / 2)])
+  )
+chair = piece(:furniture, :chair, plush, [
+  box(480mm, 460mm, 130mm, centred: true) |> move(0m, 0m, 340mm),
+  box(480mm, 90mm, 560mm, centred: true)
+    |> place((0m, -240mm, 400mm), turn: 10deg, about: :x),
+  box(60mm, 300mm, 340mm, centred: true)
+])
 # Two aisles divide each row in three, two more run along the walls.
 seating = (heights, start) -> repeat(count(heights), i -> repeat(3, b -> do
   r = start + (i + 0.5) * tread
   from = edge * [-1, -0.465, 0.465][b] + angle_of(if(b == 0, 1.2m, 600mm), r)
   to = edge * [-0.465, 0.465, 1][b] - angle_of(if(b == 2, 1.2m, 600mm), r)
   n = floor_count((to - from) / angle_of(540mm, r))
-  repeat(n, j -> fan(chair |> move(0m, -r, heights[i]), lerp(from, to, (j + 0.5) / n)))
+  repeat(n, j ->
+    fan(chair |> move(0m, -r, heights[i]), lerp(from, to, (j + 0.5) / n))
+  )
 end))
 
 # The balcony front follows the boxes, bends, and turns with the first row. Each half is one skin.
-beside = (r, hand, d) -> at_seat(r, hand * edge) + (-hand * d * cos(edge), -d * sin(edge))
+beside = (r, hand, d) ->
+  at_seat(r, hand * edge) + (-hand * d * cos(edge), -d * sin(edge))
 wing = hand -> do
   side = r -> beside(r, hand, 1.9m)
   turn = hand * (edge - atan2(1.9m, high) - 3deg)
-  path = [side(23.4m), side(27m)] <> ((0 .. 6) |> map(i -> lerp(lerp(side(high - 1.6m), side(high), i / 6), lerp(side(high), at_seat(high, turn), i / 6), i / 6))) <>
-    ((1 .. 8) |> map(i -> at_seat(high, turn * (1 - i / 8))))
+  path = [side(23.4m), side(27m)] <> (
+    (0 .. 6) |> map(i -> lerp(
+      lerp(side(high - 1.6m), side(high), i / 6),
+      lerp(side(high), at_seat(high, turn), i / 6),
+      i / 6
+    ))
+  ) <> ((1 .. 8) |> map(i -> at_seat(high, turn * (1 - i / 8))))
   assemble(
-    front: piece(:railing, :balustrade, pale, surface([(150mm, 6.6m), (0mm, 6.6m), (200mm, 6.2m), (120mm, 5.6m), (-100mm, 5.25m)] |> map((out, z) ->
-        (0 .. count(path) - 1) |> map(i -> do
-          t = direction(path[min(count(path) - 1, i + 1)] - path[max(0, i - 1)]) * (-hand)
-          (path[i].x - t.y * (out + (1 + hand) * 45mm), path[i].y + t.x * (out + (1 + hand) * 45mm), z)
-        end)), 90mm)),
-    floor: piece(:slab, :floor, cast, extrude(profile(ring([beside(23.4m, hand, 0m), beside(high + 200mm, hand, 0m), side(high + 200mm), side(23.4m)])), 400mm)) |> move(0m, 0m, 5.3m),
-    boxes: repeat(4, i -> assemble(screen: piece(:plate, :sheet, oak, box(60mm, 1.7m, 1.3m)) |> place(turn: hand * (90deg + edge)),
-      chair: chair |> place(at_seat(1.3m, hand * edge) - (hand * 900mm, heart), turn: hand * (edge + 25deg))) |> move(at_seat(23.5m + i * 2.6m, hand * edge).x, at_seat(23.5m + i * 2.6m, hand * edge).y, 5.7m)))
+    front: piece(
+      :railing,
+      :balustrade,
+      pale,
+      surface(
+        [
+          (150mm, 6.6m), (0mm, 6.6m), (200mm, 6.2m), (120mm, 5.6m),
+          (-100mm, 5.25m)
+        ]
+          |> map((out, z) ->
+            (0 .. count(path) - 1) |> map(i -> do
+              t = direction(
+                path[min(count(path) - 1, i + 1)] - path[max(0, i - 1)]
+              ) * (-hand)
+              (
+                path[i].x - t.y * (out + (1 + hand) * 45mm),
+                path[i].y + t.x * (out + (1 + hand) * 45mm),
+                z
+              )
+            end)
+          ),
+        90mm
+      )
+    ),
+    floor: piece(
+      :slab,
+      :floor,
+      cast,
+      extrude(
+        profile(ring([
+          beside(23.4m, hand, 0m),
+          beside(high + 200mm, hand, 0m),
+          side(high + 200mm),
+          side(23.4m)
+        ])),
+        400mm
+      )
+    ) |> move(0m, 0m, 5.3m),
+    boxes: repeat(4, i ->
+      assemble(
+        screen: piece(:plate, :sheet, oak, box(60mm, 1.7m, 1.3m))
+          |> place(turn: hand * (90deg + edge)),
+        chair: chair
+          |> place(
+            at_seat(1.3m, hand * edge) - (hand * 900mm, heart),
+            turn: hand * (edge + 25deg)
+          )
+      )
+        |> move(
+          at_seat(23.5m + i * 2.6m, hand * edge).x,
+          at_seat(23.5m + i * 2.6m, hand * edge).y,
+          5.7m
+        )
+    )
+  )
 end
 
 # Without the right-hand walls the house reads like a section.
-wall_at = (a, b, top, low: ground) -> wall(a, b, 350mm, from: low, to: ground + top, material: cast)
+wall_at = (a, b, top, low: ground) ->
+  wall(a, b, 350mm, from: low, to: ground + top, material: cast)
 flanks = if(cutaway, 1, 2)
-pair = (x, y0, y1, top, low: ground) -> repeat(flanks, i -> wall_at((x * (2 * i - 1), y0), (x * (2 * i - 1), y1), top, low: low))
-liner = (r, hand, z, height) -> piece(:covering, :cladding, ply, surface([z, z + height] |> map(z ->
-    (0 .. 8) |> map(i -> beside(r + i * 230mm, hand, 60mm + 150mm * sin(i * 22.5deg))) |> map(p -> (p.x, p.y, z))), 30mm))
+pair = (x, y0, y1, top, low: ground) -> repeat(flanks, i ->
+  wall_at((x * (2 * i - 1), y0), (x * (2 * i - 1), y1), top, low: low)
+)
+liner = (r, hand, z, height) -> piece(
+  :covering,
+  :cladding,
+  ply,
+  surface(
+    [z, z + height] |> map(z ->
+      (0 .. 8)
+        |> map(i ->
+          beside(r + i * 230mm, hand, 60mm + 150mm * sin(i * 22.5deg))
+        )
+        |> map(p -> (p.x, p.y, z))
+    ),
+    30mm
+  )
+)
 curve = (0 .. 12) |> map(i -> at_seat(back + 350mm, lerp(edge, -edge, i / 12)))
-plate = (role, finish, points, z, t) -> piece(:slab, role, finish, extrude(profile(ring(points)), t)) |> move(0m, 0m, z - t)
-house = assemble(stalls: piece(:slab, :terrace, cast, sector(treads(stalls, front) <> [(back, stalls[rows - 1]), (back, -300mm), (front, -300mm)])),
-  balcony: piece(:slab, :terrace, cast, sector(treads(balcony, high) <> [(back, balcony[balcony_rows - 1]), (back, balcony[balcony_rows - 1] - 1.8m), (lerp(high, back, 0.65), balcony[balcony_rows - 1] - 1.8m), (high + 1.1m, 5.3m), (high, 5.25m)])),
-  pit: piece(:slab, :floor, oak, band(lip, front, -300mm, 0mm)), seats: seating(stalls, front), circle: seating(balcony, high), wings: repeat(2, i -> wing(2 * i - 1)),
-  rear: piece(:member, :rear_wall, cast, band(back, back + 350mm, 0m, 17.6m) |> subtract([-0.465, 0.465] |> map(a ->
-      fan(box(1.8m, 3m, 2.2m, centred: true) |> move(0m, -back, stalls[rows - 1]), a * edge)))),
-  roof: plate(:roof, cast, curve <> [(-7.9m, -175mm), (7.9m, -175mm)], 17.9m, 300mm),
-  flanks: repeat(flanks, k -> assemble(wall: wall_at(beside(lip - 300mm, 2 * k - 1, -175mm), beside(back + 350mm, 2 * k - 1, -175mm), 17.6m), liners: repeat(10, i ->
-      assemble(low: liner(22.4m + i * 1.95m, 2 * k - 1, 700mm + max(0, i - 1) * 300mm, 2.4m), high: liner(22.4m + i * 1.95m, 2 * k - 1, 8.4m, 5m))))))
+plate = (role, finish, points, z, t) ->
+  piece(:slab, role, finish, extrude(profile(ring(points)), t))
+    |> move(0m, 0m, z - t)
+house = assemble(
+  stalls: piece(
+    :slab,
+    :terrace,
+    cast,
+    sector(
+      treads(stalls, front) <>
+        [(back, stalls[rows - 1]), (back, -300mm), (front, -300mm)]
+    )
+  ),
+  balcony: piece(
+    :slab,
+    :terrace,
+    cast,
+    sector(
+      treads(balcony, high) <> [
+        (back, balcony[balcony_rows - 1]),
+        (back, balcony[balcony_rows - 1] - 1.8m),
+        (lerp(high, back, 0.65), balcony[balcony_rows - 1] - 1.8m),
+        (high + 1.1m, 5.3m),
+        (high, 5.25m)
+      ]
+    )
+  ),
+  pit: piece(:slab, :floor, oak, band(lip, front, -300mm, 0mm)),
+  seats: seating(stalls, front),
+  circle: seating(balcony, high),
+  wings: repeat(2, i -> wing(2 * i - 1)),
+  rear: piece(
+    :member,
+    :rear_wall,
+    cast,
+    band(back, back + 350mm, 0m, 17.6m)
+      |> subtract(
+        [-0.465, 0.465] |> map(a -> fan(
+          box(1.8m, 3m, 2.2m, centred: true)
+            |> move(0m, -back, stalls[rows - 1]),
+          a * edge
+        ))
+      )
+  ),
+  roof: plate(
+    :roof,
+    cast,
+    curve <> [(-7.9m, -175mm), (7.9m, -175mm)],
+    17.9m,
+    300mm
+  ),
+  flanks: repeat(flanks, k -> assemble(
+    wall: wall_at(
+      beside(lip - 300mm, 2 * k - 1, -175mm),
+      beside(back + 350mm, 2 * k - 1, -175mm),
+      17.6m
+    ),
+    liners: repeat(10, i -> assemble(
+      low: liner(
+        22.4m + i * 1.95m,
+        2 * k - 1,
+        700mm + max(0, i - 1) * 300mm,
+        2.4m
+      ),
+      high: liner(22.4m + i * 1.95m, 2 * k - 1, 8.4m, 5m)
+    ))
+  ))
+)
 
 # Plywood shells hang from trusses. Each is tilted to halve the angle between the actor and the rows it serves.
 rod = (d, a, b) -> sweep(circle(d), line(a, b))
-shell = piece(:covering, :ceiling, ply, surface((-3 .. 3) |> map(j -> (-4 .. 4) |> map(i -> (i * 550mm, j * 430mm, i * i * 21.6mm + j * j * 10.3mm))), 30mm))
+shell = piece(
+  :covering,
+  :ceiling,
+  ply,
+  surface(
+    (-3 .. 3) |> map(j ->
+      (-4 .. 4)
+        |> map(i -> (i * 550mm, j * 430mm, i * i * 21.6mm + j * j * 10.3mm))
+    ),
+    30mm
+  )
+)
 ceiling = repeat(6, i -> do
   y = -4.2m - 2.9m * i
   z = 12.3m + 380mm * i
   w = 2 * (heart - y) * tan(edge) - 600mm
   n = floor_count((w - 1m) / 4.7m)
-  up = -1 * direction(direction((0m, 2.5m - y, 2.8m - z)) + direction((0m, heart - lerp(front + 7m, back, i / 5) - y, 3m + i * 1m - z)))
+  up = -1 * direction(
+    direction((0m, 2.5m - y, 2.8m - z)) + direction((
+      0m,
+      heart - lerp(front + 7m, back, i / 5) - y,
+      3m + i * 1m - z
+    ))
+  )
   node = (k, top) -> (w * (k / (4 * n) - 0.5), y, if(top, 17m, 15.6m))
-  assemble(truss: piece(:member, :chord, steel, [rod(160mm, node(0, true), node(4 * n, true)), rod(160mm, node(0, false), node(4 * n, false))] <>
-      ((0 .. 4 * n - 1) |> map(k -> rod(90mm, node(k, mod(k, 2) == 0), node(k + 1, mod(k, 2) == 1))))),
-    shells: repeat(n, k -> assemble(shell: shell |> place(frame((0m, y, z), z: up, x: :x)), rods: piece(:tendon, :bar, steel, [-1.5m, 1.5m, -1.4m, 1.4m] |> map(x ->
-        rod(25mm, (x, y + if(abs(x) > 1.45m, 900mm, -900mm), z + 100mm), (x, y, 15.6m))))) |> move(4.7m * (k - (n - 1) / 2), 0m)))
+  assemble(
+    truss: piece(
+      :member,
+      :chord,
+      steel,
+      [
+        rod(160mm, node(0, true), node(4 * n, true)),
+        rod(160mm, node(0, false), node(4 * n, false))
+      ] <> (
+        (0 .. 4 * n - 1) |> map(k ->
+          rod(90mm, node(k, mod(k, 2) == 0), node(k + 1, mod(k, 2) == 1))
+        )
+      )
+    ),
+    shells: repeat(n, k ->
+      assemble(
+        shell: shell |> place(frame((0m, y, z), z: up, x: :x)),
+        rods: piece(
+          :tendon,
+          :bar,
+          steel,
+          [-1.5m, 1.5m, -1.4m, 1.4m] |> map(x -> rod(
+            25mm,
+            (x, y + if(abs(x) > 1.45m, 900mm, -900mm), z + 100mm),
+            (x, y, 15.6m)
+          ))
+        )
+      ) |> move(4.7m * (k - (n - 1) / 2), 0m)
+    )
+  )
 end)
 
 # The stage tower: a proscenium in front, a grid of slats above, and a flying bar every 300 mm for curtain, backdrop, borders and legs.
 deep = 5.5m + flown * 300mm
 half = opening_width / 2 + 5m
-portal = (y, high) -> wall_at((half, y), (-half, y), tower, low: cellar) |> host({arch: opening(opening_width, high + 200mm, sill: 4.6m) |> at(half)})
-cloth = (finish, x0, x1, y, z0, z1) -> piece(:furniture, :cloth, finish, surface([z0, z1] |> map(z ->
-    (0 .. ceil_count((x1 - x0) / 200mm)) |> map(i -> (min(x1, x0 + i * 200mm), y + 60mm * (2 * mod(i, 2) - 1), z))), 12mm))
+portal = (y, high) ->
+  wall_at((half, y), (-half, y), tower, low: cellar)
+    |> host({
+      arch: opening(opening_width, high + 200mm, sill: 4.6m) |> at(half)
+    })
+cloth = (finish, x0, x1, y, z0, z1) -> piece(
+  :furniture,
+  :cloth,
+  finish,
+  surface(
+    [z0, z1] |> map(z ->
+      (0 .. ceil_count((x1 - x0) / 200mm)) |> map(i ->
+        (min(x1, x0 + i * 200mm), y + 60mm * (2 * mod(i, 2) - 1), z)
+      )
+    ),
+    12mm
+  )
+)
 bar = i -> do
   y = 1.2m + i * 300mm
-  z = if(i == 0, 19m, if(mod(i, 6) == 3 or i == flown - 2, 10.4m, 20m + 250mm * mod(i, 3)))
+  z = if(i == 0,
+    19m,
+    if(mod(i, 6) == 3 or i == flown - 2, 10.4m, 20m + 250mm * mod(i, 3))
+  )
   w = half - 2.4m
-  assemble(pipes: piece(:member, :bar, steel, [0mm, 400mm] |> map(up -> rod(60mm, (-w, y, z + up), (w, y, z + up)))),
-    ropes: piece(:tendon, :rope, steel, (0 .. 5) |> map(k -> rod(12mm, (w * (k / 2.5 - 1), y, z + 400mm), (w * (k / 2.5 - 1), y, tower - 3.8m)))),
-    cloth: if(i == 0, cloth(plush, -w, w, y, 10.2m, z), if(i == flown - 2, cloth(pale, -w, w, y, 1.25m, z), if(mod(i, 6) != 3, {}, assemble(
-      border: cloth(black, -w, w, y, z - 2m, z), legs: repeat(2, k -> cloth(black, -w + k * (2 * w - 2.4m), -w + k * (2 * w - 2.4m) + 2.4m, y + 80mm, 1.25m, z - 2m)))))))
+  assemble(
+    pipes: piece(
+      :member,
+      :bar,
+      steel,
+      [0mm, 400mm] |> map(up -> rod(60mm, (-w, y, z + up), (w, y, z + up)))
+    ),
+    ropes: piece(
+      :tendon,
+      :rope,
+      steel,
+      (0 .. 5) |> map(k -> rod(
+        12mm, (w * (k / 2.5 - 1), y, z + 400mm),
+        (w * (k / 2.5 - 1), y, tower - 3.8m)
+      ))
+    ),
+    cloth: if(i == 0,
+      cloth(plush, -w, w, y, 10.2m, z),
+      if(i == flown - 2,
+        cloth(pale, -w, w, y, 1.25m, z),
+        if(mod(i, 6) != 3,
+          {},
+          assemble(
+            border: cloth(black, -w, w, y, z - 2m, z),
+            legs: repeat(2, k -> cloth(
+              black, -w + k * (2 * w - 2.4m), -w + k * (2 * w - 2.4m) + 2.4m,
+              y + 80mm, 1.25m, z - 2m
+            ))
+          )
+        )
+      )
+    )
+  )
 end
-lid = (y0, y1, z) -> block(:slab, :roof, cast, -half - 175mm, half + 175mm, y0, y1 + 175mm, z, z + 300mm)
-flytower = assemble(front: portal(0m, 8m), back: portal(deep, 7.5m), sides: pair(half, 0m, deep, tower, low: cellar), roof: lid(-175mm, deep, tower), bars: repeat(flown, bar),
-  beams: repeat(2, k -> repeat(5, i -> block(:beam, :beam, steel, -half, half, deep * (i + 0.5) / 5 - 150mm, deep * (i + 0.5) / 5 + 150mm, -600mm, 0m) |> move(0m, 0m, if(k == 0, tower - 3.8m, tower)))),
-  grid: piece(:slab, :grid, black, (0 .. 59) |> map(i -> box(half / 30 - 60mm, deep, 60mm) |> move(-half + i * half / 30, 0m, tower - 3.8m))),
-  galleries: repeat(flanks, i -> repeat(3, k -> assemble(floor: block(:slab, :gallery, steel, 0m, 1.2m, 200mm, deep - 200mm, -100mm, 0m),
-    rail: stairs.railing((0 .. 8) |> map(j -> (1.15m, lerp(200mm, deep - 200mm, j / 8), 0m)), height: 1.1m, material: steel))
-      |> place(((half - 175mm) * (2 * i - 1), i * deep, 10.2m + k * 3m), turn: i * 180deg))))
+lid = (y0, y1, z) -> block(
+  :slab, :roof, cast, -half - 175mm, half + 175mm, y0, y1 + 175mm, z, z + 300mm
+)
+flytower = assemble(
+  front: portal(0m, 8m),
+  back: portal(deep, 7.5m),
+  sides: pair(half, 0m, deep, tower, low: cellar),
+  roof: lid(-175mm, deep, tower),
+  bars: repeat(flown, bar),
+  beams: repeat(2, k -> repeat(5, i ->
+    block(
+      :beam, :beam, steel, -half, half, deep * (i + 0.5) / 5 - 150mm,
+      deep * (i + 0.5) / 5 + 150mm, -600mm, 0m
+    ) |> move(0m, 0m, if(k == 0, tower - 3.8m, tower))
+  )),
+  grid: piece(
+    :slab,
+    :grid,
+    black,
+    (0 .. 59) |> map(i ->
+      box(half / 30 - 60mm, deep, 60mm)
+        |> move(-half + i * half / 30, 0m, tower - 3.8m)
+    )
+  ),
+  galleries: repeat(flanks, i -> repeat(3, k ->
+    assemble(
+      floor: block(
+        :slab, :gallery, steel, 0m, 1.2m, 200mm, deep - 200mm, -100mm, 0m
+      ),
+      rail: stairs.railing(
+        (0 .. 8) |> map(j -> (1.15m, lerp(200mm, deep - 200mm, j / 8), 0m)),
+        height: 1.1m,
+        material: steel
+      )
+    )
+      |> place(
+        ((half - 175mm) * (2 * i - 1), i * deep, 10.2m + k * 3m),
+        turn: i * 180deg
+      )
+  ))
+)
 
 # The stage runs out to the lip and back to a rear stage with a turntable. Posts carry it over the understage.
 stage = assemble(
-  boards: plate(:floor, boards, ((0 .. 12) |> map(i -> at_seat(lip, lerp(-0.95 * edge, 0.95 * edge, i / 12)))) <> [(half, 0m), (half, deep + 15m), (-half, deep + 15m), (-half, 0m)], 1.2m, 200mm),
-  lip: piece(:member, :fascia, oak, band(lip, lip + 60mm, -300mm, 1.2m)), turntable: piece(:slab, :turntable, oak, extrude(circle(11m), 30mm)) |> move(0m, deep + 7.4m, 1.2m),
-  posts: layout.grid(8, 5, half / 4, deep / 5, piece(:column, :post, steel, box(160mm, 160mm, 4.6m, centred: true))) |> move(-half * 7 / 8, deep / 10, -3.6m),
-  base: block(:slab, :base_slab, cast, -half - 175mm, half + 175mm, -175mm, deep + 175mm, -4m, -3.6m),
-  rear: wall_at((half, deep + 15m), (-half, deep + 15m), 10.5m), sides: pair(half, deep, deep + 15m, 10.5m), roof: lid(deep + 175mm, deep + 15m, 10.5m))
+  boards: plate(
+    :floor,
+    boards,
+    (
+      (0 .. 12)
+        |> map(i -> at_seat(lip, lerp(-0.95 * edge, 0.95 * edge, i / 12)))
+    ) <> [(half, 0m), (half, deep + 15m), (-half, deep + 15m), (-half, 0m)],
+    1.2m,
+    200mm
+  ),
+  lip: piece(:member, :fascia, oak, band(lip, lip + 60mm, -300mm, 1.2m)),
+  turntable: piece(:slab, :turntable, oak, extrude(circle(11m), 30mm))
+    |> move(0m, deep + 7.4m, 1.2m),
+  posts: layout.grid(
+    8,
+    5,
+    half / 4,
+    deep / 5,
+    piece(:column, :post, steel, box(160mm, 160mm, 4.6m, centred: true))
+  ) |> move(-half * 7 / 8, deep / 10, -3.6m),
+  base: block(
+    :slab, :base_slab, cast, -half - 175mm, half + 175mm, -175mm, deep + 175mm,
+    -4m, -3.6m
+  ),
+  rear: wall_at((half, deep + 15m), (-half, deep + 15m), 10.5m),
+  sides: pair(half, deep, deep + 15m, 10.5m),
+  roof: lid(deep + 175mm, deep + 15m, 10.5m)
+)
 
 # Two foyers, one above the other, wrap the back of the hall behind a glass front.
 street = heart - back - 11m
 wide = curve[0].x + 1m
-storey = (role, finish, z, t) -> plate(role, finish, curve <> [(-wide, curve[12].y), (-wide, street), (wide, street), (wide, curve[0].y)], z, t)
-foyer = assemble(ground: storey(:floor, cast, 0m, 300mm), upper: storey(:floor, oak, 5.7m, 400mm), roof: storey(:roof, cast, 10.8m, 300mm),
-  glass: repeat(2, i -> win.screen(2 * wide, 5.3m - i * 500mm, columns: 12, rows: 2, bar: 80mm, depth: 160mm, material: steel) |> move(-wide, street, i * 5.7m)),
-  sides: pair(wide, street, curve[0].y, 10.5m), tables: layout.grid(5, 2, 4m, 2m, piece(:furniture, :table, oak, [circle(700mm) |> extrude(40mm) |> move(0m, 0m, 1.06m), circle(60mm) |> extrude(1.06m), circle(450mm) |> extrude(30mm)])) |> move(-8m, street + 5m, 5.7m),
-  columns: layout.row(piece(:column, :column, pale, extrude(circle(400mm), 10.5m)), (-12m, street + 3.5m, 0m), (12m, street + 3.5m, 0m), n: 4),
-  stair: stairs.straight(ground, ground + 5.7m, width: 2m, material: oak, rail: steel) |> place((-wide + 700mm, street + 1m, 0m)))
-assemble(house: house, ceiling: ceiling, tower: flytower, stage: stage, foyer: foyer)
+storey = (role, finish, z, t) -> plate(
+  role,
+  finish,
+  curve <> [
+    (-wide, curve[12].y),
+    (-wide, street),
+    (wide, street),
+    (wide, curve[0].y)
+  ],
+  z,
+  t
+)
+foyer = assemble(
+  ground: storey(:floor, cast, 0m, 300mm),
+  upper: storey(:floor, oak, 5.7m, 400mm),
+  roof: storey(:roof, cast, 10.8m, 300mm),
+  glass: repeat(2, i ->
+    win.screen(
+      2 * wide,
+      5.3m - i * 500mm,
+      columns: 12,
+      rows: 2,
+      bar: 80mm,
+      depth: 160mm,
+      material: steel
+    ) |> move(-wide, street, i * 5.7m)
+  ),
+  sides: pair(wide, street, curve[0].y, 10.5m),
+  tables: layout.grid(
+    5,
+    2,
+    4m,
+    2m,
+    piece(:furniture, :table, oak, [
+      circle(700mm) |> extrude(40mm) |> move(0m, 0m, 1.06m),
+      circle(60mm) |> extrude(1.06m),
+      circle(450mm) |> extrude(30mm)
+    ])
+  ) |> move(-8m, street + 5m, 5.7m),
+  columns: layout.row(
+    piece(:column, :column, pale, extrude(circle(400mm), 10.5m)),
+    (-12m, street + 3.5m, 0m),
+    (12m, street + 3.5m, 0m),
+    n: 4
+  ),
+  stair: stairs.straight(
+    ground,
+    ground + 5.7m,
+    width: 2m,
+    material: oak,
+    rail: steel
+  ) |> place((-wide + 700mm, street + 1m, 0m))
+)
+assemble(
+  house: house,
+  ceiling: ceiling,
+  tower: flytower,
+  stage: stage,
+  foyer: foyer
+)

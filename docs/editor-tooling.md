@@ -37,6 +37,66 @@ Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/co
 
 F12 on a name from a bundled library answers with a `slopifc-std:/roofs.slopifc` address, which the VS Code extension and the playground show read-only. The result of `textDocument/prepareRename` has an extra field `shared`: the file of a public name, or null.
 
+## How the formatter lays out code
+
+The formatter has one layout for a program, as Prettier has. It depends on the width of a line, 80 characters, and not on where the author broke the lines. So a list that shrinks goes back to one line by itself, and two people get the same text. What it keeps is what means something: the ends of statements, comments, and one empty line where there were some. It only changes the space between tokens and checks that the syntax tree stays the same. Text that does not parse is left as it is.
+
+1. **What fits on a line is one line.** `door |> at(1m)` stays as it is.
+2. **What does not fit breaks from the outside in**, with two more spaces for each level.
+3. **A chain** puts every step on its own line. All `|>` of one chain stand below each other, one level under the value that the chain starts from. A chain of three steps or more does this from 60 characters on. If there is only one step, it stays behind the closing bracket of a value that is broken, as in `) |> join()`.
+4. **A call, list or record** breaks after its opening bracket, with one item on each line, and closes on a line of its own. The condition of an `if` stays behind the bracket.
+5. **Plain values fill the lines** instead: numbers, names, sums and points, such as the corners of an outline. Parameters with plain defaults do too.
+6. **The last item can open on the line of the call** if it is a function or a list or record in brackets, as in `repeat(3, i -> do` or `host({`.
+7. **A function** has its body on the next line if it fits there. Otherwise the body begins after the arrow.
+8. **A sum** that is too long moves below its name, or else goes on after an operator.
+
+Before:
+
+```
+assemble(
+  walls: plan |> walls(thick, from: ground, to: cover, material: "Brick")
+    |> host(south: {door: win.door(1m, 2.1m) |> at(4m), kitchen: win.window(1.6m, 1.3m, sill: 900mm) |> at(1.8m)}),
+  roof: cover)
+```
+
+After:
+
+```
+assemble(
+  walls: plan
+    |> walls(thick, from: ground, to: cover, material: "Brick")
+    |> host(south: {
+      door: win.door(1m, 2.1m) |> at(4m),
+      kitchen: win.window(1.6m, 1.3m, sill: 900mm) |> at(1.8m)
+    }),
+  roof: cover
+)
+```
+
+Comments and texts are never broken, so a line can be longer than 80 characters. A file takes the line endings of its first line.
+
+## What the colours mean
+
+Two things colour the code. The words themselves give the first colours at once: comments, texts, symbols, keywords, labels, calls, numbers and their units. In VS Code that is the grammar, in the playground `colors`. Then the server says what each name is, as standard semantic tokens (`textDocument/semanticTokens/full`), from the same analysis that finds errors. Any client that knows semantic tokens can use them.
+
+| Part of the token | Values                                                               | Says                                  |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------- |
+| type              | `namespace`, `function`, `type`, `parameter`, `variable`, `property` | what the name is to the language      |
+| modifier          | `declaration`, `defaultLibrary`, `library`                           | where it is made, or where it is from |
+| modifier          | `quantity`, `shape`, `product`, `level`, `material`, `text`          | what its value is, if that is known   |
+
+A name has the same colour wherever it is written in a file. If its value is unknown, or a parameter gets different things in different calls, it has no value modifier.
+
+In the playground, what is written out has the clear colours: numbers amber with a dimmer unit, texts and symbols green, functions blue, and those built into the language a quieter blue. A name has only a tint of its value: sand for a quantity, teal for a shape, rose for a product, lilac for a level, olive for a material. Parameters are italic.
+
+VS Code takes the colours of the types from your theme. To see the values too, add a rule to your settings:
+
+```json
+"editor.semanticTokenColorCustomizations": {
+  "rules": { "*.level:slopifc": "#cdc3e4", "*.material:slopifc": "#d3d6ad" }
+}
+```
+
 ## The language server in the browser
 
 `zig build tools` also makes `slopifc-lsp.wasm`, about 1.3 MB, for the [playground](../editors/web/README.md). It is the same server from the same sources. [web.zig](../zig/web.zig) replaces stdio with three functions and the file system with nothing at all: the page opens every file of the project as a document.
@@ -129,7 +189,7 @@ slopifc-authoring reference --json
 slopifc-lsp --stdio
 ```
 
-Make changes explicit through `--write`. Preserve comments, strings and their escapes, numeric spelling, units, map order, grouping parentheses and line endings. Begin with indentation, spaces after commas and around operators, and two-space continuation indents for pipes. Preserve significant newlines in `do` blocks and before bindings. Skip malformed files. Reparse formatted output and compare syntax trees without locations before writing. Replace a file atomically only if its original bytes are still current. The language server returns text edits and never writes files directly.
+Make changes explicit through `--write`. Preserve comments, strings and their escapes, numeric spelling, units, map order, grouping parentheses and line endings. The layout follows [the rules above](#how-the-formatter-lays-out-code). Preserve significant newlines in `do` blocks and before bindings. Skip malformed files. Reparse formatted output and compare syntax trees without locations before writing. Replace a file atomically only if its original bytes are still current. The language server returns text edits and never writes files directly.
 
 Give CLI and editor diagnostics the same code, severity, range, message and related spans. Start with unused imports, unused private helpers and unused local bindings. Treat public library exports as a contract. Keep duplicate marks, invalid units, unresolved names and out-of-bounds openings as compiler errors. Suggest a correction for an unknown member only when the match is unambiguous. Never automatically delete an unused geometry result or reorder a schedule.
 

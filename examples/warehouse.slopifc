@@ -21,7 +21,12 @@ ground = level("Ground", 0m)
 length = bays * bay
 width = spans * span
 run = span / 2
-grade = if(pitch < 0deg, fail("Column cap: a negative pitch puts the rafter below its seat. Use pitch >= 0deg."), tan(pitch))
+grade = if(pitch < 0deg,
+  fail(
+    "Column cap: a negative pitch puts the rafter below its seat. Use pitch >= 0deg."
+  ),
+  tan(pitch)
+)
 rise = run * grade
 bottom = eaves - 225mm / cos(pitch)
 under = eaves + 425mm / cos(pitch)
@@ -29,35 +34,82 @@ offset = 350mm  # Half column + channel + sheeting.
 verge = 150mm
 
 # Plumb cuts through the three plates of each I-section meet at every ridge and valley.
-slope = (a, b, za, zb, w, t) -> panel([(-w / 2, a, za), (w / 2, a, za),
-  (w / 2, b, zb), (-w / 2, b, zb)], t, edges: :plumb)
+slope = (a, b, za, zb, w, t) -> panel(
+  [(-w / 2, a, za), (w / 2, a, za), (w / 2, b, zb), (-w / 2, b, zb)],
+  t,
+  edges: :plumb
+)
 rafter = start -> do
-  plate = (w, t, z) -> slope(start, run, start * grade, rise, w, t) |> move(0m, 0m, bottom + z / cos(pitch))
-  part(kind: :member, role: :rafter, material: blue,
-    body: [plate(190mm, 15mm, 0m), plate(10mm, 420mm, 15mm), plate(190mm, 15mm, 435mm)])
+  plate = (w, t, z) ->
+    slope(start, run, start * grade, rise, w, t)
+      |> move(0m, 0m, bottom + z / cos(pitch))
+  part(
+    kind: :member,
+    role: :rafter,
+    material: blue,
+    body: [
+      plate(190mm, 15mm, 0m),
+      plate(10mm, 420mm, 15mm),
+      plate(190mm, 15mm, 435mm)
+    ]
+  )
 end
 post = i -> do
   outer = i == 0 or i == spans
-  section = if(outer, steel.wide_flange(200mm, 500mm, 10mm, 16mm), steel.wide_flange(300mm, 290mm, 9mm, 14mm))
+  section = if(outer,
+    steel.wide_flange(200mm, 500mm, 10mm, 16mm),
+    steel.wide_flange(300mm, 290mm, 9mm, 14mm)
+  )
   height = bottom - if(outer, 250mm * grade, 0m) - 15mm
   # Taper the bearing to the underside of each rafter.
-  seat = (a, b) -> panel([(-95mm, a, height), (-95mm, b, height),
-    (-95mm, b, bottom + b * grade), (-95mm, a, bottom + a * grade)], 190mm)
-  bearing = if(outer, [seat(-250mm, 250mm)], [seat(0m, 145mm), seat(0m, 145mm) |> place((0m, 0m, 0m), turn: 180deg)])
-  assemble(column: part(kind: :column, role: :column, material: blue, body: extrude(section, height)),
-    cap: part(kind: :plate, role: :bearing, material: blue, body: bearing))
-    |> place((0m, i * span, 0m), turn: if(i == spans, 180deg, 0deg))
+  seat = (a, b) -> panel(
+    [
+      (-95mm, a, height), (-95mm, b, height), (-95mm, b, bottom + b * grade),
+      (-95mm, a, bottom + a * grade)
+    ],
+    190mm
+  )
+  bearing = if(outer,
+    [seat(-250mm, 250mm)],
+    [seat(0m, 145mm), seat(0m, 145mm) |> place((0m, 0m, 0m), turn: 180deg)]
+  )
+  assemble(
+    column: part(
+      kind: :column,
+      role: :column,
+      material: blue,
+      body: extrude(section, height)
+    ),
+    cap: part(kind: :plate, role: :bearing, material: blue, body: bearing)
+  ) |> place((0m, i * span, 0m), turn: if(i == spans, 180deg, 0deg))
 end
 mirror = item -> item |> place((0m, span, 0m), turn: 180deg)
-portal = assemble(posts: repeat(spans + 1, i -> post(i)), rafters: repeat(spans, k ->
-    assemble(up: rafter(if(k == 0, -250mm, 0m)), down: mirror(rafter(if(k == spans - 1, -250mm, 0m))))
-    |> move(0m, k * span))) |> aggregate(:assembly, role: :rigid_frame)
+portal = assemble(
+  posts: repeat(spans + 1, i -> post(i)),
+  rafters: repeat(spans, k ->
+    assemble(
+      up: rafter(if(k == 0, -250mm, 0m)),
+      down: mirror(rafter(if(k == spans - 1, -250mm, 0m)))
+    ) |> move(0m, k * span)
+  )
+) |> aggregate(:assembly, role: :rigid_frame)
 
 # Rotate the Z sections onto the flange. The roof rests on their top faces.
-purlin = part(kind: :member, role: :purlin, material: zinc, body: extrude(steel.zed(130mm, 200mm, 2mm, 2mm), bay))
-skin = (edge, w, t) -> slope(edge, run, under + edge * grade, under + rise, w, t)
-sheeting = edge -> part(kind: :slab, role: :roof, material: zinc,
-  body: skin(edge, length + 2 * (verge + 35mm), 35mm)) |> move(length / 2, 0m)
+purlin = part(
+  kind: :member,
+  role: :purlin,
+  material: zinc,
+  body: extrude(steel.zed(130mm, 200mm, 2mm, 2mm), bay)
+)
+skin = (edge, w, t) ->
+  slope(edge, run, under + edge * grade, under + rise, w, t)
+sheeting = edge ->
+  part(
+    kind: :slab,
+    role: :roof,
+    material: zinc,
+    body: skin(edge, length + 2 * (verge + 35mm), 35mm)
+  ) |> move(length / 2, 0m)
 half = outer -> do
   edge = if(outer, -offset, 0m)
   first = if(outer, -120mm, 420mm)
@@ -65,63 +117,154 @@ half = outer -> do
   n = ceil_count(interval / cos(pitch) / spacing)
   rows = repeat(n + 1, j -> do
     y = first + j * (interval / n)
-    purlin |> place(frame((0m, y, eaves + y * grade + 325mm / cos(pitch)), z: :x, x: (0, 1, grade)))
+    purlin
+      |> place(frame(
+        (0m, y, eaves + y * grade + 325mm / cos(pitch)),
+        z: :x,
+        x: (0, 1, grade)
+      ))
   end)
-  seam = part(kind: :covering, role: :roofing, material: sheet, body: skin(edge, 36mm, 45mm))
-  assemble(sheet: sheeting(edge),
-    seams: repeat(bays * 6 + 1, i -> seam |> move(i * (bay / 6), 0m, 35mm / cos(pitch))),
-    purlins: repeat(bays, i -> rows |> move(i * bay, 0m)))
+  seam = part(
+    kind: :covering,
+    role: :roofing,
+    material: sheet,
+    body: skin(edge, 36mm, 45mm)
+  )
+  assemble(
+    sheet: sheeting(edge),
+    seams: repeat(bays * 6 + 1, i ->
+      seam |> move(i * (bay / 6), 0m, 35mm / cos(pitch))
+    ),
+    purlins: repeat(bays, i -> rows |> move(i * bay, 0m))
+  )
 end
-roof = repeat(spans, k -> assemble(front: half(k == 0), back: mirror(half(k == spans - 1)) |> move(length, 0m))
-    |> move(0m, k * span)) |> aggregate(:roof)
+roof = repeat(spans, k ->
+  assemble(
+    front: half(k == 0),
+    back: mirror(half(k == spans - 1)) |> move(length, 0m)
+  ) |> move(0m, k * span)
+) |> aggregate(:roof)
 gable = repeat(spans, k -> do
   a = if(k == 0, -offset, 0m)
   b = if(k == spans - 1, span + offset, span)
-  part(kind: :covering, role: :cladding, material: sheet, body: panel([(0m, a, 0m), (0m, b, 0m),
-    (0m, b, under + (span - b) * grade), (0m, run, under + rise), (0m, a, under + a * grade)], 35mm)) |> move(0m, k * span)
+  part(
+    kind: :covering,
+    role: :cladding,
+    material: sheet,
+    body: panel(
+      [
+        (0m, a, 0m), (0m, b, 0m), (0m, b, under + (span - b) * grade),
+        (0m, run, under + rise), (0m, a, under + a * grade)
+      ],
+      35mm
+    )
+  ) |> move(0m, k * span)
 end)
 
 # The jambs carry the short rails on either side of a dock.
-rail = (x, w, z) -> part(kind: :member, role: :rail, material: zinc,
-  body: extrude(steel.channel(65mm, 200mm, 2mm, 2mm), w))
-  |> place(frame((x, -282.5mm, z), z: :x, x: :y))
+rail = (x, w, z) ->
+  part(
+    kind: :member,
+    role: :rail,
+    material: zinc,
+    body: extrude(steel.channel(65mm, 200mm, 2mm, 2mm), w)
+  ) |> place(frame((x, -282.5mm, z), z: :x, x: :y))
 jamb = (bay - dock_width) / 2 - 65mm
 intervals = ceil_count((eaves - 750mm) / spacing)
 rails = dock -> repeat(intervals + 1, j -> do
   z = 450mm + j * ((eaves - 750mm) / intervals)
-  if(dock and z - 100mm < dock_height, assemble(left: rail(0m, jamb, z), right: rail(bay - jamb, jamb, z)), rail(0m, bay, z))
+  if(dock and z - 100mm < dock_height,
+    assemble(left: rail(0m, jamb, z), right: rail(bay - jamb, jamb, z)),
+    rail(0m, bay, z)
+  )
 end)
-upright = part(kind: :member, role: :post, material: blue, body: extrude(steel.rhs(65mm, 65mm, 4mm), dock_height))
+upright = part(
+  kind: :member,
+  role: :post,
+  material: blue,
+  body: extrude(steel.rhs(65mm, 65mm, 4mm), dock_height)
+)
 shelter = box(200mm, 600mm, dock_height) |> move(-200mm, -617.5mm)
 leaf = box(dock_width, 25mm, dock_height / 6 - 6mm) |> move(0m, -17.5mm)
 door = assemble(
-  leaf: part(kind: :plate, role: :sheet, material: blue, body: [box(dock_width, 10mm, dock_height) |> move(0m, 7.5mm)]
-    <> (0 .. 5 |> map(i -> leaf |> move(0m, 0m, i * (dock_height / 6))))),
-  surround: part(kind: :member, role: :frame, material: rubber, body: [shelter, shelter |> move(dock_width + 200mm, 0m),
-    box(dock_width + 400mm, 600mm, 200mm) |> move(-200mm, -617.5mm, dock_height)]))
-  |> aggregate(:door, role: :rolling_up)
+  leaf: part(
+    kind: :plate,
+    role: :sheet,
+    material: blue,
+    body: [box(dock_width, 10mm, dock_height) |> move(0m, 7.5mm)] <>
+      (0 .. 5 |> map(i -> leaf |> move(0m, 0m, i * (dock_height / 6))))
+  ),
+  surround: part(
+    kind: :member,
+    role: :frame,
+    material: rubber,
+    body: [
+      shelter,
+      shelter |> move(dock_width + 200mm, 0m),
+      box(dock_width + 400mm, 600mm, 200mm)
+        |> move(-200mm, -617.5mm, dock_height)
+    ]
+  )
+) |> aggregate(:door, role: :rolling_up)
 side = north -> repeat(bays, i -> do
-  dock = docks and i > 0 and i < bays - 1 and (north or (i >= bays / 2 and mod(i, 2) == 0))
+  dock = docks and i > 0 and i < bays - 1 and
+    (north or (i >= bays / 2 and mod(i, 2) == 0))
   x = if(i == 0, -verge, 0m)
   y = -offset + 17.5mm
-  wall = wall((x, y), (if(i == bays - 1, bay + verge, bay), y), 35mm,
-    from: ground, to: sheeting(-offset), material: sheet)
-  assemble(rails: rails(dock), jambs: repeat(if(dock, 2, 0), j ->
-      upright |> move(jamb + 32.5mm + j * (dock_width + 65mm), -282.5mm)),
-    wall: if(dock, wall |> host({dock: opening(dock_width, dock_height, fill: door) |> at(bay / 2)}), wall))
-    |> move(i * bay, 0m)
+  wall = wall(
+    (x, y),
+    (if(i == bays - 1, bay + verge, bay), y),
+    35mm,
+    from: ground,
+    to: sheeting(-offset),
+    material: sheet
+  )
+  assemble(
+    rails: rails(dock),
+    jambs: repeat(if(dock, 2, 0), j ->
+      upright |> move(jamb + 32.5mm + j * (dock_width + 65mm), -282.5mm)
+    ),
+    wall: if(dock,
+      wall
+        |> host({
+          dock: opening(dock_width, dock_height, fill: door) |> at(bay / 2)
+        }),
+      wall
+    )
+  ) |> move(i * bay, 0m)
 end)
 
 # Flat ties land on opposite sides of the column web and pass clear at midspan.
-tie = (a, b, y) -> part(kind: :member, role: :brace, material: blue,
-  body: panel([(5mm, y, a), (bay - 5mm, y, b), (bay - 5mm, y, b + 100mm), (5mm, y, a + 100mm)], 12mm))
-cross = assemble(up: tie(250mm, bottom - 300mm, -60mm), down: tie(bottom - 300mm, 250mm, 60mm))
+tie = (a, b, y) -> part(
+  kind: :member,
+  role: :brace,
+  material: blue,
+  body: panel(
+    [
+      (5mm, y, a), (bay - 5mm, y, b), (bay - 5mm, y, b + 100mm),
+      (5mm, y, a + 100mm)
+    ],
+    12mm
+  )
+)
+cross = assemble(
+  up: tie(250mm, bottom - 300mm, -60mm),
+  down: tie(bottom - 300mm, 250mm, 60mm)
+)
 braces = assemble(first: cross, last: cross |> move(length - bay, 0m))
 assemble(
-  foundation: part(kind: :slab, role: :base_slab, material: concrete,
-    body: box(length + 2 * (verge + 35mm), width + 2 * offset, 200mm)) |> move(-verge - 35mm, -offset, -200mm),
-  frames: repeat(bays + 1, i -> portal |> move(i * bay, 0m)), roof: roof,
-  south: side(false), north: side(true) |> place((length, width, 0m), turn: 180deg),
-  front: braces, rear: braces |> move(0m, width),
-  west: gable |> move(-verge - 35mm, 0m), east: gable |> move(length + verge, 0m))
-  |> place(on: ground)
+  foundation: part(
+    kind: :slab,
+    role: :base_slab,
+    material: concrete,
+    body: box(length + 2 * (verge + 35mm), width + 2 * offset, 200mm)
+  ) |> move(-verge - 35mm, -offset, -200mm),
+  frames: repeat(bays + 1, i -> portal |> move(i * bay, 0m)),
+  roof: roof,
+  south: side(false),
+  north: side(true) |> place((length, width, 0m), turn: 180deg),
+  front: braces,
+  rear: braces |> move(0m, width),
+  west: gable |> move(-verge - 35mm, 0m),
+  east: gable |> move(length + verge, 0m)
+) |> place(on: ground)

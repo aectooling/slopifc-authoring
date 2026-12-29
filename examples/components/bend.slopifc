@@ -2,5 +2,11 @@
 radius = 1m
 bend = arc((radius, 0m, 0m), (0.8 * radius, 0.6 * radius, 0m), (0m, radius, 0m))
 curved = rectangle(40mm, 20mm) |> sweep(bend, x: (0, 0, 1))
-rail = part("Quarter", kind: :member, role: :member, material: "Steel", body: curved)
+rail = part(
+  "Quarter",
+  kind: :member,
+  role: :member,
+  material: "Steel",
+  body: curved
+)
 assemble(corner: rail)

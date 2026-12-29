@@ -8,6 +8,8 @@ export const kinds = [
   "operator",
   "call",
   "label",
+  "number",
+  "unit",
 ];
 
 // Calls a function of the module with a text and returns the bytes it answers.

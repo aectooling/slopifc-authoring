@@ -49,6 +49,41 @@
         "path": "./syntaxes/slopifc.tmLanguage.json"
       }
     ],
+    "semanticTokenModifiers": [
+      {
+        "id": "library",
+        "description": "Comes from a bundled library."
+      },
+      {
+        "id": "quantity",
+        "description": "Is a number, with or without a unit."
+      },
+      {
+        "id": "shape",
+        "description": "Is a curve, a profile or a body."
+      },
+      {
+        "id": "product",
+        "description": "Is a building element or an assembly of them."
+      },
+      {
+        "id": "level",
+        "description": "Is a storey level."
+      },
+      {
+        "id": "material",
+        "description": "Is a material."
+      },
+      {
+        "id": "text",
+        "description": "Is a text."
+      }
+    ],
+    "configurationDefaults": {
+      "[slopifc]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    },
     "configuration": {
       "title": "slopifc",
       "properties": {

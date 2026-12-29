@@ -17,22 +17,72 @@ stone = material("Limestone", appearance: rgb(206, 203, 194))
 plaster = material("Plaster", appearance: rgb(236, 233, 225))
 
 ground = level("Ground", 0m)
-line = [(0m, 0m), (7m, 0m), (7m, 3m), (5.5m, 4.5m), (3.6m, 4.5m), (3.6m, 6.5m), (0m, 6.5m)]
+line = [
+  (0m, 0m), (7m, 0m), (7m, 3m), (5.5m, 4.5m), (3.6m, 4.5m), (3.6m, 6.5m),
+  (0m, 6.5m)
+]
 room = ring(line) |> offset(-thick / 2)
 flue = rect(600mm, 500mm) |> move(flue_x, 1.9m)
 wet = rect(3.6m - thick, 2m - thick / 2) |> move(thick / 2, 4.5m)
 
-joist = (a, b) -> layout.member(a, b, rectangle(75mm, 200mm), pine, kind: :beam, role: :joist,
-  x: if(abs((b - a).x) > abs((b - a).y), :y, :x))
-batten = (a, b) -> layout.member(a, b, rectangle(40mm, 60mm), oak, x: if(abs((b - a).x) > abs((b - a).y), :y, :x))
-board = (s, i, j) -> part(kind: :covering, role: :flooring, material: oak, body: extrude(s, 20mm))
-paver = (s, i, j) -> part(kind: :covering, role: :flooring, material: stone, body: extrude(s, 20mm))
-side = i -> wall(line[i], line[mod(i + 1, count(line))], thick, from: ground - 300mm, to: ground + 2.6m, material: brick)
+joist = (a, b) -> layout.member(
+  a,
+  b,
+  rectangle(75mm, 200mm),
+  pine,
+  kind: :beam,
+  role: :joist,
+  x: if(abs((b - a).x) > abs((b - a).y), :y, :x)
+)
+batten = (a, b) -> layout.member(
+  a,
+  b,
+  rectangle(40mm, 60mm),
+  oak,
+  x: if(abs((b - a).x) > abs((b - a).y), :y, :x)
+)
+board = (s, i, j) ->
+  part(kind: :covering, role: :flooring, material: oak, body: extrude(s, 20mm))
+paver = (s, i, j) -> part(
+  kind: :covering,
+  role: :flooring,
+  material: stone,
+  body: extrude(s, 20mm)
+)
+side = i -> wall(
+  line[i],
+  line[mod(i + 1, count(line))],
+  thick,
+  from: ground - 300mm,
+  to: ground + 2.6m,
+  material: brick
+)
 
 assemble(
   walls: repeat(count(line), side) |> join(),
-  flue: part(kind: :chimney, material: plaster, body: extrude(profile(flue, holes: [flue |> offset(-120mm)]), 2.9m)) |> move(0m, 0m, -300mm),
-  joists: room |> fill.joists(every, 75mm, joist, holes: [flue], clear: clear, first: 60mm) |> move(0m, 0m, -120mm),
-  boards: room |> fill.tiles(2.4m, 140mm, board, joint: 2mm, holes: [flue |> offset(10mm), wet], turn: 90deg, shift: 0.37) |> move(0m, 0m, -20mm),
-  tiles: wet |> fill.tiles(tile, tile, paver, joint: 4mm, turn: turn) |> move(0m, 0m, -20mm),
-  battens: room |> fill.lines(300mm, batten, holes: [flue], turn: 90deg) |> move(0m, 0m, 2.5m))
+  flue: part(
+    kind: :chimney,
+    material: plaster,
+    body: extrude(profile(flue, holes: [flue |> offset(-120mm)]), 2.9m)
+  ) |> move(0m, 0m, -300mm),
+  joists: room
+    |> fill.joists(every, 75mm, joist, holes: [flue], clear: clear, first: 60mm)
+    |> move(0m, 0m, -120mm),
+  boards: room
+    |> fill.tiles(
+      2.4m,
+      140mm,
+      board,
+      joint: 2mm,
+      holes: [flue |> offset(10mm), wet],
+      turn: 90deg,
+      shift: 0.37
+    )
+    |> move(0m, 0m, -20mm),
+  tiles: wet
+    |> fill.tiles(tile, tile, paver, joint: 4mm, turn: turn)
+    |> move(0m, 0m, -20mm),
+  battens: room
+    |> fill.lines(300mm, batten, holes: [flue], turn: 90deg)
+    |> move(0m, 0m, 2.5m)
+)

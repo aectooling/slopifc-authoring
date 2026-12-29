@@ -17,28 +17,77 @@ cell = bay / 6
 ground = level("Ground", 0m)
 grid = piece -> layout.grid(bays + 1, 4, bay, bay, piece)
 sides = piece -> assemble(
-  south: piece |> move(bay + cell, 0m), north: piece |> move(bay + cell, depth),
+  south: piece |> move(bay + cell, 0m),
+  north: piece |> move(bay + cell, depth),
   west: piece |> place((0m, bay + cell), turn: 90deg),
-  east: piece |> place((length, bay + cell), turn: 90deg))
-pad = part(kind: :footing, role: :pad_footing, material: stone, body: box(2m, 2m, 600mm, centred: true))
-strip = part(kind: :footing, role: :strip_footing, material: stone, body: box(4 * cell, 800mm, 500mm))
-stem = (w, d) -> part(kind: :column, role: :column, material: stone, body: box(w, w, d, centred: true))
-base = assemble(pads: grid(pad |> move(0m, 0m, -1.2m)), strips: sides(strip |> move(0m, -400mm, -1.1m)),
-  plinths: sides(wall((0m, 0m), (4 * cell, 0m), 250mm, from: ground - 600mm, to: ground - 200mm, material: stone)),
+  east: piece |> place((length, bay + cell), turn: 90deg)
+)
+pad = part(
+  kind: :footing,
+  role: :pad_footing,
+  material: stone,
+  body: box(2m, 2m, 600mm, centred: true)
+)
+strip = part(
+  kind: :footing,
+  role: :strip_footing,
+  material: stone,
+  body: box(4 * cell, 800mm, 500mm)
+)
+stem = (w, d) -> part(
+  kind: :column,
+  role: :column,
+  material: stone,
+  body: box(w, w, d, centred: true)
+)
+base = assemble(
+  pads: grid(pad |> move(0m, 0m, -1.2m)),
+  strips: sides(strip |> move(0m, -400mm, -1.1m)),
+  plinths: sides(wall(
+    (0m, 0m),
+    (4 * cell, 0m),
+    250mm,
+    from: ground - 600mm,
+    to: ground - 200mm,
+    material: stone
+  )),
   posts: grid(stem(500mm, 400mm) |> move(0m, 0m, -600mm)),
-  floor: slab(rect(length + 700mm, depth + 700mm) |> move(-350mm, -350mm), 200mm, top: ground, material: stone))
+  floor: slab(
+    rect(length + 700mm, depth + 700mm) |> move(-350mm, -350mm),
+    200mm,
+    top: ground,
+    material: stone
+  )
+)
 
 floor = i -> do
   at_floor = if(i == 0, ground, level("Office " <> text(i + 1), i * height))
   clear = height - 280mm
-  shear = wall((0m, 0m), (4 * cell, 0m), 250mm, from: at_floor, to: at_floor + clear, material: stone)
-    |> host({service: opening(cell, height / 3, sill: height / 3 - 140mm) |> at(1.5 * cell)})
+  shear = wall(
+    (0m, 0m),
+    (4 * cell, 0m),
+    250mm,
+    from: at_floor,
+    to: at_floor + clear,
+    material: stone
+  )
+    |> host({
+      service: opening(cell, height / 3, sill: height / 3 - 140mm)
+        |> at(1.5 * cell)
+    })
   roof = i == storeys - 1
-  plate = part(kind: :slab, role: if(roof, :roof, :floor), material: stone,
-    body: box(length + 500mm, depth + 500mm, 280mm)) |> move(-250mm, -250mm, clear)
+  plate = part(
+    kind: :slab,
+    role: if(roof, :roof, :floor),
+    material: stone,
+    body: box(length + 500mm, depth + 500mm, 280mm)
+  ) |> move(-250mm, -250mm, clear)
   well = rect(2 * cell, 4 * cell) |> move(bay + cell, bay + cell)
-  assemble(columns: grid(stem(500mm, clear)), walls: sides(shear),
-    slab: if(roof, plate, plate |> cut({stairs: well}))) |> place(on: at_floor)
+  assemble(
+    columns: grid(stem(500mm, clear)),
+    walls: sides(shear),
+    slab: if(roof, plate, plate |> cut({stairs: well}))
+  ) |> place(on: at_floor)
 end
 
 # The two end bays zigzag from eave to ridge. Purlins sit on the top flanges.
@@ -48,22 +97,64 @@ purlin = sections.wide_flange(82mm, 160mm, 5mm, 7.4mm)
 head = eaves + 180mm / cos(pitch)
 point = (x, y) -> (x, y, eaves + y * tan(pitch))
 portal = assemble(
-  column: part(kind: :column, role: :column, material: steel, body: extrude(post, head)),
-  beam: layout.member(point(0m, 120mm), point(0m, bay), rafter, steel, role: :rafter, x: :x))
+  column: part(
+    kind: :column,
+    role: :column,
+    material: steel,
+    body: extrude(post, head)
+  ),
+  beam: layout.member(
+    point(0m, 120mm),
+    point(0m, bay),
+    rafter,
+    steel,
+    role: :rafter,
+    x: :x
+  )
+)
 brace = i -> do
   node = j -> point((i + mod(j, 2)) * bay, j * bay / 3)
-  repeat(3, j -> layout.member(node(j), node(j + 1), chs(89mm, wall: 5mm), steel, role: :brace))
+  repeat(3, j -> layout.member(
+    node(j),
+    node(j + 1),
+    chs(89mm, wall: 5mm),
+    steel,
+    role: :brace
+  ))
 end
-rail = part(kind: :member, role: :purlin, material: steel, body: sweep(purlin,
-  line((0m, 0m, 0m), (length, 0m, 0m)), x: :y))
+rail = part(
+  kind: :member,
+  role: :purlin,
+  material: steel,
+  body: sweep(purlin, line((0m, 0m, 0m), (length, 0m, 0m)), x: :y)
+)
 slope = assemble(
   frames: layout.row(portal, (0m, 0m), (length, 0m), n: bays + 1),
-  eaves: repeat(bays, i -> layout.member(point(120mm, 0m), point(bay - 120mm, 0m),
-    sections.wide_flange(120mm, 240mm, 6.2mm, 9.8mm), steel, kind: :beam, role: :beam, x: :y) |> move(i * bay, 0m)),
-  purlins: repeat(2, i -> rail |> move(0m, 0m, 260mm)
-      |> place(point(0m, (i + 1) * bay / 3), turn: pitch, about: :x)),
-  first: brace(0), last: brace(bays - 1))
-assemble(base: base, floors: repeat(storeys, floor),
-  pavilion: assemble(south: slope, north: slope |> place((length, 2 * bay), turn: 180deg),
-    ridge: rail |> move(0m, bay, head + bay * tan(pitch) + 80mm))
-    |> place(on: level("Pavilion", storeys * height)))
+  eaves: repeat(bays, i ->
+    layout.member(
+      point(120mm, 0m),
+      point(bay - 120mm, 0m),
+      sections.wide_flange(120mm, 240mm, 6.2mm, 9.8mm),
+      steel,
+      kind: :beam,
+      role: :beam,
+      x: :y
+    ) |> move(i * bay, 0m)
+  ),
+  purlins: repeat(2, i ->
+    rail
+      |> move(0m, 0m, 260mm)
+      |> place(point(0m, (i + 1) * bay / 3), turn: pitch, about: :x)
+  ),
+  first: brace(0),
+  last: brace(bays - 1)
+)
+assemble(
+  base: base,
+  floors: repeat(storeys, floor),
+  pavilion: assemble(
+    south: slope,
+    north: slope |> place((length, 2 * bay), turn: 180deg),
+    ridge: rail |> move(0m, bay, head + bay * tan(pitch) + 80mm)
+  ) |> place(on: level("Pavilion", storeys * height))
+)

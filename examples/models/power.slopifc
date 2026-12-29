@@ -17,10 +17,19 @@ cell = material("Solar cells", appearance: rgb(39, 57, 78))
 length = bays * bay
 half = depth + 1.4m
 roof = floors * rise
-case = (kind, role, mat, w, d, h) -> part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
-tray = (w, d, h) -> case(:cable_carrier_segment, :cable_tray_segment, steel, w, d, h)
-wire = (points, mat) -> part(kind: :cable_segment, role: :cable_segment, material: mat, body: sweep(circle(28mm), polyline(points)))
-board = case(:electric_distribution_board, :distribution_board, steel, 900mm, 600mm, 2.2m)
+case = (kind, role, mat, w, d, h) ->
+  part(kind: kind, role: role, material: mat, body: box(w, d, h, centred: true))
+tray = (w, d, h) ->
+  case(:cable_carrier_segment, :cable_tray_segment, steel, w, d, h)
+wire = (points, mat) -> part(
+  kind: :cable_segment,
+  role: :cable_segment,
+  material: mat,
+  body: sweep(circle(28mm), polyline(points))
+)
+board = case(
+  :electric_distribution_board, :distribution_board, steel, 900mm, 600mm, 2.2m
+)
 lamp = case(:light_fixture, :direction_source, white, 1.4m, 380mm, 85mm)
 outlet = case(:outlet, :power_outlet, white, 200mm, 45mm, 95mm)
 
@@ -31,61 +40,126 @@ branch = i -> do
   x = (i - 1) * 180mm
   assemble(
     spur: tray(110mm, half - 300mm, 45mm) |> move(x, (half + 200mm) / 2, z),
-    cable: wire([(x, 0m, z + 65mm), (x, half - 80mm, z + 65mm), (x, half - 80mm, 830mm)],
-      if(i == 1, blue, dark)))
+    cable: wire(
+      [(x, 0m, z + 65mm), (x, half - 80mm, z + 65mm), (x, half - 80mm, 830mm)],
+      if(i == 1, blue, dark)
+    )
+  )
 end
 lights = assemble(
   rail: tray(bay * 0.84, 75mm, 55mm),
-  lamps: layout.row(lamp, (-bay * 0.32, 0m, -85mm), (bay * 0.32, 0m, -85mm), n: 3))
+  lamps: layout.row(
+    lamp,
+    (-bay * 0.32, 0m, -85mm),
+    (bay * 0.32, 0m, -85mm),
+    n: 3
+  )
+)
 room = assemble(
   branches: repeat(3, branch),
-  lights: layout.row(lights, (0m, 1.4m + depth / 4, 2.845m), (0m, 1.4m + depth * 0.75, 2.845m), n: 2),
-  sill: case(:cable_carrier_segment, :cable_trunking_segment, steel, bay - 200mm, 130mm, 100mm)
-    |> move(0m, half - 65mm, 730mm),
-  sockets: layout.row(outlet, (300mm - bay / 2, half - 152.5mm, 730mm),
-    (bay / 2 - 300mm, half - 152.5mm, 730mm), n: 6),
-  pole: case(:cable_carrier_segment, :conduit_segment, steel, 80mm, 80mm, 1.7m) |> move(-180mm, 4m, 1.2m),
-  bench: tray(3m, 100mm, 140mm) |> move(-180mm, 4m, 1.06m))
-riser = (w, y, mat) -> case(:cable_segment, :busbar_segment, mat, w, 180mm, roof - 2m) |> move(500mm, y, 2m)
+  lights: layout.row(
+    lights,
+    (0m, 1.4m + depth / 4, 2.845m),
+    (0m, 1.4m + depth * 0.75, 2.845m),
+    n: 2
+  ),
+  sill: case(
+    :cable_carrier_segment, :cable_trunking_segment, steel, bay - 200mm, 130mm,
+    100mm
+  ) |> move(0m, half - 65mm, 730mm),
+  sockets: layout.row(
+    outlet,
+    (300mm - bay / 2, half - 152.5mm, 730mm),
+    (bay / 2 - 300mm, half - 152.5mm, 730mm),
+    n: 6
+  ),
+  pole: case(:cable_carrier_segment, :conduit_segment, steel, 80mm, 80mm, 1.7m)
+    |> move(-180mm, 4m, 1.2m),
+  bench: tray(3m, 100mm, 140mm) |> move(-180mm, 4m, 1.06m)
+)
+riser = (w, y, mat) ->
+  case(:cable_segment, :busbar_segment, mat, w, 180mm, roof - 2m)
+    |> move(500mm, y, 2m)
 tier = i -> do
   z = layer(i)
   assemble(
     main: tray(length - 1m, 400mm, 45mm) |> move(length / 2, 0m, z),
-    bundle: case(:cable_segment, :cable_segment, if(i == 1, blue, copper), length - 1m, 240mm, 30mm)
-      |> move(length / 2, 0m, z + 45mm),
-    feed: tray(250mm, 2.8m, 45mm) |> move(500mm, -1.6m, z))
+    bundle: case(
+      :cable_segment, :cable_segment, if(i == 1, blue, copper), length - 1m,
+      240mm, 30mm
+    ) |> move(length / 2, 0m, z + 45mm),
+    feed: tray(250mm, 2.8m, 45mm) |> move(500mm, -1.6m, z)
+  )
 end
 storey = i -> do
   first = if(i == 0, 3, 1)
-  column = (start, piece) -> repeat(bays - start, j -> piece |> move((start + j + 0.5) * bay, 0m))
+  column = (start, piece) ->
+    repeat(bays - start, j -> piece |> move((start + j + 0.5) * bay, 0m))
   assemble(
     corridor: repeat(3, tier),
-    north: column(0, room), south: column(first, room |> place(turn: 180deg)),
+    north: column(0, room),
+    south: column(first, room |> place(turn: 180deg)),
     panel: board |> move(1.4m, -3m),
-    tap: case(:cable_fitting, :junction, dark, 1.65m, 240mm, 240mm) |> move(1.05m, -3m, 2.2m),
-    lights: layout.row(lamp, (1.8m, 0m, 2.815m), (length - 1.8m, 0m, 2.815m), n: bays * 2))
-    |> place(on: level("Floor " <> text(i + 1), i * rise))
+    tap: case(:cable_fitting, :junction, dark, 1.65m, 240mm, 240mm)
+      |> move(1.05m, -3m, 2.2m),
+    lights: layout.row(
+      lamp,
+      (1.8m, 0m, 2.815m),
+      (length - 1.8m, 0m, 2.815m),
+      n: bays * 2
+    )
+  ) |> place(on: level("Floor " <> text(i + 1), i * rise))
 end
 plant = assemble(
-  transformer: case(:transformer, :voltage, dark, 2m, 1.8m, 2.3m) |> move(2m, -5.5m),
+  transformer: case(:transformer, :voltage, dark, 2m, 1.8m, 2.3m)
+    |> move(2m, -5.5m),
   switchgear: layout.row(board, (4m, -5.5m), (14m, -5.5m), n: 11),
-  generator: case(:electric_generator, :engine_generator, blue, 4.5m, 1.8m, 2m) |> move(18m, -5.5m),
-  bus: case(:cable_segment, :busbar_segment, copper, 18m, 300mm, 180mm) |> move(9.5m, -5.5m, 2.4m),
+  generator: case(:electric_generator, :engine_generator, blue, 4.5m, 1.8m, 2m)
+    |> move(18m, -5.5m),
+  bus: case(:cable_segment, :busbar_segment, copper, 18m, 300mm, 180mm)
+    |> move(9.5m, -5.5m, 2.4m),
   link: tray(250mm, 2.5m, 120mm) |> move(500mm, -4.25m, 2.4m),
   set: wire([(18m, -5.5m, 2m), (18m, -5.5m, 2.4m)], dark),
   intake: wire([(2m, -5.5m, 2.3m), (2m, -5.5m, 2.4m)], dark),
-  tails: layout.row(wire([(0m, 0m, 2.2m), (0m, 0m, 2.4m)], dark), (4m, -5.5m), (14m, -5.5m), n: 11))
+  tails: layout.row(
+    wire([(0m, 0m, 2.2m), (0m, 0m, 2.4m)], dark),
+    (4m, -5.5m),
+    (14m, -5.5m),
+    n: 11
+  )
+)
 modules = floor_count((length - 11m) / 1.1m)
-solar = case(:solar_device, :solar_panel, cell, 1.08m, 1.66m, 55mm) |> place(turn: 9deg, about: :x)
+solar = case(:solar_device, :solar_panel, cell, 1.08m, 1.66m, 55mm)
+  |> place(turn: 9deg, about: :x)
 array = assemble(
-  collector: tray(220mm, strings * 1.8m, 100mm) |> move(-660mm, (strings - 1) * 900mm, -100mm),
-  inverter: case(:transformer, :inverter, steel, 850mm, 750mm, 1.2m) |> move(-1.195m, (strings - 1) * 900mm, -300mm),
+  collector: tray(220mm, strings * 1.8m, 100mm)
+    |> move(-660mm, (strings - 1) * 900mm, -100mm),
+  inverter: case(:transformer, :inverter, steel, 850mm, 750mm, 1.2m)
+    |> move(-1.195m, (strings - 1) * 900mm, -300mm),
   panels: layout.grid(modules, strings, 1.1m, 1.8m, solar),
-  rails: repeat(strings, i -> tray(modules * 1.1m, 120mm, 100mm) |> move((modules - 1) * 550mm, i * 1.8m, -100mm)))
+  rails: repeat(strings, i ->
+    tray(modules * 1.1m, 120mm, 100mm)
+      |> move((modules - 1) * 550mm, i * 1.8m, -100mm)
+  )
+)
 assemble(
-  floors: repeat(floors, storey), plant: plant, main: riser(300mm, -3m, copper), data: riser(250mm, -2.6m, blue),
-  solar_feed: wire([(500mm, -3m, roof), (500mm, -3m, roof + 350mm), (500mm, 0m, roof + 350mm),
-    (7.38m, 0m, roof + 350mm)], dark),
-  earth: layout.posts(wire([(0m, 0m, -1m), (0m, 0m, roof + 500mm)], copper),
-    length, half * 2, spacing: 14.4m) |> move(0m, -half),
-  roof: array |> place((9m, -(strings - 1) * 900mm, 300mm), on: level("Roof", roof)))
+  floors: repeat(floors, storey),
+  plant: plant,
+  main: riser(300mm, -3m, copper),
+  data: riser(250mm, -2.6m, blue),
+  solar_feed: wire(
+    [
+      (500mm, -3m, roof), (500mm, -3m, roof + 350mm), (500mm, 0m, roof + 350mm),
+      (7.38m, 0m, roof + 350mm)
+    ],
+    dark
+  ),
+  earth: layout.posts(
+    wire([(0m, 0m, -1m), (0m, 0m, roof + 500mm)], copper),
+    length,
+    half * 2,
+    spacing: 14.4m
+  ) |> move(0m, -half),
+  roof: array
+    |> place((9m, -(strings - 1) * 900mm, 300mm), on: level("Roof", roof))
+)

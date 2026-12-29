@@ -213,6 +213,20 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
     return tokens.items;
 }
 
+/// A default can run over several lines. A signature is one.
+fn oneLine(a: Allocator, source: Text) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var lines = std.mem.tokenizeAny(u8, source, "\r\n");
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t");
+        if (line.len == 0) continue;
+        const opened = out.items.len == 0 or std.mem.findScalar(u8, "([{", out.items[out.items.len - 1]) != null;
+        if (!opened and std.mem.findScalar(u8, ")]}", line[0]) == null) try out.append(a, ' ');
+        try out.appendSlice(a, line);
+    }
+    return out.items;
+}
+
 const ParseError = error{ Syntax, OutOfMemory };
 const Parser = struct {
     a: Allocator,
@@ -367,7 +381,7 @@ const Parser = struct {
                 try children.append(p.a, try p.expression(1));
                 if (p.current().tag == .eof or p.current().tag == .eol) return p.diagnostic.fail(p.current(), "Expected ')' after parameters");
                 if (labels.items.len == 0) try labels.appendSlice(p.a, params.items);
-                try labels.append(p.a, std.mem.trimEnd(u8, p.source[here.start..p.current().start], " \t\r\n"));
+                try labels.append(p.a, try oneLine(p.a, p.source[here.start..p.current().start]));
             } else if (children.items.len > 1) return p.diagnostic.fail(here, "Required parameters must precede parameters with defaults");
             try params.append(p.a, param);
             if (!parens or !p.accept(",")) break;
@@ -628,6 +642,8 @@ test "lambda defaults are trailing expressions with complete signature labels" {
     const node = (try parse(a, "(x, y: max(x, 2), pair: (x, y)) -> pair", false, &diag)).children[0];
     try std.testing.expectEqual(1, node.requiredParams());
     try std.testing.expectEqualStrings("y: max(x, 2)", node.param_labels[1]);
+    const lines = (try parse(a, "(x, y: f(\n  x,\n  2\n)) -> y", false, &diag)).children[0];
+    try std.testing.expectEqualStrings("y: f(x, 2)", lines.param_labels[1]);
     try std.testing.expectEqual(Kind.tuple, node.children[2].kind);
     for ([_]Text{ "(x: 1, y) -> y", "(x, x: 1) -> x", "(x:) -> x", "(x: 1, y: ) -> x", "(x: 1", "(x: 1)" }) |src|
         try std.testing.expectError(error.Syntax, parse(a, src, false, &diag));

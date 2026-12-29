@@ -18,79 +18,211 @@ ochre = material("Ochre paint", appearance: rgb(191, 142, 74))
 glass = material("Roof glass", appearance: rgb(168, 204, 209, opacity: 0.3))
 base = level("Plinth", 0m)
 length = 5.6m
-floor = (d, finish) -> slab(rect(length, d), 100mm, top: base + 100mm, material: finish)
-wall_at = (y, h, finish: lime, z: 100mm) -> wall((0m, y), (length, y), 160mm,
-  from: base + z, to: base + z + h, material: finish)
-divider = (x, y, d, h, z: 100mm) -> wall((x, y), (x, y + d), 160mm,
-  from: base + z, to: base + z + h, material: lime)
+floor = (d, finish) ->
+  slab(rect(length, d), 100mm, top: base + 100mm, material: finish)
+wall_at = (y, h, finish: lime, z: 100mm) -> wall(
+  (0m, y),
+  (length, y),
+  160mm,
+  from: base + z,
+  to: base + z + h,
+  material: finish
+)
+divider = (x, y, d, h, z: 100mm) -> wall(
+  (x, y),
+  (x, y + d),
+  160mm,
+  from: base + z,
+  to: base + z + h,
+  material: lime
+)
 door = (x, finish: oak) -> win.door(900mm, 2.05m, material: finish) |> at(x)
-window = x -> win.window(1.3m, 1.65m, panes: 3, sill: 710mm, material: oak) |> at(x)
+window = x ->
+  win.window(1.3m, 1.65m, panes: 3, sill: 710mm, material: oak) |> at(x)
 coleshill = assemble(
-  boards: floor(4.6m, oak), garden: wall_at(4.52m, 2.84m) |> host({a: window(1.4m), b: window(4.2m)}),
-  hall: wall((0m, 1.48m), (2.88m, 1.48m), 160mm, from: base + 100mm, to: base + 2.94m, material: lime)
-    |> host({a: door(1.4m)}),
-  cut: wall((2.88m, 1.48m), (length, 1.48m), 160mm, from: base + 100mm, to: base + 400mm, material: lime)
-    |> host({b: opening(900mm, 300mm) |> at(1.32m)}),
+  boards: floor(4.6m, oak),
+  garden: wall_at(4.52m, 2.84m) |> host({a: window(1.4m), b: window(4.2m)}),
+  hall: wall(
+    (0m, 1.48m),
+    (2.88m, 1.48m),
+    160mm,
+    from: base + 100mm,
+    to: base + 2.94m,
+    material: lime
+  ) |> host({a: door(1.4m)}),
+  cut: wall(
+    (2.88m, 1.48m),
+    (length, 1.48m),
+    160mm,
+    from: base + 100mm,
+    to: base + 400mm,
+    material: lime
+  ) |> host({b: opening(900mm, 300mm) |> at(1.32m)}),
   rooms: divider(2.8m, 1.56m, 2.88m, 2.84m) |> host({door: door(1.44m)}),
-  edge: wall_at(80mm, 300mm) |> host({entry: opening(900mm, 300mm) |> at(4.2m)}))
+  edge: wall_at(80mm, 300mm)
+    |> host({entry: opening(900mm, 300mm) |> at(4.2m)})
+)
 
 # At Pentonville the gallery is hung outside a row of cells.
 front = gallery + 80mm
 prison = assemble(
   base: wall_at(front, 1.5m, z: 0m),
-  cells: wall_at(front, 2.743m, z: 1.5m) |> host({a: door(1.2m, finish: iron), b: door(3.5m, finish: iron)}),
-  ends: repeat(3, i -> divider(80mm + 2.294m * i, front + 80mm, 2m, 4.243m, z: 0m)),
-  floors: repeat(2, i -> slab(rect(2.134m, 2m), 120mm, top: base + 1.5m, material: stone)
-      |> move(160mm + i * 2.294m, front + 80mm)),
+  cells: wall_at(front, 2.743m, z: 1.5m)
+    |> host({a: door(1.2m, finish: iron), b: door(3.5m, finish: iron)}),
+  ends: repeat(3, i ->
+    divider(80mm + 2.294m * i, front + 80mm, 2m, 4.243m, z: 0m)
+  ),
+  floors: repeat(2, i ->
+    slab(rect(2.134m, 2m), 120mm, top: base + 1.5m, material: stone)
+      |> move(160mm + i * 2.294m, front + 80mm)
+  ),
   walk: slab(rect(length, gallery), 120mm, top: base + 1.5m, material: iron),
-  braces: repeat(5, i -> part(kind: :member, role: :brace, material: iron,
-    body: sweep(circle(45mm), line((0m, gallery, 700mm), (0m, 40mm, 1.38m)))) |> move(150mm + i * 1.325m, 0m)),
-  rail: stairs.railing((0 .. 8) |> map(i -> (40mm + i * 690mm, 40mm, 1.5m))))
+  braces: repeat(5, i ->
+    part(
+      kind: :member,
+      role: :brace,
+      material: iron,
+      body: sweep(circle(45mm), line((0m, gallery, 700mm), (0m, 40mm, 1.38m)))
+    ) |> move(150mm + i * 1.325m, 0m)
+  ),
+  rail: stairs.railing((0 .. 8) |> map(i -> (40mm + i * 690mm, 40mm, 1.5m)))
+)
 
 # Passage Jouffroy. Glaze one bay and expose the iron hoops over the other.
 bow = x -> arc((x, 100mm, 3.7m), (x, 2.1m, 3.7m + vault_rise), (x, 4.1m, 3.7m))
 arcade = assemble(
   marble: floor(4.2m, stone),
-  tiles: repeat(12, i -> repeat(4, j -> part(kind: :covering, role: :flooring, material: lime,
-    body: box(length / 12, 500mm, 8mm)) |> move(length * i / 12, 100mm + j * 1m + mod(i, 2) * 500mm, 100mm))),
-  shops: wall_at(4.1m, 3.6m) |> host({a: window(970mm), b: window(3.67m), c: door(2.2m), d: door(4.9m)}),
-  piers: repeat(3, i -> part(kind: :column, role: :column, material: stone, body: box(200mm, 200mm, 3.4m))
-      |> move(i * 2.7m, 0m, 100mm)),
-  beam: part(kind: :beam, role: :beam, material: stone, body: box(length, 200mm, 200mm)) |> move(0m, 0m, 3.5m),
-  hoops: repeat(ribs, i -> part(kind: :beam, role: :beam, material: iron,
-    body: sweep(circle(90mm), bow(100mm + i * 5.4m / (ribs - 1))))),
-  roof: part(kind: :slab, role: :roof, material: glass, body: sweep(rectangle(2.7m, 14mm), bow(1.45m), x: :x)))
+  tiles: repeat(12, i -> repeat(4, j ->
+    part(
+      kind: :covering,
+      role: :flooring,
+      material: lime,
+      body: box(length / 12, 500mm, 8mm)
+    ) |> move(length * i / 12, 100mm + j * 1m + mod(i, 2) * 500mm, 100mm)
+  )),
+  shops: wall_at(4.1m, 3.6m)
+    |> host({a: window(970mm), b: window(3.67m), c: door(2.2m), d: door(4.9m)}),
+  piers: repeat(3, i ->
+    part(
+      kind: :column,
+      role: :column,
+      material: stone,
+      body: box(200mm, 200mm, 3.4m)
+    ) |> move(i * 2.7m, 0m, 100mm)
+  ),
+  beam: part(
+    kind: :beam,
+    role: :beam,
+    material: stone,
+    body: box(length, 200mm, 200mm)
+  ) |> move(0m, 0m, 3.5m),
+  hoops: repeat(ribs, i -> part(
+    kind: :beam,
+    role: :beam,
+    material: iron,
+    body: sweep(circle(90mm), bow(100mm + i * 5.4m / (ribs - 1)))
+  )),
+  roof: part(
+    kind: :slab,
+    role: :roof,
+    material: glass,
+    body: sweep(rectangle(2.7m, 14mm), bow(1.45m), x: :x)
+  )
+)
 
-street = assemble(floor: floor(3.2m, iron), front: wall_at(80mm, 300mm),
-  marseille: wall_at(3.12m, 2.26m, finish: stone) |> host({a: door(750mm, finish: blue), b: door(4.41m, finish: ochre)}),
-  boxes: repeat(2, i -> part(kind: :furniture, role: :cabinet, material: if(i == 0, blue, ochre),
-    body: box(470mm, 220mm, 760mm)) |> move(1.25m + i * 3.66m, 2.82m, 980mm)))
-locker = part(kind: :furniture, role: :cabinet, material: blue, body: box(300mm, 305mm, 1.524m))
-school = assemble(floor: floor(3.465m, stone), front: wall_at(80mm, 350mm),
+street = assemble(
+  floor: floor(3.2m, iron),
+  front: wall_at(80mm, 300mm),
+  marseille: wall_at(3.12m, 2.26m, finish: stone)
+    |> host({a: door(750mm, finish: blue), b: door(4.41m, finish: ochre)}),
+  boxes: repeat(2, i ->
+    part(
+      kind: :furniture,
+      role: :cabinet,
+      material: if(i == 0, blue, ochre),
+      body: box(470mm, 220mm, 760mm)
+    ) |> move(1.25m + i * 3.66m, 2.82m, 980mm)
+  )
+)
+locker = part(
+  kind: :furniture,
+  role: :cabinet,
+  material: blue,
+  body: box(300mm, 305mm, 1.524m)
+)
+school = assemble(
+  floor: floor(3.465m, stone),
+  front: wall_at(80mm, 350mm),
   wall: wall_at(3.385m, 2.9m) |> host({entry: door(620mm)}),
-  bank: repeat(lockers, i -> assemble(case: locker, handle: part(kind: :member, role: :handle, material: iron,
-    body: box(22mm, 35mm, 140mm)) |> move(245mm, -35mm, 780mm)) |> move(1.4m + i * 305mm, 3m, 100mm)))
+  bank: repeat(lockers, i ->
+    assemble(
+      case: locker,
+      handle: part(
+        kind: :member,
+        role: :handle,
+        material: iron,
+        body: box(22mm, 35mm, 140mm)
+      ) |> move(245mm, -35mm, 780mm)
+    ) |> move(1.4m + i * 305mm, 3m, 100mm)
+  )
+)
 
 # The first two racks stay in front. The cut exposes the raised floor.
-rack = assemble(case: part(kind: :furniture, role: :cabinet, material: iron, body: box(590mm, 1.07m, 2m)),
-  trays: part(kind: :plate, role: :sheet, material: blue,
-    body: (1 .. 20) |> map(i -> box(510mm, 10mm, 46mm) |> move(40mm, -10mm, i * 90mm))))
+rack = assemble(
+  case: part(
+    kind: :furniture,
+    role: :cabinet,
+    material: iron,
+    body: box(590mm, 1.07m, 2m)
+  ),
+  trays: part(
+    kind: :plate,
+    role: :sheet,
+    material: blue,
+    body: (1 .. 20)
+      |> map(i -> box(510mm, 10mm, 46mm) |> move(40mm, -10mm, i * 90mm))
+  )
+)
 bank = n -> repeat(n, i -> rack |> move(i * 600mm, 0m, 450mm))
 span = racks * 600mm
 depth = 2.14m + aisle
 cold = assemble(
-  legs: repeat(racks + 1, i -> repeat(3, j -> part(kind: :column, role: :column, material: iron,
-    body: extrude(circle(55mm), 400mm)) |> move(40mm + i * (span - 80mm) / racks, 50mm + j * (depth - 100mm) / 2))),
+  legs: repeat(racks + 1, i -> repeat(3, j ->
+    part(
+      kind: :column,
+      role: :column,
+      material: iron,
+      body: extrude(circle(55mm), 400mm)
+    )
+      |> move(
+        40mm + i * (span - 80mm) / racks, 50mm + j * (depth - 100mm) / 2
+      )
+  )),
   floor: slab(rect(span, depth), 50mm, top: base + 450mm, material: iron),
-  rear: bank(racks) |> move(0m, aisle + 1.07m), front: bank(2) |> place((1.2m, 1.07m, 0m), turn: 180deg),
-  lid: part(kind: :covering, role: :ceiling, material: glass, body: box(span, aisle + 200mm, 40mm))
-    |> move(0m, 970mm, 2.45m))
+  rear: bank(racks) |> move(0m, aisle + 1.07m),
+  front: bank(2) |> place((1.2m, 1.07m, 0m), turn: 180deg),
+  lid: part(
+    kind: :covering,
+    role: :ceiling,
+    material: glass,
+    body: box(span, aisle + 200mm, 40mm)
+  ) |> move(0m, 970mm, 2.45m)
+)
 
 width = max(6m, span + 400mm)
-show = (piece, number, col, row) -> assemble(
-  plinth: slab(rect(width, 5m), 150mm, top: base, material: lime) |> move(-200mm, -200mm),
-  passage: piece |> aggregate(:assembly, role: :corridor) |> properties("Elements_Specimen", {Number: number}))
-  |> move(col * (width + 800mm), row * 12.4m)
-assemble(coleshill: show(coleshill, 2, 0, 0), pentonville: show(prison, 4, 1, 0),
-  jouffroy: show(arcade, 5, 2, 0), marseille: show(street, 7, 0, 1),
-  school: show(school, 8, 1, 1), data: show(cold, 12, 2, 1))
+show = (piece, number, col, row) ->
+  assemble(
+    plinth: slab(rect(width, 5m), 150mm, top: base, material: lime)
+      |> move(-200mm, -200mm),
+    passage: piece
+      |> aggregate(:assembly, role: :corridor)
+      |> properties("Elements_Specimen", {Number: number})
+  ) |> move(col * (width + 800mm), row * 12.4m)
+assemble(
+  coleshill: show(coleshill, 2, 0, 0),
+  pentonville: show(prison, 4, 1, 0),
+  jouffroy: show(arcade, 5, 2, 0),
+  marseille: show(street, 7, 0, 1),
+  school: show(school, 8, 1, 1),
+  data: show(cold, 12, 2, 1)
+)

@@ -39,20 +39,38 @@ arch_y = [right - 400mm, left + 900mm]
 # A strip of the deck follows the crown of the road between two offsets and two depths.
 strip = (a, b, y, y2, top, depth, step: 6m) -> do
   n = ceil_count((b - a) / step)
-  loft((0 .. n) |> map(i -> do
-    x = lerp(a, b, i / n)
-    [(x, y, road(x) + top - depth), (x, y2, road(x) + top - depth), (x, y2, road(x) + top), (x, y, road(x) + top)]
-  end))
+  loft(
+    (0 .. n) |> map(i -> do
+      x = lerp(a, b, i / n)
+      [
+        (x, y, road(x) + top - depth),
+        (x, y2, road(x) + top - depth),
+        (x, y2, road(x) + top),
+        (x, y, road(x) + top)
+      ]
+    end)
+  )
 end
-piece = (kind, role, material, body) -> part(kind: kind, role: role, material: material, body: body)
-tube = (d, a, b, role, material) -> layout.member(a, b, circle(d), material, role: role)
+piece = (kind, role, material, body) ->
+  part(kind: kind, role: role, material: material, body: body)
+tube = (d, a, b, role, material) ->
+  layout.member(a, b, circle(d), material, role: role)
 
 # Two circular arches in upright planes, each with a tie between its feet.
 r = span / rise * span / 8 + rise / 2
 half = atan2(span / 2, r - rise)
-on_arch = (a, y) -> (r * sin(a), y, road(span / 2) + 300mm + rise - r + r * cos(a))
-rib = y -> piece(:beam, :arch, green, sweep(rectangle(900mm, 700mm),
-  polyline((-20 .. 20) |> map(i -> on_arch(half * i / 20, y))), x: :y))
+on_arch = (a, y) ->
+  (r * sin(a), y, road(span / 2) + 300mm + rise - r + r * cos(a))
+rib = y -> piece(
+  :beam,
+  :arch,
+  green,
+  sweep(
+    rectangle(900mm, 700mm),
+    polyline((-20 .. 20) |> map(i -> on_arch(half * i / 20, y))),
+    x: :y
+  )
+)
 # Each hanger leaves the arch at an even angle and leans to one side of the radius.
 hanger = (y, i, way) -> do
   a = way * lerp(-0.79 * half, 0.62 * half, i / (hangers - 1))
@@ -64,58 +82,166 @@ end
 braces = [-0.72, -0.43, -0.144, 0.144, 0.43, 0.72] |> map(t -> t * half)
 arch_span = assemble(
   arches: repeat(2, i -> rib(arch_y[i])),
-  ties: repeat(2, i -> piece(:beam, :tie, green, strip(-span / 2, span / 2, arch_y[i] - 350mm, arch_y[i] + 350mm, 150mm, 1.4m))),
-  hangers: repeat(2, k -> repeat(hangers, i -> assemble(east: hanger(arch_y[k], i, 1), west: hanger(arch_y[k], i, -1)))),
-  bracing: repeat(6, i -> tube(400mm, on_arch(braces[i], arch_y[0]), on_arch(braces[i], arch_y[1]), :strut, green)),
-  diagonals: repeat(5, i -> tube(250mm, on_arch(braces[i], arch_y[mod(i, 2)]), on_arch(braces[i + 1], arch_y[mod(i + 1, 2)]), :brace, green)),
-  cross_beams: layout.along([(-span / 2, 0m, 0m), (span / 2, 0m, 0m)], span / ceil_count(span / beams), (p, way) ->
-      piece(:beam, :beam, green, box(400mm, arch_y[1] - arch_y[0], 800mm)) |> move(p.x - 200mm, arch_y[0], road(p.x) - 1.2m)))
-girders = (a, b) -> repeat(4, i -> piece(:beam, :girder, green,
-  strip(a + 100mm, b - 100mm, right + 1.5m + i * (left - right - 3m) / 3 - 150mm, right + 1.5m + i * (left - right - 3m) / 3 + 150mm, -350mm, 1.25m)))
+  ties: repeat(2, i -> piece(
+    :beam,
+    :tie,
+    green,
+    strip(
+      -span / 2,
+      span / 2,
+      arch_y[i] - 350mm,
+      arch_y[i] + 350mm,
+      150mm,
+      1.4m
+    )
+  )),
+  hangers: repeat(2, k -> repeat(hangers, i ->
+    assemble(east: hanger(arch_y[k], i, 1), west: hanger(arch_y[k], i, -1))
+  )),
+  bracing: repeat(6, i -> tube(
+    400mm,
+    on_arch(braces[i], arch_y[0]),
+    on_arch(braces[i], arch_y[1]),
+    :strut,
+    green
+  )),
+  diagonals: repeat(5, i -> tube(
+    250mm,
+    on_arch(braces[i], arch_y[mod(i, 2)]),
+    on_arch(braces[i + 1], arch_y[mod(i + 1, 2)]),
+    :brace,
+    green
+  )),
+  cross_beams: layout.along(
+    [(-span / 2, 0m, 0m), (span / 2, 0m, 0m)],
+    span / ceil_count(span / beams),
+    (p, way) ->
+      piece(:beam, :beam, green, box(400mm, arch_y[1] - arch_y[0], 800mm))
+        |> move(p.x - 200mm, arch_y[0], road(p.x) - 1.2m)
+  )
+)
+girders = (a, b) -> repeat(4, i -> piece(
+  :beam,
+  :girder,
+  green,
+  strip(
+    a + 100mm, b - 100mm, right + 1.5m + i * (left - right - 3m) / 3 - 150mm,
+    right + 1.5m + i * (left - right - 3m) / 3 + 150mm, -350mm, 1.25m
+  )
+))
 
 # The deck runs from bank to bank. The raised path lies on the north side.
-layer = (y, y2, top, depth, role, material, a: west - 170m, b: east + 120m) -> piece(:covering, role, material, strip(a, b, y, y2, top, depth))
+layer = (y, y2, top, depth, role, material, a: west - 170m, b: east + 120m) ->
+  piece(:covering, role, material, strip(a, b, y, y2, top, depth))
 deck = assemble(
-  slab: piece(:slab, :floor, cast, strip(west, east, right, left, -100mm, 250mm)),
+  slab: piece(
+    :slab,
+    :floor,
+    cast,
+    strip(west, east, right, left, -100mm, 250mm)
+  ),
   asphalt: layer(-roadway / 2, roadway / 2, 0mm, 100mm, :paving, tar),
-  kerbs: assemble(north: layer(roadway / 2, left - path, 120mm, 220mm, :kerb, cast), south: layer(right, -roadway / 2, 120mm, 220mm, :kerb, cast)),
+  kerbs: assemble(
+    north: layer(roadway / 2, left - path, 120mm, 220mm, :kerb, cast),
+    south: layer(right, -roadway / 2, 120mm, 220mm, :kerb, cast)
+  ),
   path: layer(left - path, left, 120mm, 220mm, :paving, brick),
-  marks: layout.along([(west - 160m, 0m, 0m), (east + 110m, 0m, 0m)], 12m, (p, way) ->
-      piece(:covering, :marking, line_paint, strip(p.x, p.x + 4m, -60mm, 60mm, 8mm, 20mm))))
+  marks: layout.along(
+    [(west - 160m, 0m, 0m), (east + 110m, 0m, 0m)],
+    12m,
+    (p, way) -> piece(
+      :covering,
+      :marking,
+      line_paint,
+      strip(p.x, p.x + 4m, -60mm, 60mm, 8mm, 20mm)
+    )
+  )
+)
 railing = (y, a, b, level) -> do
   n = ceil_count((b - a) / 2m)
   spot = i -> lerp(a, b, i / n)
   bar = z -> polyline((0 .. n) |> map(i -> (spot(i), y, level(spot(i)) + z)))
-  assemble(rails: piece(:railing, :guardrail, rail_steel, [500mm, 850mm, 1.2m] |> map(z -> sweep(circle(50mm), bar(z)))),
-    posts: repeat(n + 1, i -> piece(:member, :post, rail_steel, extrude(circle(60mm), 1.2m)) |> move(spot(i), y, level(spot(i)))))
+  assemble(
+    rails: piece(
+      :railing,
+      :guardrail,
+      rail_steel,
+      [500mm, 850mm, 1.2m] |> map(z -> sweep(circle(50mm), bar(z)))
+    ),
+    posts: repeat(n + 1, i ->
+      piece(:member, :post, rail_steel, extrude(circle(60mm), 1.2m))
+        |> move(spot(i), y, level(spot(i)))
+    )
+  )
 end
 
 # Rounded river piers carry the arches. Round columns and two abutments carry the side spans.
 support = (x, d, foot_z) -> do
   top = road(x) - 2.1m
-  assemble(shafts: repeat(2, i -> piece(:column, :pier, cast, extrude(circle(d), top - foot_z)) |> move(x, arch_y[i] + (1 - 2 * i) * 500mm, foot_z)),
-    head: piece(:beam, :pier_cap, cast, box(d + 200mm, left - right + 3m, 900mm)) |> move(x - d / 2 - 100mm, right - 1.2m, top - 400mm),
-    cap: piece(:footing, :pile_cap, cast, box(d + 3m, left - right + 5m, 2m)) |> move(x - d / 2 - 1.5m, right - 2.2m, foot_z - 1m))
+  assemble(
+    shafts: repeat(2, i ->
+      piece(:column, :pier, cast, extrude(circle(d), top - foot_z))
+        |> move(x, arch_y[i] + (1 - 2 * i) * 500mm, foot_z)
+    ),
+    head: piece(
+      :beam,
+      :pier_cap,
+      cast,
+      box(d + 200mm, left - right + 3m, 900mm)
+    ) |> move(x - d / 2 - 100mm, right - 1.2m, top - 400mm),
+    cap: piece(:footing, :pile_cap, cast, box(d + 3m, left - right + 5m, 2m))
+      |> move(x - d / 2 - 1.5m, right - 2.2m, foot_z - 1m)
+  )
 end
 abutment = (x, way) -> piece(:footing, :abutment, cast, [
-  box(1.6m, left - right + 1m, 9m) |> move(x - 800mm, right - 500mm, road(x) - 10.6m),
-  box(6m, 500mm, 7m) |> move(min(x, x + way * 6m), right - 500mm, road(x) - 7.2m),
-  box(6m, 500mm, 7m) |> move(min(x, x + way * 6m), left, road(x) - 7.2m)])
-bridge = assemble(arch: arch_span, deck: deck,
-  west: repeat(side_spans, i -> girders(west + i * side, west + (i + 1) * side)), east: girders(span / 2, east),
+  box(1.6m, left - right + 1m, 9m)
+    |> move(x - 800mm, right - 500mm, road(x) - 10.6m),
+  box(6m, 500mm, 7m)
+    |> move(min(x, x + way * 6m), right - 500mm, road(x) - 7.2m),
+  box(6m, 500mm, 7m) |> move(min(x, x + way * 6m), left, road(x) - 7.2m)
+])
+bridge = assemble(
+  arch: arch_span,
+  deck: deck,
+  west: repeat(side_spans, i ->
+    girders(west + i * side, west + (i + 1) * side)
+  ),
+  east: girders(span / 2, east),
   river_piers: repeat(2, i -> support((2 * i - 1) * span / 2, 2.6m, 42m)),
-  land_piers: repeat(max(0, side_spans - 1), i -> support(west + (i + 1) * side, 1.5m, 46m)),
+  land_piers: repeat(max(0, side_spans - 1), i ->
+    support(west + (i + 1) * side, 1.5m, 46m)
+  ),
   abutments: assemble(west: abutment(west, -1), east: abutment(east, 1)),
-  railings: repeat(2, i -> railing([right + 100mm, left - 100mm][i], west - 20m, east + 20m, road)))
+  railings: repeat(2, i ->
+    railing([right + 100mm, left - 100mm][i], west - 20m, east + 20m, road)
+  )
+)
 
 # The old bridge has one lane on granite piers.
 old_y = right - 16m
 old = assemble(
-  deck: piece(:slab, :floor, cast, box(126m, 7m, 350mm) |> move(-63m, old_y - 3.5m, 48.6m)),
-  girders: repeat(4, i -> piece(:beam, :girder, rail_steel, box(126m, 300mm, 1.4m)) |> move(-63m, old_y - 2.8m + i * 1.77m, 47.2m)),
-  piers: repeat(2, i -> piece(:column, :pier, masonry, box(2.4m, 8m, 8m)) |> move(i * 41m - 21.7m, old_y - 4m, 39.2m)),
-  ends: repeat(2, i -> piece(:footing, :abutment, masonry, box(3m, 8m, 6m)) |> move(i * 126m - 64.5m, old_y - 4m, 42.6m)),
-  rails: repeat(2, i -> railing(old_y - 3.3m + i * 6.6m, -63m, 63m, x -> 48.95m)))
+  deck: piece(
+    :slab,
+    :floor,
+    cast,
+    box(126m, 7m, 350mm) |> move(-63m, old_y - 3.5m, 48.6m)
+  ),
+  girders: repeat(4, i ->
+    piece(:beam, :girder, rail_steel, box(126m, 300mm, 1.4m))
+      |> move(-63m, old_y - 2.8m + i * 1.77m, 47.2m)
+  ),
+  piers: repeat(2, i ->
+    piece(:column, :pier, masonry, box(2.4m, 8m, 8m))
+      |> move(i * 41m - 21.7m, old_y - 4m, 39.2m)
+  ),
+  ends: repeat(2, i ->
+    piece(:footing, :abutment, masonry, box(3m, 8m, 6m))
+      |> move(i * 126m - 64.5m, old_y - 4m, 42.6m)
+  ),
+  rails: repeat(2, i ->
+    railing(old_y - 3.3m + i * 6.6m, -63m, 63m, x -> 48.95m)
+  )
+)
 
 # One skin of ground: flat meadow, a river bed and banks sloping one in two beside the road.
 bend = y -> y * (y / 900m)
@@ -126,24 +252,75 @@ ground = (x, y) -> do
   aside = max(0m, max(right - 1.5m - y, y - left - 1.5m))
   old_aside = max(0m, abs(y - old_y) - 4m)
   over_bank = if(across > 66m, bank + 1m - old_aside / 2, bed)
-  min(max(max(bed, over_bank), road(x) - 90mm - (beyond + aside) / 2), if(aside < 1m, road(x) - 90mm, 60m))
+  min(
+    max(max(bed, over_bank), road(x) - 90mm - (beyond + aside) / 2),
+    if(aside < 1m, road(x) - 90mm, 60m)
+  )
 end
 start = west - 170m
 finish = east + 120m
-ys = [-110m, -90m, -75m, -60m, -50m, old_y - 7m, old_y - 4m, old_y + 4m, old_y + 7m, right - 7m, right - 4m, right - 1.5m, left + 1.5m,
-  left + 4m, left + 7m, left + 10m, left + 14m, 40m, 55m, 70m, 90m, 110m]
-land = piece(:geographic_element, :terrain, grass, surface(ys |> map(y -> (0 .. 110) |> map(i -> do
-  x = lerp(start, finish, i / 110)
-  (x, y, ground(x, y) - 2m)
-end)), 2m))
-stream = piece(:geographic_element, :water, water, surface(ys |> map(y -> [-61m, 0m, 61m] |> map(x -> (x - bend(y), y, 44m))), 1m))
-lane = piece(:covering, :paving, tar, [box(-63m - start, 6m, 60mm) |> move(start, old_y - 3m, bank + 1m), box(finish - 63m, 6m, 60mm) |> move(63m, old_y - 3m, bank + 1m)])
-tree = assemble(trunk: piece(:geographic_element, :vegetation, bark, extrude(circle(350mm), 2.4m)),
-  crown: piece(:geographic_element, :vegetation, leaf, loft([(1.2m, 2m), (4m, 3.6m), (3.4m, 6m), (0m, 8m)] |> map((d, z) -> solids.circle_at(d, z, sides: 9)))))
-wood = (0 .. 150) |> map(i -> do
-  x = start + mod(i * 0.618, 1) * (finish - start)
-  y = -105m + mod(i * 0.377, 1) * 210m
-  (x, y, ground(x, y))
-end) |> filter(p -> abs(p.z - bank) < 10mm and abs(p.x) > 80m and abs(p.y + 6m) > 28m)
-assemble(bridge: bridge, old: if(old_bridge, assemble(bridge: old, road: lane), {}), land: land, river: stream,
-  trees: repeat(count(wood), i -> tree |> place(wood[i])))
+ys = [
+  -110m, -90m, -75m, -60m, -50m, old_y - 7m, old_y - 4m, old_y + 4m, old_y + 7m,
+  right - 7m, right - 4m, right - 1.5m, left + 1.5m, left + 4m, left + 7m,
+  left + 10m, left + 14m, 40m, 55m, 70m, 90m, 110m
+]
+land = piece(
+  :geographic_element,
+  :terrain,
+  grass,
+  surface(
+    ys |> map(y ->
+      (0 .. 110) |> map(i -> do
+        x = lerp(start, finish, i / 110)
+        (x, y, ground(x, y) - 2m)
+      end)
+    ),
+    2m
+  )
+)
+stream = piece(
+  :geographic_element,
+  :water,
+  water,
+  surface(
+    ys |> map(y -> [-61m, 0m, 61m] |> map(x -> (x - bend(y), y, 44m))),
+    1m
+  )
+)
+lane = piece(:covering, :paving, tar, [
+  box(-63m - start, 6m, 60mm) |> move(start, old_y - 3m, bank + 1m),
+  box(finish - 63m, 6m, 60mm) |> move(63m, old_y - 3m, bank + 1m)
+])
+tree = assemble(
+  trunk: piece(
+    :geographic_element,
+    :vegetation,
+    bark,
+    extrude(circle(350mm), 2.4m)
+  ),
+  crown: piece(
+    :geographic_element,
+    :vegetation,
+    leaf,
+    loft(
+      [(1.2m, 2m), (4m, 3.6m), (3.4m, 6m), (0m, 8m)]
+        |> map((d, z) -> solids.circle_at(d, z, sides: 9))
+    )
+  )
+)
+wood = (0 .. 150)
+  |> map(i -> do
+    x = start + mod(i * 0.618, 1) * (finish - start)
+    y = -105m + mod(i * 0.377, 1) * 210m
+    (x, y, ground(x, y))
+  end)
+  |> filter(p ->
+    abs(p.z - bank) < 10mm and abs(p.x) > 80m and abs(p.y + 6m) > 28m
+  )
+assemble(
+  bridge: bridge,
+  old: if(old_bridge, assemble(bridge: old, road: lane), {}),
+  land: land,
+  river: stream,
+  trees: repeat(count(wood), i -> tree |> place(wood[i]))
+)

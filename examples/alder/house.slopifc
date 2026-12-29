@@ -8,6 +8,13 @@ import "./lib/fitout.slopifc" as fitout
 import "./lib/garage.slopifc" as garage
 import "./lib/site.slopifc" as site
 
-assemble(ground: walls.down, first: walls.up, roof: roof.model,
-  floors: floors.model, rooms: rooms.model, furniture: fitout.model,
-  garage: garage.model, garden: site.model)
+assemble(
+  ground: walls.down,
+  first: walls.up,
+  roof: roof.model,
+  floors: floors.model,
+  rooms: rooms.model,
+  furniture: fitout.model,
+  garage: garage.model,
+  garden: site.model
+)

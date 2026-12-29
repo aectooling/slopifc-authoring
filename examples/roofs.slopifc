@@ -19,24 +19,64 @@ wood = material("Cedar", appearance: rgb(176, 131, 86))
 
 # Measure overhang from the outer face. Walls run along their centrelines.
 plan = rect(length, depth)
-outline = rect(length - wall_size, depth - wall_size) |> move(wall_size / 2, wall_size / 2)
+outline = rect(length - wall_size, depth - wall_size)
+  |> move(wall_size / 2, wall_size / 2)
 house = roof -> assemble(
   roof: roof,
-  walls: outline |> walls(wall_size, from: ground, to: roof, material: lime)
+  walls: outline
+    |> walls(wall_size, from: ground, to: roof, material: lime)
     |> host(
-      south: {front: win.window(2.4m, 1.4m, panes: 3, material: wood) |> at(outline.width / 2)},
-      east: {side: win.window(1.5m, 1.4m, panes: 2, material: wood) |> at(outline.depth / 2)}))
+      south: {
+        front: win.window(2.4m, 1.4m, panes: 3, material: wood)
+          |> at(outline.width / 2)
+      },
+      east: {
+        side: win.window(1.5m, 1.4m, panes: 2, material: wood)
+          |> at(outline.depth / 2)
+      }
+    )
+)
 
 bay = length + 2 * overhang + 2m
 row = depth + 2 * overhang + 2m
 assemble(
   flat: roofs.flat(plan, eaves, overhang: overhang, material: zinc) |> house(),
-  gable: roofs.gable(plan, eaves, pitch, overhang: overhang, material: clay) |> house() |> move(bay, 0m),
-  hip: roofs.hip(plan, eaves, pitch, overhang: overhang, material: clay) |> house() |> move(2 * bay, 0m),
-  folded: roofs.folded_plate(plan, eaves, pitch, folds: folds, overhang: overhang, material: wood)
-    |> house() |> move(3 * bay, 0m),
-  butterfly: roofs.butterfly(plan, eaves, pitch, overhang: overhang, material: zinc)
-    |> house() |> move(bay / 2, row),
-  sawtooth: roofs.sawtooth(plan, eaves, pitch, teeth: teeth, overhang: overhang, material: zinc)
-    |> house() |> move(1.5 * bay, row),
-  shed: roofs.shed(plan, eaves, pitch, overhang: overhang, material: zinc) |> house() |> move(2.5 * bay, row))
+  gable: roofs.gable(plan, eaves, pitch, overhang: overhang, material: clay)
+    |> house()
+    |> move(bay, 0m),
+  hip: roofs.hip(plan, eaves, pitch, overhang: overhang, material: clay)
+    |> house()
+    |> move(2 * bay, 0m),
+  folded: roofs.folded_plate(
+    plan,
+    eaves,
+    pitch,
+    folds: folds,
+    overhang: overhang,
+    material: wood
+  )
+    |> house()
+    |> move(3 * bay, 0m),
+  butterfly: roofs.butterfly(
+    plan,
+    eaves,
+    pitch,
+    overhang: overhang,
+    material: zinc
+  )
+    |> house()
+    |> move(bay / 2, row),
+  sawtooth: roofs.sawtooth(
+    plan,
+    eaves,
+    pitch,
+    teeth: teeth,
+    overhang: overhang,
+    material: zinc
+  )
+    |> house()
+    |> move(1.5 * bay, row),
+  shed: roofs.shed(plan, eaves, pitch, overhang: overhang, material: zinc)
+    |> house()
+    |> move(2.5 * bay, row)
+)

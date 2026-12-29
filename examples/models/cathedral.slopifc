@@ -15,7 +15,8 @@ slate = material("Slate", appearance: rgb(88, 98, 114))
 oak = material("Oak", appearance: rgb(132, 94, 60))
 stained = material("Stained glass", appearance: rgb(92, 122, 176, opacity: 0.6))
 ground = level("Church floor", 0m)
-piece = (kind, role, finish, body) -> part(kind: kind, role: role, material: finish, body: body)
+piece = (kind, role, finish, body) ->
+  part(kind: kind, role: role, material: finish, body: body)
 
 # The church is twice as wide as its nave and as high as it is wide. An aisle bay is half the nave.
 bay = width / 2
@@ -32,21 +33,63 @@ cross = (nave_bays + 1) * bay
 
 # The height of a pointed arch, from 0 at its springing (t = 1) to 1 at its top (t = 0).
 radius = (1 + point * point) / 2
-rise = t -> sqrt(max(0, radius * radius - (t + radius - 1) * (t + radius - 1))) / point
-arch = (w, h) -> if(h > 0.91 * w, [(-w / 2, 0m), (w / 2, 0m)], []) <> ((0 .. 16) |> map(i ->
-    (w / 2 * cos(i * 11.25deg), h - 0.9 * w * (1 - rise(abs(cos(i * 11.25deg)))))))
+rise = t ->
+  sqrt(max(0, radius * radius - (t + radius - 1) * (t + radius - 1))) / point
+arch = (w, h) ->
+  if(h > 0.91 * w, [(-w / 2, 0m), (w / 2, 0m)], []) <> (
+    (0 .. 16) |> map(i -> (
+      w / 2 * cos(i * 11.25deg),
+      h - 0.9 * w * (1 - rise(abs(cos(i * 11.25deg))))
+    ))
+  )
 arched = (w, h) -> profile(ring(arch(w, h)))
 gap = (w, h, z: 0m) -> opening(arched(w, h), sill: z)
 # A section drawn in X and Z, `t` thick and centred on the wall. A light has two lancets and an eye, a rose three rings of eyes.
-upright = (section, t, y: 0m) -> extrude(section, t) |> place(frame((0m, y + t / 2, 0m), z: (0, -1, 0), x: :x))
-glazed = (tracery, whole, pane) -> assemble(tracery: piece(:member, :mullion, carved, upright(tracery, 300mm)),
-  glass: piece(:plate, :sheet, pane, upright(whole, 30mm))) |> aggregate(:window)
-light = (w, h, z, pane: stained) -> opening(arched(w, h), sill: z, fill: glazed(profile(ring(arch(w, h)), holes: [circle(0.42 * w) |> move(0m, h - 0.52 * w)] <>
-    ([-0.23, 0.23] |> map(x -> ring(arch(0.38 * w, h - 0.72 * w)) |> move(x * w, 0.05 * w)))), arched(w, h), pane) |> move(w / 2, 0m))
-petals = (n, r, d) -> (0 .. n - 1) |> map(i -> circle(d) |> move(r * cos(i * 360deg / n), r * sin(i * 360deg / n)))
-rose = (d, z) -> opening(circle(d), sill: z, fill: glazed(profile(ring((0 .. 47) |> map(i -> (d / 2 * cos(i * 7.5deg), d / 2 * sin(i * 7.5deg)))),
-  holes: petals(12, 0.4 * d, 0.17 * d) <> petals(12, 0.24 * d, 0.1 * d) <> petals(1, 0m, 0.2 * d)), circle(d), stained) |> move(d / 2, 0m, d / 2))
-masonry = (a, b, z0, z1) -> wall(a, b, thick, from: ground + z0, to: ground + z1, material: lime)
+upright = (section, t, y: 0m) ->
+  extrude(section, t) |> place(frame((0m, y + t / 2, 0m), z: (0, -1, 0), x: :x))
+glazed = (tracery, whole, pane) ->
+  assemble(
+    tracery: piece(:member, :mullion, carved, upright(tracery, 300mm)),
+    glass: piece(:plate, :sheet, pane, upright(whole, 30mm))
+  ) |> aggregate(:window)
+light = (w, h, z, pane: stained) -> opening(
+  arched(w, h),
+  sill: z,
+  fill: glazed(
+    profile(
+      ring(arch(w, h)),
+      holes: [circle(0.42 * w) |> move(0m, h - 0.52 * w)] <> (
+        [-0.23, 0.23] |> map(x ->
+          ring(arch(0.38 * w, h - 0.72 * w)) |> move(x * w, 0.05 * w)
+        )
+      )
+    ),
+    arched(w, h),
+    pane
+  ) |> move(w / 2, 0m)
+)
+petals = (n, r, d) ->
+  (0 .. n - 1) |> map(i ->
+    circle(d) |> move(r * cos(i * 360deg / n), r * sin(i * 360deg / n))
+  )
+rose = (d, z) -> opening(
+  circle(d),
+  sill: z,
+  fill: glazed(
+    profile(
+      ring(
+        (0 .. 47)
+          |> map(i -> (d / 2 * cos(i * 7.5deg), d / 2 * sin(i * 7.5deg)))
+      ),
+      holes: petals(12, 0.4 * d, 0.17 * d) <> petals(12, 0.24 * d, 0.1 * d) <>
+        petals(1, 0m, 0.2 * d)
+    ),
+    circle(d),
+    stained
+  ) |> move(d / 2, 0m, d / 2)
+)
+masonry = (a, b, z0, z1) ->
+  wall(a, b, thick, from: ground + z0, to: ground + z1, material: lime)
 span = (a, b) -> abs(b - a)
 lift = (p, z) -> (p.x, p.y, z)
 polar = (r, a) -> (r * cos(a), r * sin(a))
@@ -54,96 +97,384 @@ polar = (r, a) -> (r * cos(a), r * sin(a))
 # A vault over four corners. `u` and `v` run from -1 to 1 across it, and the lower of the two sets the height, so the groins fall on the diagonals.
 steps = (0 .. 12) |> map(i -> sin(i * 15deg - 90deg))
 vault = (p, z, r, from: -1) -> do
-  at = (u, v) -> lift(lerp(lerp(p[0], p[1], (v + 1) / 2), lerp(p[3], p[2], (v + 1) / 2), (u - from) / (1 - from)), z + r * rise(min(abs(u), abs(v))))
-  rib = (u0, v0, u1, v1) -> sweep(circle(340mm), polyline(steps |> map(s -> at(lerp(u0, u1, (s + 1) / 2), lerp(v0, v1, (s + 1) / 2)) - (0m, 0m, 120mm))))
-  assemble(web: piece(:slab, :vault_web, carved, surface((0 .. 12) |> map(i -> steps |> map(v -> at(if(from == 0, sin(i * 7.5deg), steps[i]), v))), width / if(from == 0, 300, 100))),
-    ribs: piece(:member, :rib, carved, if(from == 0, [rib(0, 1, 1, 1)], [rib(-1, -1, 1, 1), rib(1, -1, -1, 1), rib(-1, -1, -1, 1)])))
+  at = (u, v) -> lift(
+    lerp(
+      lerp(p[0], p[1], (v + 1) / 2),
+      lerp(p[3], p[2], (v + 1) / 2),
+      (u - from) / (1 - from)
+    ),
+    z + r * rise(min(abs(u), abs(v)))
+  )
+  rib = (u0, v0, u1, v1) -> sweep(
+    circle(340mm),
+    polyline(
+      steps |> map(s ->
+        at(lerp(u0, u1, (s + 1) / 2), lerp(v0, v1, (s + 1) / 2)) -
+          (0m, 0m, 120mm)
+      )
+    )
+  )
+  assemble(
+    web: piece(
+      :slab,
+      :vault_web,
+      carved,
+      surface(
+        (0 .. 12) |> map(i ->
+          steps |> map(v -> at(if(from == 0, sin(i * 7.5deg), steps[i]), v))
+        ),
+        width / if(from == 0, 300, 100)
+      )
+    ),
+    ribs: piece(
+      :member,
+      :rib,
+      carved,
+      if(from == 0,
+        [rib(0, 1, 1, 1)],
+        [rib(-1, -1, 1, 1), rib(1, -1, -1, 1), rib(-1, -1, -1, 1)]
+      )
+    )
+  )
 end
-quad = (x0, x1, ya, yb, z: spring, r: crown - spring) -> vault([(x0, min(ya, yb)), (x1, min(ya, yb)), (x1, max(ya, yb)), (x0, max(ya, yb))], z, r)
+quad = (x0, x1, ya, yb, z: spring, r: crown - spring) -> vault(
+  [(x0, min(ya, yb)), (x1, min(ya, yb)), (x1, max(ya, yb)), (x0, max(ya, yb))],
+  z,
+  r
+)
 
 # A buttress steps back as it rises, and its flyers lean on the high wall. X points away from the church. A chapel is five sides of a polygon.
 prism = (points, t) -> panel(points |> map((x, z) -> (x, t / 2, z)), t)
-pier = (h, x) -> piece(:member, :buttress, lime, prism([(0m, 0), (2.4m, 0), (2.4m, 0.3), (1.9m, 0.36), (1.9m, 0.72), (1.4m, 0.78), (1.4m, 1), (0m, 1)]
-    |> map((d, z) -> (x + d, z * h)), thick))
-pinnacle = h -> piece(:building_element_proxy, :pinnacle, carved, [box(0.28 * h, 0.28 * h, 0.4 * h, centred: true),
-  solids.taper(0.34 * h, 0.34 * h, 20mm, 20mm, 0.6 * h) |> move(0m, 0m, 0.4 * h)])
-flyer = (inner, outer, d: span(inner, outer) + thick / 2) -> assemble(
-  pier: pier(spring + 1m, d), pinnacle: pinnacle(3.6m) |> move(d + 700mm, 0m, spring + 1m),
-  flyers: repeat(flyers, i -> piece(:member, :flyer, lime, prism(((0 .. 8) |> map(k ->
-      (lerp(thick / 2, d, k / 8), 2.4m - 3.8m * (1 - cos(k * 9deg)) - k * 90mm))) <> [(d, 1.2m), (thick / 2, 3.8m)], 600mm)) |> move(0m, 0m, spring - i * 4m)))
-  |> place(frame(lift(inner, 0m), z: :z, x: lift(direction(outer - inner), 0)))
-chapel = (a, b, r: 0.42 * span(a, b)) -> assemble(walls: repeat(5, i -> masonry(polar(r, i * 36deg - 90deg), polar(r, i * 36deg - 54deg), 0m, aisle - 1m)
-    |> host({light: light(0.3 * r, 0.55 * aisle, 2m) |> at(0.309 * r)})) |> join(),
-  roof: piece(:slab, :roof, slate, loft([(0 .. 5) |> map(i -> lift(polar(1.15 * r, i * 36deg - 90deg), aisle - 1m)), [(-400mm, 0m, aisle + 1.4m)]])))
-  |> move(900mm, 0m) |> place(frame(lift(lerp(a, b, 0.5), 0m), z: :z, x: direction(((b - a).y, (a - b).x, 0m))))
-column = (p, inward) -> piece(:column, :column, lime, [solids.cone(2.3m, 1.9m, 700mm, sides: 8), circle(1.3m) |> extrude(low),
-  solids.cone(1.6m, 2.4m, 900mm, sides: 8) |> move(0m, 0m, low - 900mm),
-  circle(500mm) |> extrude(spring - low) |> move(inward.x * thick / 2, inward.y * thick / 2, low)] <>
-    (petals(4, 650mm, 500mm) |> map(c -> extrude(c, low)))) |> move(p.x, p.y)
-shaft = (p, d, h) -> piece(:column, :pilaster, lime, circle(d) |> extrude(h)) |> move(p.x, p.y)
-high_wall = (a, b, w: span(a, b)) -> masonry(a, b, low, head) |> host({arcade: gap(0.72 * w, 0.6 * w) |> at(w / 2),
-  gallery: gap(0.3 * w, 0.4 * bay, z: aisle + 900mm - low) |> at(w / 2), window: light(0.52 * w, crown - 1.2m - sill, sill - low) |> at(w / 2)})
+pier = (h, x) -> piece(
+  :member,
+  :buttress,
+  lime,
+  prism(
+    [
+      (0m, 0), (2.4m, 0), (2.4m, 0.3), (1.9m, 0.36), (1.9m, 0.72), (1.4m, 0.78),
+      (1.4m, 1), (0m, 1)
+    ] |> map((d, z) -> (x + d, z * h)),
+    thick
+  )
+)
+pinnacle = h -> piece(:building_element_proxy, :pinnacle, carved, [
+  box(0.28 * h, 0.28 * h, 0.4 * h, centred: true),
+  solids.taper(0.34 * h, 0.34 * h, 20mm, 20mm, 0.6 * h)
+    |> move(0m, 0m, 0.4 * h)
+])
+flyer = (inner, outer, d: span(inner, outer) + thick / 2) ->
+  assemble(
+    pier: pier(spring + 1m, d),
+    pinnacle: pinnacle(3.6m) |> move(d + 700mm, 0m, spring + 1m),
+    flyers: repeat(flyers, i ->
+      piece(
+        :member,
+        :flyer,
+        lime,
+        prism(
+          (
+            (0 .. 8) |> map(k -> (
+              lerp(thick / 2, d, k / 8),
+              2.4m - 3.8m * (1 - cos(k * 9deg)) - k * 90mm
+            ))
+          ) <> [(d, 1.2m), (thick / 2, 3.8m)],
+          600mm
+        )
+      ) |> move(0m, 0m, spring - i * 4m)
+    )
+  )
+    |> place(frame(
+      lift(inner, 0m),
+      z: :z,
+      x: lift(direction(outer - inner), 0)
+    ))
+chapel = (a, b, r: 0.42 * span(a, b)) ->
+  assemble(
+    walls: repeat(5, i ->
+      masonry(
+        polar(r, i * 36deg - 90deg),
+        polar(r, i * 36deg - 54deg),
+        0m,
+        aisle - 1m
+      ) |> host({light: light(0.3 * r, 0.55 * aisle, 2m) |> at(0.309 * r)})
+    ) |> join(),
+    roof: piece(
+      :slab,
+      :roof,
+      slate,
+      loft([
+        (0 .. 5)
+          |> map(i -> lift(polar(1.15 * r, i * 36deg - 90deg), aisle - 1m)),
+        [(-400mm, 0m, aisle + 1.4m)]
+      ])
+    )
+  )
+    |> move(900mm, 0m)
+    |> place(frame(
+      lift(lerp(a, b, 0.5), 0m),
+      z: :z,
+      x: direction(((b - a).y, (a - b).x, 0m))
+    ))
+column = (p, inward) ->
+  piece(
+    :column,
+    :column,
+    lime,
+    [
+      solids.cone(2.3m, 1.9m, 700mm, sides: 8),
+      circle(1.3m) |> extrude(low),
+      solids.cone(1.6m, 2.4m, 900mm, sides: 8) |> move(0m, 0m, low - 900mm),
+      circle(500mm)
+        |> extrude(spring - low)
+        |> move(inward.x * thick / 2, inward.y * thick / 2, low)
+    ] <> (petals(4, 650mm, 500mm) |> map(c -> extrude(c, low)))
+  ) |> move(p.x, p.y)
+shaft = (p, d, h) ->
+  piece(:column, :pilaster, lime, circle(d) |> extrude(h)) |> move(p.x, p.y)
+high_wall = (a, b, w: span(a, b)) ->
+  masonry(a, b, low, head)
+    |> host({
+      arcade: gap(0.72 * w, 0.6 * w) |> at(w / 2),
+      gallery: gap(0.3 * w, 0.4 * bay, z: aisle + 900mm - low) |> at(w / 2),
+      window: light(0.52 * w, crown - 1.2m - sill, sill - low) |> at(w / 2)
+    })
 high_light = light(0.52 * bay, crown - 1.2m - sill, sill) |> at(bay / 2)
 low_light = w -> light(0.45 * w, 0.68 * aisle, 0.2 * aisle) |> at(w / 2)
 # One bay stands between two points of the arcade, a and b, and two of the outer wall, d and c. The outside is on the right.
-aisle_bay = (a, b, c, d, radiates, w: span(c, d)) -> assemble(high: high_wall(a, b), chapel: if(radiates, chapel(d, c), {}),
-  low: masonry(d, c, 0m, aisle) |> host({arch: if(radiates, gap(0.6 * w, 0.7 * aisle) |> at(w / 2), low_light(w))}), vault: vault([d, c, b, a], low, lean),
-  roof: piece(:slab, :roof, slate, panel([lift(d, aisle), lift(c, aisle), lift(b, sill - 300mm), lift(a, sill - 300mm)], 200mm, edges: :plumb)))
-run = (inner, outer, chapels) -> repeat(count(inner) - 1, i -> assemble(
-  bay: aisle_bay(inner[i], inner[i + 1], outer[i + 1], outer[i], i > chapels and i < count(inner) - 2 - chapels),
-  line: if(i == 0, {}, assemble(column: column(inner[i], direction(inner[i] - outer[i])), flyer: flyer(inner[i], outer[i]))))) |> join()
+aisle_bay = (a, b, c, d, radiates, w: span(c, d)) -> assemble(
+  high: high_wall(a, b),
+  chapel: if(radiates, chapel(d, c), {}),
+  low: masonry(d, c, 0m, aisle)
+    |> host({
+      arch: if(radiates, gap(0.6 * w, 0.7 * aisle) |> at(w / 2), low_light(w))
+    }),
+  vault: vault([d, c, b, a], low, lean),
+  roof: piece(
+    :slab,
+    :roof,
+    slate,
+    panel(
+      [
+        lift(d, aisle), lift(c, aisle), lift(b, sill - 300mm),
+        lift(a, sill - 300mm)
+      ],
+      200mm,
+      edges: :plumb
+    )
+  )
+)
+run = (inner, outer, chapels) ->
+  repeat(count(inner) - 1, i -> assemble(
+    bay: aisle_bay(
+      inner[i],
+      inner[i + 1],
+      outer[i + 1],
+      outer[i],
+      i > chapels and i < count(inner) - 2 - chapels
+    ),
+    line: if(i == 0,
+      {},
+      assemble(
+        column: column(inner[i], direction(inner[i] - outer[i])),
+        flyer: flyer(inner[i], outer[i])
+      )
+    )
+  )) |> join()
 back = line -> (0 .. count(line) - 1) |> map(i -> line[count(line) - 1 - i])
 nave = y -> (1 .. nave_bays) |> map(i -> (i * bay, y))
 key = cross + (choir_bays + 1 + tan(15deg)) * bay
-apse = r -> (0 .. 7) |> map(i -> (key, 0m) + polar(r / cos(15deg), i * 30deg - 105deg))
+apse = r ->
+  (0 .. 7) |> map(i -> (key, 0m) + polar(r / cos(15deg), i * 30deg - 105deg))
 quire = y -> (1 .. choir_bays) |> map(i -> (cross + i * bay, y))
 choir = r -> quire(-r) <> apse(r) <> back(quire(r))
-runs = assemble(south: run(nave(-bay), nave(-width), 99), north: run(back(nave(bay)), back(nave(width)), 99), choir: run(choir(bay), choir(width), choir_bays))
+runs = assemble(
+  south: run(nave(-bay), nave(-width), 99),
+  north: run(back(nave(bay)), back(nave(width)), 99),
+  choir: run(choir(bay), choir(width), choir_bays)
+)
 
 # The transept has the same bays, closed by plain walls beyond the aisles. Heavy piers carry the crossing.
 sides = f -> repeat(2, i -> f(2 * i - 1))
-transept = sides(x -> sides(y -> assemble(inner: high_wall((cross + x * bay, y * bay), (cross + x * bay, y * width)),
-  pier: shaft((cross + x * bay, y * bay), 2.2m, spring), outer: masonry((cross + x * bay, y * width), (cross + x * bay, y * 3 * bay), 0m, head)
-    |> host({low: low_light(bay), high: high_light}))))
+transept = sides(x -> sides(y -> assemble(
+  inner: high_wall((cross + x * bay, y * bay), (cross + x * bay, y * width)),
+  pier: shaft((cross + x * bay, y * bay), 2.2m, spring),
+  outer: masonry(
+    (cross + x * bay, y * width), (cross + x * bay, y * 3 * bay), 0m, head
+  ) |> host({low: low_light(bay), high: high_light})
+)))
 inside = bay - thick / 2
-vaults = assemble(crossing: quad(cross - bay, cross + bay, -bay, bay),
-  main: repeat(nave_bays + choir_bays, i -> quad((i + if(i < nave_bays, 0, 2)) * bay, (i + if(i < nave_bays, 1, 3)) * bay, -inside, inside)),
-  arms: sides(y -> repeat(2, i -> quad(cross - inside, cross + inside, y * (i + 1) * bay, y * (i + 2) * bay))),
-  apse: repeat(7, i -> vault([(key, 0m), (key, 0m), apse(inside)[i], apse(inside)[i + 1]], spring, crown - spring, from: 0)))
+vaults = assemble(
+  crossing: quad(cross - bay, cross + bay, -bay, bay),
+  main: repeat(nave_bays + choir_bays, i -> quad(
+    (i + if(i < nave_bays, 0, 2)) * bay,
+    (i + if(i < nave_bays, 1, 3)) * bay,
+    -inside,
+    inside
+  )),
+  arms: sides(y -> repeat(2, i -> quad(
+    cross - inside, cross + inside, y * (i + 1) * bay, y * (i + 2) * bay
+  ))),
+  apse: repeat(7, i -> vault(
+    [(key, 0m), (key, 0m), apse(inside)[i], apse(inside)[i + 1]],
+    spring,
+    crown - spring,
+    from: 0
+  ))
+)
 # Four steep roofs meet over the crossing. The one to the east ends in a fan over the apse.
 eave = bay + thick
 gutter = head - thick / 2 * tan(pitch)
-slopes = faces -> piece(:slab, :roof, slate, faces |> map(points -> panel(points, 250mm, edges: :plumb)))
-roof_arm = (length, top) -> slopes([[(eave, -eave, gutter), (length, -eave, gutter), (top, 0m, ridge), (0m, 0m, ridge)],
-  [(0m, 0m, ridge), (top, 0m, ridge), (length, eave, gutter), (eave, eave, gutter)]])
-roofs = assemble(east: roof_arm(key - eave * tan(15deg) - cross, key - cross) |> move(cross, 0m), west: roof_arm(cross, cross) |> place((cross, 0m, 0m), turn: 180deg),
-  arms: sides(y -> roof_arm(3 * bay, 3 * bay) |> place((cross, 0m, 0m), turn: y * 90deg)),
-  apse: slopes((0 .. 6) |> map(i -> [lift(apse(eave)[i], gutter), lift(apse(eave)[i + 1], gutter), (key, 0m, ridge)]))) |> aggregate(:roof)
+slopes = faces -> piece(
+  :slab,
+  :roof,
+  slate,
+  faces |> map(points -> panel(points, 250mm, edges: :plumb))
+)
+roof_arm = (length, top) -> slopes([
+  [
+    (eave, -eave, gutter), (length, -eave, gutter), (top, 0m, ridge),
+    (0m, 0m, ridge)
+  ],
+  [
+    (0m, 0m, ridge), (top, 0m, ridge), (length, eave, gutter),
+    (eave, eave, gutter)
+  ]
+])
+roofs = assemble(
+  east: roof_arm(key - eave * tan(15deg) - cross, key - cross)
+    |> move(cross, 0m),
+  west: roof_arm(cross, cross) |> place((cross, 0m, 0m), turn: 180deg),
+  arms: sides(y ->
+    roof_arm(3 * bay, 3 * bay) |> place((cross, 0m, 0m), turn: y * 90deg)
+  ),
+  apse: slopes(
+    (0 .. 6) |> map(i -> [
+      lift(apse(eave)[i], gutter),
+      lift(apse(eave)[i + 1], gutter),
+      (key, 0m, ridge)
+    ])
+  )
+) |> aggregate(:roof)
 
 # A front is a wall with a portal, a rose and a gable. Its outside faces -Y.
-portal = (w, h) -> assemble(door: piece(:plate, :leaf, oak, upright(arched(w, h), 100mm)) |> aggregate(:door),
-  orders: repeat(3, i -> piece(:member, :archivolt, carved, upright(arched(w + (i + 1) * 600mm, h + (i + 1) * 300mm), 400mm + i * 350mm,
-    y: -thick / 2 - 200mm - i * 175mm) |> subtract(upright(arched(w + i * 600mm, h + i * 300mm), 4m)))),
-  gable: piece(:member, :gable, carved, upright(profile(ring([(-w, 0m), (w, 0m), (0m, 1.8 * h)])), 400mm, y: -thick / 2 - 1.2m)
-      |> subtract(upright(arched(w + 1.2m, h + 600mm), 6m))))
-front = (w, h) -> assemble(portal: portal(w, h), wall: masonry((-bay, 0m), (bay, 0m), 0m, head)
-    |> host({door: gap(w, h) |> at(bay), rose: rose(0.48 * width, 0.62 * crown) |> at(bay)}),
-  gable: piece(:member, :gable, lime, upright(profile(ring([(-eave, 0m), (eave, 0m), (0m, ridge - head + 700mm)])), thick)) |> move(0m, 0m, head),
-  buttresses: sides(x -> pier(0.8 * crown, 0m) |> place((x * (bay - 200mm), -thick / 2, 0m), turn: -90deg)))
+portal = (w, h) -> assemble(
+  door: piece(:plate, :leaf, oak, upright(arched(w, h), 100mm))
+    |> aggregate(:door),
+  orders: repeat(3, i -> piece(
+    :member,
+    :archivolt,
+    carved,
+    upright(
+      arched(w + (i + 1) * 600mm, h + (i + 1) * 300mm),
+      400mm + i * 350mm,
+      y: -thick / 2 - 200mm - i * 175mm
+    ) |> subtract(upright(arched(w + i * 600mm, h + i * 300mm), 4m))
+  )),
+  gable: piece(
+    :member,
+    :gable,
+    carved,
+    upright(
+      profile(ring([(-w, 0m), (w, 0m), (0m, 1.8 * h)])),
+      400mm,
+      y: -thick / 2 - 1.2m
+    ) |> subtract(upright(arched(w + 1.2m, h + 600mm), 6m))
+  )
+)
+front = (w, h) -> assemble(
+  portal: portal(w, h),
+  wall: masonry((-bay, 0m), (bay, 0m), 0m, head)
+    |> host({
+      door: gap(w, h) |> at(bay),
+      rose: rose(0.48 * width, 0.62 * crown) |> at(bay)
+    }),
+  gable: piece(
+    :member,
+    :gable,
+    lime,
+    upright(
+      profile(ring([(-eave, 0m), (eave, 0m), (0m, ridge - head + 700mm)])),
+      thick
+    )
+  ) |> move(0m, 0m, head),
+  buttresses: sides(x ->
+    pier(0.8 * crown, 0m)
+      |> place((x * (bay - 200mm), -thick / 2, 0m), turn: -90deg)
+  )
+)
 # Towers stand over the first bays of the aisles, one with a stone spire, one with a lead cap.
-belfry = repeat(2, i -> light(0.3 * bay, 7m, 2.4m, pane: slate) |> at((0.29 + 0.42 * i) * bay))
-tower = y -> assemble(inner: high_wall((0m, y * bay), (bay, y * bay)), pier: shaft((bay, y * bay), 2.4m, spring),
-  outer: assemble(side: masonry((0m, y * width), (bay, y * width), 0m, head) |> host({low: low_light(bay), high: high_light}),
-    west: masonry((0m, y * bay), (0m, y * width), 0m, head) |> host({door: gap(2m, 4m) |> at(bay / 2), high: high_light})) |> join(),
-  east: masonry((bay, y * bay), (bay, y * width), aisle, head), vault: quad(0m, bay, y * bay, y * width, z: low, r: lean),
-  belfry: walls(rect(bay, bay), thick, from: ground + head, to: ground + head + 11m, material: lime)
-    |> host(south: belfry, east: belfry, north: belfry, west: belfry) |> move(0m, if(y > 0, bay, -width)),
-  cap: if(y < 0, piece(:slab, :roof, slate, solids.taper(bay + 1.6m, bay + 1.6m, 0m, 0m, 0.5 * bay * tan(pitch))),
-    assemble(spire: piece(:slab, :spire, lime, solids.cone(bay + 1m, 200mm, crown, sides: 8)) |> place(turn: 22.5deg),
-      pinnacles: layout.grid(2, 2, bay, bay, pinnacle(5m)) |> move(-bay / 2, -bay / 2))) |> move(bay / 2, y * 1.5 * bay, head + 11m),
-  buttresses: repeat(3, i -> pier(0.8 * crown, thick / 2) |> place((if(i == 1, bay, 0m), y * width, 0m), turn: if(i == 2, 180deg, y * 90deg))),
-  portal: portal(2m, 4m) |> place((0m, y * 1.5 * bay, 0m), turn: -90deg))
-assemble(runs: runs, transept: transept, vaults: vaults, roofs: roofs, towers: sides(tower),
-  pews: layout.grid(nave_bays * 3, 2, 1.2m, 4.6m, piece(:furniture, :bench, oak, [box(450mm, 3.6m, 450mm), box(80mm, 3.6m, 900mm)])) |> move(2 * bay, -4.1m),
-  floor: piece(:slab, :floor, carved, box(key + 2.4 * width, 6 * bay + width, 300mm)) |> move(-0.7 * width, -3 * bay - bay, -300mm),
-  west: front(4m, 7m) |> place(turn: -90deg), south: front(3m, 5m) |> move(cross, -3 * bay), north: front(3m, 5m) |> place((cross, 3 * bay, 0m), turn: 180deg))
+belfry = repeat(2, i ->
+  light(0.3 * bay, 7m, 2.4m, pane: slate) |> at((0.29 + 0.42 * i) * bay)
+)
+tower = y -> assemble(
+  inner: high_wall((0m, y * bay), (bay, y * bay)),
+  pier: shaft((bay, y * bay), 2.4m, spring),
+  outer: assemble(
+    side: masonry((0m, y * width), (bay, y * width), 0m, head)
+      |> host({low: low_light(bay), high: high_light}),
+    west: masonry((0m, y * bay), (0m, y * width), 0m, head)
+      |> host({door: gap(2m, 4m) |> at(bay / 2), high: high_light})
+  ) |> join(),
+  east: masonry((bay, y * bay), (bay, y * width), aisle, head),
+  vault: quad(0m, bay, y * bay, y * width, z: low, r: lean),
+  belfry: walls(
+    rect(bay, bay),
+    thick,
+    from: ground + head,
+    to: ground + head + 11m,
+    material: lime
+  )
+    |> host(south: belfry, east: belfry, north: belfry, west: belfry)
+    |> move(0m, if(y > 0, bay, -width)),
+  cap: if(y < 0,
+    piece(
+      :slab,
+      :roof,
+      slate,
+      solids.taper(bay + 1.6m, bay + 1.6m, 0m, 0m, 0.5 * bay * tan(pitch))
+    ),
+    assemble(
+      spire: piece(
+        :slab,
+        :spire,
+        lime,
+        solids.cone(bay + 1m, 200mm, crown, sides: 8)
+      ) |> place(turn: 22.5deg),
+      pinnacles: layout.grid(2, 2, bay, bay, pinnacle(5m))
+        |> move(-bay / 2, -bay / 2)
+    )
+  ) |> move(bay / 2, y * 1.5 * bay, head + 11m),
+  buttresses: repeat(3, i ->
+    pier(0.8 * crown, thick / 2)
+      |> place(
+        (if(i == 1, bay, 0m), y * width, 0m),
+        turn: if(i == 2, 180deg, y * 90deg)
+      )
+  ),
+  portal: portal(2m, 4m) |> place((0m, y * 1.5 * bay, 0m), turn: -90deg)
+)
+assemble(
+  runs: runs,
+  transept: transept,
+  vaults: vaults,
+  roofs: roofs,
+  towers: sides(tower),
+  pews: layout.grid(
+    nave_bays * 3,
+    2,
+    1.2m,
+    4.6m,
+    piece(:furniture, :bench, oak, [
+      box(450mm, 3.6m, 450mm), box(80mm, 3.6m, 900mm)
+    ])
+  ) |> move(2 * bay, -4.1m),
+  floor: piece(
+    :slab,
+    :floor,
+    carved,
+    box(key + 2.4 * width, 6 * bay + width, 300mm)
+  ) |> move(-0.7 * width, -3 * bay - bay, -300mm),
+  west: front(4m, 7m) |> place(turn: -90deg),
+  south: front(3m, 5m) |> move(cross, -3 * bay),
+  north: front(3m, 5m) |> place((cross, 3 * bay, 0m), turn: 180deg)
+)
