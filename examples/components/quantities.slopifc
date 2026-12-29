@@ -1,0 +1,25 @@
+# The wall loses 0.6 m3 to the door. Order allowances are declared separately.
+ground = level("Ground", 0m)
+span = 6m
+height = 3m
+thickness = 300mm
+front = wall(
+  (0m, 0m),
+  (span, 0m),
+  thickness,
+  from: ground,
+  to: ground + height,
+  material: "Concrete"
+)
+  |> host({door: opening(1m, 2m) |> at(2m)})
+  |> quantities("Order", {
+    ConcreteAllowance: 0.05 * span * height * thickness,
+    TestCubes: 3
+  })
+deck = slab(rect(span, 4m), 200mm, top: ground, material: "Concrete")
+  |> cut({riser: rect(1m, 1m) |> move(1m, 1m)})
+assemble(front: front, deck: deck)
+  |> stages([
+    stage("Foundation", built: "deck"),
+    stage("Enclosure", built: "front")
+  ])

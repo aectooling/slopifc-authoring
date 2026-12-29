@@ -40,6 +40,7 @@
       "fundamentals/layers": "",
       "fundamentals/roofs": "",
       "fundamentals/grid": "",
+      "fundamentals/identity": "",
       "fundamentals/import": "",
       "fundamentals/stages": ""
     }
@@ -67,6 +68,9 @@
       "components/bolts": "structure",
       "components/brace": "structure",
       "components/bracket": "structure",
+      "components/orders": "architecture",
+      "components/quantities": "architecture, structure",
+      "components/stock": "structure",
       "components/windows": "architecture",
       "fill": "architecture, interior, structure",
       "lattice": "architecture, structure",

@@ -135,6 +135,8 @@ pub const Section = struct {
     holes: []const Hole = &.{},
     /// Where a rectangle, a circle or a tube has its centre.
     at: Point = .{ 0, 0 },
+    /// A stock section name, independent of the cut length.
+    stock: ?Text = null,
     pub fn round(s: Section) bool {
         return s.kind == .circle or s.kind == .chs;
     }
@@ -397,12 +399,30 @@ pub const Solid = struct {
             return .{ .section = section, .turn = std.math.degreesToRadians(@min(angle, 360)) };
         }
         if (!is(v, "extrude") and !is(v, "sweep")) return d.fail(v, path, "part: body must be a solid or a list of solids", .{});
-        const section = try sectionOf(d, path, try arg(v, "0"));
-        if (is(v, "extrude")) return .{ .section = section, .depth = try size(v, "1") };
+        const raw = try arg(v, "0");
+        var by = Point{ 0, 0 };
+        const base = try Section.moved(raw, &by);
+        var section = if (is(base, "named_profile")) blk: {
+            const name = try label(base, "1");
+            if (std.mem.trim(u8, name, " \t\r\n").len == 0 or try std.unicode.utf8CountCodepoints(name) > 255)
+                return d.fail(base, path, "named_profile: use a nonblank name of at most 255 characters", .{});
+            var named = try sectionOf(d, path, try Section.moved(try arg(base, "0"), &by));
+            named.stock = name;
+            break :blk named;
+        } else try sectionOf(d, path, base);
+        // An offset of named stock belongs to the solid placement. Keep
+        // the shared IFC profile at its own origin for every cut length.
+        var offset: Frame = .{};
+        if (section.stock != null) {
+            offset.origin = .{ by[0], by[1], 0 };
+        } else if (by[0] != 0 or by[1] != 0) section = try section.shift(a, by);
+        if (is(v, "extrude")) return .{ .section = section, .depth = try size(v, "1"), .pose = offset };
         const route = try arg(v, "1");
+        if (section.stock != null and !is(route, "line"))
+            return d.fail(v, path, "named_profile: use an extrusion or a straight sweep along a line", .{});
         const ref = if (field(v, "x")) |dir| try f.vector(dir) else null;
         // Only a round section on its own centre can be a swept disk.
-        const disk = section.round() and section.at[0] == 0 and section.at[1] == 0;
+        const disk = section.round() and section.at[0] == 0 and section.at[1] == 0 and offset.origin[0] == 0 and offset.origin[1] == 0;
         if (ref == null and !disk) return d.fail(v, path, "sweep: a {s} needs x: to orient it", .{if (section.round()) "moved circle" else @tagName(section.kind)});
         if (is(route, "arc")) {
             const arc = try f.bend(route, ref);
@@ -435,7 +455,8 @@ pub const Solid = struct {
         const delta = f.sub(try f.point(try arg(route, "1")), start);
         const l = f.norm(delta);
         if (l <= eps) return error.InvalidPath;
-        return .{ .section = section, .depth = l, .pose = Frame.basis(start, delta, ref orelse if (@abs(delta[0]) < 0.9 * l) f.X else f.Y) catch return d.fail(route, path, "sweep: the path runs along x: at point 1. Choose another x:", .{}) };
+        const frame = Frame.basis(start, delta, ref orelse if (@abs(delta[0]) < 0.9 * l) f.X else f.Y) catch return d.fail(route, path, "sweep: the path runs along x: at point 1. Choose another x:", .{});
+        return .{ .section = section, .depth = l, .pose = if (section.stock != null) frame.compose(offset) else frame };
     }
     /// A round section along an open path of straight segments is an exact swept disk.
     fn polygonal(a: Alloc, section: Section, line: []const V, length: f64) !Solid {

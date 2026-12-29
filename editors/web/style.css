@@ -390,7 +390,7 @@ svg {
 }
 body:not(.choosing) :is(#title, #close, #list),
 .choosing
-  :is(#project, #slash, #file, #views, #save, #fields, #editor, #export) {
+  :is(#project, #slash, #file, #views, #save, #fields, #editor, #exports) {
   display: none;
 }
 
@@ -447,20 +447,68 @@ body:not(.choosing) :is(#title, #close, #list),
   min-height: 0;
 }
 #about,
-#export {
+#exports {
   position: absolute;
   top: 0;
   z-index: 1;
   line-height: 56px;
   font-size: 15px;
 }
-#export {
-  right: 24px;
+#exports {
+  display: flex;
+  align-items: center;
+  right: 16px;
   font-weight: 600;
+}
+#reports summary {
+  cursor: pointer;
+  list-style: none;
+  padding-inline: 8px;
+}
+#reports summary::-webkit-details-marker {
+  display: none;
+}
+#reports svg {
+  vertical-align: middle;
+  width: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+}
+#reports[open] svg {
+  transform: rotate(180deg);
+}
+#reports div {
+  position: absolute;
+  top: 46px;
+  right: 0;
+  padding: 4px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px #0001;
+  width: max-content;
+}
+#reports button {
+  display: block;
+  width: 100%;
+  font: 14px/2 var(--sans);
+  padding: 3px 10px;
+  border-radius: 5px;
+}
+#reports button::after {
+  content: "CSV";
+  float: right;
+  margin-left: 24px;
+  color: var(--mid);
+  font: 11px/28px var(--mono);
+}
+#reports button:hover {
+  background: #f3f3f3;
 }
 #about {
   left: 24px;
-  right: 130px;
+  right: 140px;
   color: var(--mid);
   white-space: nowrap;
   overflow: hidden;

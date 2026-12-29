@@ -18,7 +18,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `cos(angle)` — Cosine of an angle, exact at multiples of 90deg.
 - `tan(angle)` — Tangent of an angle. Odd multiples of 90deg are undefined.
 - `atan2(y, x)` — Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate.
-- `sqrt(scalar)` — Square root of a nonnegative scalar.
+- `sqrt(scalar)` — Square root of a nonnegative scalar or area. The square root of an area is a length.
 - `abs(value)` — Absolute value or Euclidean vector length with the original units.
 - `direction(value)` — Unit vector along a nonzero pair or triple, returned as scalars.
 - `lerp(a, b, t)` — Interpolate matching numbers or points at scalar fraction t. Use 0.5 for the midpoint.
@@ -26,7 +26,7 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `min(a, b)` — Smaller of two numbers with matching dimensions.
 - `max(a, b)` — Larger of two numbers with matching dimensions.
 - `mod(a, b)` — Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor.
-- `text(value)` — Format an integer or a length in millimetres as text.
+- `text(value)` — Format an integer, a length in mm, an area in m2 or a volume in m3 as text.
 - `repeat(n, fn)` — Call a function for each index from zero to n minus one, keyed by its decimal text. Zero gives an empty map.
   - `n` — Nonnegative whole number of calls.
 - `filter(collection, fn)` — Keep list items or map entries whose values satisfy the predicate, preserving order and keys.
@@ -37,8 +37,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `lookup(map, key)` — Read a map by text key. A missing key is an error.
 - `to_map(list)` — Build a map from a list of (text, value) pairs with unique keys.
 - `assemble(members)` — Group a keyed map or named members. Empty groups vanish. The model must contain a product.
-- `part(code?, kind:, role:?, material:?, body:)` — Make a typed product from one solid or a list. Equal bodies share a representation map.
-- `aggregate(group, kind, role:?)` — Create one parent product for the group.
+- `part(code?, kind:, role:?, material:?, body:, nominal_diameter:?, nominal_length:?)` — Make a typed product from one solid or a list. Fasteners and reinforcing bars can declare their nominal diameter and length.
+- `aggregate(group, kind, role:?, code:?)` — Create one parent product for the group. For doors and windows, code: names a shared catalogue type.
 - `cut(component, holes)` — Cut keyed rings vertically through overlapping products.
 - `place(component, where?, from:?, turn:?, about:?, on:?)` — Place a component, solid or frame at a point or frame, optionally on a level. With from:, that point or plane of it lands there. Turn about a direction (default +Z) before translating.
   - `from` — Point or frame in the object's own axes that lands on where.
@@ -54,13 +54,14 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `material` — Assign a single material only when thickness is a length.
 - `join(group)` — Join wall ends at corners and T junctions.
 - `slab(plan, thickness, top:, material:?)` — Build a slab below the top level, with layers bottom to top.
-- `space(plan, name, from:, to:)` — Bound a room by a plan and two levels or roofs.
+- `space(plan, name, from:, to:, allow_overlap:?)` — Bound a room by a plan and two levels or roofs. Set allow_overlap: true to omit this space from room overlap warnings.
 - `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, a list of maps to a group in the order of its walls, or maps by wall key.
 - `at(opening, station)` — Locate the opening centre along the wall from its start.
 - `opening(width, height?, sill:?, fill:?)` — Define an opening by width and height, or by one section drawn with X along the wall and Y up, and an optional single product to fill it.
 - `circle(diameter)` — Draw a circular section by diameter.
 - `chs(diameter, wall:)` — Define a circular hollow section by diameter and wall thickness.
 - `profile(outline, holes:?)` — Draw a section with a ring and optional ring or circle holes, each moved to its place.
+- `named_profile(section, name)` — Name a stock section shared by extrusions and straight sweeps of different lengths. Each name identifies one section.
 - `frame(origin, z:, x:)` — Project X perpendicular to Z to form a right-handed frame. Read its origin and its unit directions x, y and z.
   - `z` — Direction as :x, :y, :z or a triple of scalars.
   - `x` — Direction as :x, :y, :z or a triple of scalars.
@@ -95,7 +96,8 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `to_model(survey, point)` — Convert surveyed easting, northing and height to local XYZ.
 - `survey_map(anchor, easting, northing, elevation, grid_bearing:?, second:?, crs:?, vertical_datum:?, true_north:?, scale:?, checks:?, tolerance:?)` — Map a local anchor into survey metres. Specify grid_bearing clockwise from grid north to project +Y, or a second control mark.
 - `control_mark(name, point, surveyed)` — Check a local XYZ against surveyed easting, northing and height.
-- `project(model, grid:?, grids:?, levels:?, survey:?)` — Attach grids, named storeys and one optional survey mapping to a complete model.
+- `project(model, grid:?, grids:?, levels:?, survey:?, identity:?)` — Attach grids, storeys and a survey mapping. Set identity to a stable model key to preserve IFC IDs across file renames.
+  - `identity` — Stable text key for this model. Reuse the last export's manifest identity to keep existing IDs.
 - `level(name, elevation)` — Declare a named level at an elevation, or pass the elevation alone.
 - `material(name, category:?, density:?, conductivity:?, specific_heat:?, young_modulus:?, poisson_ratio:?, yield_strength:?, appearance:?, properties:?, density_kg_m3:?, conductivity_w_mk:?, specific_heat_j_kgk:?, young_modulus_pa:?, yield_strength_pa:?)` — Define a named material. Physical properties use SI units. Use rgb(...) for appearance and a map of named maps for custom property sets.
   - `name` — Nonblank material name. Reuse the same definition within an assembly.
@@ -137,6 +139,10 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `material` — Input material, supplied automatically when piped.
   - `name` — Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.
   - `fields` — Nonempty map of new text, Boolean or numeric properties with optional units.
+- `quantities(component, name, fields)` — Declare an IFC quantity set. Use lengths, areas, volumes or whole counts.
+  - `component` — One product, aggregate or building. Apply per-item amounts to each member individually.
+  - `name` — Quantity set name such as Qto_ColumnBaseQuantities.
+  - `fields` — Map of lengths, areas, volumes or whole counts. Declared values take precedence over measured values.
 - `material_name(material)` — Read the text name from a material reference or definition.
 - `rgb(red, green, blue, opacity:?)` — Use integer red, green and blue channels from 0 to 255. Opacity runs from 0 (transparent) to 1 (opaque, the default).
   - `red` — Integer colour channel from 0 to 255.
@@ -193,20 +199,24 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
 - `WG` — Casement, 900mm × 900mm, 1 pane.
 - `WD` — Casement, 1000mm × 1000mm, 2 panes.
 - `catalog` — Stock casements keyed by window code.
-- `window(width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material: _frame, glass: _glass)` — Public function from std:windows.
+- `window(width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm, material: _frame, glass: _glass, code: "")` — Public function from std:windows.
   - `sill` — Optional, pass by name. Default is 900mm.
   - `panes` — Optional, pass by name. Default is 1.
   - `bar` — Optional, pass by name. Default is 50mm.
   - `depth` — Optional, pass by name. Default is 70mm.
   - `material` — Optional, pass by name. Default is _frame.
   - `glass` — Optional, pass by name. Default is _glass.
-- `door(width, height, bar: 50mm, depth: 80mm, material: _frame, role: :single_swing_left)` — Public function from std:windows.
+  - `code` — Optional, pass by name. Default is "".
+- `door(width, height, bar: 50mm, depth: 80mm, material: _frame, role: :single_swing_left, code: "")` — Public function from std:windows.
   - `bar` — Optional, pass by name. Default is 50mm.
   - `depth` — Optional, pass by name. Default is 80mm.
   - `material` — Optional, pass by name. Default is _frame.
   - `role` — Optional, pass by name. Default is :single_swing_left.
-- `unit(spec, sill)` — Build a casement window at a given sill elevation.
-- `at_centre(spec, centre, sill)` — Place a casement by its centre station measured from the wall start.
+  - `code` — Optional, pass by name. Default is "".
+- `unit(spec, sill, code: "")` — Build a casement window at a given sill elevation.
+  - `code` — Optional, pass by name. Default is "".
+- `at_centre(spec, centre, sill, code: "")` — Place a casement by its centre station measured from the wall start.
+  - `code` — Optional, pass by name. Default is "".
 - `Station(code: :text, centre: :length, sill: :length)` — Construct a Station record using all named fields.
 - `schedule(rows, types)` — Resolve Station rows against a window type map, preserving occurrence marks.
 - `screen(width, height, columns: 1, rows: 1, bar: 40mm, depth: bar, material: _frame, glass: _glass, pane: depth / 4, pane_y: 0m, rail: bar)` — Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone.
@@ -340,10 +350,14 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `dx` — Optional, pass by name. Default is 3m.
   - `dy` — Optional, pass by name. Default is 9m.
   - `columns` — Optional, pass by name. Default is 3.
-- `member(a, b, section, material, role: :notdefined, kind: :member, x: if(abs(direction(b - a).x) < 0.9, :x, :y))` — Sweep a section between two XYZ points. Give x: to control its orientation.
+- `member(a, b, section, material, role: :notdefined, kind: :member, x: if(abs(direction(b - a).x) < 0.9, :x, :y))` — Sweep a section between two XYZ points. For non-round sections, set x: or use upright to avoid changes in roll.
   - `role` — Optional, pass by name. Default is :notdefined.
   - `kind` — Optional, pass by name. Default is :member.
   - `x` — Optional, pass by name. Default is if(abs(direction(b - a).x) < 0.9, :x, :y).
+- `upright(a, b, section, material, role: :notdefined, kind: :member, x: _across(b - a))` — Keep section X level and section Y facing upward along a span. Give x: for a vertical member or a custom orientation.
+  - `role` — Optional, pass by name. Default is :notdefined.
+  - `kind` — Optional, pass by name. Default is :member.
+  - `x` — Optional, pass by name. Default is _across(b - a).
 - `bow(a, b, c, spacing: 1m)` — Points on the arc through three plan points, at most spacing apart.
   - `spacing` — Optional, pass by name. Default is 1m.
 

@@ -45,7 +45,7 @@ export function measure(data) {
   const found = new Map();
   for (let i = 0; i < geo.length; i++) {
     const m = matrices.subarray(i * 16, i * 16 + 16);
-    const { guid } = h.products[entity[i]];
+    const { guid, kind } = h.products[entity[i]];
     let product = found.get(guid);
     if (!product) {
       const axis = (k) => {
@@ -53,7 +53,11 @@ export function measure(data) {
         const length = Math.hypot(...v) || 1;
         return v.map((x) => x / length);
       };
-      product = { points: [], frame: [axis(0), axis(1), axis(2)] };
+      product = {
+        points: [],
+        frame: [axis(0), axis(1), axis(2)],
+        room: kind === "IfcSpace",
+      };
       found.set(guid, product);
     }
     const local = meshes[geo[i]];

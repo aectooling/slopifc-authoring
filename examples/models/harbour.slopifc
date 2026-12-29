@@ -173,7 +173,8 @@ mast = assemble(
 )
 
 # Ship-to-shore crane, drawn from its front rail with the water toward -Y.
-bar = (a, b, w, h) -> layout.member(a, b, rectangle(w, h), blue)
+bar = (a, b, w, h, across: :x) ->
+  layout.member(a, b, rectangle(w, h), blue, x: across)
 girder = 35.6m
 crane = assemble(
   sides: repeat(2, s -> do
@@ -211,12 +212,16 @@ crane = assemble(
     )
   end),
   sills: repeat(2, i ->
-    bar((-9m, i * gauge, 2.4m), (9m, i * gauge, 2.4m), 1.6m, 1.2m)
+    bar((-9m, i * gauge, 2.4m), (9m, i * gauge, 2.4m), 1.6m, 1.2m, across: :y)
   ),
-  heads: repeat(2, i ->
-    bar((-9m, i * gauge, girder), (9m, i * gauge, girder), 1.6m, 1.2m)
-  ),
-  crown: bar((-2.6m, 3m, 58m), (2.6m, 3m, 58m), 900mm, 900mm),
+  heads: repeat(2, i -> bar(
+    (-9m, i * gauge, girder),
+    (9m, i * gauge, girder),
+    1.6m,
+    1.2m,
+    across: :y
+  )),
+  crown: bar((-2.6m, 3m, 58m), (2.6m, 3m, 58m), 900mm, 900mm, across: :y),
   house: part(
     kind: :building_element_proxy,
     role: :machinery_house,

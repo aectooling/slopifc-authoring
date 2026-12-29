@@ -10,16 +10,16 @@ try {
     $zip = Join-Path $Destination "slopifc-authoring-$version-win64.zip"
     if (Test-Path -LiteralPath $zip) { throw "Choose a fresh destination. $zip already exists." }
     $stage = Join-Path $Destination ("authoring-" + $version + "-" + [guid]::NewGuid().ToString('N'))
-    $directories = @('bin','docs','tests','examples','editors/vscode/dist')
+    $directories = @('bin','docs','tests','editors/vscode/dist')
     foreach ($folder in $directories) {
         New-Item -ItemType Directory -Path (Join-Path $stage $folder) | Out-Null
     }
     Copy-Item -LiteralPath 'LICENSE','build.zig','zig','lib' -Destination $stage -Recurse
-    Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md' -Destination "$stage/docs"
-    Copy-Item -LiteralPath 'tests/lsp.mjs','tests/alder.mjs' -Destination "$stage/tests"
-    Copy-Item -LiteralPath 'examples/components' -Destination "$stage/examples" -Recurse
-    Copy-Item -LiteralPath 'examples/house.slopifc','examples/stairs.slopifc','examples/roofs.slopifc' -Destination "$stage/examples"
-    Copy-Item -LiteralPath 'examples/alder' -Destination "$stage/examples" -Recurse
+    Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md','docs/schedules.md' -Destination "$stage/docs"
+    Copy-Item -LiteralPath 'tests/lsp.mjs','tests/alder.mjs','tests/identity.mjs','tests/compare.mjs','tests/schedules.py','tests/models.mjs','tests/information.py' -Destination "$stage/tests"
+    # The native tests and the report examples read these sources from disk.
+    Copy-Item -LiteralPath 'tests/solids','tests/models' -Destination "$stage/tests" -Recurse
+    Copy-Item -LiteralPath 'examples' -Destination $stage -Recurse
     $extension = 'editors/vscode'
     foreach ($name in @('src','scripts','syntaxes','test','integration','README.md','LICENSE','package.json','package-lock.json','tsconfig.json','language-configuration.json')) {
         Copy-Item -LiteralPath "$extension/$name" -Destination "$stage/$extension" -Recurse
@@ -51,7 +51,7 @@ try {
         Write-ExampleModel 'stairs' 'stairs'
         Write-ExampleModel 'roofs' 'roofs'
         Write-ExampleModel 'components/studio' 'studio' @('--identity','studio')
-        foreach ($example in @('brace','bend','survey','windows','bolts')) {
+        foreach ($example in @('brace','bend','survey','windows','bolts','orders','quantities','stock')) {
             Write-ExampleModel "components/$example" $example
         }
     } finally { Pop-Location }

@@ -83,6 +83,7 @@ const Writer = struct {
     names: ifc.Names = .{ .schema = .IFC4 },
     emitted: std.AutoHashMapUnmanaged(*Product, Entity) = .empty,
     types: std.AutoArrayHashMapUnmanaged(*Definition, Type) = .empty,
+    profiles: std.StringHashMapUnmanaged(Id) = .empty,
 
     context: Id,
     up: Id,
@@ -153,14 +154,22 @@ const Writer = struct {
         return w.tx.create("IfcPolyline", .{ids});
     }
     fn profile(w: *Writer, s: g.Section) !Id {
+        // Resolution has already checked that a stock name has one section,
+        // even when several finished lengths use it.
+        const name = s.stock orelse return w.writeProfile(s);
+        const entry = try w.profiles.getOrPut(w.a, name);
+        if (!entry.found_existing) entry.value_ptr.* = try w.writeProfile(s);
+        return entry.value_ptr.*;
+    }
+    fn writeProfile(w: *Writer, s: g.Section) !Id {
         switch (s.kind) {
-            .rectangle => return w.tx.create("IfcRectangleProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width, s.depth }),
-            .circle => return w.tx.create("IfcCircleProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width / 2 }),
-            .chs => return w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, null, try w.sectionAt(s.at), s.width / 2, s.wall }),
+            .rectangle => return w.tx.create("IfcRectangleProfileDef", .{ .AREA, s.stock, try w.sectionAt(s.at), s.width, s.depth }),
+            .circle => return w.tx.create("IfcCircleProfileDef", .{ .AREA, s.stock, try w.sectionAt(s.at), s.width / 2 }),
+            .chs => return w.tx.create("IfcCircleHollowProfileDef", .{ .AREA, s.stock, try w.sectionAt(s.at), s.width / 2, s.wall }),
             .profile => {},
         }
         const outer = try w.curve(s.outer, true);
-        if (s.holes.len == 0) return w.tx.create("IfcArbitraryClosedProfileDef", .{ .AREA, null, outer });
+        if (s.holes.len == 0) return w.tx.create("IfcArbitraryClosedProfileDef", .{ .AREA, s.stock, outer });
         const holes = try w.a.alloc(Id, s.holes.len);
         for (holes, s.holes) |*id, h| id.* = switch (h) {
             .ring => |r| try w.curve(r, true),
@@ -170,7 +179,7 @@ const Writer = struct {
                 break :blk try w.tx.create("IfcCircle", .{ axis, c.radius });
             },
         };
-        return w.tx.create("IfcArbitraryProfileDefWithVoids", .{ .AREA, null, outer, holes });
+        return w.tx.create("IfcArbitraryProfileDefWithVoids", .{ .AREA, s.stock, outer, holes });
     }
     /// Where a section that is not on the origin has its centre.
     fn sectionAt(w: *Writer, at: plan.Point) !?Id {
@@ -284,6 +293,9 @@ const Writer = struct {
                 .ElementType = def.role.custom,
                 .PredefinedType = if (eq(def.class, "IfcCivilElement")) ifc.Value.omitted else ifc.Value{ .enumeration = def.role.predefined },
                 .AssemblyPlace = if (eq(def.class, "IfcFurniture")) ifc.Value{ .enumeration = "NOTDEFINED" } else ifc.Value.omitted,
+                .NominalDiameter = def.nominal_diameter,
+                .NominalLength = if (eq(def.class, "IfcMechanicalFastener")) def.nominal_length else null,
+                .BarLength = if (eq(def.class, "IfcReinforcingBar")) def.nominal_length else null,
             });
             try w.assign(id, gid, def.material, null, null);
             entry.value_ptr.* = .{ .gid = gid, .id = id, .map = map };
@@ -339,6 +351,7 @@ const Writer = struct {
         const id = try w.tx.createNamed(&w.names, p.class, .{
             .GlobalId = gid,
             .Name = name,
+            .Tag = if (p.joinery != null and p.mark().len != 0) p.mark() else @as(?Text, null),
             .ObjectType = p.role.custom,
             .ObjectPlacement = loc,
             .Representation = shape_id,
@@ -349,6 +362,9 @@ const Writer = struct {
             .UserDefinedPartitioningType = if (window) p.role.custom else null,
             .OverallWidth = if ((door or window) and fill != null) fill.?.width else @as(?f64, null),
             .OverallHeight = if ((door or window) and fill != null) fill.?.height else @as(?f64, null),
+            .NominalDiameter = if (p.definition) |def| def.nominal_diameter else null,
+            .NominalLength = if (p.definition != null and eq(p.class, "IfcMechanicalFastener")) p.definition.?.nominal_length else null,
+            .BarLength = if (p.definition != null and eq(p.class, "IfcReinforcingBar")) p.definition.?.nominal_length else null,
             .LongName = if (space) try g.label(p.source, "1") else @as(?Text, null),
             .CompositionType = if (space) ifc.Value{ .enumeration = "ELEMENT" } else ifc.Value.omitted,
         });
@@ -362,6 +378,7 @@ const Writer = struct {
             if (space) try store.spaces.append(w.a, id) else try store.contained.append(w.a, id);
         }
         if (p.fill) |o| _ = try w.tx.create("IfcRelFillsElement", .{ guid(w.ns, "fills", &.{&gid}), null, null, null, w.emitted.get(o).?.id, id });
+        try w.quantitySets(gid, id, p.quantities);
         const status = if (w.staged and p.opening == null) try kinds.statusSet(w.a, p.class) else null;
         var stated = false;
         for (p.sets) |set| {
@@ -380,6 +397,22 @@ const Writer = struct {
             _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines", path), null, null, null, .{id}, pset });
         };
     }
+    fn quantitySets(w: *Writer, owner: [22]u8, id: Id, rows: []const @import("quantities.zig").Row) !void {
+        var at: usize = 0;
+        while (at < rows.len) {
+            const start = at;
+            const name = rows[start].set;
+            while (at < rows.len and eq(rows[at].set, name)) at += 1;
+            const fields = try w.a.alloc(Id, at - start);
+            for (fields, rows[start..at]) |*item, row| {
+                item.* = try w.tx.create(row.class(), .{ row.name, @tagName(row.basis), null, row.value, null });
+            }
+            const path: Path = &.{ &owner, name };
+            const method: ?Text = if (std.mem.startsWith(u8, name, "Qto_") and std.mem.endsWith(u8, name, "BaseQuantities")) "BaseQuantities" else null;
+            const set = try w.tx.create("IfcElementQuantity", .{ guid(w.ns, "quantities", path), null, name, null, method, fields });
+            _ = try w.tx.create("IfcRelDefinesByProperties", .{ guid(w.ns, "defines quantities", path), null, null, null, .{id}, set });
+        }
+    }
     fn statusOf(w: *Writer, p: *const Product) !Id {
         const words = [_]Text{ "NEW", "EXISTING", "DEMOLISH", "TEMPORARY", "OTHER", "NOTKNOWN", "UNSET" };
         if (w.statuses == 0) {
@@ -387,7 +420,7 @@ const Writer = struct {
             for (&labels, words) |*label, word| label.* = ifc.typed("IFCLABEL", word);
             w.statuses = try w.tx.create("IfcPropertyEnumeration", .{ "PEnum_ElementStatus", labels, null });
         }
-        const word = words[if (p.built != null) (if (p.removed != null) @as(usize, 3) else 0) else if (p.removed != null) @as(usize, 2) else 1];
+        const word = @tagName(p.stageStatus());
         return w.tx.create("IfcPropertyEnumeratedValue", .{ "Status", null, .{ifc.typed("IFCLABEL", word)}, w.statuses });
     }
     /// Ports, systems, stages and the revision follow everything else, so a model without them is written as before.
@@ -501,6 +534,27 @@ const Writer = struct {
         for (w.types.values()) |t| {
             _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{&t.gid}), null, null, null, t.members.items, t.id });
         }
+        // The parent carries the catalogue type. Geometry stays on its
+        // individually typed leaf, frame and pane occurrences.
+        for (m.joinery.values()) |t| {
+            const sample = t.members.items[0];
+            const door = eq(sample.class, "IfcDoor");
+            const class: Text = if (door) "IfcDoorType" else "IfcWindowType";
+            const gid = guid(w.ns, class, &.{ "joinery", t.code });
+            const role = ifc.Value{ .enumeration = sample.role.predefined };
+            const id = try w.tx.createNamed(&w.names, class, .{
+                .GlobalId = gid,
+                .Name = t.code,
+                .PredefinedType = ifc.Value{ .enumeration = if (door) "DOOR" else "WINDOW" },
+                .OperationType = if (door) role else .omitted,
+                .PartitioningType = if (door) .omitted else role,
+                .UserDefinedOperationType = if (door) sample.role.custom else null,
+                .UserDefinedPartitioningType = if (door) null else sample.role.custom,
+            });
+            const members = try w.a.alloc(Id, t.members.items.len);
+            for (members, t.members.items) |*member, product_item| member.* = product_item.id;
+            _ = try w.tx.create("IfcRelDefinesByType", .{ guid(w.ns, "assigned_type", &.{&gid}), null, null, null, members, id });
+        }
         for (w.holders.items) |s| {
             if (s.contained.items.len > 0) _ = try w.tx.create("IfcRelContainedInSpatialStructure", .{ guid(w.ns, "containment", &.{&s.gid}), null, null, null, s.contained.items, s.id });
             if (s.spaces.items.len > 0) _ = try w.tx.create("IfcRelAggregates", .{ guid(w.ns, "spaces", &.{&s.gid}), null, null, null, s.id, s.spaces.items });
@@ -565,6 +619,7 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
         }
         w.holders.items[i].storeys = places.items;
         try w.aggregate(own.gid, own.id, storeys.items);
+        try w.quantitySets(own.gid, own.id, b.quantities);
         for (b.sets) |set| {
             const path: Path = &.{ &own.gid, set.name };
             const props = try a.alloc(Id, set.value.map.len);
@@ -577,6 +632,10 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     try tx.flush();
     try transaction.publish();
     return model;
+}
+
+test {
+    _ = @import("quantity_test.zig");
 }
 
 test "connections, stages and a revision are written and wrong references are named" {

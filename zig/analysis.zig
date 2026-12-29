@@ -268,6 +268,40 @@ const Scanner = struct {
         }
     }
 
+    fn importsModule(self: *Scanner, scope: *Scope, token: Token, name: Text) bool {
+        const symbol = self.symbols.items[scope.get(token.value) orelse return false];
+        if (!eq(symbol.kind, "import")) return false;
+        for (self.imports.items) |imp| if (imp.start == symbol.start) return eq(imp.path, name);
+        return false;
+    }
+
+    // Lint only unambiguous section constructors. A variable could equally
+    // be a circular tube, and an arbitrary library can define its own member.
+    fn memberAxis(self: *Scanner, scope: *Scope, alias: usize, stop: usize) !void {
+        const open = alias + 3;
+        if (open >= stop or !self.ts[open].is("(") or !self.importsModule(scope, self.ts[alias], "std:layout")) return;
+        const close = self.mate[open];
+        if (close >= stop or !self.ts[close].is(")")) return;
+        var positional: usize = @intFromBool(alias > 0 and self.ts[alias - 1].is("|>"));
+        var directional = false;
+        var i = open + 1;
+        while (i < close) {
+            const end = self.boundary(i, close);
+            const named = i + 1 < end and self.ts[i + 1].is(":");
+            if (named and self.ts[i].is("x")) return;
+            const section = if (named) self.ts[i].is("section") else positional == 2;
+            if (section) {
+                const arg = self.ts[if (named) i + 2 else i..end];
+                directional = (arg.len >= 2 and oneOf(arg[0].value, "rectangle profile") and arg[1].is("(") and scope.get(arg[0].value) == null) or
+                    (arg.len >= 4 and arg[1].is(".") and arg[3].is("(") and self.importsModule(scope, arg[0], "std:profiles") and
+                        oneOf(arg[2].value, "wide_flange angle channel rhs tee zed rectangular flanged"));
+            }
+            if (!named) positional += 1;
+            i = end + 1;
+        }
+        if (directional) try self.diagnostic(self.ts[alias].start, self.ts[alias + 2].end, 2, "W_MEMBER_AXIS", "The default axis can roll this section as its slope changes. Set x: or use {s}.upright.", .{self.ts[alias].value});
+    }
+
     fn expr(self: *Scanner, scope: *Scope, start: usize, stop: usize, depth: usize) error{OutOfMemory}!void {
         if (depth > 96) {
             try self.diagnostic(self.ts[start].start, self.ts[start].end, 1, "E_LIMIT", "Expression too deeply nested", .{});
@@ -329,6 +363,7 @@ const Scanner = struct {
                     s.used = true;
                     if (eq(s.kind, "import") and i + 2 < stop and self.ts[i + 1].is(".") and self.ts[i + 2].tag == .id) {
                         const member = self.ts[i + 2];
+                        if (member.is("member")) try self.memberAxis(scope, i, stop);
                         try self.refs.append(self.a, .{ .name = member.value, .alias = t.value, .start = member.start, .end = member.end });
                         i += 2;
                     }
@@ -372,6 +407,33 @@ test "alias, member, symbol literal, escaped string, map labels and units" {
     try std.testing.expectEqualStrings("datum", index.refs[1].name);
     try std.testing.expectEqual(@as(usize, 1), index.refs[2].target.?);
     for (index.refs) |r| try std.testing.expectEqualStrings(src[r.start..r.end], r.name);
+}
+
+test "member axis lint is limited to known directional sections without x" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const src =
+        \\import "std:layout" as l
+        \\import "std:profiles" as steel
+        \\import "./parts.slopifc" as parts
+        \\a = (0m,0m,0m)
+        \\b = (6m,0m,2.91m)
+        \\one = l.member(a,b,steel.wide_flange(200mm,500mm,10mm,16mm),"Steel")
+        \\two = a |> l.member(b,rectangle(1m,2m),"Pine")
+        \\three = l.member(a,b,material:"Pine",section:rectangle(1m,2m))
+        \\round = l.member(a,b,circle(200mm),"Steel")
+        \\axis = l.member(a,b,rectangle(1m,2m),"Pine",x: :y)
+        \\stable = l.upright(a,b,rectangle(1m,2m),"Pine")
+        \\local = parts.member(a,b,rectangle(1m,2m),"Pine")
+        \\shadow = l -> l.member(a,b,rectangle(1m,2m),"Pine")
+        \\unfinished = l.member(a,b,rectangle(1m,2m),
+    ;
+    const index = try analyze(arena.allocator(), src);
+    try std.testing.expectEqual(3, index.diagnostics.len);
+    for (index.diagnostics) |d| {
+        try std.testing.expectEqualStrings("W_MEMBER_AXIS", d.code);
+        try std.testing.expectEqualStrings("l.member", src[d.start..d.end]);
+    }
 }
 
 test "the limits of a number are not a name" {

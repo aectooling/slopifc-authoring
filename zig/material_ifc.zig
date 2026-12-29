@@ -11,6 +11,8 @@ const Text = []const u8;
 const Unit = enum {
     none,
     metre,
+    square_metre,
+    cubic_metre,
     kilogram,
     watt,
     kelvin,
@@ -41,6 +43,8 @@ pub const Writer = struct {
         slot.* = switch (kind) {
             .none => unreachable,
             .metre => try w.tx.create("IfcSIUnit", .{ .derived, .LENGTHUNIT, null, .METRE }),
+            .square_metre => try w.tx.create("IfcSIUnit", .{ .derived, .AREAUNIT, null, .SQUARE_METRE }),
+            .cubic_metre => try w.tx.create("IfcSIUnit", .{ .derived, .VOLUMEUNIT, null, .CUBIC_METRE }),
             .kilogram => try w.tx.create("IfcSIUnit", .{ .derived, .MASSUNIT, .KILO, .GRAM }),
             .watt => try w.tx.create("IfcSIUnit", .{ .derived, .POWERUNIT, null, .WATT }),
             .kelvin => try w.tx.create("IfcSIUnit", .{ .derived, .THERMODYNAMICTEMPERATUREUNIT, null, .KELVIN }),
@@ -105,6 +109,8 @@ pub const Writer = struct {
             .boolean => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCBOOLEAN", v.boolean), null }),
             .scalar => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCREAL", v.scalar), null }),
             .length => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCLENGTHMEASURE", v.length), try w.unit(.metre) }),
+            .area => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCAREAMEASURE", v.area), try w.unit(.square_metre) }),
+            .volume => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCVOLUMEMEASURE", v.volume), try w.unit(.cubic_metre) }),
             .angle => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCPLANEANGLEMEASURE", v.angle * (std.math.pi / 180.0)), try w.unit(.radian) }),
             .pressure => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCPRESSUREMEASURE", v.pressure), try w.unit(.pascal) }),
             .density => w.tx.create("IfcPropertySingleValue", .{ field.name, null, ifc.typed("IFCMASSDENSITYMEASURE", v.density), try w.unit(.density) }),

@@ -76,7 +76,21 @@
         <div id="split"></div>
         <div id="model"></div>
         <div id="about"></div>
-        <button id="export">Export IFC</button>
+        <div id="exports">
+          <button id="export">Export IFC</button>
+          <details id="reports">
+            <summary aria-label="Export schedules" title="Export schedules">
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 6l5 5 5-5" />
+              </svg>
+            </summary>
+            <div>
+              <button data-report="schedule">Product schedule</button>
+              <button data-report="orders">Door and window orders</button>
+              <button data-report="takeoff">Quantity takeoff</button>
+            </div>
+          </details>
+        </div>
       </div>
     </div>
     <script src="/app.js"></script>

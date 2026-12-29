@@ -17,7 +17,8 @@
   height: 100%;
   pointer-events: none;
 }
-.viewer.stale canvas {
+.viewer.stale canvas,
+.viewer.stale button.room-label {
   filter: grayscale(1) opacity(0.55);
 }
 .viewer button {
@@ -82,6 +83,48 @@
   color: #111;
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.viewer button.room-label {
+  visibility: hidden;
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 5px;
+  padding: 4px 8px;
+  text-align: center;
+  white-space: nowrap;
+  background: #ffffffea;
+  color: #29404a;
+  font-size: 12px;
+  line-height: 17px;
+  box-shadow: 0 1px 4px #0002;
+}
+.viewer button.room-label strong {
+  display: block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewer button.room-label:hover,
+.viewer button.room-label[aria-pressed="true"] {
+  background: #152f38;
+  color: white;
+}
+.viewer .overlaps {
+  color: #974a0d;
+  max-height: 24vh;
+  overflow: auto;
+}
+.viewer .overlaps summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.viewer .overlaps span {
+  display: block;
+  padding: 4px;
+  overflow-wrap: anywhere;
+}
+.viewer .overlaps button {
+  color: inherit;
 }
 .viewer .levels {
   right: 24px;

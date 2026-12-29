@@ -1,0 +1,10 @@
+# Identity. Keep the same IFC IDs when the entry file changes name.
+height = 3m
+post = part(
+  kind: :column,
+  material: "Concrete",
+  body: box(300mm, 300mm, height)
+)
+
+# Give each discipline its own key and keep it through revisions.
+assemble(corner: post) |> project(identity: "quay-structure")

@@ -35,6 +35,8 @@ bolt = (spec, material) -> do
     _key(spec, material),
     kind: :fastener,
     role: :bolt,
+    nominal_diameter: spec.diameter,
+    nominal_length: spec.length,
     material: material,
     body: [shank, head]
   )

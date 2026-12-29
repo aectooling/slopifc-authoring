@@ -185,6 +185,9 @@ pub fn convert(a: Alloc, v: V, msg: *Text) !V {
 }
 pub fn parse(a: Alloc, v: V, msg: *Text) !Data {
     if (!is(v, "project")) return .{};
+    if (field(v, "identity")) |key| {
+        _ = text(key, msg) catch return bad(msg, "project identity must be nonblank text up to 255 bytes");
+    }
     const root = unwrap(v);
     if (is(root, "project") or (root != .map and root != .record)) return bad(msg, "project requires one assembly, without nested projects");
     const levels = field(v, "levels") orelse V{ .list = &.{} };

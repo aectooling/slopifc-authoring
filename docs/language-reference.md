@@ -37,7 +37,7 @@ A plain number at the top level of a file can have limits, both included. The [p
 
 A record declaration binds a constructor. Give each field a symbol naming its type. Constructors require each named argument exactly once. Access a field through a dot, including on an imported value such as `sections.R80.width`. A field is data. It does not run a method or allow access to arbitrary implementation attributes.
 
-Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:length`, `:angle`, `:level`, `:point2`, `:point3` and `:points2`. Points are length tuples. The last tag denotes a list of 2D points. Numbers without units cannot stand in for lengths. The Zig evaluator checks the fields on construction and rejects collections mixing distinct record declarations. Define a schema once and import it from each file that creates those rows.
+Record field tags are `:text`, `:symbol`, `:bool`, `:integer`, `:scalar`, `:length`, `:area`, `:volume`, `:angle`, `:pressure`, `:density`, `:conductivity`, `:specific_heat`, `:level`, `:point2`, `:point3` and `:points2`. Points are length tuples. The last tag denotes a list of 2D points. Numbers without units cannot stand in for lengths. The Zig evaluator checks the fields on construction and rejects collections mixing distinct record declarations. Define a schema once and import it from each file that creates those rows.
 
 | Import | Exports and working example |
 |---|---|
@@ -120,12 +120,14 @@ It is built on `slopes(outline, pitch, overhang:)`, which returns a list of `(ke
 
 Use `#` for comments, double quotes for text, `true` and `false` for booleans and symbols such as `:roof` for choices. A pair of lengths is a plan point. A triple of lengths is a 3D point. Directions are triples of scalars or `:x`, `:y` and `:z`. Write `(-1, 0, 0)` for negative X.
 
-Lengths take `mm` or `m` and angles take `deg`. Use bare numbers for scalars. Add and subtract compatible quantities, multiply or divide by a scalar, or divide like quantities to get a scalar. Numerical calculations use floating point.
+Lengths take `mm` or `m`, areas `mm2` or `m2`, volumes `mm3` or `m3`, and angles `deg`. Use bare numbers for scalars. Add and subtract compatible values, scale by a scalar, or divide like dimensions to get a scalar. Numerical calculations use floating point.
+
+`6m * 3m` gives `18m2`. Multiply by `300mm` on either side to get `5.4m3`. Divide a volume by an area for a length, or by a length for an area. `18m2 / 3m` gives `6m` and `sqrt(9m2)` gives `3m`. Record fields can specify `:area` and `:volume`.
 
 | Function | Meaning |
 |---|---|
 | `sin cos tan(angle)`, `atan2(y, x)` | Scalars from angles and back. `atan2` takes two values of one dimension. |
-| `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
+| `sqrt(scalar)`, `sqrt(area)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
 | `lerp(a, b, t)` | Interpolate matching numbers or points at scalar fraction t. A midpoint uses 0.5. |
 | `abs(v)`, `direction(v)` | Vector length in the original units and unit vector as scalars. Zero has no direction. |
 | `count(list)`, `scan(list, initial, fn)` | List length and successive values of `fn(previous, item)`, starting with the initial value. |
@@ -169,6 +171,8 @@ assemble(bays |> map((first, last) ->
 ~~~
 
 ## Native member geometry
+
+For a sloping member with a web, use `layout.upright(a, b, section, "Steel", kind: :beam)` from `std:layout`. Section X is level and points left looking along the span. Section Y points up in the web plane. Pass `x:` for a vertical member or to control roll. Existing `layout.member` keeps its axis rule. The linter flags recognised directional sections without `x:` as `W_MEMBER_AXIS`.
 
 Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.01 mm. For type sharing, compare lengths rounded to the nearest 0.01 mm so that equality is transitive. The shared geometry keeps the first part's dimensions. A solid has its own frame and is not in the model until a part holds it.
 
@@ -315,17 +319,23 @@ The cuts stand in the frame the solid has where `subtract` is written, so the be
 
 ## Products
 
-The default identity namespace is the project name. Set `--identity` to keep it stable across project renames. An occurrence GlobalId depends on the namespace, key path and IFC class.
+An occurrence GlobalId depends on its namespace, key path and IFC class. Set `project(identity: "quay-structure")` on the entry to keep IDs stable through file renames and title edits. Give independent models different keys. An explicit `--identity` takes precedence. Without either, a build uses the project name, which defaults to the entry filename without its extension. See the [identity example](../examples/fundamentals/identity.slopifc).
 
-`part(code?, kind:, role:?, material:?, body:)`. `body` is a solid or a list of solids. `kind` picks a class from the [IFC4 table of kinds and roles](api-reference.md#ifc4-product-classes). `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED. IfcCivilElement has only ObjectType for a role.
+`part(code?, kind:, role:?, material:?, body:, nominal_diameter:?, nominal_length:?)`. `body` is a solid or a list of solids. `kind` picks a class from the [IFC4 table of kinds and roles](api-reference.md#ifc4-product-classes). `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED. IfcCivilElement has only ObjectType for a role.
 
-Parts are **equal** when kind, role, material and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
+Parts are **equal** when kind, role, material, nominal dimensions and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
+
+`named_profile(section, "WF500")` shares one named section across extrusions and straight sweeps of [different cut lengths](../examples/components/stock.slopifc). A profile name must always refer to the same section. Different finished lengths need distinct part codes if you supply them. For `:fastener` and `:reinforcing_bar`, `nominal_diameter:` and `nominal_length:` take positive lengths. Omit unknown values.
 
 `assemble` makes a **group**. A group only adds keys; wherever a component is expected a map of components is a group. Keys from `repeat` are positions: adding at the end keeps every id, adding at the start shifts them. Use named keys where position is not identity.
 
-`aggregate(group, kind, role:?)` turns a group into one parent product. Use it for stairs, roofs, curtain walls, assemblies, doors and windows. Ramps, transport elements and distribution equipment can be parts or parents. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
+`aggregate(group, kind, role:?, code:?)` turns a group into one parent product. Use it for stairs, roofs, curtain walls, assemblies, doors and windows. Ramps, transport elements and distribution equipment can be parts or parents. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
 
-`properties(component, "Pset_X", {Field: value})` attaches a set. Text, true or false, a number, a length and an angle are accepted. On a group it reaches every product in it; an aggregate counts as its parent alone, and doors and windows in a wall are not reached, so give them their own. A second call with the same set merges; a repeated field is an error.
+A door or window can take `code:` on its aggregate or through the `std:windows` helpers. The `schedule` helper in `std:windows` carries each station’s catalogue code through to its type. Identical anonymous specifications share a generated type. Reusing one code for different specifications is an error. The opening key supplies the mark in IFC Tag. A sill or placement edit leaves the catalogue type alone. See [window orders](../examples/components/orders.slopifc).
+
+`properties(component, "Pset_X", {Field: value})` attaches text, booleans, numbers, lengths, areas, volumes and angles. On a group it reaches each product. An aggregate counts as its parent alone. Give doors and windows their own sets. A second call with the same set merges fields. A repeated field is an error.
+
+`quantities(component, "Order", {Spare: 0.27m3, TestCubes: 3})` writes an IfcElementQuantity on one product, aggregate or building. Applying a single declaration to multiple recipients is an error. Use nonnegative lengths, areas, volumes or whole counts. A declaration overrides a measurement with the same set and field. Use `quantities` for names starting with `Qto_`. See [schedules and takeoffs](schedules.md) for supported measurements and limitations.
 
 `cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. A cut reaches existing opening fills. A space cannot be cut. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
 
@@ -424,10 +434,13 @@ A program does not know its past, so the language records only which issue a fil
 slopifc-authoring compare issue-a.slopifc issue-b.slopifc
 revision A -> B
 changed	0mIT3gVZnE99EfMtRls1bM	IFCSLAB	floor	relationships, representation, placement
+comparison complete (IFC4 -> IFC4)
 0 added, 0 removed, 1 changed, 2 unchanged
 ~~~
 
-Each side is a program or an `.ifc` file that was issued. Both programs are compiled under one identity, the name of the newer file unless `--identity` says otherwise, so a renamed file still compares. A changed product lists what differs: placement, representation, properties, attributes or relationships. The site, the building and its storeys count among the unchanged. Keys are identity, so give a product a named key before the comparison should follow it through a change of count.
+Each side can be a program or an issued `.ifc` file. Two unnamed programs share the newer file’s stem as a fallback. When comparing an unnamed program to an IFC or a program with a declared identity, it uses its own filename stem, just as in a build. `--identity` overrides both source namespaces. Issued files always keep their recorded IDs.
+
+`compare` reports changes to placement, representation, properties, attributes and relationships, including task assignments and affected occurrences of a changed type material. `detail` rows cover material values and changes without product attribution. `survey` rows identify changes to map alignment. The unchanged total includes spatial products. A schema mismatch or incomplete comparison exits with a nonzero status and omits that total. Unresolved products and gaps in coverage are reported separately. Multiple source contexts, multiple map operations or an unsupported operation leave the survey unchecked.
 
 ## Levels and storeys
 
@@ -516,13 +529,15 @@ Several storeys and several separate volumes are normal. There is no shell with 
 | `at(opening, s)` | Puts the opening's centre `s` along the line from `a`; for `walls`, from the plan corner where that side starts. Joins do not move it. |
 | `host(wall, {key: opening})`, `host(group, wall_key: {…}, …)` | Adds openings by key. `host(group, [{…}, {}, …])` takes one map for each wall, in the order of the group. |
 | `slab(plan, thickness or layers, top:, material:?)` | A floor below `top:`. Layers are listed bottom to top. |
-| `space(plan, name, from:, to:)` | A room. Its plan is drawn, never guessed from walls. |
+| `space(plan, name, from:, to:, allow_overlap: false)` | A room. Its plan is drawn, never guessed from walls. |
 
 **The line of a wall.** The two points say where one part of the wall lies: `line: :outside` puts its right face there, `:inside` its left face, `:middle` the middle, and a length counts from the outside, so `line: 102.5mm` is the back of a facing brick. That part stays where it is when the thickness changes. Corners are cut again, and openings keep their places. The file records it as the offset of the layers from the wall's axis.
 
 **Joins.** Walls that end on one point are cut together, two or more. Neighbours part along the line from that point to where their faces meet, so equal walls give a mitre and equal layers run on. Among three or more, two walls in one line run through and the others stop at their face. A branch that spans a step between unequal faces meets both walls in a mitre. If an edge crosses the step into the thicker wall, align the faces with `line:` or change the angle. Where two pairs cross, the thicker one runs through. An end on another wall's line makes a T: it stops at that wall's nearer face and the other wall is unchanged. Joins are made in plan and hold over the full height. Walls with disjoint height ranges are left alone. The [honeycomb](../examples/honeycomb.slopifc) has three at every corner. Two walls that cross midway, parallel overlaps and angled ends that overlap a face are errors.
 
-**Openings.** `sill` counts from the wall's `from:` level. The fill is one product, placed with its origin at the foot of the opening's first jamb on the centreline, X along the wall, Y to the wall's left, Z up. A door or window takes its overall size from the opening. An opening must clear both faces of the wall after joins.
+**Openings.** `sill` counts from the wall's `from:` level. The fill is one product, placed with its origin at the foot of the opening's first jamb on the centreline, X along the wall, Y to the wall's left, Z up. A door or window takes its overall size from the opening. An opening must clear both faces of the wall after joins. The overlap check compares the actual outlines of circular and polygonal holes when their bounding boxes meet.
+
+**Room review.** Use **Rooms** in the preview to see names and drawn plan areas. Select a room or click through an overlap warning to inspect its source. `check`, `build` and CSV commands warn on stderr when rooms in the same building and storey share area and height. Touching edges are fine. A replacement built in the stage that removes the old room causes no warning. `allow_overlap: true` exempts the space from this check. Each area still counts its entire drawn footprint.
 
 **Trimming to a roof.** `from:` and `to:` take a level, or a component. The component's `:slab` parts with `panel` bodies are the roof; its other parts and its cuts are ignored. Over each point of the wall's plan, `to:` stops the wall at the first panel underside above its base and `from:` starts it on the highest panel top. The whole thickness and every layer are cut, so a wall under a slope has a sloping top and a wall under a ridge, hip or valley has one cut for each panel. The top may meet the base at an end, as a dormer cheek does, but not cross it. Openings stay below the cut across the whole thickness. The roof must cover the wall's whole plan, both faces included. `space` is trimmed the same way.
 
@@ -552,6 +567,9 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `building` | IfcBuilding under the one IfcSite, placed where it stands, with its IfcBuildingStoreys, whose Elevation counts from its base. Without one, a single IfcBuilding with the project's name |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
+| `quantities` | IfcElementQuantity with an IfcQuantityLength, IfcQuantityArea, IfcQuantityVolume or IfcQuantityCount per field |
+| `named_profile` | One IfcProfileDef with ProfileName per stock section |
+| Door and window aggregates | IfcDoorType or IfcWindowType linked by IfcRelDefinesByType, with the mark on each occurrence |
 | `feed` | an IfcDistributionPort on each end (SOURCE then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
 | `system` | IfcDistributionSystem and IfcRelAssignsToGroup |
 | `stages` | IfcWorkSchedule declared in the project, an IfcTask and IfcTaskTime for each stage under IfcRelAssignsToControl, IfcRelSequence FINISH_START between neighbours |
@@ -631,7 +649,7 @@ part(kind: :plate, material: steel, body: box(1m, 1m, 10mm))
 
 `appearance: rgb(red, green, blue, opacity: 1)` accepts integer channels from 0 through 255 and optional opacity from 0 through 1. Zero is transparent. The exporter attaches the style to both the material representation and the solids. Style does not supply any physical measurements.
 
-`properties:` takes a nonempty map of named, nonempty property sets. Nonblank text, Boolean, finite scalar, length and angle values become IfcText, IfcBoolean, IfcReal, IfcLengthMeasure in metres and IfcPlaneAngleMeasure in radians. The four material dimensions above also retain their IFC measure types and explicit SI units. For example, `|> properties("Trial", {Stress: 2MPa})` writes an IfcPressureMeasure of 2000000 Pa. Use project names. The prefix `Pset_` and the name `Slopifc_Mechanical` are reserved regardless of case. These properties describe the material and are shared by its users.
+`properties:` takes a nonempty map of named, nonempty property sets. Text, Boolean and scalar values become IfcText, IfcBoolean and IfcReal. Length, area, volume and angle values become IfcLengthMeasure, IfcAreaMeasure, IfcVolumeMeasure and IfcPlaneAngleMeasure in metres, square metres, cubic metres and radians. The four material dimensions above also retain their IFC measure types and explicit SI units. For example, `|> properties("Trial", {Stress: 2MPa})` writes an IfcPressureMeasure of 2000000 Pa. Use project names. The prefix `Pset_` and the name `Slopifc_Mechanical` are reserved regardless of case. These properties describe the material and are shared by its users.
 
 Each material name identifies one definition per assembly. The compiler rejects conflicting values, including a bare name reused with additional properties. Property order has no significance. `material_name(value)` returns the name for keys and schedules. A part has one material. Repeated part types share their IfcMaterial. The native [fittings](../lib/std/fittings.slopifc) and [profiles](../lib/std/profiles.slopifc) accept the same forms.
 

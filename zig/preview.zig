@@ -5,6 +5,7 @@ const ifc = @import("slopifc");
 const c = ifc.c;
 const eval = @import("eval.zig");
 const mesh = @import("mesh.zig");
+const rooms = @import("rooms.zig");
 const Text = []const u8;
 const Alloc = std.mem.Allocator;
 const Span = c.SlopIfcSpan;
@@ -45,7 +46,7 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     var options = std.mem.zeroes(c.SlopIfcGeometryOptions);
     options.abi_version = 1;
     options.descriptor_size = @sizeOf(c.SlopIfcGeometryOptions);
-    options.flags = c.SLOPIFC_SCOPE_BUILDING | c.SLOPIFC_SUBTRACT_OPENINGS | c.SLOPIFC_INCLUDE_NORMALS | c.SLOPIFC_CREASE_NORMALS;
+    options.flags = c.SLOPIFC_SCOPE_BUILDING | c.SLOPIFC_SCOPE_ANALYTICAL | c.SLOPIFC_SUBTRACT_OPENINGS | c.SLOPIFC_INCLUDE_NORMALS | c.SLOPIFC_CREASE_NORMALS;
     options.workers = 4;
     options.instancing = 1;
     // Arcs, round sections and revolved solids take the segments the language states for curves.
@@ -65,7 +66,7 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     defer model.close();
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     // Mesh entity indices address the prefix. Append unmeshed authored
-    // products (parents, openings and spaces) without disturbing that order.
+    // products (parents and openings) without disturbing that order.
     var ids: std.ArrayList(u64) = .empty;
     var missing: std.ArrayList(Text) = .empty;
     try ids.appendSlice(a, ifc.items(u64, d.*.entity_express_ids));
@@ -77,10 +78,10 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
             const name = model.get(.text, id, "Name") catch continue;
             const span = sources.products.get(name) orelse continue;
             try ids.append(a, id);
-            // Openings and spaces have a shape that the scene never holds.
+            // The shape of an opening is subtracted from its host.
             if (d.*.products_left_out == 0) continue;
             const class = canonicalClass(try model.typeName(id));
-            if (std.mem.eql(u8, class, "IfcOpeningElement") or std.mem.eql(u8, class, "IfcSpace")) continue;
+            if (std.mem.eql(u8, class, "IfcOpeningElement")) continue;
             if ((model.get(.ref, id, "Representation") catch 0) == 0) continue;
             if (missing.items.len == 0) diag.locate(a, span);
             try missing.append(a, name);
@@ -136,6 +137,16 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
         const to = places.get(link.to.id) orelse continue;
         try feeds.append(a, .{ from, to });
     }
+    // The SDK can reorder products. Labels and warnings use the same indices
+    // as the meshes, so either end of an overlap can lead back to the source.
+    const analysis = try rooms.analyze(a, assembly);
+    const labels = try a.dupe(rooms.Room, analysis.rooms);
+    for (labels) |*room| room.product = places.get(assembly.products.items[room.product].id) orelse return error.MissingRoom;
+    const overlaps = try a.dupe(rooms.Overlap, analysis.overlaps);
+    for (overlaps) |*pair| {
+        pair.first = places.get(assembly.products.items[pair.first].id) orelse return error.MissingRoom;
+        pair.second = places.get(assembly.products.items[pair.second].id) orelse return error.MissingRoom;
+    }
     // Heights in the model. A level counts from its building's base.
     const Height = struct { name: Text, elevation: f64, building: ?usize = null };
     var heights: std.ArrayList(Height) = .empty;
@@ -146,7 +157,7 @@ pub fn emit(a: Alloc, out: *std.Io.Writer, bytes: Text, sources: eval.Sources, d
     }
     if (buildings.len == 0) for (try @import("coordinate_ifc.zig").readLevels(a, model)) |l| try heights.append(a, .{ .name = l.name, .elevation = l.elevation });
     const coordinates = .{ .grids = project.grids, .buildings = buildings, .levels = heights.items, .survey = project.survey };
-    const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .feeds = feeds.items, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
+    const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .coordinates = coordinates, .vertices = d.*.vertex_chunks.len, .indices = d.*.index_chunks.len, .lengths = lengths, .meshes = meshes, .products = products, .stages = stages, .feeds = feeds.items, .rooms = labels, .overlaps = overlaps, .fallbacks = c.slopifc_geometry_opening_fallbacks(geometry) }, .{});
     const pad = (4 - header.len % 4) % 4;
     const len: u32 = @intCast(header.len + pad);
     try out.writeAll(std.mem.asBytes(&len));

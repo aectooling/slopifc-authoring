@@ -548,35 +548,72 @@ pub const Transaction = struct {
     }
 };
 
-/// A product that is not the same in two models: added, removed, changed or unresolved, and in what.
-pub const Difference = struct { status: []const u8, guid: []const u8, categories: []const []const u8 };
-
-pub fn compare(from: Model, to: Model) ![]const Difference {
+/// Owned semantic comparison. Read the summary before consuming product and detail
+/// pages. An empty product page alone does not mean two models are equivalent.
+pub fn compare(from: Model, to: Model) !Comparison {
     const current = request(c.SlopIfcEditViewSelector, .{});
     var before: ?*c.SlopIfcEditView = null;
     var after: ?*c.SlopIfcEditView = null;
     try from.done("view_acquire_pair", .{ &current, to.handle, &current, &before, &after });
     defer c.slopifc_native_edit_view_release(before);
     defer c.slopifc_native_edit_view_release(after);
-    const report = try invoke("compare_views", .{ before, after, null, null });
-    defer report.release();
+    const result = try invoke("compare_views", .{ before, after, null, null });
+    errdefer result.release();
+    var view = std.mem.zeroes(c.SlopIfcEditCompareView);
+    try check(c.slopifc_native_edit_result_compare_view(result.handle, &view, @sizeOf(@TypeOf(view))), null);
+    return .{ .result = result, .summary = items(u8, view.content_summary) };
+}
 
-    const Side = struct { guid: []const u8 };
-    const Page = struct { rows: []const struct { status: []const u8, from: ?Side, to: ?Side, categories: []const []const u8 } };
-    const products = request(c.SlopIfcEditComparePageRequest, .{ .kind = c.SLOPIFC_EDIT_COMPARE_PRODUCTS, .section = -1, .entry_kind = -1, .product = -1, .side = -1, .status = -1, .category = -1 });
-    var differences: std.ArrayList(Difference) = .empty;
-    var start: ?*const c.SlopIfcEditCompareCursor = null;
-    var cursor: c.SlopIfcEditCompareCursor = undefined;
-    while (true) {
-        var next = std.mem.zeroes(c.SlopIfcEditCompareCursor);
-        const page = try invoke("compare_page", .{ report.handle, &products, start, &next });
-        defer page.release();
-        const json = try std.json.parseFromSliceLeaky(Page, to.arena, try page.bytes(), .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
-        for (json.rows) |row| try differences.append(to.arena, .{ .status = row.status, .guid = (row.to orelse row.from.?).guid, .categories = row.categories });
-        if (std.mem.allEqual(u8, &next.bytes, 0)) return differences.items;
-        cursor = next;
-        start = &cursor;
+pub const Comparison = struct {
+    result: Result,
+    summary: []const u8,
+
+    pub fn release(self: Comparison) void {
+        self.result.release();
     }
+
+    pub const Pages = struct {
+        report: Result,
+        kind: u32,
+        cursor: ?c.SlopIfcEditCompareCursor = null,
+        done: bool = false,
+
+        /// Each page owns its JSON buffer. Parsed strings borrow that buffer.
+        pub fn next(self: *Pages) !?Result {
+            if (self.done) return null;
+            const query = request(c.SlopIfcEditComparePageRequest, .{ .kind = self.kind, .section = -1, .entry_kind = -1, .product = -1, .side = -1, .status = -1, .category = -1 });
+            const start: ?*const c.SlopIfcEditCompareCursor = if (self.cursor) |*p| p else null;
+            var end = std.mem.zeroes(c.SlopIfcEditCompareCursor);
+            const page = try invoke("compare_page", .{ self.report.handle, &query, start, &end });
+            self.done = std.mem.allEqual(u8, &end.bytes, 0);
+            self.cursor = end;
+            return page;
+        }
+    };
+
+    pub fn pages(self: Comparison, kind: enum { entries, products }) Pages {
+        return .{ .report = self.result, .kind = if (kind == .entries) c.SLOPIFC_EDIT_COMPARE_ENTRIES else c.SLOPIFC_EDIT_COMPARE_PRODUCTS };
+    }
+};
+
+/// Parse only the requested georeferencing fields. The reader owns the parsed
+/// IFC and releases it before returning. Avoid serializing a large model twice.
+pub fn georeferencing(model: Model, comptime T: type) !T {
+    var result: Result = .{ .handle = null };
+    var saved: ?*c.SlopIfcEditSave = null;
+    try model.done("save_buffered", .{ &request(c.SlopIfcEditOptions, .{}), &result.handle, &saved });
+    defer result.release();
+    defer c.slopifc_native_edit_release_save(saved);
+    const data = try result.bytes();
+    var file: ?*c.SlopIfcFile = null;
+    try checkRead(c.slopifc_native_open_bytes(data.ptr, data.len, &file));
+    defer c.slopifc_native_close(file);
+    var geo: ?*c.SlopIfcGeoreferencing = null;
+    try checkRead(c.slopifc_native_georeferencing(file, &geo));
+    defer c.slopifc_native_georeferencing_close(geo);
+    var json: c.SlopIfcText = undefined;
+    try checkRead(c.slopifc_native_georeferencing_json(geo, &json));
+    return std.json.parseFromSliceLeaky(T, model.arena, items(u8, json), .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
 }
 
 /// Every part of a file as triangles, in metres.

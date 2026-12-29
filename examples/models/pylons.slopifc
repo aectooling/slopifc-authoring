@@ -17,8 +17,14 @@ concrete = material("Concrete", appearance: rgb(184, 180, 170))
 meadow = material("Meadow", appearance: rgb(150, 173, 112))
 wheat = material("Wheat", appearance: rgb(209, 198, 150))
 water = material("River", appearance: rgb(122, 156, 172))
-bar = (a, b, size, role: :brace) ->
-  layout.member(a, b, sections.angle(size, size, size / 11), steel, role: role)
+bar = (a, b, size, role: :brace, across: :x) -> layout.member(
+  a,
+  b,
+  sections.angle(size, size, size / 11),
+  steel,
+  role: role,
+  x: across
+)
 
 # Hills rise to both sides of the river, which crosses under a span near the middle.
 bank = if(mod(towers, 2) == 0, 0m, -span / 2)
@@ -53,7 +59,12 @@ body = repeat(count(heights) - 1, k -> do
       leg: bar(corner(i, low), corner(i, high), 150mm, role: :post),
       up: bar(corner(i, low), corner(j, high), 80mm),
       down: bar(corner(j, low), corner(i, high), 80mm),
-      ring: bar(corner(i, high), corner(j, high), 80mm)
+      ring: bar(
+        corner(i, high),
+        corner(j, high),
+        80mm,
+        across: if(mod(i, 2) == 0, :y, :x)
+      )
     )
   end)
 end)

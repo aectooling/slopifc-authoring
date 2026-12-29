@@ -60,7 +60,7 @@ fn propertySets(v: Value) ![]const Field {
         for (try nonemptyMap(set.value)) |prop| {
             switch (prop.value) {
                 .text => |s| if (blank(s)) return error.InvalidMaterialProperties,
-                .scalar, .length, .angle, .pressure, .density, .conductivity, .specific_heat => |n| if (!std.math.isFinite(n)) return error.InvalidMaterialProperties,
+                .scalar, .length, .area, .volume, .angle, .pressure, .density, .conductivity, .specific_heat => |n| if (!std.math.isFinite(n)) return error.InvalidMaterialProperties,
                 .boolean => {},
                 else => return error.InvalidMaterialProperties,
             }
@@ -79,7 +79,7 @@ fn sameFields(left: []const Field, right: []const Field) bool {
         switch (f.value) {
             .map => |props| if (!sameFields(props, other.map)) return false,
             .text => |s| if (!values.eq(s, other.text)) return false,
-            inline .scalar, .angle, .length, .pressure, .density, .conductivity, .specific_heat, .boolean => |n, tag| if (n != @field(other, @tagName(tag))) return false,
+            inline .scalar, .angle, .length, .area, .volume, .pressure, .density, .conductivity, .specific_heat, .boolean => |n, tag| if (n != @field(other, @tagName(tag))) return false,
             else => return false,
         }
     }

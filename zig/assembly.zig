@@ -17,6 +17,7 @@ const arg = f.arg;
 const g = @import("geometry.zig");
 const Path = g.Path;
 const plan = @import("plan.zig");
+const qto = @import("quantities.zig");
 const eps = plan.eps;
 const Point = plan.Point;
 const Ring = plan.Ring;
@@ -41,6 +42,8 @@ pub const Definition = struct {
     role: Role,
     material: ?Material,
     body: []const g.Solid,
+    nominal_diameter: ?f64 = null,
+    nominal_length: ?f64 = null,
 };
 pub const Host = struct {
     section: layers.Section,
@@ -52,6 +55,11 @@ pub const Host = struct {
     lights: List(Light) = .empty,
 };
 pub const Opening = struct { host: *Product, width: f64 = 0, height: f64, depth: f64 = 0, ring: Ring = &.{}, section: ?g.Section = null };
+pub const Joinery = struct {
+    code: Text,
+    content: [32]u8,
+    members: List(*Product) = .empty,
+};
 pub const Product = struct {
     path: Path,
     source: Value,
@@ -63,9 +71,12 @@ pub const Product = struct {
     building: ?*Building = null,
     role: Role = .{ .predefined = "NOTDEFINED" },
     definition: ?*Definition = null,
+    joinery: ?*Joinery = null,
     host: ?*Host = null,
     opening: ?Opening = null,
     sets: []const Field = &.{},
+    quantities: []const qto.Row = &.{},
+    measurement_warning: ?Text = null,
     children: List(*Product) = .empty,
     /// The stages that build and remove it, by their place in the list.
     built: ?usize = null,
@@ -75,9 +86,19 @@ pub const Product = struct {
     pub fn name(p: *const Product, a: Alloc) !Text {
         return diagnostic.displayName(a, p.path);
     }
+    /// A hosted door or window takes the mark of its opening, not the key "fill".
+    pub fn mark(p: *const Product) Text {
+        const path = if (p.fill) |opening| opening.path else p.path;
+        return if (path.len == 0) "" else path[path.len - 1];
+    }
+    pub const Status = enum { NEW, EXISTING, DEMOLISH, TEMPORARY };
+    pub fn stageStatus(p: *const Product) Status {
+        if (p.built != null) return if (p.removed != null) .TEMPORARY else .NEW;
+        return if (p.removed != null) .DEMOLISH else .EXISTING;
+    }
 };
 /// The base it stands on, in the model. Its own levels count from there.
-pub const Building = struct { name: Text, path: Path, pose: Frame, sets: []const Field = &.{} };
+pub const Building = struct { name: Text, path: Path, pose: Frame, sets: []const Field = &.{}, quantities: []const qto.Row = &.{} };
 pub const Storey = struct { name: Text, elevation: f64, building: ?*Building };
 pub const Join = struct { a: *Product, b: *Product, first: ?usize, second: ?usize };
 /// Flow runs from one product to the other through a port on each.
@@ -142,7 +163,8 @@ fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) voi
             // What the first solids did not have counts only where it is used,
             // so every type they made keeps its GlobalId.
             const later = comptime (T == g.Solid and (eq(key, "mesh") or eq(key, "turn") or eq(key, "cuts"))) or
-                ((T == g.Section or T == g.Disc) and eq(key, "at"));
+                ((T == g.Section or T == g.Disc) and eq(key, "at")) or
+                (T == g.Section and eq(key, "stock"));
             if (!later or !unused(@field(x, key))) hash(h, @field(x, key), unitless);
         },
         .@"union" => {
@@ -163,6 +185,55 @@ fn unused(x: anytype) bool {
         else => false,
     };
 }
+/// Compare the parts in their parent's frame. Installation marks, the order of
+/// keys, the wall's orientation and the sill do not change the catalogue type.
+fn joineryContent(a: Alloc, p: *const Product) ![32]u8 {
+    const Sha = std.crypto.hash.sha2.Sha256;
+    var h = Sha.init(.{});
+    hash(&h, .{ p.class, p.role }, false);
+    // Ratings affect the supplied unit. Reference, Status and other
+    // occurrence annotations can legitimately differ between installations.
+    if (eq(p.class, "IfcDoor") or eq(p.class, "IfcWindow")) {
+        const common = if (eq(p.class, "IfcDoor")) "Pset_DoorCommon" else "Pset_WindowCommon";
+        if (val.get(p.sets, common)) |props| {
+            for ([_]Text{ "FireRating", "AcousticRating", "SecurityRating", "ThermalTransmittance", "SmokeStop", "SelfClosing", "GlazingAreaFraction", "Infiltration" }) |key| {
+                const property = val.get(props.map, key) orelse continue;
+                hash(&h, key, false);
+                hash(&h, std.meta.activeTag(property), false);
+                switch (property) {
+                    inline .text, .boolean, .scalar, .length, .area, .volume, .angle => |v| hash(&h, v, false),
+                    else => unreachable, // checked by properties()
+                }
+            }
+        }
+    }
+    if (p.fill) |o| {
+        const hole = o.opening.?;
+        hash(&h, .{ hole.width, hole.height, hole.section }, false);
+    }
+    if (p.definition) |def| hash(&h, def.content, false);
+    if (p.host) |host| {
+        const material = if (host.section.material) |mat| mat.name else if (host.section.layers) |stack| stack.name else "";
+        hash(&h, .{ host.ring, host.height, material }, false);
+    }
+    if (p.children.items.len > 0) {
+        const parts = try a.alloc([32]u8, p.children.items.len);
+        const local = p.pose.inverse();
+        for (p.children.items, parts) |child, *digest| {
+            var item = Sha.init(.{});
+            hash(&item, local.compose(child.pose), false);
+            item.update(&try joineryContent(a, child));
+            digest.* = item.finalResult();
+        }
+        std.mem.sort([32]u8, parts, {}, struct {
+            fn less(_: void, x: [32]u8, y: [32]u8) bool {
+                return std.mem.order(u8, &x, &y) == .lt;
+            }
+        }.less);
+        h.update(std.mem.sliceAsBytes(parts));
+    }
+    return h.finalResult();
+}
 pub const Assembly = struct {
     a: Alloc,
     diag: *g.Diagnostic,
@@ -172,6 +243,8 @@ pub const Assembly = struct {
     products: List(*Product) = .empty,
     openings: std.StringHashMapUnmanaged(void) = .empty,
     defs: std.StringHashMapUnmanaged(*Definition) = .empty,
+    joinery: std.StringArrayHashMapUnmanaged(*Joinery) = .empty,
+    profiles: std.StringHashMapUnmanaged([32]u8) = .empty,
     joins: List(Join) = .empty,
     cuts: List(*Cut) = .empty,
     links: List(Link) = .empty,
@@ -180,6 +253,25 @@ pub const Assembly = struct {
     plan: ?Request = null,
     stages: []Stage = &.{},
     revision: ?Revision = null,
+    fn registerJoinery(m: *Assembly, p: *Product) !void {
+        const content = try joineryContent(m.a, p);
+        const code = if (field(p.source, "code")) |given| given.text else try std.fmt.allocPrint(m.a, "{s}-{s}", .{
+            if (eq(p.class, "IfcDoor")) @as(Text, "D") else "W", std.fmt.bytesToHex(content[0..6].*, .upper),
+        });
+        const entry = try m.joinery.getOrPut(m.a, code);
+        if (entry.found_existing) {
+            const prev = entry.value_ptr.*;
+            if (!std.mem.eql(u8, &prev.content, &content))
+                return m.diag.fail(p.source, p.path, "catalogue code \"{s}\" has a different specification at {s}. Use separate codes", .{ code, try prev.members.items[0].name(m.a) });
+        } else {
+            const item = try m.a.create(Joinery);
+            item.* = .{ .code = code, .content = content };
+            entry.value_ptr.* = item;
+        }
+        const item = entry.value_ptr.*;
+        try item.members.append(m.a, p);
+        p.joinery = item;
+    }
     fn keyed(m: *Assembly, v: Value, path: Path, entry: Field) !Path {
         const key = try std.mem.concat(m.a, Text, &.{ path, &.{entry.name} });
         var count: usize = path.len;
@@ -230,6 +322,18 @@ pub const Assembly = struct {
         if (c.parent) |parent| try parent.children.append(m.a, p);
         return p;
     }
+    fn registerStock(m: *Assembly, v: Value, path: Path, s: g.Solid) !void {
+        if (s.section.stock) |name| {
+            var digest = std.crypto.hash.sha2.Sha256.init(.{});
+            hash(&digest, s.section, false);
+            const shape = digest.finalResult();
+            const entry = try m.profiles.getOrPut(m.a, name);
+            if (entry.found_existing and !std.mem.eql(u8, entry.value_ptr, &shape))
+                return m.diag.fail(v, path, "named_profile: \"{s}\" already describes another section. Use a different name for this shape", .{name});
+            entry.value_ptr.* = shape;
+        }
+        for (s.cuts) |tool| try m.registerStock(v, path, tool);
+    }
     fn part(m: *Assembly, v: Value, path: Path, c: Context) !void {
         const name = try g.symbol(v, "kind");
         const kind = kinds.find(name, false) orelse return m.diag.fail(v, path, "part: unknown kind :{s}. Choose a product class such as :member or :slab", .{name});
@@ -237,16 +341,25 @@ pub const Assembly = struct {
         const code = if (field(v, "0") != null) try g.label(v, "0") else if (field(v, "code") != null) try g.label(v, "code") else null;
         const mat = if (field(v, "material")) |raw| try Material.parse(raw) else null;
         if (mat) |material| try m.catalog.materials.register(m.a, material);
+        const diameter = if (field(v, "nominal_diameter") != null) try g.size(v, "nominal_diameter") else null;
+        const length = if (field(v, "nominal_length") != null) try g.size(v, "nominal_length") else null;
+        const nominal = diameter != null or length != null;
+        if (nominal and !eq(name, "fastener") and !eq(name, "reinforcing_bar"))
+            return m.diag.fail(v, path, "part: nominal_diameter and nominal_length apply only to :fastener and :reinforcing_bar", .{});
         const raw = try arg(v, "body");
         const items: []const Value = if (raw == .list) raw.list else &.{raw};
         if (items.len == 0) return m.diag.fail(v, path, "part: body needs at least one solid", .{});
         const body = try m.a.alloc(g.Solid, items.len);
-        for (items, body) |item, *solid| solid.* = try g.Solid.parse(m.diag, path, item);
+        for (items, body) |item, *solid| {
+            solid.* = try g.Solid.parse(m.diag, path, item);
+            try m.registerStock(item, path, solid.*);
+        }
         const pose = body[0].pose;
         for (body) |*s| s.pose = pose.inverse().compose(s.pose);
         body[0].pose = .{};
         var h = std.crypto.hash.sha2.Sha256.init(.{});
         hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body }, false);
+        if (nominal) hash(&h, .{ diameter, length }, false);
         const content = try m.a.dupe(u8, &std.fmt.bytesToHex(h.finalResult(), .lower));
         const key = if (code) |id| try std.fmt.allocPrint(m.a, "code/{s}", .{id}) else content;
         const slot = try m.defs.getOrPut(m.a, key);
@@ -266,11 +379,11 @@ pub const Assembly = struct {
                         return m.diag.fail(v, &.{}, "part \"{s}\": {s} ({s}{d} mm) and {s} ({s}{d} mm) differ. Drop the code or use two.", .{ code.?, first, label, lhs / 100, second, label, rhs / 100 });
                     }
                 }
-                return m.diag.fail(v, &.{}, "part \"{s}\": {s} and {s} differ in geometry, kind, role or material. Drop the code or use two.", .{ code.?, first, second });
+                return m.diag.fail(v, &.{}, "part \"{s}\": {s} and {s} differ in geometry, kind, role, material or nominal dimensions. Drop the code or use two.", .{ code.?, first, second });
             }
         } else {
             const def = try m.a.create(Definition);
-            def.* = .{ .key = key, .code = code, .content = content, .first = path, .class = kind.class, .role = role, .material = mat, .body = body };
+            def.* = .{ .key = key, .code = code, .content = content, .first = path, .class = kind.class, .role = role, .material = mat, .body = body, .nominal_diameter = diameter, .nominal_length = length };
             slot.value_ptr.* = def;
         }
         const p = try m.add(v, path, c, kind.class);
@@ -503,6 +616,11 @@ pub const Assembly = struct {
         } else if (is(v, "part")) try m.part(v, path, c) else if (is(v, "aggregate")) {
             const name = try g.symbol(v, "1");
             const kind = kinds.find(name, true) orelse return m.diag.fail(v, path, "aggregate: unknown parent kind :{s}", .{name});
+            if (field(v, "code")) |code| {
+                if (!eq(kind.class, "IfcDoor") and !eq(kind.class, "IfcWindow")) return m.diag.fail(v, path, "aggregate: code: applies only to doors and windows", .{});
+                if (code != .text or std.mem.trim(u8, code.text, " \t\r\n").len == 0 or try std.unicode.utf8CountCodepoints(code.text) > 255)
+                    return m.diag.fail(v, path, "aggregate: use a nonempty catalogue code of at most 255 characters", .{});
+            }
             var ancestor = c.parent;
             while (ancestor) |parent| : (ancestor = parent.parent) {
                 if (parent.path.len != path.len) break;
@@ -528,22 +646,40 @@ pub const Assembly = struct {
             try m.buildings.append(m.a, b);
             try m.visit(try arg(v, "0"), path, .{ .pose = b.pose, .building = b });
             if (m.products.items.len == start) _ = m.buildings.pop();
+        } else if (is(v, "quantities")) {
+            const first = m.buildings.items.len;
+            try m.visit(try arg(v, "component"), path, c);
+            const rows = try qto.declared(m.diag, v, path);
+            var owners = m.buildings.items.len - first;
+            for (m.products.items[start..]) |p| {
+                if (p.parent == c.parent and p.building == c.building) owners += 1;
+            }
+            if (owners > 1) return m.diag.fail(v, path, "quantities: choose one product, aggregate or building. Apply quantities to each member explicitly for a per-item amount", .{});
+            for (m.products.items[start..]) |p| if (p.parent == c.parent and p.building == c.building) {
+                try qto.attach(m.diag, v, p, rows);
+            };
+            for (m.buildings.items[first..]) |b| try qto.attach(m.diag, v, b, rows);
         } else if (is(v, "properties")) {
             const first = m.buildings.items.len;
             try m.visit(try arg(v, "material"), path, c);
             const name = try arg(v, "name");
             const fields = try arg(v, "fields");
             if (fields != .map or name != .text or name.text.len == 0 or fields.map.len == 0) return m.diag.fail(v, path, "properties: supply a name and a nonempty map", .{});
+            if (std.ascii.startsWithIgnoreCase(name.text, "Qto_")) return m.diag.fail(v, path, "properties: use quantities for {s} and give each measure its units", .{name.text});
             for (fields.map) |item| switch (item.value) {
-                .text, .boolean, .scalar, .length, .angle => {},
-                else => return m.diag.fail(v, path, "properties: {s} is a {s}. Use text, true or false, a number, a length or an angle.", .{ item.name, @tagName(item.value) }),
+                .text, .boolean, .scalar, .length, .area, .volume, .angle => {},
+                else => return m.diag.fail(v, path, "properties: {s} is a {s}. Use text, true or false, a number, a length, an area, a volume or an angle.", .{ item.name, @tagName(item.value) }),
             };
             var msg: Text = "";
             for (m.products.items[start..]) |p| if (p.parent == c.parent and p.building == c.building) {
+                try qto.checkProperty(m.diag, v, p, name.text);
                 p.sets = (val.extendSet(m.a, p.sets, name, fields, &msg) catch return m.diag.fail(v, p.path, "properties: {s}", .{msg})).map;
             };
             // A building counts as itself alone, as an aggregate does.
-            for (m.buildings.items[first..]) |b| b.sets = (val.extendSet(m.a, b.sets, name, fields, &msg) catch return m.diag.fail(v, b.path, "properties: {s}", .{msg})).map;
+            for (m.buildings.items[first..]) |b| {
+                try qto.checkProperty(m.diag, v, b, name.text);
+                b.sets = (val.extendSet(m.a, b.sets, name, fields, &msg) catch return m.diag.fail(v, b.path, "properties: {s}", .{msg})).map;
+            }
         } else if (is(v, "cut")) {
             try m.visit(try arg(v, "0"), path, c);
             const request = try m.a.create(Cut);
@@ -764,6 +900,25 @@ pub const Assembly = struct {
             for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
         }
     }
+    // Sections have already been shifted to put their lower left bounds at
+    // zero. Work in the elevation of the first opening, even on a turned wall.
+    fn shapedOverlap(a: Alloc, first: g.Section, second: g.Section, delta: Point) !bool {
+        if (first.round() and second.round()) {
+            const centres = plan.sub(plan.along(second.at, delta, 1), first.at);
+            return plan.len(centres) < (first.width + second.width) / 2 - eps;
+        }
+        if (second.round()) return shapedOverlap(a, second, first, .{ -delta[0], -delta[1] });
+        const box = plan.rect(0, 0, second.width, second.depth);
+        const outline = if (second.kind == .profile) second.outer else &box;
+        if (first.round()) {
+            const centre = plan.sub(first.at, delta);
+            return plan.inside(outline, centre) or plan.edgeDistance(outline, centre) < first.width / 2 - eps;
+        }
+        const other = plan.rect(0, 0, first.width, first.depth);
+        const shifted = try a.alloc(Point, outline.len);
+        for (shifted, outline) |*q, pt| q.* = plan.along(pt, delta, 1);
+        return plan.overlaps(a, if (first.kind == .profile) first.outer else &other, shifted);
+    }
     fn openLight(m: *Assembly, p: *Product, v: Value, path: Path, start: usize) !void {
         const h = p.host.?;
         const w = h.wall.?;
@@ -807,7 +962,14 @@ pub const Assembly = struct {
             const hole = prev.opening orelse continue;
             if (hole.host != p) continue;
             const at = p.pose.inverse().pointAt(prev.pose.origin);
-            if (x < at[0] + hole.width - eps and x + width > at[0] + eps and sill < at[2] + hole.height - eps and sill + height > at[2] + eps) return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(@min(x + width, at[0] + hole.width) - @max(x, at[0])) });
+            const overlap = @min(x + width, at[0] + hole.width) - @max(x, at[0]);
+            if (overlap <= eps or sill >= at[2] + hole.height - eps or sill + height <= at[2] + eps) continue;
+            const first = section orelse g.Section{ .kind = .rectangle, .width = width, .depth = height };
+            const second = hole.section orelse g.Section{ .kind = .rectangle, .width = hole.width, .depth = hole.height };
+            if (first.kind == .rectangle and second.kind == .rectangle)
+                return m.diag.fail(v, path, "opening overlaps {s} by {d} mm", .{ try prev.name(m.a), g.mm(overlap) });
+            if (try shapedOverlap(m.a, first, second, .{ at[0] - x, at[2] - sill }))
+                return m.diag.fail(v, path, "opening overlaps {s}", .{try prev.name(m.a)});
         }
         const pose = p.pose.compose(.{ .origin = .{ x, w.middle(), sill } });
         const opening = try m.add(win, path, .{ .pose = pose, .building = p.building }, "IfcOpeningElement");
@@ -878,6 +1040,10 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
         m.finish(p) catch |err| return d.explain(p.source, p.path, err);
     }
     for (m.cuts.items) |request| m.cut(request) catch |err| return d.explain(request.v, request.path, err);
+    for (m.products.items) |p| if (eq(p.class, "IfcDoor") or eq(p.class, "IfcWindow")) {
+        try m.registerJoinery(p);
+    };
+    try qto.measure(&m);
     m.schedule() catch |err| return d.explain(m.plan.?.v, m.plan.?.path, err);
     if (sources) |map| for (m.products.items) |p| {
         if (p.source.record.at) |span| try map.put(a, try diagnostic.displayName(a, p.path), span);

@@ -4,6 +4,7 @@ const std = @import("std");
 const infer = @import("infer.zig");
 const parser = @import("parser.zig");
 const values = @import("value.zig");
+const units = @import("units.zig");
 const Value = values.Value;
 const Index = values.Index;
 const max_work = 50_000_000;
@@ -386,12 +387,10 @@ const Engine = struct {
                 if (!std.math.isFinite(num)) return self.fail(n, "number outside supported range");
                 const unit = text[end..];
                 if (unit.len == 0) return .{ .scalar = num };
-                const spec = @import("units.zig").lookup(unit) orelse return self.fail(n, "Unknown unit");
+                const spec = units.lookup(unit) orelse return self.fail(n, "Unknown unit");
                 const scaled = spec.convert(num);
                 if (!std.math.isFinite(scaled)) return self.fail(n, "unit conversion overflow");
-                return switch (spec.dimension) {
-                    inline else => |tag| @unionInit(Value, @tagName(tag), scaled),
-                };
+                return quantity(spec.dimension, scaled);
             },
             .name => return self.resolve(n, scope),
             .member => return self.member(n, try self.expr(children[0], scope), text, n.column, false),
@@ -520,7 +519,8 @@ const Engine = struct {
                 if (!values.known(op, "+ -")) return self.fail(n, "two vectors can only be added or subtracted");
             } else {
                 const k = if (xs == null) x else y;
-                if ((k != .scalar and k != .length) or !(eq(op, "*") or (xs != null and eq(op, "/"))))
+                if ((k != .scalar and k != .length) or !(eq(op, "*") or (xs != null and eq(op, "/"))) or
+                    (k == .length and eq(op, "*") and (xs orelse ys.?)[0] == .length))
                     return self.fail(n, "scale a vector by a scalar, or convert between lengths and scalars with a length");
             }
             const items = try self.a.alloc(Value, (xs orelse ys.?).len);
@@ -532,13 +532,19 @@ const Engine = struct {
         const like = std.meta.activeTag(x) == std.meta.activeTag(y);
         var dim = x;
         var num: f64 = undefined;
-        if (eq(op, "*")) {
-            if (x == .scalar) dim = y else if (y != .scalar) return self.fail(n, try std.fmt.allocPrint(self.a, "cannot multiply {s} by {s}. Use a scalar scale factor.", .{ @tagName(x), @tagName(y) }));
-            num = a * b;
-        } else if (eq(op, "/")) {
-            if (b == 0) return self.fail(n, "division by zero");
-            if (like) dim = .{ .scalar = 0 } else if (y != .scalar) return self.fail(n, try std.fmt.allocPrint(self.a, "cannot divide {s} by {s}. Use a scalar or matching dimension.", .{ @tagName(x), @tagName(y) }));
-            num = a / b;
+        if (eq(op, "*") or eq(op, "/")) {
+            const divide = eq(op, "/");
+            if (divide and b == 0) return self.fail(n, "division by zero");
+            if (!divide and x == .scalar) {
+                dim = y;
+            } else if (divide and like) {
+                dim = .{ .scalar = 0 };
+            } else if (y != .scalar) {
+                const result = units.spatialResult(@tagName(x), @tagName(y), divide) orelse
+                    return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible dimensions: {s} {s} {s}", .{ @tagName(x), op, @tagName(y) }));
+                dim = quantity(result, 0);
+            }
+            num = if (divide) a / b else a * b;
         } else {
             if (!like) return self.fail(n, try std.fmt.allocPrint(self.a, "incompatible dimensions: {s} {s} {s}. Use matching dimensions.", .{ @tagName(x), op, @tagName(y) }));
             if (eq(op, "==")) return .{ .boolean = a == b };
@@ -553,9 +559,15 @@ const Engine = struct {
         return measured(dim, num);
     }
 
+    fn quantity(dimension: units.Dimension, num: f64) Value {
+        return switch (dimension) {
+            inline else => |tag| @unionInit(Value, @tagName(tag), num),
+        };
+    }
+
     fn measured(dim: Value, num: f64) Value {
         return switch (dim) {
-            inline .length, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |_, tag| @unionInit(Value, @tagName(tag), num),
+            inline .length, .area, .volume, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |_, tag| @unionInit(Value, @tagName(tag), num),
             else => unreachable,
         };
     }
@@ -566,7 +578,7 @@ const Engine = struct {
 
     fn number(v: Value) ?f64 {
         return switch (v) {
-            .length, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |num| num,
+            .length, .area, .volume, .angle, .scalar, .pressure, .density, .conductivity, .specific_heat => |num| num,
             else => null,
         };
     }
@@ -729,7 +741,7 @@ const Engine = struct {
             for (n.children) |arg| {
                 if (!arg.named) continue;
                 if (target == .schema and std.mem.startsWith(u8, msg, try std.fmt.allocPrint(self.a, "{s}.{s} expects ", .{ target.schema.name, arg.value }))) return self.fail(arg.children[0], msg);
-                if (@import("units.zig").measurement(arg.value) == null) continue;
+                if (units.measurement(arg.value) == null) continue;
                 if (std.mem.startsWith(u8, msg, arg.value) and std.mem.startsWith(u8, msg[arg.value.len..], " expects "))
                     return self.fail(arg.children[0], msg);
             }
@@ -772,7 +784,11 @@ const Engine = struct {
         }
         if (eq(name, "sqrt")) {
             const v = (try self.bind(n, &.{"scalar"}, args, kwargs))[0].value;
-            if (v != .scalar) return self.fail(n, "sqrt expects a dimensionless scalar");
+            if (v == .area) {
+                if (v.area < 0) return self.fail(n, "sqrt expects a nonnegative area");
+                return .{ .length = @sqrt(v.area) };
+            }
+            if (v != .scalar) return self.fail(n, "sqrt expects a scalar or area");
             if (v.scalar < 0) return self.fail(n, try std.fmt.allocPrint(self.a, "sqrt expects a nonnegative scalar, got {d}", .{v.scalar}));
             return .{ .scalar = @sqrt(v.scalar) };
         }
@@ -820,10 +836,14 @@ const Engine = struct {
             const v = (try self.bind(n, &.{"value"}, args, kwargs))[0].value;
             const result = if (v == .length and std.math.isFinite(v.length * 1000))
                 try std.fmt.allocPrint(self.a, "{d}mm", .{v.length * 1000})
+            else if (v == .area)
+                try std.fmt.allocPrint(self.a, "{d}m2", .{v.area})
+            else if (v == .volume)
+                try std.fmt.allocPrint(self.a, "{d}m3", .{v.volume})
             else if (v == .scalar and @trunc(v.scalar) == v.scalar)
                 try std.fmt.allocPrint(self.a, "{d}", .{v.scalar})
             else
-                return self.fail(n, "text expects an integer or length");
+                return self.fail(n, "text expects an integer, length, area or volume");
             return .{ .text = result };
         }
         if (eq(name, "round_to")) {
@@ -1133,6 +1153,53 @@ test "schedule diagnostic identifies the row within its library" {
     try std.testing.expectEqualStrings("test.slopifc", diag.file);
     try std.testing.expectEqual(2, diag.line);
     try std.testing.expect(std.mem.startsWith(u8, diag.message, "map key 'W02': unknown key 'bogus' (in std:windows:"));
+}
+
+test "area and volume retain their units in records, arithmetic and collections" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const v = try runTest(arena.allocator(),
+        \\Takeoff = record(face: :area, gross: :volume)
+        \\face = 6000mm * 3m
+        \\wall = Takeoff(face: face, gross: face * 300mm)
+        \\net = wall.gross - 300mm * (1m * 2m)
+        \\(wall.face, wall.gross, net, net / 0.3m, net / 16m2, face / 6m,
+        \\  1000000mm2 == 1m2, 1000000000mm3 == 1m3, 2m3 / 0.5m3, sqrt(9m2),
+        \\  text(1m2 + 1m2), text(2000000000mm3), [4m2] |> map(a -> 2m * a))
+    , &diag);
+    const xs = v.tuple;
+    try std.testing.expectEqual(18, xs[0].area);
+    try std.testing.expectApproxEqAbs(5.4, xs[1].volume, 1e-12);
+    try std.testing.expectApproxEqAbs(4.8, xs[2].volume, 1e-12);
+    try std.testing.expectApproxEqAbs(16, xs[3].area, 1e-12);
+    try std.testing.expectApproxEqAbs(0.3, xs[4].length, 1e-12);
+    try std.testing.expectEqual(3, xs[5].length);
+    try std.testing.expect(xs[6].boolean and xs[7].boolean);
+    try std.testing.expectEqual(4, xs[8].scalar);
+    try std.testing.expectEqual(3, xs[9].length);
+    try std.testing.expectEqualStrings("2m2", xs[10].text);
+    try std.testing.expectEqualStrings("2m3", xs[11].text);
+    try std.testing.expectEqual(8, xs[12].list[0].volume);
+}
+
+test "area and volume reject mismatches during inference and evaluation" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    for ([_]Text{
+        "1m3 + 1m2",
+        "1m3 * 1m",
+        "1m2 * 1m2",
+        "1m2 / 1m3",
+        "1m3 / 0m",
+        "sqrt(-1m2)",
+        "sqrt(1m3)",
+        "if(true, 1m2, 1m * 1m2)",
+        "Takeoff = record(face: :area)\nTakeoff(face: 1m3)",
+        "[1m3] |> map(v -> v * 1m)",
+        "[(1m, 2m)] |> map(v -> v * 1m)",
+    }) |source| try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), source, &diag));
 }
 
 test "typed measurements survive arithmetic, records, field access and SI aliases" {

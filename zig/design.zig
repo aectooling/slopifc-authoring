@@ -28,6 +28,13 @@ pub const Design = struct {
         return .{ .raw = raw, .datums = datums, .assembly = assembly };
     }
 
+    /// Only the outer project can choose a namespace. A component key called
+    /// "identity" in a plain map is just another occurrence.
+    pub fn declaredIdentity(d: Design) ?Text {
+        if (!coords.is(d.raw, "project")) return null;
+        return if (val.field(d.raw, "identity")) |key| key.text else null;
+    }
+
     pub fn bytes(d: Design, a: Allocator, project: Text, identity: Text) !Text {
         const model = try d.author(a, project, identity);
         defer model.close();

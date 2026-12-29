@@ -5,11 +5,13 @@ const coords = @import("coordinates.zig");
 const eval = @import("eval.zig");
 const val = @import("value.zig");
 const design = @import("design.zig");
+const schedules = @import("schedules.zig");
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
 const eq = val.eq;
 const cwd = std.Io.Dir.cwd;
 const usage = "slopifc-authoring check|compile|build FILE.slopifc [--project NAME] [--identity KEY] [-o NEW_DIRECTORY]\n" ++
+    "slopifc-authoring schedule|orders|takeoff FILE.slopifc [--identity KEY] (CSV on stdout)\n" ++
     "slopifc-authoring preview FILE.slopifc | build-buffers FILE.slopifc -o NEW_DIRECTORY (JSON buffers on stdin)\n" ++
     "slopifc-authoring compare OLD NEW [--identity KEY] (each a .slopifc program or an .ifc file)\n" ++
     "slopifc-authoring fmt|lint|reference [OPTIONS] [PATH...]\n";
@@ -43,13 +45,15 @@ fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, datum
     try cwd().writeFile(init.io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, "manifest.json" }), .data = manifest });
     return products.len;
 }
-/// One issue of a design: a program, compiled under the shared identity, or a file as it was issued.
-fn issue(init: std.process.Init, path: Text, identity: Text, diag: *eval.Diagnostic) !ifc.Model {
-    const a = init.arena.allocator();
+fn sourceIssue(init: std.process.Init, path: Text, diag: *eval.Diagnostic) !?design.Design {
     diag.file = path;
-    if (std.ascii.endsWithIgnoreCase(path, ".ifc")) return ifc.Model.open(a, path);
-    const d = try design.Design.read(a, init.io, path, &.{}, null, diag);
-    return d.author(a, identity, identity);
+    if (std.ascii.endsWithIgnoreCase(path, ".ifc")) return null;
+    return try design.Design.read(init.arena.allocator(), init.io, path, &.{}, null, diag);
+}
+fn issue(a: Allocator, path: Text, source: ?design.Design, title: Text, override: ?Text, diag: *eval.Diagnostic) !ifc.Model {
+    diag.file = path;
+    const d = source orelse return ifc.Model.open(a, path);
+    return d.author(a, title, override orelse d.declaredIdentity() orelse title);
 }
 fn revisionOf(model: ifc.Model) Text {
     const docs = model.ofType("IfcDocumentInformation") catch return "";
@@ -59,36 +63,43 @@ fn revisionOf(model: ifc.Model) Text {
 fn compare(init: std.process.Init, args: []const []const u8, diag: *eval.Diagnostic) !void {
     const a = init.arena.allocator();
     if (args.len != 4 and !(args.len == 6 and eq(args[4], "--identity"))) return error.Usage;
-    const identity = if (args.len == 6) args[5] else std.fs.path.stem(args[3]);
-    const from = try issue(init, args[2], identity, diag);
+    const override = if (args.len == 6) args[5] else null;
+    const left = try sourceIssue(init, args[2], diag);
+    const right = try sourceIssue(init, args[3], diag);
+    // Two unnamed programs share a fallback across renames. If either side
+    // already has an identity, the other must reproduce its own build IDs.
+    const use_left = right == null or (left != null and left.?.declaredIdentity() == null and right.?.declaredIdentity() != null);
+    const title = std.fs.path.stem(if (use_left) args[2] else args[3]);
+    const from = try issue(a, args[2], left, title, override, diag);
     defer from.close();
-    const to = try issue(init, args[3], identity, diag);
+    const to = try issue(a, args[3], right, title, override, diag);
     defer to.close();
     var out = std.Io.Writer.Allocating.init(a);
     const w = &out.writer;
     const labels = [_]Text{ revisionOf(from), revisionOf(to) };
     if (labels[0].len != 0 or labels[1].len != 0) try w.print("revision {s} -> {s}\n", .{ if (labels[0].len != 0) labels[0] else "?", if (labels[1].len != 0) labels[1] else "?" });
-    var counts = [_]usize{ 0, 0, 0 };
-    const Line = struct { name: Text, text: Text };
-    var lines: std.ArrayList(Line) = .empty;
-    for (try ifc.compare(from, to)) |d| {
-        const kind: usize = if (eq(d.status, "added")) 0 else if (eq(d.status, "removed")) 1 else 2;
-        counts[kind] += 1;
-        const side = if (kind == 1) from else to;
-        const id = try side.byGuid(d.guid);
-        const name = side.get(.text, id, "Name") catch "";
-        try lines.append(a, .{ .name = name, .text = try std.fmt.allocPrint(a, "{s}\t{s}\t{s}\t{s}\t{s}\n", .{ d.status, d.guid, try side.typeName(id), name, try std.mem.join(a, ", ", d.categories) }) });
-    }
-    std.mem.sort(Line, lines.items, {}, struct {
-        fn before(_: void, x: Line, y: Line) bool {
-            return std.mem.order(u8, x.name, y.name) == .lt;
-        }
-    }.before);
-    for (lines.items) |line| try w.writeAll(line.text);
-    const total = (try to.ofType("IfcProduct")).len;
-    try w.print("{d} added, {d} removed, {d} changed, {d} unchanged\n", .{ counts[0], counts[1], counts[2], total - counts[0] - counts[2] });
+    const incomplete = try @import("compare.zig").write(a, w, from, to);
     try std.Io.File.stdout().writeStreamingAll(init.io, out.written());
+    if (incomplete) |message| {
+        diag.message = message;
+        return error.IncompleteComparison;
+    }
 }
+fn roomWarnings(a: Allocator, io: std.Io, d: design.Design) !void {
+    const report = try @import("rooms.zig").analyze(a, d.assembly);
+    for (report.overlaps) |overlap| {
+        const first = d.assembly.products.items[overlap.first];
+        const second = d.assembly.products.items[overlap.second];
+        var location = eval.Diagnostic{};
+        if (second.source.record.at) |span| location.locate(a, span);
+        const label = @import("geometry.zig").label;
+        const area = if (overlap.area < 1e-6) overlap.area else @round(overlap.area * 1e6) / 1e6;
+        try std.Io.File.stderr().writeStreamingAll(io, try std.fmt.allocPrint(a, "{s}:{d}:{d}: warning: rooms {s} ({s}) and {s} ({s}) overlap by {d} m² in plan\n", .{
+            location.file, location.line, location.column, try label(first.source, "1"), try first.name(a), try label(second.source, "1"), try second.name(a), area,
+        }));
+    }
+}
+
 fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const a = init.arena.allocator();
     const io = init.io;
@@ -106,26 +117,34 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const preview = eq(command, "preview");
     const stdin = preview or eq(command, "build-buffers");
     const build = eq(command, "build") or eq(command, "build-buffers");
+    const report = std.meta.stringToEnum(schedules.Report, command);
     var i: usize = 3;
     while (i < args.len) : (i += 2) {
         if (i + 1 >= args.len or args[i + 1].len == 0) return error.Usage;
         if (eq(args[i], "--project")) project = args[i + 1] else if (eq(args[i], "--identity")) namespace = args[i + 1] else if (eq(args[i], "-o")) dest = args[i + 1] else return error.Usage;
     }
-    if (build != (dest != null) or !(eq(command, "check") or eq(command, "compile") or build or preview)) return error.Usage;
+    if (build != (dest != null) or !(eq(command, "check") or eq(command, "compile") or build or preview or report != null)) return error.Usage;
     var sources: eval.Sources = .{};
     const overlays = if (stdin) try @import("preview.zig").buffers(a, io) else &.{};
     const d = try design.Design.read(a, io, entry, overlays, if (preview) &sources else null, diag);
     const root = coords.unwrap(d.raw);
     const datums = d.datums;
-    const identity = namespace orelse project;
+    const identity = namespace orelse d.declaredIdentity() orelse project;
     if (preview) {
         var buf: [1 << 16]u8 = undefined;
         var out = stdout.writerStreaming(io, &buf);
         try @import("preview.zig").emit(a, &out.interface, try d.bytes(a, project, identity), sources, diag, d);
         return out.interface.flush();
     }
+    if (eq(command, "check") or build or report != null) try roomWarnings(a, io, d);
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
-    const plan = if (datums) |data| try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
+    if (report) |kind| return stdout.writeStreamingAll(io, try schedules.csv(a, kind, d.assembly, identity));
+    const plan = if (d.declaredIdentity() != null)
+        try json(a, .{ .format = "slopifc-native/1", .units = "m", .identity = identity, .assembly = root, .coordinates = datums })
+    else if (datums) |data|
+        try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data })
+    else
+        try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
     if (eq(command, "compile")) return stdout.writeStreamingAll(io, plan);
     const output = dest.?;
     if (cwd().access(io, output, .{})) |_| return error.DestinationExists else |err| if (err != error.FileNotFound) return err;
@@ -141,6 +160,14 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     defer model.close();
     try model.save(path);
     const count = try publish(init, path, plan, identity, datums);
+    // Publish the schedules atomically with the exact generation they describe.
+    for (std.meta.tags(schedules.Report)) |kind| {
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        const csv = try schedules.csv(scratch.allocator(), kind, d.assembly, identity);
+        const filename = try std.fmt.allocPrint(a, "{s}.csv", .{@tagName(kind)});
+        try cwd().writeFile(io, .{ .sub_path = try std.fs.path.join(a, &.{ tmp, filename }), .data = csv });
+    }
     try cwd().renamePreserve(tmp, cwd(), output, io);
     try stdout.writeStreamingAll(io, try std.fmt.allocPrint(a, "{s}  ({d} IFC products)\n", .{ output, count }));
 }
@@ -159,6 +186,8 @@ pub fn main(init: std.process.Init) !u8 {
 }
 
 test {
+    _ = schedules;
+    _ = @import("rooms.zig");
     _ = @import("integration.zig");
     _ = @import("geometry_test.zig");
     _ = @import("solids_test.zig");

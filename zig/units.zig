@@ -1,7 +1,7 @@
 //! Literal units shared by the strict parser, tolerant index and formatter.
 const std = @import("std");
 const Text = []const u8;
-pub const Dimension = enum { length, angle, pressure, density, conductivity, specific_heat };
+pub const Dimension = enum { length, area, volume, angle, pressure, density, conductivity, specific_heat };
 pub const Unit = struct {
     suffix: Text,
     dimension: Dimension,
@@ -12,13 +12,34 @@ pub const Unit = struct {
         unreachable;
     }
     pub fn convert(self: Unit, x: f64) f64 {
-        // Preserve the original millimetre rounding.
-        return if (self.scale < 1) x / (1 / self.scale) else x * self.scale;
+        // Subunits have integral divisors. Round the reciprocal so 10^9 mm3
+        // compares equal to 1m3 even though 1 / 1e-9 rounds down.
+        return if (self.scale < 1) x / @round(1 / self.scale) else x * self.scale;
     }
 };
+
+/// Multiplication and division of lengths and their supported powers. Shared
+/// by inference and evaluation, including code checked only in a skipped branch.
+pub fn spatialResult(x: Text, y: Text, divide: bool) ?Dimension {
+    const eql = std.mem.eql;
+    if (divide) {
+        if (eql(u8, x, "volume") and eql(u8, y, "length")) return .area;
+        if ((eql(u8, x, "area") and eql(u8, y, "length")) or
+            (eql(u8, x, "volume") and eql(u8, y, "area"))) return .length;
+    } else {
+        if (eql(u8, x, "length") and eql(u8, y, "length")) return .area;
+        if ((eql(u8, x, "area") and eql(u8, y, "length")) or
+            (eql(u8, x, "length") and eql(u8, y, "area"))) return .volume;
+    }
+    return null;
+}
 pub const all = [_]Unit{
     .{ .suffix = "m", .dimension = .length },
     .{ .suffix = "mm", .dimension = .length, .scale = 0.001 },
+    .{ .suffix = "m2", .dimension = .area },
+    .{ .suffix = "mm2", .dimension = .area, .scale = 1e-6 },
+    .{ .suffix = "m3", .dimension = .volume },
+    .{ .suffix = "mm3", .dimension = .volume, .scale = 1e-9 },
     .{ .suffix = "deg", .dimension = .angle },
     .{ .suffix = "Pa", .dimension = .pressure },
     .{ .suffix = "kPa", .dimension = .pressure, .scale = 1e3 },

@@ -4,6 +4,7 @@ import { cutHeight, toSurvey, type Level, type XYZ } from "./datums";
 import { chainOf, linkedOf, arrowsOf, withParts, type Arrows } from "./flow";
 import type { Handles } from "./dimensions";
 import { stands, type Product, type Scene } from "./scene";
+import { squareMetres } from "./rooms";
 import { Viewport } from "./Viewport";
 import "./viewer.css";
 
@@ -24,20 +25,35 @@ const none: Arrows = [];
 const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
 
 function Model(props: Props) {
-  const { scene, model, stale, message, selected, pick, library, rendered } =
-    props;
+  const {
+    scene: source,
+    model,
+    stale,
+    message,
+    selected,
+    pick,
+    library,
+    rendered,
+  } = props;
   const handles = stale ? undefined : props.handles;
   const [fit, setFit] = useState(0);
   const [flow, setFlow] = useState(false);
+  const [spaces, setSpaces] = useState(false);
+  const rooms = !!source?.rooms.length && (source.roomsOnly || spaces);
+  const scene = useMemo(
+    () => (rooms && source ? { ...source, ...source.roomLayer } : source),
+    [source, rooms],
+  );
   const [grids, setGrids] = useState(false);
   const [survey, setSurvey] = useState(false);
   const [level, setLevel] = useState<string>();
   const [done, setDone] = useState<number>(); // the finished stages
   const [point, setPoint] = useState<XYZ>();
-  useEffect(() => () => scene?.dispose(), [scene]);
+  useEffect(() => () => source?.dispose(), [source]);
   useEffect(() => {
     setLevel(undefined);
     setDone(undefined);
+    setSpaces(false);
   }, [model]);
   useEffect(() => setPoint(undefined), [scene]);
   const buildings = scene?.coordinates?.buildings ?? [];
@@ -63,9 +79,15 @@ function Model(props: Props) {
       ),
     [scene, last],
   );
-  const product = scene?.products.find(
+  const target = scene?.products.find(
     (p) => p.guid === selected[0] && !hidden.has(p.guid),
   );
+  // A cursor move to a room should reveal it even beneath a roof.
+  useEffect(() => {
+    if (target) setSpaces(target.kind === "IfcSpace");
+  }, [model, target?.guid]);
+  const product = rooms === (target?.kind === "IfcSpace") ? target : undefined;
+  const room = rooms && scene?.rooms.find((r) => r.product === product);
   // What feeds the chosen product, and what it feeds.
   const linked = useMemo(
     () => scene && linkedOf(scene.products, scene.feeds, product?.guid),
@@ -104,6 +126,20 @@ function Model(props: Props) {
       levels.find((l) => keyOf(l) === level),
       scene.bounds.max.z,
     );
+  const visibleRooms = useMemo(
+    () =>
+      scene?.rooms.filter(
+        (r) => r.floor < (cut ?? Infinity) && !hidden.has(r.product.guid),
+      ) ?? [],
+    [scene, hidden, cut],
+  );
+  const overlaps = useMemo(() => {
+    const visible = new Set(visibleRooms);
+    return (
+      scene?.overlaps.filter(({ a, b }) => visible.has(a) && visible.has(b)) ??
+      []
+    );
+  }, [visibleRooms, scene]);
   const row = (key: string | undefined, text: string, height: string) => (
     <button aria-pressed={key === level} onClick={() => setLevel(key)}>
       {text}
@@ -119,6 +155,7 @@ function Model(props: Props) {
           fit={fit}
           cut={cut}
           hidden={hidden}
+          rooms={rooms ? visibleRooms : undefined}
           chain={chain?.guids}
           selected={!product ? [] : chain ? chain.chosen : selected}
           arrows={chain?.arrows ?? none}
@@ -164,6 +201,11 @@ function Model(props: Props) {
             <span>
               <b>{product.name.replace(/^objects\//, "") || product.kind}</b>
               {product.name && product.kind}
+              {room && (
+                <i>
+                  {room.name} · {squareMetres(room.area)}
+                </i>
+              )}
               {product.width != null &&
                 product.height != null &&
                 ` ${Math.round(product.width * 1000)} × ${Math.round(product.height * 1000)}`}
@@ -206,6 +248,49 @@ function Model(props: Props) {
             </button>
           )}
           <button onClick={() => setFit(fit + 1)}>Fit</button>
+          {!!scene.rooms.length && !scene.roomsOnly && (
+            <button
+              aria-pressed={rooms}
+              title={
+                rooms
+                  ? "Show the building"
+                  : "Isolate rooms and show plan areas"
+              }
+              onClick={() => {
+                pick();
+                setSpaces(!rooms);
+              }}
+            >
+              Rooms
+            </button>
+          )}
+          {overlaps.length > 0 && (
+            <details className="overlaps">
+              <summary>
+                {overlaps.length} room{" "}
+                {overlaps.length === 1 ? "overlap" : "overlaps"}
+              </summary>
+              {overlaps.map(({ a, b, area }) => (
+                <span key={a.product.guid + b.product.guid}>
+                  <button
+                    title={a.product.name}
+                    onClick={() => pick(a.product)}
+                  >
+                    {a.name}
+                  </button>
+                  {" and "}
+                  <button
+                    title={b.product.name}
+                    onClick={() => pick(b.product)}
+                  >
+                    {b.name}
+                  </button>
+                  {" · "}
+                  {squareMetres(area)}
+                </span>
+              ))}
+            </details>
+          )}
           {linked !== undefined && (
             <button
               aria-pressed={flow}
