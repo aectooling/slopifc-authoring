@@ -68,6 +68,39 @@ export function measure(data) {
       );
     }
   }
+  // A grid line is a thing to measure from, as its two ends.
+  for (const g of h.coordinates?.grids ?? []) {
+    const [u, v] = g.x_axis;
+    const at = (x, y) => [
+      g.origin[0] + u * x - v * y,
+      g.origin[1] + v * x + u * y,
+      g.elevation,
+    ];
+    const put = (family, tag, points) =>
+      found.set(`grid:${g.name}/${family}/${tag}`, {
+        points,
+        frame: [
+          [u, v, 0],
+          [-v, u, 0],
+          [0, 0, 1],
+        ],
+        grid: "grid " + tag,
+      });
+    const ends = (axes) => [axes[0].offset - 1, axes.at(-1).offset + 1];
+    if (!g.x.length || !g.y.length) continue;
+    for (const { tag, offset } of g.x)
+      put(
+        "x",
+        tag,
+        ends(g.y).flatMap((y) => at(offset, y)),
+      );
+    for (const { tag, offset } of g.y)
+      put(
+        "y",
+        tag,
+        ends(g.x).flatMap((x) => at(x, offset)),
+      );
+  }
   // Typed arrays cross from the worker to the page quickly.
   for (const product of found.values())
     product.points = Float64Array.from(product.points);

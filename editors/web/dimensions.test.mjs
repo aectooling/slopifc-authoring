@@ -5,18 +5,19 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { EditorState } from "@codemirror/state";
 import { history, undo } from "@codemirror/commands";
-import {
-  asked,
-  boxIn,
-  elementOf,
-  frameOf,
-  landmarks,
-  read,
-} from "./drivers.js";
-import { lengthsIn, ordered, put } from "./lengths.js";
+import { asked, elementOf, frameOf, sets, wayOf } from "./drivers.js";
+import { lengthsIn, ordered, put, written } from "./lengths.js";
 import { hold } from "./numbers.js";
 import { open } from "./projects.js";
-import { typed } from "./typed.js";
+import {
+  driverOf,
+  itemsOf,
+  leading,
+  placing,
+  sorted,
+  stringsOf,
+  targets,
+} from "./spans.js";
 import { compiler } from "./wasm.js";
 
 const examples = fileURLToPath(new URL("../../examples/", import.meta.url));
@@ -31,7 +32,8 @@ const productsOf = (project) => {
   const bytes = Buffer.from(make.preview(project));
   return JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0))).products;
 };
-// What the page finds for the product of that name, as it finds it.
+// What the page finds for the product of that name, as it finds it: each string
+// as its lengths in millimetres and, behind each, the number that sets it.
 async function found(example, name, edit = (files) => files) {
   const { entry, files } = await open(examples, example);
   const sources = edit(files);
@@ -39,129 +41,181 @@ async function found(example, name, edit = (files) => files) {
   const before = make.measure({ entry, sources });
   const product = products.find((p) => p.name === name);
   const guids = elementOf(products, product.guid).filter((g) => before.has(g));
-  const object = { guids, frame: frameOf(before, guids) };
+  const all = itemsOf(products, before);
+  const own = [...all.values()].find((i) => i.guids.includes(product.guid));
+  own.guids = guids;
+  const frame = frameOf(before, leading(own, all).guids);
+  const place = placing(before, frame);
+  const strings = stringsOf(own, all, place, frame[2][2] > 0.999).map((s) => ({
+    ...s,
+    marks: sorted(s.marks, s.k, place, own),
+  }));
+  const items = new Set(strings.flatMap((s) => s.marks.map((m) => m.item)));
+  const object = { guids, frame, items: [...items] };
   const build = async (text) => make.measure({ entry, sources: text });
   const answers = [];
   for (const length of ordered(sources, [product.caller, product.source])) {
+    length.order = answers.length;
     const answer = await asked(build, before, sources, object, length);
     if (answer) answers.push(answer);
   }
-  const box = boxIn(before, guids, object.frame);
-  const all = read(box, object.frame, answers, landmarks(before, guids));
-  const say = (d) =>
-    `${d.length.text} line ${d.length.row}` +
-    (d.others.length ? ` +${d.others.length}` : "");
+  const parts = Object.fromEntries(
+    strings.map(({ key, k, marks }) => [
+      key,
+      marks.slice(1).map((b, i) => ({
+        long: b.at - marks[i].at,
+        driver: driverOf(answers, marks[i], b, k, own),
+      })),
+    ]),
+  );
+  const mm = (key) => parts[key].map((p) => Math.round(p.long * 1000));
+  const set = (key) =>
+    parts[key].map(
+      ({ driver: d }) =>
+        d && `${d.answer.length.name}${d.grows === 1 ? "" : " x" + d.grows}`,
+    );
+  const drags = answers
+    .filter((a) => wayOf(a, frame))
+    .map((a) => a.length.name);
+  const also = answers.filter(sets).map((a) => a.length.name);
   return {
     entry,
     sources,
-    before,
+    own,
+    all,
+    place,
+    strings,
+    parts,
+    mm,
+    set,
+    drags,
+    also,
     guids,
-    dimensions: all.dimensions,
-    shown: all.dimensions.map(say),
-    also: all.also.map((d) => d.length.name),
-    drags: [...all.dimensions, ...all.also].filter((d) => d.along).map(say),
     asked: answers.map((a) => a.length.name),
   };
 }
 const house = "house.slopifc";
 const door = "walls/south/door/fill/leaf";
+const survey = "components/survey.slopifc";
 
-test("a door finds the numbers of its own call", async () => {
-  const { shown, also, drags, guids } = await found(house, door);
+test("a door is measured from end to end of its wall, over each opening", async () => {
+  const { mm, set, drags, guids } = await found(house, door);
   assert.equal(guids.length, 2, "the leaf and the frame are one object");
-  assert.deepEqual(shown, ["4m line 27", "1m line 27", "2.1m line 27"]);
-  assert.deepEqual(drags, ["4m line 27"]);
-  // The level moves the door too, and all the rest with it.
-  assert.deepEqual(also, ["ground 0m"]);
+  assert.deepEqual(mm("along"), [1150, 1600, 900, 1000, 3650]);
+  assert.deepEqual(set("along"), [
+    "line 28 1.8m",
+    "line 28 1.6m",
+    "line 27 4m",
+    "line 27 1m",
+    "line 27 4m x-1",
+  ]);
+  assert.deepEqual(mm("whole"), [8300]);
+  assert.deepEqual(set("whole"), ["length"]);
+  assert.deepEqual(mm("up"), [2100, 605]);
+  assert.deepEqual(set("up"), ["line 27 2.1m", "line 27 2.1m x-1"]);
+  assert.ok(drags.includes("line 27 4m"));
 });
 
-test("a dimension starts from where its number is zero", async () => {
-  const { dimensions } = await found(house, door);
-  const [[from, to]] = dimensions[0].lines;
-  // The model is measured in single precision.
-  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-4);
-  assert.ok(near(from, [0, 0, 0]), "the corner where the wall starts");
-  assert.ok(near(to, [4, 0, 0]), "the middle of the door, at its foot");
-  assert.ok(near(dimensions[0].along, [1, 0, 0]));
+test("typing a part changes the number behind it by as much as it takes", async () => {
+  const { sources, parts } = await found(house, door);
+  const to = async (key, i, long) => {
+    const { long: now, driver } = parts[key][i];
+    const { length } = driver.answer;
+    const digits = written(length.si + (long - now) / driver.grows, length);
+    const text = put(sources[house], length, digits);
+    const again = await found(house, door, () => ({ [house]: text }));
+    return [digits, again.mm(key)[i]];
+  };
+  // From the door to the end of the wall. The code has its middle, from the
+  // corner of the outline, which is half a wall away from the end.
+  assert.deepEqual(await to("along", 4, 3.5), ["4.15", 3500]);
+  assert.deepEqual(await to("whole", 0, 9), ["8.7", 9000]);
+  assert.deepEqual(await to("up", 0, 2.2), ["2.2", 2200]);
 });
 
-test("a number that sets other objects too says how many", async () => {
-  const { shown, also } = await found(house, "walls/south");
-  assert.deepEqual(shown, ["300mm line 7 +3"]);
-  // The box of a wall with joined corners is longer than `length`, so that
-  // is no dimension of it. An angle never is.
-  for (const name of ["length", "pitch", "eaves 2.6m"])
-    assert.ok(also.includes(name), name);
+test("a wall has its openings, its height and the wall across", async () => {
+  const { mm, set, also } = await found(house, "walls/south");
+  assert.deepEqual(mm("along"), [1150, 1600, 900, 1000, 3650]);
+  assert.deepEqual(mm("up"), [2705]);
+  assert.deepEqual(mm("across"), [300, 4700]);
+  assert.deepEqual(set("across"), ["thick", "thick x-1"]);
+  assert.ok(also.includes("pitch"), "an angle sets it, and is no part");
 });
 
-test("a slab has its thickness and its sides", async () => {
-  const { shown } = await found(house, "floor");
-  assert.deepEqual(shown, ["200mm line 30", "5m line 6 +5", "8m line 5 +5"]);
+test("windows of another storey are not in the string", async () => {
+  const { mm } = await found("farmhouse.slopifc", "walls/2");
+  assert.deepEqual(mm("along"), [1100, 1200, 1100, 1200, 1400]);
+  assert.deepEqual(mm("whole"), [6000]);
 });
 
-test("a roof of a library has no dimension, and says what sets it", async () => {
-  const { shown, also, drags } = await found(house, "roof/south");
-  assert.deepEqual(shown, []);
-  assert.deepEqual(drags, []);
-  for (const name of ["eaves 2.6m", "cover 250mm", "pitch", "length"])
-    assert.ok(also.includes(name), name);
-});
-
-test("a computed place is not a dimension", async () => {
-  const half = (files) => ({
-    ...files,
-    [house]: files[house].replace("at(4m)", "at(length / 2)"),
-  });
-  const { shown, also, drags } = await found(house, door, half);
-  assert.deepEqual(shown, ["1m line 27", "2.1m line 27"]);
-  assert.deepEqual(drags, []);
-  assert.ok(also.includes("length"));
-});
-
-test("a grid bay moves the next post, and only sets the one after", async () => {
-  const survey = "components/survey.slopifc";
-  const b = await found(survey, "front/B");
-  assert.ok(b.shown.includes("4m line 3 +7"), b.shown.join());
-  assert.deepEqual(b.drags, ["4m line 3 +7"]);
-  // The third post goes twice as far as the number.
-  const c = await found(survey, "front/C");
-  assert.ok(!c.shown.some((d) => d.includes("line 3")), c.shown.join());
-  assert.ok(c.also.includes("bay"));
-  // The survey check refuses any other depth, so that is never offered.
-  const back = await found(survey, "back/B");
-  assert.ok(!back.asked.includes("depth"));
-  assert.ok(back.asked.includes("bay"));
-});
-
-test("a wall at an angle is measured across itself", async () => {
-  const { dimensions } = await found("outline.slopifc", "walls/2");
-  const thick = dimensions.find((d) => d.length.name === "thick");
-  const [from, to] = thick.lines[0];
-  const across = to.map((v, i) => v - from[i]);
-  assert.ok(Math.abs(Math.hypot(...across) - 0.3) < 1e-4);
-  assert.ok(Math.abs(across[0]) > 0.1 && Math.abs(across[1]) > 0.1);
-});
-
-test("typing a length changes that one number and moves the object", async () => {
-  const { entry, sources, before, dimensions, guids } = await found(
-    house,
-    door,
+test("a slab has its sides and its thickness", async () => {
+  const { mm, set } = await found(house, "floor");
+  assert.deepEqual(
+    [...mm("side0"), ...mm("side1"), ...mm("up")],
+    [8000, 5000, 200],
   );
-  const { length } = dimensions[0];
-  const digits = typed("4200", length);
-  assert.equal(digits, "4.2");
-  const text = put(sources[house], length, digits);
-  assert.equal(text, sources[house].replace("at(4m)", "at(4.2m)"));
-  const after = make.measure({ entry, sources: { [house]: text } });
-  const frame = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ];
-  const was = boxIn(before, guids, frame),
-    now = boxIn(after, guids, frame);
-  assert.ok(Math.abs(now.min[0] - was.min[0] - 0.2) < 1e-4);
-  assert.ok(Math.abs(now.max[2] - was.max[2]) < 1e-4);
+  assert.deepEqual([...set("side0"), ...set("side1")], ["length", "depth"]);
+});
+
+test("posts are measured from centre to centre", async () => {
+  const b = await found(survey, "front/B");
+  assert.deepEqual(b.mm("row0"), [4000, 4000]);
+  assert.deepEqual(b.set("row0"), ["bay", "bay"]);
+  assert.deepEqual(b.drags, ["bay"]);
+  assert.deepEqual(b.mm("up"), [3000]);
+  // The survey check refuses any other depth, so that is never offered.
+  assert.deepEqual(b.mm("row1"), [4000]);
+  assert.deepEqual(b.set("row1"), [undefined]);
+  assert.ok(!b.asked.includes("depth"));
+  // The third post goes twice as far as the number, which is no way to drag it.
+  const c = await found(survey, "front/C");
+  assert.deepEqual(c.mm("row0"), [4000, 4000]);
+  assert.ok(!c.drags.includes("bay"));
+});
+
+test("a post without a neighbour is measured from the grid line", async () => {
+  const alone = (files) => {
+    const [[file, text]] = Object.entries(files);
+    const row = /  A: post .*\n  B: post .*\n  C: post .*\n/;
+    assert.match(text, row);
+    const two =
+      "  A: post |> place((-1m, 0m, 0m)),\n  B: post |> place((4.5m, 0m, 0m))\n";
+    return { [file]: text.replace(row, two) };
+  };
+  const { strings, mm } = await found(survey, "front/B", alone);
+  const { marks } = strings.find((s) => s.key === "row0");
+  assert.deepEqual(
+    marks.map((m) => m.item.name),
+    ["front/A", "grid A", "grid B", "front/B", "grid C"],
+  );
+  assert.deepEqual(mm("row0"), [1000, 4000, 500, 3500]);
+});
+
+test("a beam goes from post to post, and to the next beam", async () => {
+  const { mm } = await found(survey, "centre");
+  assert.deepEqual(mm("along"), [4000]);
+  assert.deepEqual(mm("row"), [4000, 4000]);
+});
+
+test("furniture is measured to the walls around it", async () => {
+  const { mm, strings } = await found(
+    "alder/house.slopifc",
+    "furniture/down/table",
+  );
+  assert.deepEqual(mm("side0"), [750, 1600, 3785]);
+  const { marks } = strings.find((s) => s.key === "side0");
+  assert.equal(marks[0].item.name, "ground/living");
+});
+
+test("a grip can go to edges, centres and grid lines, each place once", async () => {
+  const { own, all, place } = await found(survey, "front/B");
+  const names = targets(own, all, 0, place).map(
+    (t) => `${t.item.name} ${t.side}`,
+  );
+  for (const name of ["front/B 0", "front/B 1", "front/C 2", "front/A 1"])
+    assert.ok(names.includes(name), name);
+  const at = targets(own, all, 0, place).map((t) => Math.round(t.at * 200));
+  assert.equal(new Set(at).size, at.length);
 });
 
 test("the limits themselves are not lengths of the model", () => {

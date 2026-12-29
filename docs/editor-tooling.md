@@ -124,44 +124,49 @@ Change the bay spacing from 4 m to 3 m. The end posts should move by 2 m. Change
 
 ## Dimensions on the model
 
-In the [playground](../editors/web/README.md), click an object and the lengths in your code that set it appear on it as dimensions. Click one to type a new length, or drag the object. Both change the number in the text and nothing else, so the code stays the only truth.
+In the [playground](../editors/web/README.md), click an object and strings of dimensions appear around it, in millimetres. Click a length to type another, or drag the object. Both change one number in the text and nothing else, so the code stays the only truth.
 
-### How an object finds its numbers
+### What is measured
 
-The page does not know what `at`, `slab` or any other function does with its arguments. It asks the compiler instead.
+| Object                 | Strings                                                                                                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| a door or a window     | along the wall from end to end over the edges of each opening of that storey, the wall as a whole, and up from the foot of the wall over sill and head |
+| a wall                 | the same along it, its height, and across it to the face of the nearest wall on either side                                                            |
+| a column or a post     | centre to centre through its row in both directions, and its height                                                                                    |
+| a beam                 | from post to post below it, or else from end to end, and centre to centre to the beams beside it                                                       |
+| furniture and the like | its sides and the distance to the walls around it, and its height                                                                                      |
+| a slab, a roof         | its sides and its thickness                                                                                                                            |
 
-1. **Try.** For one length in your files, such as the `4m` in `at(4m)`, build the model once more with that length 10 mm longer.
-2. **Compare.** Measure the box around the clicked object before and after, in the object's own directions. An object here is the clicked product with the other parts of its whole, such as the frame and the leaf of a door.
-3. **Decide.** The answer is one of four:
+A grid line between two members, or beyond the last one, is measured too if no member stands on it.
 
-| The box                                                                           | The length is                              | Shown as                                              |
-| --------------------------------------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
-| grows by 10 mm along one direction, and is as long there as the number says       | a size: a width, a height, a thickness     | a dimension between the two faces                     |
-| moves by 10 mm as a whole                                                         | a position: `at(4m)`, a `move`, a level    | a dimension from where zero is to the object. Drag it |
-| changes in any other way: by half, by twice, with a turn, or a part comes or goes | something that sets it, but not one-to-one | its name under **also set by**, a link to the number  |
-| stays as it is                                                                    | not about this object                      | nothing                                               |
+Click a length and a small **grip** appears on the line at each end of it. Drag one to another edge, centre or grid line, and its name shows where it goes. On another end of the string, the two become one. A click on a grip goes from an edge to the centre and to the other edge. **Reset dimensions** puts them back. The page remembers the ends of each object until it is closed. They are not part of the code.
 
-A position is measured to the point of the object that holds still when its own size changes: the middle of a door, the foot of a wall. Where no size says so, it is the middle.
+A string lies in the space of the model, with its strokes and its numbers. It is beside the object in one of its planes: a height on a face, a length in plan on the ground or on a face. Of the edges and sides where it could be, it takes the one that is seen most from the front, so it can change sides while you orbit.
 
-A dimension lies in the space of the model, with its end strokes and its number. It is beside the object in one of its planes: a height on a face, a length in plan on the ground or on a face. Of the edges and sides where it could be, it takes the one that is seen most from the front, so it can change sides while you orbit.
+### How a length finds its number
 
-A position is drawn only if its line starts from something one can see: the origin of the model, or a face or the middle of another object. `at(4m)` starts at the end of the wall, a level at the ground. A `move` inside a turned or nested group starts in the air, and gets no line. Such an object can still be dragged if the number moves nothing else. If it moves others too, it is only named under **also set by**. A length of zero has no line either.
+What a string shows is rarely what the code says. A door is `at(4m)` with its middle, and the string shows 3650 from its edge to the end of the wall. The page does not know what `at` or any other function does with its arguments. It asks the compiler instead.
 
-So a dimension is never a guess from a name or from a place in the text. A length gets one only if the compiler moved or sized this object by exactly what the number changed, and the edit goes to that one number. A length inside a library, a computed value such as `length / 2` and a length that the build refuses to change get no dimension. That is why the length of a wall with joined corners is under **also set by**: its box is one wall thickness longer than the number.
+1. **Try.** For one length in your files, build the model once more with that length 10 mm longer.
+2. **Compare.** See how far each edge, centre and grid line of the strings went for it. That is the rate of the length there: 1 for the door's edges, 0 for the end of the wall.
+3. **Decide.** A part of a string can be typed if some length has a different rate at its two ends. If there are several, first comes one that moves the object itself, one to one, that changes little else, and that is about as long as the part.
+4. **Type.** The length in the code changes by what the part has to change, divided by the difference of the rates. For 3500 instead of 3650, `4m` becomes `4.15m`.
 
-The same build tells which other objects changed. A dimension that moves others too says how many, and shows them while the mouse is on it.
+A part that no length of your files changes is shown in a paler colour and cannot be typed, such as one that a library or an angle sets. The lengths that change the object but no part of a string are named under **also set by**, as links.
+
+The same build tells which other objects a length changes. They are shown while the mouse is on the part.
 
 ### Cost
 
-One build for each length. The house has 15 and builds in 9 ms, so its dimensions are there at once. The office builds in half a second, so the lengths are tried in order of nearness in the code: first those in the statement that made the object, then those in statements that it names or that name it, and so on. After four seconds the search stops, says how many numbers it tried and offers **Check more**. Dimensions appear as they are found, at most five on one object. The builds run in up to three workers of their own, beside the one that draws the model, so the view turns as before while they work.
+One build for each length. The house has 15 and builds in 9 ms, so all its parts can be typed at once. The office builds in half a second, so the lengths are tried in order of nearness in the code: first those in the statement that made the object, then those in statements that it names or that name it, and so on. After four seconds the search stops, says how many numbers it tried and offers **Check more**. The strings themselves need no build. A part can be typed as soon as its length is found. The builds run in up to three workers of their own, beside the one that draws the model, so the view turns as before while they work.
 
 Every answer holds for one text only. After any edit the dimensions are shown faded and cannot be used until they are measured again, the known ones first.
 
 ### Typing and dragging
 
-A dimension takes the same as a box of the **Numbers** view: `4.2`, `4200mm`, `+100mm` or `8/3`. A bare number is in the unit that the dimension shows. From 100 on it is millimetres where the length is under 50 metres, so `4200` and `4.2m` are the same. The number is written in the unit the code already uses, and stays within limits such as `in 3m .. 6m`. If the number is in another file of the project, that file opens at it.
+Type millimetres such as `4200`, metres such as `4.2` or `4.2m`, or a sum such as `+100` or `8m/3`. The number is written in the unit the code already uses, and stays within limits such as `in 3m .. 6m`. If the number is in another file of the project, that file opens at it.
 
-Dragging on the selected object moves it, and the cursor shows a cross of arrows there. Dragging anywhere else turns the view. The object goes along the position that fits the mouse best, one that moves only this object before a shared one. A drag stops at multiples of the **Snap** setting for the unit of the number, 5 mm or 0.05 m at first, and Shift makes it ten times coarser. The model is built when the drag pauses or ends. In between only the object itself is drawn moved, so a hole in a wall follows a little later. A drag or a typed length is one step for Ctrl+Z.
+Dragging on the selected object moves it, and the cursor shows a cross of arrows there. Dragging anywhere else turns the view. The object goes along the number that fits the mouse best, one that moves only this object before a shared one. A drag stops at multiples of the **Snap** setting for the unit of the number, 5 mm or 0.05 m at first, and Shift makes it ten times coarser. The model is built when the drag pauses or ends. In between only the object itself is drawn moved, so a hole in a wall follows a little later. A drag or a typed length is one step for Ctrl+Z.
 
 A click on the model gives it the keyboard. Tab goes round the dimensions, Enter opens one, Esc leaves it, and Esc once more deselects. During a drag Esc puts the number back.
 
