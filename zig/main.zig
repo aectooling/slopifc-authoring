@@ -119,11 +119,9 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const datums = d.datums;
     const identity = namespace orelse project;
     if (preview) {
-        const model = try d.author(a, project, identity);
-        defer model.close();
         var buf: [1 << 16]u8 = undefined;
         var out = stdout.writerStreaming(io, &buf);
-        try @import("preview.zig").emit(a, &out.interface, try model.bytes(), sources, diag, d);
+        try @import("preview.zig").emit(a, &out.interface, try d.bytes(a, project, identity), sources, diag, d);
         return out.interface.flush();
     }
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
