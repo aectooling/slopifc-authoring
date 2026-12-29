@@ -64,6 +64,7 @@ export function drawDimensions(
       (t) =>
         Math.abs(t.x - x) < (t.width + width) / 2 + 4 && Math.abs(t.y - y) < 20,
     );
+  const colour = getComputedStyle(canvas).getPropertyValue("--dim");
   ctx.setLineDash([]);
   ctx.lineCap = "butt";
   const corners = outline?.map(flat);
@@ -76,7 +77,7 @@ export function drawDimensions(
         box.lineTo(corners[n | bit]!.x, corners[n | bit]!.y);
       }
     ctx.lineWidth = 1;
-    ctx.strokeStyle = "#11111180";
+    ctx.strokeStyle = colour;
     ctx.stroke(box);
   }
   dimensions
@@ -140,14 +141,21 @@ export function drawDimensions(
         }
         path.moveTo(a.x + out.x * off, a.y + out.y * off);
         path.lineTo(b.x + out.x * off, b.y + out.y * off);
+        ctx.save();
+        // The line stops at its number, which is see-through.
+        const around = new Path2D();
+        around.rect(0, 0, w, h);
+        const high = label.offsetHeight;
+        around.rect(at.x - width / 2, at.y - high / 2, width, high);
+        ctx.clip(around, "evenodd");
         ctx.globalAlpha = d.pending ? 0.35 : 1;
         ctx.lineWidth = 3;
-        ctx.strokeStyle = "#ffffffb0";
+        ctx.strokeStyle = "#ffffff50";
         ctx.stroke(path);
         ctx.lineWidth = 1;
-        ctx.strokeStyle = "#111";
+        ctx.strokeStyle = colour;
         ctx.stroke(path);
-        ctx.globalAlpha = 1;
+        ctx.restore();
       }
       taken.push({ x: at.x, y: at.y, width });
       label.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;

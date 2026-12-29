@@ -22,8 +22,10 @@ const write = (view, from, to, insert) =>
 
 // `tried` has the numbers that were in this box before, the latest first.
 function box(view, getParameter, tried) {
-  const bar = element("i");
+  const part = element("i"),
+    bar = element("span", { className: "bar" }, part);
   const before = element("span", { className: "tried" });
+  const dash = element("span", { textContent: "–" });
   const message = element("div", { className: "msg" });
   const inputOf = (what) => {
     const input = element("input", { spellcheck: false, autocomplete: "off" });
@@ -33,34 +35,43 @@ function box(view, getParameter, tried) {
   };
   const value = inputOf(""),
     ends = { low: inputOf("least"), high: inputOf("most") };
-  ends.low.placeholder = "min";
-  ends.high.placeholder = "max";
+  ends.low.placeholder = "+min";
+  ends.high.placeholder = "+max";
 
   const say = (...content) => message.replaceChildren(...content);
   const textOf = (input, p) =>
     input === value
       ? p.digits
       : (p.limits?.[input === ends.low ? "lowDigits" : "highDigits"] ?? "");
+  // A box is as wide as what is in it, so the unit stands right behind.
+  const fit = (input) => {
+    const { length } = input.value || input.placeholder;
+    input.style.width = `calc(${Math.max(length, 1)}ch + 2px)`;
+  };
   function show(p) {
-    for (const input of [value, ends.low, ends.high])
+    for (const input of [value, ends.low, ends.high]) {
       if (input.value !== textOf(input, p)) {
         input.value = textOf(input, p);
         if (input === document.activeElement) input.select();
       }
+      fit(input);
+    }
     const { low, high } = p.limits ?? {};
-    const part = (p.value - low) / (high - low);
-    bar.style.width = (part >= 0 ? Math.min(part, 1) * 100 : 0) + "%";
+    const at = (p.value - low) / (high - low);
+    part.style.width = Math.min(Math.max(at, 0), 1) * 100 + "%";
+    bar.hidden = !p.limits;
+    dash.hidden = !p.limits;
     say();
     chips(p);
   }
   function chips(p) {
-    const fit = tried.filter(
+    const within = tried.filter(
       (digits) =>
         Number(digits) !== p.value &&
         !(Number(digits) < p.limits?.low || Number(digits) > p.limits?.high),
     );
     before.replaceChildren(
-      ...fit
+      ...within
         .slice(0, 3)
         .reverse()
         .map((digits) =>
@@ -156,6 +167,7 @@ function box(view, getParameter, tried) {
     };
     // While a sum is typed, its result stands beside the box.
     input.oninput = () => {
+      fit(input);
       say();
       const p = getParameter();
       if (input !== value) return;
@@ -190,13 +202,16 @@ function box(view, getParameter, tried) {
   return {
     show,
     input: value,
+    beside: before,
     parts: [
-      before,
-      element("span", { className: "end" }, ends.low),
-      element("span", { className: "value" }, value, bar),
-      element("span", { className: "end" }, ends.high),
-      element("span", { className: "unit", textContent: getParameter().unit }),
+      element(
+        "div",
+        {},
+        element("span", { className: "value" }, value, getParameter().unit),
+        element("span", { className: "ends" }, ends.low, dash, ends.high),
+      ),
       message,
+      bar,
     ],
   };
 }
@@ -214,9 +229,9 @@ function toggle(view, getParameter) {
   };
 }
 
-// Fills `parent` with one row for each parameter of the text in the editor.
+// Fills `parent` with one card for each parameter of the text in the editor.
 export function fields(parent, view) {
-  let rows = [],
+  let cards = [],
     found = [],
     place;
   const tried = new Map(); // for each number, by its place and name
@@ -230,11 +245,11 @@ export function fields(parent, view) {
     found = parameters(view().state.doc.toString());
     const same =
       at === place &&
-      rows.length === found.length &&
-      rows.every((row, i) => row.key === keyOf(found[i]));
+      cards.length === found.length &&
+      cards.every((card, i) => card.key === keyOf(found[i]));
     if (!same) {
       place = at;
-      rows = found.map((p, i) => {
+      cards = found.map((p, i) => {
         const get = () => found[i];
         const control =
           "on" in p
@@ -245,23 +260,31 @@ export function fields(parent, view) {
         const label = element("label", { htmlFor: id, textContent: p.name });
         if (p.note)
           label.append(" ", element("small", { textContent: p.note }));
-        const dom = element("div", { className: "row" }, label);
+        label.title = label.textContent;
+        const top = element("div", {}, label, control.beside ?? "");
+        const dom = element("div", { className: "card" }, top);
+        // A click beside the boxes is one in the number.
+        dom.onmousedown = (e) => {
+          if (e.target.closest("input, button, label")) return;
+          e.preventDefault();
+          control.input.focus();
+        };
         dom.append(...control.parts);
         return { key: keyOf(p), show: control.show, dom };
       });
-      parent.replaceChildren(...rows.map((row) => row.dom));
+      parent.replaceChildren(...cards.map((card) => card.dom));
       parent.scrollTop = 0;
     }
-    rows.forEach((row, i) => row.show(found[i]));
+    cards.forEach((card, i) => card.show(found[i]));
     return found.length;
   }
-  // The build error under the row at that place in the text, or else on top.
+  // The build error under the card at that place in the text, or else on top.
   function error(dom, at) {
     parent.querySelector(".err")?.remove();
     if (!dom) return;
     const i = found.findIndex((p) => at >= p.from && at <= p.end);
     if (i < 0) parent.prepend(dom);
-    else rows[i].dom.after(dom);
+    else cards[i].dom.after(dom);
     dom.scrollIntoView({ block: "nearest" });
   }
   return { update, error };
