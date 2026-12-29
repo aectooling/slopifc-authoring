@@ -311,8 +311,10 @@ export function drawDimensions(
     draw(path);
     draw(strong, 2);
     ctx.restore();
-    // The grips, where the lines leave the object.
-    const track = (at: number) => flat(on(at, start + size));
+    // The grips, in the middle of the lines that lead out to the string. For the
+    // outer of two strings that is the middle between them.
+    const { far: inner } = string.row ? lineAt(least - 24) : { far: start };
+    const track = (at: number) => flat(on(at, (inner + far) / 2));
     tracks.set(string.key, track);
     for (const m of marks) {
       const grip = elements.get(gripKey(string.key, m.id)),

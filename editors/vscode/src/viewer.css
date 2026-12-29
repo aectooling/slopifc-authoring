@@ -196,7 +196,7 @@
   background: #ffffffd0;
   font-family: inherit;
 }
-/* Where the lines leave the object */
+/* In the middle of the lines from the object to the string */
 .viewer .grip {
   position: absolute;
   left: 0;
@@ -204,6 +204,7 @@
   translate: -50% -50%;
   width: 17px;
   height: 17px;
+  z-index: 1;
   pointer-events: auto;
   cursor: grab;
 }
