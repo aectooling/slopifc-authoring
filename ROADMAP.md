@@ -30,7 +30,7 @@ Each step is one pull request with an example to edit. Prefer the standard libra
 
 ## In between
 
-**Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. The playground shows those numbers as sliders, with limits where the file gives them (`storeys = 20 in 4 .. 40`). Edits by hand that survive a new run come later.
+**Parameters for people** ([364](https://github.com/aectooling/slopifc/issues/364)). A program with its numbers at the top is already the recipe described there. The playground shows those numbers on editable cards, with limits where the file gives them (`storeys = 20 in 4 .. 40`). Edits by hand that survive a new run come later.
 
 ## Later
 

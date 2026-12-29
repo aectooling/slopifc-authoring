@@ -80,18 +80,12 @@ pub fn tokens(a: Allocator, docs: []const editor.Document, i: usize, cache: *edi
     };
 
     var out: std.ArrayList(u32) = .empty;
-    var last_line: usize = 0;
-    var last_character: usize = 0;
-    line = 0;
-    var character: usize = 0;
-    byte = 0;
+    var previous: usize = 0;
+    var lines: u32 = 0;
     for (ts, known, at, 0..) |t, look, ref, k| {
-        for (doc.source[byte..t.start]) |c| character += if (c >= 0xf0) @as(usize, 2) else @intFromBool(c & 0xc0 != 0x80);
-        byte = t.start;
         if (t.tag == .eol) {
-            line += 1;
-            character = 0;
-            byte = t.end;
+            lines += 1;
+            previous = t.end;
         }
         if (t.tag != .id) continue;
         const called = ts[k + 1].is("(");
@@ -115,15 +109,17 @@ pub fn tokens(a: Allocator, docs: []const editor.Document, i: usize, cache: *edi
             if (k == 0 or !ts[k - 1].is(".")) continue;
             break :blk if (called) .{ .type = .function, .from = .builtin } else .{ .type = .property, .look = look };
         };
+        var units: u32 = 0;
+        for (doc.source[previous..t.start]) |b| units += editor.utf16Units(b);
         try out.appendSlice(a, &.{
-            @intCast(line - last_line),
-            @intCast(if (line == last_line) character - last_character else character),
+            lines,
+            units,
             @intCast(t.value.len),
             @backingInt(name.type),
             name.modifiers(),
         });
-        last_line = line;
-        last_character = character;
+        previous = t.start;
+        lines = 0;
     }
     return out.items;
 }
