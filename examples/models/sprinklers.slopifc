@@ -149,13 +149,12 @@ bank = assemble(
         |> map(i -> box(rack, 80mm, 100mm) |> move(0m, 0m, i * tier))
     )
   ) |> move(0m, 150mm),
-  pallets: repeat(tiers, j -> repeat(places, i ->
-    if(mod(5 * j + 3 * i, 11) == 0,
-      {},
-      box_part(:furniture, :pallet_load, card, 2.58m, 1.16m, tier - 300mm)
-        |> move((i + 0.5) * 2.8m, 740mm, j * tier + 100mm)
-    )
-  ))
+  pallets: repeat(tiers, j -> repeat(places, i -> if(
+    mod(5 * j + 3 * i, 11) == 0,
+    {},
+    box_part(:furniture, :pallet_load, card, 2.58m, 1.16m, tier - 300mm)
+      |> move((i + 0.5) * 2.8m, 740mm, j * tier + 100mm)
+  )))
 )
 lines = floor_count(tiers / 2)
 feed_height = axis - 400mm

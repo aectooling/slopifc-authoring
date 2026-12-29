@@ -35,6 +35,7 @@ const Piece = struct {
     /// The first of a statement: the line break before it means something.
     starts: bool = false,
     mate: usize = 0,
+    rank: u8 = 0,
 
     fn is(t: Piece, bytes: Text) bool {
         return t.kind != .literal and eq(t.bytes, bytes);
@@ -45,120 +46,76 @@ const Piece = struct {
             else => false,
         };
     }
-    fn rank(t: Piece) u8 {
-        if (t.starts or t.kind != .op) return 0;
-        const levels = [_][]const Text{ &.{"or"}, &.{"and"}, &.{}, &.{ "==", "!=", "<", "<=", ">", ">=" }, &.{"|>"}, &.{".."}, &.{"<>"}, &.{ "+", "-" }, &.{ "*", "/" } };
-        for (levels, 1..) |ops, level| for (ops) |op| if (eq(op, t.bytes)) return @intCast(level);
-        return 0;
-    }
 };
 
-fn word(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_';
-}
-
-fn nextPiece(src: Text, previous: ?Piece) Piece {
-    const c = src[0];
-    var n: usize = 1;
-    const kind: Kind = switch (c) {
-        '"' => blk: {
-            while (n < src.len) {
-                const ch = src[n];
-                n += 1;
-                if (ch == '"') break;
-                if (ch == '\\') n += 1;
-            }
-            break :blk .literal;
-        },
-        'a'...'z', 'A'...'Z', '_' => blk: {
-            while (n < src.len and word(src[n])) n += 1;
-            const s = src[0..n];
-            if (eq(s, "do")) break :blk .begin_block;
-            if (eq(s, "end")) break :blk .end_block;
-            if (eq(s, "and") or eq(s, "or") or eq(s, "not")) break :blk .op;
-            // The limits of a number, as in x = 0m in -1m .. 1m.
-            if (eq(s, "in") and previous != null and previous.?.kind == .literal) break :blk .op;
-            break :blk .name;
-        },
-        '0'...'9' => blk: {
-            n = @import("units.zig").suffixStart(src, 0);
-            n = @import("units.zig").suffixEnd(src, n);
-            break :blk .literal;
-        },
+fn classify(token: parser.Token, previous: ?Piece) Kind {
+    const s = token.value;
+    const after = previous != null and previous.?.endsExpression();
+    switch (token.tag) {
+        .number, .string => return .literal,
+        .eof => return .eof,
+        .eol => unreachable,
+        .id => return if (eq(s, "in") and previous != null and previous.?.kind == .literal) .op else .name,
+        .word => {},
+    }
+    if (eq(s, "do")) return .begin_block;
+    if (eq(s, "end")) return .end_block;
+    if (eq(s, "-") and !after) return .negative;
+    if (token.precedence() != 0 or eq(s, "not")) return .op;
+    return switch (s[0]) {
         '(', '[', '{' => .open,
         ')', ']', '}' => .close,
         ',' => .comma,
-        ':' => if (previous != null and previous.?.endsExpression()) .key_colon else .symbol_colon,
-        else => blk: {
-            if (src.len >= 2) {
-                for ([_]Text{ "->", "|>", "..", "<>", "==", "!=", "<=", ">=" }) |pair| {
-                    if (eq(src[0..2], pair)) {
-                        n = 2;
-                        break :blk .op;
-                    }
-                }
-            }
-            if (c == '.') break :blk .dot;
-            if (c == '-' and (previous == null or !previous.?.endsExpression())) break :blk .negative;
-            break :blk .op;
-        },
+        ':' => if (after) .key_colon else .symbol_colon,
+        '.' => .dot,
+        '=', '-' => .op,
+        else => .name,
     };
-    return .{ .kind = kind, .bytes = src[0..n] };
 }
 
 /// The tokens, each with its comments. Of the line breaks only those that end
 /// a statement and the empty lines are kept. All others are for the printer.
-fn scan(a: Allocator, source: Text) ![]Piece {
+fn scan(a: Allocator, source: Text, tokens: []const parser.Token) ![]Piece {
     var pieces: std.ArrayList(Piece) = .empty;
     var comments: std.ArrayList(Comment) = .empty;
     var opened: std.ArrayList(usize) = .empty;
-    // Inside brackets a line break is a space, until a do block opens.
-    var nesting: std.ArrayList(usize) = .empty;
-    try nesting.append(a, 0);
     var i: usize = 0;
-    var breaks: usize = 0;
-    var broken = false;
-    while (true) {
-        while (i < source.len and std.ascii.isWhitespace(source[i])) : (i += 1) breaks += @intFromBool(source[i] == '\n');
+    var starts = false;
+    for (tokens) |token| {
+        if (token.tag == .eol) {
+            starts = true;
+            continue;
+        }
         const last: ?*Piece = if (pieces.items.len > 0) &pieces.items[pieces.items.len - 1] else null;
-        const blank = breaks > 1 and (last != null or comments.items.len > 0);
-        broken = broken or breaks > 0;
-        if (i < source.len and source[i] == '#') {
+        var breaks: usize = 0;
+        while (i < token.start) {
+            if (source[i] != '#') {
+                breaks += @intFromBool(source[i] == '\n');
+                i += 1;
+                continue;
+            }
             const end = std.mem.indexOfAnyPos(u8, source, i, "\r\n") orelse source.len;
             if (last != null and breaks == 0) {
                 last.?.after = source[i..end];
-            } else try comments.append(a, .{ .text = source[i..end], .blank = blank });
+            } else try comments.append(a, .{ .text = source[i..end], .blank = breaks > 1 and (last != null or comments.items.len > 0) });
             breaks = 0;
             i = end;
-            continue;
         }
-        const depth = &nesting.items[nesting.items.len - 1];
-        const ends = if (last) |p| p.kind != .op and p.kind != .negative else true;
-        const starts = depth.* == 0 and broken and ends and !std.mem.startsWith(u8, source[i..], "|>");
-        var piece: Piece = if (i == source.len) .{ .kind = .eof, .bytes = "" } else nextPiece(source[i..], if (last == null or starts) null else last.?.*);
-        piece.starts = starts;
-        piece.blank = blank;
+        const kind = classify(token, if (last == null or starts) null else last.?.*);
+        var piece = Piece{ .kind = kind, .bytes = source[token.start..token.end], .starts = starts, .rank = if (kind == .op) token.precedence() else 0 };
+        piece.blank = breaks > 1 and (last != null or comments.items.len > 0);
         piece.before = try comments.toOwnedSlice(a);
         const at = pieces.items.len;
         switch (piece.kind) {
-            .open => {
-                depth.* += 1;
-                try opened.append(a, at);
-            },
-            .close => {
-                depth.* -= 1;
-                pieces.items[opened.pop().?].mate = at;
-            },
-            .begin_block => try nesting.append(a, 0),
-            .end_block => _ = nesting.pop(),
+            .open => try opened.append(a, at),
+            .close => pieces.items[opened.pop().?].mate = at,
             else => {},
         }
         try pieces.append(a, piece);
-        if (piece.kind == .eof) return pieces.items;
-        i += piece.bytes.len;
-        breaks = 0;
-        broken = false;
+        i = token.end;
+        starts = false;
     }
+    return pieces.items;
 }
 
 fn gap(left: Piece, right: Piece) usize {
@@ -261,12 +218,12 @@ const Reader = struct {
         }
         var left = try r.operand();
         while (true) {
-            const rank = r.at().rank();
+            const rank = r.at().rank;
             if (rank == 0 or rank < minimum) return left;
             const pipe = r.at().is("|>");
             var kids: std.ArrayList(Node) = .empty;
             try kids.append(r.a, left);
-            while (r.at().rank() == rank) {
+            while (r.at().rank == rank) {
                 r.i += 1;
                 try kids.append(r.a, if (pipe) try r.operand() else try r.expression(rank + 1));
             }
@@ -453,9 +410,7 @@ const Printer = struct {
                 try p.put(params.end);
                 if (body.kind == .block) return p.print(body, indent, tail);
                 if (p.fits(body.first, body.end, tail)) return p.flat(body.first, body.end);
-                // A condition has to fit behind its if.
-                const fitting = !p.pieces[body.first].is("if") or p.fits(body.first, body.kids[1].kids[0].end, 1);
-                if (body.bracketed() and fitting and !p.fitsBelow(body, indent + 2, tail)) return p.print(body, indent, tail);
+                if (body.bracketed() and !p.fitsBelow(body, indent + 2, tail)) return p.print(body, indent, tail);
                 p.line(indent + 2, false);
                 try p.print(body, indent + 2, tail);
             },
@@ -513,11 +468,12 @@ const Printer = struct {
         if (n.kids.len > 0 and p.hugs(n, p.col)) {
             const last = n.last();
             try p.flat(n.first + 1, last.first);
-            try p.print(last, indent, tail + 1);
+            try p.print(last, indent, tail + n.end - last.end);
+            if (last.end < close) try p.put(last.end);
             // The body of a function stands on lines of its own.
-            const below = last.kind == .function and p.indent > indent and p.pieces[last.end - 1].kind != .end_block;
-            if (below) p.line(indent, false);
-            for (last.end..close + 1) |i| try p.put(i);
+            const value = if (last.kind == .named) last.kids[0] else last;
+            if (value.kind == .function and p.indent > indent and value.kids[1].kind != .block) p.line(indent, false);
+            try p.put(close);
             return;
         }
         // Plain values fill the lines. Anything else gets a line for each.
@@ -604,8 +560,8 @@ fn forceChains(p: *Printer, nodes: []const Node) void {
     }
 }
 
-fn layout(a: Allocator, source: Text) !Text {
-    const pieces = try scan(a, source);
+fn layout(a: Allocator, source: Text, tokens: []const parser.Token) !Text {
+    const pieces = try scan(a, source, tokens);
     var reader = Reader{ .a = a, .pieces = pieces };
     const forms = try reader.statements();
     const first = std.mem.findScalar(u8, source, '\n');
@@ -630,16 +586,16 @@ pub fn format(a: Allocator, source: Text) !Text {
     const scratch = tmp.allocator();
     var diag: parser.Diagnostic = .{};
     var library = false;
-    const tree = parser.parse(scratch, source, false, &diag) catch |err| switch (err) {
+    const parsed = parser.parseWithTokens(scratch, source, false, &diag) catch |err| switch (err) {
         error.Syntax => blk: {
             library = true;
-            break :blk try parser.parse(scratch, source, true, &diag);
+            break :blk try parser.parseWithTokens(scratch, source, true, &diag);
         },
         else => return err,
     };
-    const result = try layout(scratch, source);
+    const result = try layout(scratch, source, parsed.tokens);
     const after = try parser.parse(scratch, result, library, &diag);
-    if (!sameTree(tree, after)) return error.SyntaxChanged;
+    if (!sameTree(parsed.tree, after)) return error.SyntaxChanged;
     return a.dupe(u8, result);
 }
 
@@ -762,11 +718,21 @@ test "functions open on the line of the call, and their blocks keep their statem
     );
 }
 
+test "a long callback keeps its comma before the closing line" {
+    const body = "part(kind: :member, role: :post, body: upright) |> move(i * pitch, 0m)";
+    try example("posts = map(xs, i -> " ++ body ++ ",)", "posts = map(xs, i ->\n  " ++ body ++ ",\n)");
+    try example("g(fn: i -> " ++ body ++ ")", "g(fn: i ->\n  " ++ body ++ "\n)");
+}
+
 test "comments stay where they are and break the line they are in" {
     try example(
         "a = f(1, # one\n 2)\nb = [ # first\n\n # second\n x,\n\n # third\n y\n # last\n]\nc = v\n # why\n |> g()  # g\nd = # sum\n f(1)\n\n\n# end",
         "a = f(\n  1,  # one\n  2\n)\nb = [  # first\n  # second\n  x,\n\n  # third\n  y\n  # last\n]\nc = v\n  # why\n  |> g()  # g\nd =  # sum\n  f(1)\n\n# end",
     );
+}
+
+test "a conditional can start a sum in a function" {
+    try example("f = x -> if(x, 1m, # base\n  2m) + 1m", "f = x ->\n  if(x,\n    1m,  # base\n    2m\n  ) + 1m");
 }
 
 test "formatter spaces the limits of a number" {

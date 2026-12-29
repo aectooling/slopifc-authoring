@@ -99,11 +99,11 @@ ground = (x, y) -> do
   )
 end
 on = (x, y, lift) -> (x, y, ground(x, y) + lift)
-row = j ->
-  if(count(filter(pads, pad -> abs(pad.south - (j + 1) * 2m) < 1mm)) > 0,
-    j * 2m + 1.95m,
-    j * 2m
-  )
+row = j -> if(
+  count(filter(pads, pad -> abs(pad.south - (j + 1) * 2m) < 1mm)) > 0,
+  j * 2m + 1.95m,
+  j * 2m
+)
 land = piece(
   :geographic_element,
   :terrain,
