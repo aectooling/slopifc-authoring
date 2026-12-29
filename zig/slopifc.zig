@@ -355,7 +355,7 @@ pub const Model = struct {
             else => {
                 if (kind != c.SLOPIFC_TABLE_LIST) return &.{};
                 const first: u32 = @truncate(value.payload);
-                const list = try model.arena.alloc(std.meta.Elem(T), value.payload >> 32);
+                const list = try model.arena.alloc(std.meta.Elem(T), @intCast(value.payload >> 32));
                 for (list, data.values[first..][0..list.len]) |*to, item| to.* = try model.plain(std.meta.Elem(T), data, item);
                 return list;
             },

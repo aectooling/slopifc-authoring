@@ -15,8 +15,8 @@ try {
         New-Item -ItemType Directory -Path (Join-Path $stage $folder) | Out-Null
     }
     Copy-Item -LiteralPath 'LICENSE','build.zig','zig','lib' -Destination $stage -Recurse
-    Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md','docs/schedules.md' -Destination "$stage/docs"
-    Copy-Item -LiteralPath 'tests/lsp.mjs','tests/alder.mjs','tests/identity.mjs','tests/compare.mjs','tests/schedules.py','tests/models.mjs','tests/information.py' -Destination "$stage/tests"
+    Copy-Item -LiteralPath 'docs/api-reference.md','docs/language-reference.md','docs/editor-tooling.md','docs/schedules.md','docs/options.md' -Destination "$stage/docs"
+    Copy-Item -LiteralPath 'tests/lsp.mjs','tests/alder.mjs','tests/identity.mjs','tests/compare.mjs','tests/options.mjs','tests/schedules.py','tests/models.mjs','tests/information.py' -Destination "$stage/tests"
     # The native tests and the report examples read these sources from disk.
     Copy-Item -LiteralPath 'tests/solids','tests/models' -Destination "$stage/tests" -Recurse
     Copy-Item -LiteralPath 'examples' -Destination $stage -Recurse

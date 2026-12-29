@@ -63,16 +63,25 @@ export function registerPreview(
       : "slopifc-authoring",
   ).fsPath;
   let current:
-    { panel: vscode.WebviewPanel; entry: string; refresh: Refresh } | undefined;
+    | {
+        panel: vscode.WebviewPanel;
+        entry: string;
+        refresh: Refresh;
+        baseline?: string;
+      }
+    | undefined;
   const status = new vscode.EventEmitter<unknown>();
   context.subscriptions.push(status, {
     dispose: () => current?.panel.dispose(),
   });
-  function command(id: string, action: () => Promise<unknown>) {
+  function command(
+    id: string,
+    action: (file?: vscode.Uri) => Promise<unknown>,
+  ) {
     context.subscriptions.push(
-      commands.registerCommand("slopifc." + id, async () => {
+      commands.registerCommand("slopifc." + id, async (file?: vscode.Uri) => {
         try {
-          return await action();
+          return await action(file);
         } catch (e) {
           void window.showErrorMessage((e as Error).message);
         }
@@ -119,15 +128,34 @@ export function registerPreview(
     const entry = await choose(ask);
     if (entry) open(entry);
   });
-  function open(entry: string) {
-    if (current?.entry === entry) {
+  command("compareOption", async (option) => {
+    const entry = await choose(ask);
+    if (!entry) return;
+    if (
+      option instanceof Uri &&
+      option.scheme === "file" &&
+      option.fsPath.endsWith(".option.json")
+    )
+      return open(entry, option.fsPath);
+    const chosen = await window.showOpenDialog({
+      title: "Compare an option with current edits",
+      defaultUri: Uri.file(path.dirname(entry)),
+      filters: { "Design options": ["json"] },
+      canSelectMany: false,
+    });
+    const file = chosen?.[0];
+    if (file?.scheme === "file") open(entry, file.fsPath);
+  });
+  function open(entry: string, baseline?: string) {
+    if (current?.entry === entry && current.baseline === baseline) {
       current.panel.reveal(vscode.ViewColumn.Beside, true);
+      if (baseline) current.refresh.schedule();
       return;
     }
     current?.panel.dispose();
     const panel = window.createWebviewPanel(
       "slopifc.preview",
-      "IFC · " + path.basename(entry),
+      (baseline ? "Impact · " : "IFC · ") + path.basename(entry),
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       {
         enableScripts: true,
@@ -141,8 +169,34 @@ export function registerPreview(
       good = 0,
       ready = false;
     const send = (message: object) => void web.postMessage(message);
+    let comparison: { impact?: unknown; message?: string } = {};
     const refresh = new Refresh(
-      (signal) => run(exe, entry, snapshot(entry), signal),
+      async (signal) => {
+        const files = snapshot(entry);
+        const data = await run(exe, entry, files, signal);
+        if (baseline && !signal.aborted) {
+          try {
+            const bytes = await run(
+              exe,
+              entry,
+              files,
+              signal,
+              undefined,
+              baseline,
+            );
+            if (!signal.aborted)
+              comparison = {
+                impact: JSON.parse(new TextDecoder().decode(bytes)),
+              };
+          } catch (e) {
+            if (!signal.aborted)
+              comparison = {
+                message: "Could not compare option · " + (e as Error).message,
+              };
+          }
+        }
+        return data;
+      },
       (revision, data) => {
         products = hostHeader(data).products;
         // Compare with paths as VS Code writes them.
@@ -154,7 +208,7 @@ export function registerPreview(
             at.path = own.get(at.path)!;
           }
         good = revision;
-        send({ type: "scene", revision, data });
+        send({ type: "scene", revision, data, ...comparison });
       },
       (revision, message) =>
         send({
@@ -163,7 +217,7 @@ export function registerPreview(
           message: message.replaceAll(path.dirname(entry) + path.sep, ""),
         }),
     );
-    current = { entry, panel, refresh };
+    current = { entry, panel, refresh, baseline };
     function update(uri?: vscode.Uri) {
       if (
         !ready ||
@@ -176,6 +230,9 @@ export function registerPreview(
     // Places hold only for the text that the model was built from.
     const fresh = () => good > 0 && good === refresh.revision;
     const subscriptions = [
+      workspace.onDidSaveTextDocument((d) => {
+        if (baseline && d.uri.fsPath === baseline) update();
+      }),
       window.onDidChangeTextEditorSelection(({ textEditor, selections }) => {
         const { document: doc } = textEditor;
         if (doc.languageId !== "slopifc" || !fresh()) return;

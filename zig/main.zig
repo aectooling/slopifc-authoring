@@ -6,6 +6,7 @@ const eval = @import("eval.zig");
 const val = @import("value.zig");
 const design = @import("design.zig");
 const schedules = @import("schedules.zig");
+const Option = @import("options.zig").Option;
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
 const eq = val.eq;
@@ -14,7 +15,10 @@ const usage = "slopifc-authoring check|compile|build FILE.slopifc [--project NAM
     "slopifc-authoring schedule|orders|takeoff FILE.slopifc [--identity KEY] (CSV on stdout)\n" ++
     "slopifc-authoring preview FILE.slopifc | build-buffers FILE.slopifc -o NEW_DIRECTORY (JSON buffers on stdin)\n" ++
     "slopifc-authoring compare OLD NEW [--identity KEY] (each a .slopifc program or an .ifc file)\n" ++
-    "slopifc-authoring fmt|lint|reference [OPTIONS] [PATH...]\n";
+    "slopifc-authoring impact FILE.slopifc [--from OLD.option.json] [--option NEW.option.json] [--json]\n" ++
+    "slopifc-authoring impact OLD.slopifc NEW.slopifc [--identity KEY] [--json]\n" ++
+    "slopifc-authoring fmt|lint|reference [OPTIONS] [PATH...]\n" ++
+    "Add --option FILE.option.json to check, compile, build, preview or a CSV command.\n";
 
 fn json(a: Allocator, x: anytype) !Text {
     return std.json.Stringify.valueAlloc(a, x, .{ .whitespace = .indent_2 });
@@ -100,6 +104,53 @@ fn roomWarnings(a: Allocator, io: std.Io, d: design.Design) !void {
     }
 }
 
+fn impact(init: std.process.Init, args: []const Text, diag: *eval.Diagnostic) !void {
+    const a = init.arena.allocator();
+    const buffers = eq(args[1], "impact-buffers");
+    const two = args.len > 3 and !std.mem.startsWith(u8, args[3], "--");
+    if (two and buffers) return error.Usage;
+    var structured = buffers;
+    var before: ?Option = null;
+    var after: ?Option = null;
+    var identity: ?Text = null;
+    var i: usize = if (two) 4 else 3;
+    while (i < args.len) : (i += 1) {
+        const flag = args[i];
+        if (eq(flag, "--json")) {
+            structured = true;
+            continue;
+        }
+        i += 1;
+        if (i >= args.len or args[i].len == 0) return error.Usage;
+        if (!two and eq(flag, "--from") and before == null) {
+            before = try Option.read(a, init.io, args[i], diag);
+        } else if (!two and eq(flag, "--option") and after == null) {
+            after = try Option.read(a, init.io, args[i], diag);
+        } else if (eq(flag, "--identity") and identity == null) {
+            identity = args[i];
+        } else return error.Usage;
+    }
+    if (!two and before == null and after == null) return error.Usage;
+    const overlays = if (buffers) try @import("preview.zig").buffers(a, init.io) else &.{};
+    const old = try design.Design.readOption(a, init.io, args[2], overlays, null, before, diag);
+    const other = if (two) args[3] else args[2];
+    const new = try design.Design.readOption(a, init.io, other, overlays, null, after, diag);
+    const title = std.fs.path.stem(other);
+    const key = identity orelse new.declaredIdentity() orelse title;
+    if (identity == null and (old.declaredIdentity() != null or new.declaredIdentity() != null) and !eq(old.declaredIdentity() orelse std.fs.path.stem(args[2]), key)) {
+        diag.message = "different project identities. Use --identity only for revisions of the same project";
+        return error.DifferentProjects;
+    }
+    const result = try @import("impact.zig").evaluate(a, old, new, title, key, if (before) |o| o.name else if (two) args[2] else "Current", if (after) |o| o.name else if (two) args[3] else "Current");
+    var out = std.Io.Writer.Allocating.init(a);
+    if (structured) try out.writer.writeAll(try json(a, result)) else try result.text(&out.writer);
+    try std.Io.File.stdout().writeStreamingAll(init.io, out.written());
+    if (result.incomplete) |message| {
+        diag.message = message;
+        return error.IncompleteComparison;
+    }
+}
+
 fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const a = init.arena.allocator();
     const io = init.io;
@@ -108,12 +159,14 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (args.len == 2 and eq(args[1], "--help")) return stdout.writeStreamingAll(io, usage);
     if (args.len < 3) return error.Usage;
     const command = args[1];
+    if (eq(command, "impact") or eq(command, "impact-buffers")) return impact(init, args, diag);
     if (eq(command, "compare")) return compare(init, args, diag);
     const entry = args[2];
     diag.file = entry;
     var project: Text = std.fs.path.stem(entry);
     var namespace: ?Text = null;
     var dest: ?Text = null;
+    var option: ?Option = null;
     const preview = eq(command, "preview");
     const stdin = preview or eq(command, "build-buffers");
     const build = eq(command, "build") or eq(command, "build-buffers");
@@ -121,12 +174,14 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     var i: usize = 3;
     while (i < args.len) : (i += 2) {
         if (i + 1 >= args.len or args[i + 1].len == 0) return error.Usage;
-        if (eq(args[i], "--project")) project = args[i + 1] else if (eq(args[i], "--identity")) namespace = args[i + 1] else if (eq(args[i], "-o")) dest = args[i + 1] else return error.Usage;
+        if (eq(args[i], "--option") and option == null) {
+            option = try Option.read(a, io, args[i + 1], diag);
+        } else if (eq(args[i], "--project")) project = args[i + 1] else if (eq(args[i], "--identity")) namespace = args[i + 1] else if (eq(args[i], "-o")) dest = args[i + 1] else return error.Usage;
     }
     if (build != (dest != null) or !(eq(command, "check") or eq(command, "compile") or build or preview or report != null)) return error.Usage;
     var sources: eval.Sources = .{};
     const overlays = if (stdin) try @import("preview.zig").buffers(a, io) else &.{};
-    const d = try design.Design.read(a, io, entry, overlays, if (preview) &sources else null, diag);
+    const d = try design.Design.readOption(a, io, entry, overlays, if (preview) &sources else null, option, diag);
     const root = coords.unwrap(d.raw);
     const datums = d.datums;
     const identity = namespace orelse d.declaredIdentity() orelse project;
@@ -160,6 +215,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     defer model.close();
     try model.save(path);
     const count = try publish(init, path, plan, identity, datums);
+    if (option) |o| try cwd().writeFile(io, .{ .sub_path = try std.fs.path.join(a, &.{ tmp, "design.option.json" }), .data = try json(a, o) });
     // Publish the schedules atomically with the exact generation they describe.
     for (std.meta.tags(schedules.Report)) |kind| {
         var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);

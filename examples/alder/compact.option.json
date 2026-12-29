@@ -1,0 +1,6 @@
+{
+  "name": "No garage",
+  "parameters": [
+    { "file": "lib/datums.slopifc", "name": "garage", "value": "false" }
+  ]
+}

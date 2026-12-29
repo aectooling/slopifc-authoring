@@ -10,6 +10,7 @@ The checked sample exports under `models` each include IFC, a plan and a manifes
 
 ~~~powershell
 .\bin\slopifc-authoring.exe check examples/alder/house.slopifc
+.\bin\slopifc-authoring.exe impact examples/alder/house.slopifc --option examples/alder/compact.option.json
 .\bin\slopifc-authoring.exe build examples/alder/house.slopifc --project "Alder Lane, plot 1" -o rebuilt
 .\bin\slopifc-authoring.exe build examples/components/brace.slopifc -o my-braces
 .\bin\slopifc-tools.exe lint examples/components lib/std examples/alder/lib
@@ -18,5 +19,7 @@ The checked sample exports under `models` each include IFC, a plan and a manifes
 Choose a fresh output folder for every export. Set `project(identity: "quay-structure")` in the source to preserve IDs across file renames in the CLI and editors. An explicit CLI `--identity` overrides this key.
 
 Each model folder includes [three CSV reports](docs/schedules.md). Try the [window order](examples/components/orders.slopifc), [concrete takeoff](examples/components/quantities.slopifc) and [stock profiles](examples/components/stock.slopifc). Select **Rooms** in the preview to inspect drawn areas and overlaps.
+
+Compare [design options](docs/options.md) in VS Code using **slopifc: Compare Design Option with Current Edits**. Choose one of the JSON options under `examples/alder`.
 
 Source and headers are included. With Zig 0.17.1, run `zig build -Dsdk=bin` and `zig build test -Dsdk=bin` here. With Node 22+, run `node tests/lsp.mjs bin/slopifc-lsp.exe`. After building, run `npm ci`, `npm test` and `npm run package` in `editors/vscode` to rebuild the VSIX.

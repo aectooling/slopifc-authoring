@@ -106,6 +106,10 @@
         "icon": "$(open-preview)"
       },
       {
+        "command": "slopifc.compareOption",
+        "title": "slopifc: Compare Design Option with Current Edits"
+      },
+      {
         "command": "slopifc.selectEntry",
         "title": "slopifc: Select Project Entry"
       },

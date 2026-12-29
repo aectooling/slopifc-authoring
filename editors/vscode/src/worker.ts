@@ -10,11 +10,14 @@ export function run(
   files: BufferFile[],
   signal: AbortSignal,
   output?: string,
+  baseline?: string,
 ): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     const args = output
       ? ["build-buffers", entry, "-o", output]
-      : ["preview", entry];
+      : baseline
+        ? ["impact-buffers", entry, "--from", baseline]
+        : ["preview", entry];
     const child = spawn(command, args, {
       windowsHide: true,
       signal,

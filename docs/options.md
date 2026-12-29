@@ -1,0 +1,57 @@
+# Design options and change impact
+
+Use one building program for several design choices. Each option holds parameter values. Both sides use the same current source, including any changes to formulas, materials and imported libraries. For a record of a design at a specific time, keep the source revision and the issued files together.
+
+## Try Alder Lane
+
+Open Alder Lane in the playground and choose **Options**. Select **Wider house** and click **Try option**. The editor changes the width from 11 m to 13 m and compares **Previous edits → Current**. The drawn room area increases by 49.82 m². The door and window order stays at 28 units. Try **Previous edits** to go back. Starting from the original model, **No garage** removes two units from that order.
+
+- **Save current** names the editable numbers and switches in the entry and its imported project files. These snapshots live in this browser, per project. **Download** saves the selected option as a portable JSON file. **Import** checks a file against the current model before adding it.
+- Selecting a baseline leaves the model alone. **Try option** updates the draft and keeps one return point for the whole project. Save important alternatives by name before switching. Normal project save and export use the current draft.
+- The report always reads from the selected baseline to the current edits. Amber marks changes, green marks additions. Removed objects appear in the lists. Choose an available product to locate it in the current model. Collapse the heading to see more of the model or close **Options** to restore its colours.
+- In VS Code, open the project and run **slopifc: Compare Design Option with Current Edits**. Pick a saved JSON option. The comparison follows unsaved source edits. **slopifc: Open Live IFC Preview** returns to normal viewing. VS Code uses saved option files and leaves the model text alone.
+
+## Portable options
+
+[Wider house](../examples/alder/wider.option.json) changes just one parameter.
+
+```json
+{
+  "name": "Wider house",
+  "parameters": [
+    { "file": "lib/datums.slopifc", "name": "width", "value": "13m" }
+  ]
+}
+```
+
+Use forward slashes and paths relative to the entry's folder. Only the entry and files the program imports can supply settings. Omitted values come from the current source. Use one setting for each file and name. Values are strings containing a plain literal like `"13m"`, `"-50mm"`, `"2"`, `"0.75"` or `"false"`. Match the original unit and keep counts distinct from decimal scalars. The compiler rechecks declared limits, types and the assembled design. Formulas, nested bindings and standard libraries stay in the program.
+
+Option files have a 1 MiB limit, a nonblank name of at most 160 UTF-8 bytes and at most 4096 settings. Renaming a parameter or moving a module can require updating an option. An unknown setting fails the comparison.
+
+## Command line
+
+Run these examples at the repository root with the authoring tools on PATH.
+
+```sh
+slopifc-authoring impact examples/alder/house.slopifc --option examples/alder/wider.option.json
+slopifc-authoring impact examples/alder/house.slopifc --from examples/alder/wider.option.json --option examples/alder/compact.option.json --json
+slopifc-authoring build examples/alder/house.slopifc --option examples/alder/compact.option.json -o no-garage
+```
+
+Use `--from` for the baseline and `--option` for the proposal. Omitting either side uses the current source. To compare whole source revisions including formula edits, run `slopifc-authoring impact OLD.slopifc NEW.slopifc`. Use `compare` for issued IFCs. Set a stable project identity before issuing revisions. Only override mismatched identities with `--identity KEY` when both revisions belong to the same project.
+
+The commands `check`, `compile`, `preview`, `schedule`, `orders`, `takeoff` and `build` also take `--option`. The compiler substitutes values in memory. An option build saves `design.option.json` alongside the usual verified IFC, plan, manifest and [CSV reports](schedules.md).
+
+## Reading the result
+
+The JSON result contains the IFC evidence, changes to individual report fields, selected totals and counts of unavailable measurements. A partial IFC comparison has an `incomplete` message and the CLI exits unsuccessfully. Treat unresolved evidence as unknown.
+
+| Result | What to look for |
+| --- | --- |
+| IFC products | Stable GlobalIds tie changes in placement, geometry, components, material or work stages to the model. Changing a product's identity can appear as removal and addition. |
+| Schedule | One row per scheduled product. A sill edit can move several IFC parts and affect a single installation. |
+| Orders | Rows match by class and type. A size change can matter even when the number of units stays constant. |
+| Takeoff | Rows match by GlobalId, quantity set and quantity name. Declared allowances stay separate from measured quantities. |
+| Totals | Counts and areas exclude scheduled removals. Drawn room area includes overlaps. Order totals use new door and window units. Volumes sum measured net cubic metres for named materials by product class. A layer assembly is grouped under its assembly name. |
+
+The totals describe the final design. Individual rows retain construction and removal stages. A partial material total includes only measurable items. Where a whole side has unavailable measurements and no measurable volume, the comparison omits the total. Check the takeoff notes before purchasing.

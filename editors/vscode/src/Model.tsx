@@ -6,11 +6,14 @@ import type { Handles } from "./dimensions";
 import { stands, type Product, type Scene } from "./scene";
 import { squareMetres } from "./rooms";
 import { Viewport } from "./Viewport";
+import { ImpactPanel, tint, type Impact, type Options } from "./Impact";
 import "./viewer.css";
 
 // The view of one model, without a word about where it comes from. The VS Code
 // preview and the web playground both mount it.
 export type Props = {
+  impact?: Impact;
+  options?: Options;
   scene?: Scene;
   model: string; // a new model is framed afresh
   stale: boolean; // the text no longer builds, this is the last model that did
@@ -36,6 +39,13 @@ function Model(props: Props) {
     rendered,
   } = props;
   const handles = stale ? undefined : props.handles;
+  const impact = stale ? undefined : props.impact;
+  const colours = useMemo(
+    () =>
+      impact &&
+      new Map(impact.evidence.products.map((p) => [p.guid, tint[p.status]])),
+    [impact],
+  );
   const [fit, setFit] = useState(0);
   const [flow, setFlow] = useState(false);
   const [spaces, setSpaces] = useState(false);
@@ -150,6 +160,7 @@ function Model(props: Props) {
     <div className={stale ? "viewer stale" : "viewer"} tabIndex={-1}>
       {scene && (
         <Viewport
+          colours={colours}
           scene={scene}
           model={model}
           fit={fit}
@@ -166,6 +177,18 @@ function Model(props: Props) {
           }}
           rendered={rendered}
           handles={product && handles}
+        />
+      )}
+      {(props.options || impact) && (
+        <ImpactPanel
+          impact={impact}
+          options={props.options}
+          products={scene?.products ?? []}
+          pick={(p) => {
+            if (scene?.rooms.some((r) => r.product === p)) setSpaces(true);
+            else setSpaces(false);
+            pick(p);
+          }}
         />
       )}
       {message && <div role="alert">{message}</div>}

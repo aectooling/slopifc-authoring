@@ -34,6 +34,8 @@ const show = mount(document.getElementById("root")!, {
       revision,
       camera,
       selected: selected[0],
+      comparison: document.querySelector(".impact header")?.textContent,
+      totals: document.querySelector(".impact tbody")?.textContent,
       products: scene.products.length,
       instances: scene.parts.length,
       bounds: [...scene.bounds.min.toArray(), ...scene.bounds.max.toArray()],
@@ -54,7 +56,7 @@ window.addEventListener("message", ({ data: m }) => {
     stale = false;
     const kept = new Set(scene.products.map((p) => p.guid));
     selected = selected.filter((guid) => kept.has(guid));
-    show({ scene, stale, selected, message: undefined });
+    show({ scene, stale, selected, message: m.message, impact: m.impact });
   } catch (e) {
     const error = (e as Error).message;
     stale = true;

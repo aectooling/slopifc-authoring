@@ -38,7 +38,10 @@ export fn orders(len: usize) usize {
 export fn takeoff(len: usize) usize {
     return answer(len, .{ .csv = .takeoff });
 }
-const Output = union(enum) { preview, ifc, csv: reports.Report };
+export fn impact(len: usize) usize {
+    return answer(len, .impact);
+}
+const Output = union(enum) { preview, ifc, impact, csv: reports.Report };
 fn answer(len: usize, output: Output) usize {
     const a = page.fresh();
     var diag: eval.Diagnostic = .{};
@@ -51,6 +54,25 @@ fn answer(len: usize, output: Output) usize {
     return page.reply(bytes);
 }
 fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.Diagnostic) ![]const u8 {
+    if (output == .impact) {
+        const Option = @import("options.zig").Option;
+        const request = try std.json.parseFromSliceLeaky(struct {
+            files: []const struct { path: []const u8, source: []const u8 },
+            from: ?Option = null,
+            to: ?Option = null,
+        }, a, body, .{});
+        if (request.files.len == 0 or (request.from == null and request.to == null)) return error.Usage;
+        const inputs = try a.alloc(eval.Overlay, request.files.len);
+        for (inputs, request.files) |*f, src| f.* = .{ .path = try std.mem.concat(a, u8, &.{ root, src.path }), .source = src.source };
+        const path = inputs[0].path;
+        const title = std.fs.path.stem(path);
+        const old = try design.Design.readOption(a, page.io, path, inputs, null, request.from, diag);
+        const new = try design.Design.readOption(a, page.io, path, inputs, null, request.to, diag);
+        const key = new.declaredIdentity() orelse title;
+        if (!std.mem.eql(u8, old.declaredIdentity() orelse title, key)) return error.DifferentProjects;
+        const result = try @import("impact.zig").evaluate(a, old, new, title, key, if (request.from) |o| o.name else "Current", if (request.to) |o| o.name else "Current");
+        return std.json.Stringify.valueAlloc(a, result, .{});
+    }
     const files = try view.decode(a, body);
     for (files) |*f| f.path = try std.mem.concat(a, u8, &.{ root, f.path });
     if (files.len == 0) return error.Usage;
