@@ -118,13 +118,13 @@ const Writer = struct {
 
     // Relationships are keyed by their role and the GlobalId of their owner.
     // No segment of a user path has a reserved meaning.
-    fn assign(w: *Writer, id: Id, owner: [22]u8, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, wall_width: ?f64) !void {
+    fn assign(w: *Writer, id: Id, owner: [22]u8, material: ?materials_api.Material, stack: ?@import("layers.zig").Stack, right: ?f64) !void {
         const target = if (stack) |s| blk: {
             const set = try w.stackId(s);
-            // A wall placement runs along its centreline. Slab placement is
+            // A wall placement runs along its drawn line. Slab placement is
             // on the underside. Both build in the positive local direction.
-            break :blk if (wall_width) |width|
-                try w.tx.create("IfcMaterialLayerSetUsage", .{ set, .AXIS2, .POSITIVE, -width / 2, null })
+            break :blk if (right) |y|
+                try w.tx.create("IfcMaterialLayerSetUsage", .{ set, .AXIS2, .POSITIVE, y, null })
             else
                 try w.tx.create("IfcMaterialLayerSetUsage", .{ set, .AXIS3, .POSITIVE, 0.0, null });
         } else if (material) |m| try w.materials.materialOf(m) else return;
@@ -294,7 +294,7 @@ const Writer = struct {
     fn hostShape(w: *Writer, h: *model_api.Host, z: f64) !Id {
         const stack = h.section.layers;
         const items = try w.a.alloc(Id, if (stack) |st| st.items.len else 1);
-        var y = -h.section.thickness / 2;
+        var y: f64 = if (h.wall) |wall| wall.right else 0;
         var offset: f64 = 0;
         var clips: List(Id) = .empty;
         for ([_]@import("roof.zig").Limit{ h.from, h.to }) |limit| for (limit.panels.items) |panel| {
@@ -307,8 +307,7 @@ const Writer = struct {
         for (items, 0..) |*item, i| {
             const t = if (stack) |st| st.items[i].thickness else h.section.thickness;
             const mat = if (stack) |st| st.items[i].material else h.section.material;
-            const outline = if (h.wall) |wall| wall.outline(y, t) else undefined;
-            const ring = if (h.wall != null) &outline else h.ring;
+            const ring = if (h.wall) |wall| try wall.outline(w.a, y, t) else h.ring;
             const height = if (h.wall == null and stack != null) t else h.height;
             var id = try w.bodyItem(.{ .section = .{ .kind = .profile, .outer = ring }, .pose = .{ .origin = .{ 0, 0, offset } }, .depth = height });
             for (clips.items) |clip| id = try w.tx.create("IfcBooleanClippingResult", .{ .DIFFERENCE, id, clip });
@@ -356,7 +355,7 @@ const Writer = struct {
         try w.emitted.put(w.a, p, .{ .id = id, .loc = loc, .gid = gid });
         p.id = id;
         if (p.definition) |def| try w.types.getPtr(def).?.members.append(w.a, id);
-        if (p.host) |h| try w.assign(id, gid, h.section.material, h.section.layers, if (h.wall) |wall| wall.width else null);
+        if (p.host) |h| try w.assign(id, gid, h.section.material, h.section.layers, if (h.wall) |wall| wall.right else null);
         if (p.opening) |o| {
             _ = try w.tx.create("IfcRelVoidsElement", .{ guid(w.ns, "voids", &.{&gid}), null, null, null, w.emitted.get(o.host).?.id, id });
         } else if (p.parent == null) {

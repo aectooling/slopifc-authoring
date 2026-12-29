@@ -236,7 +236,7 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         .{ "assemble(walls: " ++ front ++ " |> host(south: {door: opening(1m,2m) |> at(540mm)}))", "walls/south/door: the opening starts 60 mm inside the corner with walls/west" },
         .{ "assemble(left: " ++ cheek ++ " |> host({light: opening(1m,1m) |> at(2m)}))", "left/light: an opening needs a wall that starts on a level" },
         .{ "assemble(kitchen: " ++ wall ++ ",hall: wall((2m,-1m),(2m,1m),200mm,from: ground,to: top)) |> join()", "join: kitchen and hall cross at (2 m, 0 m). End one of them there." },
-        .{ "assemble(hall: " ++ wall ++ ",kitchen: wall((2m,1m),(2m,60mm),200mm,from: ground,to: top)) |> join()", "join: kitchen ends 40 mm inside hall. End it on hall's centreline or at its face." },
+        .{ "assemble(hall: " ++ wall ++ ",kitchen: wall((2m,1m),(2m,60mm),200mm,from: ground,to: top)) |> join()", "join: kitchen ends 40 mm inside hall. End it on hall's line or at its face." },
         .{ "w = q -> wall((0m,0m),q,200mm,from: ground,to: top)\nassemble(a: w((1m,0m)),b: w((0m,1m)),c: w((-1m,0m))) |> join()", "join: three walls end at (0 m, 0 m). A corner takes two." },
         .{ "assemble(first: slab(plan,200mm,top: ground) |> cut({stair: ring([(5m,5m),(6m,5m),(6m,6m)])}))", "first: cut \"stair\" overlaps no product" },
         .{ "assemble(south: " ++ wall ++ " |> host({door: opening(1m,2m,fill: assemble(x: " ++ beam ++ ")) |> at(2m)}))", "south/door: a fill is one product. Wrap the group in aggregate(…, :door)." },
@@ -475,7 +475,7 @@ test "join refuses coincident, reversed and offset parallel walls" {
 }
 
 test "an angled end on the face would leave a wedge of overlap" {
-    try refuse(joined_wall ++ "assemble(a:w,b:wall((1m,100mm),(3m,2.1m),200mm,from:ground,to:top)) |> join()", "centreline");
+    try refuse(joined_wall ++ "assemble(a:w,b:wall((1m,100mm),(3m,2.1m),200mm,from:ground,to:top)) |> join()", "the other wall's line");
 }
 
 test "walls on successive storeys keep square ends even where their axes meet or cross" {
@@ -1007,6 +1007,30 @@ test "slopes rise from every edge of an outline" {
         }
         try std.testing.expectApproxEqAbs(case[2], top, 1e-6);
     }
+}
+
+test "the line of a wall stays while the wall grows away from it" {
+    const l = "l = ring([(0m,0m),(6m,0m),(6m,3m),(3m,3m),(3m,5m),(0m,5m)])\n";
+    // The plan is 24 m2 and 22 m round. A face moved in by t loses 22 t - 4 t2.
+    try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: :outside)", 3 * (22 * 0.3 - 4 * 0.09), .{ 0, 0, 0 }, .{ 6, 5, 3 });
+    try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: :inside)", 3 * (22 * 0.3 + 4 * 0.09), .{ -0.3, -0.3, 0 }, .{ 6.3, 5.3, 3 });
+    try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: 100mm)", 3 * (22 * 0.3 + 4 * (0.01 - 0.04)), .{ -0.1, -0.1, 0 }, .{ 6.1, 5.1, 3 });
+    try measure(l ++ "brick = layers(\"Wall\", [layer(\"Brick\", 100mm), layer(\"Block\", 200mm)])\nl |> walls(brick, from: ground, to: top, line: :outside)", 3 * (22 * 0.3 - 4 * 0.09), .{ 0, 0, 0 }, .{ 6, 5, 3 });
+    // Two lines and two widths: 4.1 x 0.3 along, 0.2 x 2.7 up.
+    const mixed = "a = wall((0m,0m),(4m,0m),300mm,from: ground,to: top,line: :outside)\n";
+    try measure(mixed ++ "assemble(a: a, b: wall((4m,0m),(4m,3m),200mm,from: ground,to: top)) |> join()", 3 * (4.1 * 0.3 + 0.2 * 2.7), .{ 0, 0, 0 }, .{ 4.1, 3, 3 });
+    try measure(mixed ++ "assemble(a: a, b: wall((4m,3m),(4m,0m),200mm,from: ground,to: top,line: :inside)) |> join()", 3 * (4 * 0.3 + 0.2 * 2.7), .{ 0, 0, 0 }, .{ 4, 3, 3 });
+    // A T stops at the face it reaches, from either side.
+    try measure(mixed ++ "assemble(a: a, b: wall((2m,0m),(2m,2m),200mm,from: ground,to: top)) |> join()", 3 * (4 * 0.3 + 0.2 * 1.7), .{ 0, 0, 0 }, .{ 4, 2, 3 });
+    try measure(mixed ++ "assemble(a: a, b: wall((2m,-2m),(2m,0m),200mm,from: ground,to: top)) |> join()", 3 * (4 * 0.3 + 0.2 * 2), .{ 0, -2, 0 }, .{ 4, 0.3, 3 });
+    for ([_][2]Text{
+        .{ "walls(rect(4m,3m), 300mm, from: ground, to: top, line: 400mm)", "line: 400 mm from the outside is beyond this wall, which is 300 mm thick" },
+        .{ "walls(rect(4m,3m), 300mm, from: ground, to: top, line: :left)", "line: is :outside, :middle, :inside" },
+        .{ "walls(rect(4m,3m), 300mm, from: ground, to: top) |> host([{}, {}])", "host: the list has 2 maps and the group 4 walls" },
+        .{ "walls(circle(4m), 300mm, from: ground, to: top)", "walls: give a rect or a ring" },
+    }) |case| try refuse(case[0], case[1]);
+    // Openings by the order of the walls. The hole is as deep as the wall.
+    try measure(l ++ "l |> walls(300mm, from: ground, to: top, line: :outside) |> host([{a: opening(1m,2m) |> at(1m)},{},{},{},{},{b: opening(1m,1m) |> at(2m)}])", 3 * (22 * 0.3 - 4 * 0.09) - 0.9, .{ 0, 0, 0 }, .{ 6, 5, 3 });
 }
 
 const fill_test =

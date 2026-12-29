@@ -11,6 +11,7 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 | [A stair from two storeys](https://github.com/aectooling/slopifc/issues/181) | `std:stairs`: straight, dog-leg, spiral, helix |
 | [A railing along a line](https://github.com/aectooling/slopifc/issues/182) | `std:stairs.railing` through points in space |
 | [Pipe and duct runs](https://github.com/aectooling/slopifc/issues/233) | `std:runs`: legs, bends and tees along a line with a fall, joined end to end |
+| [Wall layers and the line they grow from](https://github.com/aectooling/slopifc/issues/192) | `layers(…)` as the thickness and `line:` for the face that stays |
 | Outlines from outlines ([220](https://github.com/aectooling/slopifc/issues/220), [221](https://github.com/aectooling/slopifc/issues/221)) | `offset(outline, by)`: slab, floor, skirting, ceiling and room from the line the walls use |
 | Tiles, ceilings and joists in an outline ([223](https://github.com/aectooling/slopifc/issues/223), [228](https://github.com/aectooling/slopifc/issues/228)) | `std:fill`: tiles, lines and joists cut to any outline with holes, with a frame round each |
 | [Several buildings on a site](https://github.com/aectooling/slopifc/issues/263) | `building(component, name)`: its own storeys, counted from where it stands |
@@ -22,7 +23,7 @@ Wishes that were closed as not planned in the [slopifc](https://github.com/aecto
 Each step is one pull request with an example to edit. Prefer the standard library to new words in the compiler.
 
 1. **More for roofs**: falls to outlets ([209](https://github.com/aectooling/slopifc/issues/209)) and layers ([208](https://github.com/aectooling/slopifc/issues/208)).
-2. **Walls** ([192](https://github.com/aectooling/slopifc/issues/192), [194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Choose the face the line is drawn on, join three and four walls, run a curtain wall round corners, and only then lean.
+2. **Walls** ([194](https://github.com/aectooling/slopifc/issues/194), [198](https://github.com/aectooling/slopifc/issues/198), [195](https://github.com/aectooling/slopifc/issues/195)). Join three and four walls, run a curtain wall round corners, and only then lean.
 3. **A ramp by rule** ([215](https://github.com/aectooling/slopifc/issues/215)) in the standard library.
 
 ## In between
