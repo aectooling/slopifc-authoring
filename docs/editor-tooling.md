@@ -143,6 +143,8 @@ The page does not know what `at`, `slab` or any other function does with its arg
 
 A position is measured to the point of the object that holds still when its own size changes: the middle of a door, the foot of a wall. Where no size says so, it is the middle.
 
+A dimension lies in the space of the model, with its end strokes and its number. It is beside the object in one of its planes: a height on a face, a length in plan on the ground or on a face. Of the edges and sides where it could be, it takes the one that is seen most from the front, so it can change sides while you orbit.
+
 A position is drawn only if its line starts from something one can see: the origin of the model, or a face or the middle of another object. `at(4m)` starts at the end of the wall, a level at the ground. A `move` inside a turned or nested group starts in the air, and gets no line. Such an object can still be dragged if the number moves nothing else. If it moves others too, it is only named under **also set by**. A length of zero has no line either.
 
 So a dimension is never a guess from a name or from a place in the text. A length gets one only if the compiler moved or sized this object by exactly what the number changed, and the edit goes to that one number. A length inside a library, a computed value such as `length / 2` and a length that the build refuses to change get no dimension. That is why the length of a wall with joined corners is under **also set by**: its box is one wall thickness longer than the number.

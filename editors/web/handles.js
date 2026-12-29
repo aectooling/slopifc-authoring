@@ -149,6 +149,8 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     const found = read(s.box, s.frame, s.answers, s.landmark);
     s.centre = found.centre;
     s.corners = found.corners;
+    s.axes = found.axes;
+    s.half = found.half;
     const all = [...found.dimensions, ...found.also];
     // Also those that are not drawn: a position can be dragged all the same.
     s.dims = all
@@ -200,6 +202,8 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
         pending: d.pending,
       })),
       centre: s.centre,
+      axes: s.axes,
+      half: s.half,
       also: s.also.slice(0, listed),
       note: s.note,
       more: s.waiting && !s.stale ? () => more() : undefined,
