@@ -33,7 +33,7 @@ if (
     existsSync(join(tools, file)),
   )
 )
-  stopWith("Build the compiler first: zig build -Dsdk=PATH");
+  stopWith("Build the compiler first: zig build playground -Dsdk=PATH");
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
 
