@@ -124,9 +124,11 @@ fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) voi
     const T = @TypeOf(x);
     switch (@typeInfo(T)) {
         .float => h.update(std.mem.asBytes(&@as(f64, @round(x / (if (angular) 1e-10 else eps)) + 0.0))),
-        .@"enum", .bool, .int => h.update(std.mem.asBytes(&x)),
+        // The same bytes on every target, WebAssembly included.
+        .int => h.update(std.mem.asBytes(&@as(if (@TypeOf(x) == usize) u64 else @TypeOf(x), x))),
+        .@"enum", .bool => h.update(std.mem.asBytes(&x)),
         .pointer => {
-            h.update(std.mem.asBytes(&x.len));
+            h.update(std.mem.asBytes(&@as(u64, x.len)));
             if (std.meta.Elem(T) == u8) h.update(x) else for (x) |item| hash(h, item, angular);
         },
         .array => for (x) |item| hash(h, item, angular),

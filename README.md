@@ -4,7 +4,7 @@ Write a building in `.slopifc`, compile it to a deterministic JSON plan and insp
 
 ## Live IFC preview
 
-Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Move a slider or drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The playground uses the same Zig language server and native geometry worker as the VS Code extension.
+Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Move a slider or drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The language server, the compiler and the geometry engine all run in the page, as WebAssembly.
 
 Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
 
@@ -16,7 +16,7 @@ Each example has its parameters at the top: the [Farnsworth House](examples/farn
 
 Start with [Alder Lane](examples/alder/house.slopifc), the [small gable-roof house](examples/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
 
-Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
+Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, with `slopifc_native.wasm.a` for the playground (`zig build native-wasm` in slopifc), or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
 
 ~~~powershell
 zig build

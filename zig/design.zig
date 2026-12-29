@@ -1,0 +1,49 @@
+//! From the text of a program to its IFC model. The command line and the
+//! playground's page (web_compiler.zig) both go this way.
+const std = @import("std");
+const ifc = @import("slopifc");
+const coords = @import("coordinates.zig");
+const exchange = @import("coordinate_ifc.zig");
+const eval = @import("eval.zig");
+const val = @import("value.zig");
+const Assembly = @import("assembly.zig").Assembly;
+const Text = []const u8;
+const Allocator = std.mem.Allocator;
+
+pub const Design = struct {
+    raw: val.Value,
+    datums: ?coords.Data,
+    assembly: Assembly,
+
+    pub fn read(a: Allocator, io: std.Io, entry: Text, overlays: []const eval.Overlay, sources: ?*eval.Sources, diag: *eval.Diagnostic) !Design {
+        const raw = try eval.evaluateMapped(a, io, entry, diag, overlays, sources);
+        var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
+        const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (sources) |s| &s.products else null);
+        if (datums) |*metadata| {
+            // With several buildings, each has its own levels.
+            const levels = try a.alloc(val.Level, if (assembly.buildings.items.len > 0) 0 else assembly.levels.items.len);
+            for (levels, assembly.levels.items[0..levels.len]) |*to, l| to.* = .{ .name = l.name, .elevation = l.elevation };
+            metadata.levels = levels;
+        }
+        return .{ .raw = raw, .datums = datums, .assembly = assembly };
+    }
+
+    /// The caller closes the model.
+    pub fn author(d: Design, a: Allocator, project: Text, identity: Text) !ifc.Model {
+        const model = try @import("components.zig").emit(a, d.assembly, project, identity);
+        errdefer model.close();
+        if (d.datums) |datums| try exchange.attach(a, model, identity, datums, d.assembly.buildings.items.len > 0);
+        return model;
+    }
+};
+
+/// What has to hold for a file that is given away.
+pub fn verify(a: Allocator, model: ifc.Model, datums: ?coords.Data) !void {
+    if (datums) |d| try exchange.verify(model, d);
+    if ((try model.ofType("IfcProduct")).len == 0) return error.EmptyModel;
+    var seen: std.StringHashMapUnmanaged(void) = .empty;
+    for (try model.ofType("IfcRoot")) |id| {
+        const guid = try model.get(.text, id, "GlobalId");
+        if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
+    }
+}

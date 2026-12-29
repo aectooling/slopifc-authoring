@@ -21,6 +21,7 @@ import {
   closeBracketsKeymap,
   completionKeymap,
 } from "@codemirror/autocomplete";
+import { compiling } from "./compile.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import {
   change,
@@ -64,8 +65,6 @@ async function request(action, body = {}) {
   }).catch(() => {
     throw Error("The playground has stopped. Start it again in the terminal.");
   });
-  if (response.headers.get("Content-Type") !== "application/json")
-    return response.arrayBuffer();
   const result = await response.json();
   if (!response.ok) throw Object.assign(Error(result.message), result);
   return result;
@@ -83,7 +82,8 @@ let folder, // the user's folder, null without one
   drawn, // the project whose model is in the view
   editor,
   text, // formats and colours text at once
-  server; // answers questions, see language.js
+  server, // answers questions, see language.js
+  compile; // makes models, see compile.js
 const idOf = ({ from, entry }) => ({ from, entry });
 const keyOf = ({ from, entry }) => from + "/" + entry;
 const textOf = (p, file) => p.sources[file] ?? library[file];
@@ -386,7 +386,7 @@ async function build() {
       sources = { ...p.sources };
     built = sources;
     try {
-      const bytes = await request("preview", { project: idOf(p), sources });
+      const bytes = await compile("preview", { entry: p.file, sources });
       p.good = sources;
       p.failure = null;
       if (p === shown) draw(p, bytes);
@@ -805,10 +805,8 @@ $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 $("#export").onclick = async () => {
   const p = shown;
   try {
-    const bytes = await request("export", {
-      project: idOf(p),
-      sources: p.sources,
-    });
+    const { file: entry, sources } = p;
+    const bytes = await compile("ifc", { entry, sources });
     const href = URL.createObjectURL(new Blob([bytes]));
     element("a", { href, download: short(p.entry) + ".ifc" }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
@@ -1096,17 +1094,21 @@ $("#close").onclick = () => menu.close();
 async function start() {
   const [key, file] = decodeURI(location.hash.slice(1)).split(",");
   const [, from, entry] = key.match(/^(\w+)\/(.+)$/) ?? [];
-  const [found, module] = await Promise.all([
+  const module = (name) => WebAssembly.compileStreaming(fetch(name));
+  const [found, language, compiler] = await Promise.all([
     request("list"),
-    WebAssembly.compileStreaming(fetch("/language.wasm")),
+    module("/language.wasm"),
+    module("/compiler.wasm"),
   ]);
-  ({ folder, library } = found);
-  text = wasm(module);
-  server = languageServer(() => {
+  const worker = (task) => () => {
     const worker = new Worker("/worker.js");
-    worker.postMessage(module);
+    worker.postMessage(task);
     return worker;
-  }, receiveFindings);
+  };
+  ({ folder, library } = found);
+  text = wasm(language);
+  compile = compiling(worker({ compiler }));
+  server = languageServer(worker({ server: language }), receiveFindings);
   const p = from && (await load({ from, entry }).catch(() => null));
   if (!p) return openProjects(found);
   if (textOf(p, file) !== undefined) p.active = file;

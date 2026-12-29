@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { fork } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import {
   chmod,
@@ -27,7 +27,8 @@ import {
 } from "./language.js";
 import { useCopy } from "./library.js";
 import { parameters, rangeOf, written } from "./parameters.js";
-import { wasm } from "./wasm.js";
+import { compiling } from "./compile.js";
+import { compiler, wasm } from "./wasm.js";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -85,15 +86,24 @@ async function refused(status, action, body, headers) {
   return response.json();
 }
 const open = async (project) => (await ok("open", { project })).json();
-async function scene(project, edit = (files) => files) {
-  const { files } = await open(project);
-  const bytes = Buffer.from(
-    await (
-      await ok("preview", { project, sources: edit(files) })
-    ).arrayBuffer(),
+const moduleOf = async (name) =>
+  new WebAssembly.Module(
+    await readFile(new URL("../../zig-out/bin/" + name, import.meta.url)),
   );
+const make = compiler(await moduleOf("slopifc-compiler.wasm"));
+async function scene(project, edit = (files) => files) {
+  const { entry, files } = await open(project);
+  const bytes = Buffer.from(make.preview({ entry, sources: edit(files) }));
   return JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0)));
 }
+const wrong = (project) => {
+  try {
+    make.preview(project);
+  } catch (e) {
+    return e.message;
+  }
+  assert.fail("The model builds");
+};
 const mine = { from: "folder", entry: "frame.slopifc" };
 const fresh = { from: "new", entry: "untitled.slopifc" };
 const alder = { from: "examples", entry: "alder/house.slopifc" };
@@ -103,21 +113,15 @@ const onDisk = (file) => readFile(join(folder, file), "utf8");
 test("every example found in the folder builds, and points into its own files", async () => {
   const { examples, library } = await (await ok("list", {})).json();
   assert(examples.length > 5);
-  // A few at a time, since the server takes six requests at most.
-  const left = [...examples];
-  const work = async () => {
-    for (let next; (next = left.pop());) {
-      const { entry, title } = next;
-      assert(title);
-      const project = { from: "examples", entry };
-      const { files } = await open(project);
-      const { products } = await scene(project);
-      assert(products.length > 0, entry);
-      for (const { source } of products)
-        if (source) assert(source.path in { ...files, ...library }, entry);
-    }
-  };
-  await Promise.all([work(), work(), work(), work()]);
+  for (const { entry, title } of examples) {
+    assert(title);
+    const project = { from: "examples", entry };
+    const { files } = await open(project);
+    const { products } = await scene(project);
+    assert(products.length > 0, entry);
+    for (const { source } of products)
+      if (source) assert(source.path in { ...files, ...library }, entry);
+  }
 });
 test("an entry ends in an expression and a library does not", () => {
   assert(isEntry('import "./a.slopifc" as a\nx = 1m\nassemble(\n  a: x)\n'));
@@ -213,26 +217,38 @@ test("unsaved text reaches the model, its errors and the exported IFC", async ()
     coordinates.levels.find((l) => l.name === "Loft").elevation;
   assert.equal(loft(await scene(alder, to("3.1m"))), 6.2);
   assert.equal(loft(await scene(alder)), 5.4);
-  const { files } = await open(alder);
-  const { message } = await refused(422, "preview", {
-    project: alder,
-    sources: to("3.1deg")(files),
-  });
-  const { place, message: text } = located(message);
+  const { entry, files } = await open(alder);
+  const { place, message: text } = located(
+    wrong({ entry, sources: to("3.1deg")(files) }),
+  );
   assert.equal(place.file, file);
   assert.match(files[file].split("\n")[place.line - 1], /storey_height/);
   assert.match(text, /^level expects a name and length/);
-  const ifc = await (
-    await ok("export", { project: alder, sources: to("3.1m")(files) })
-  ).text();
+  const ifc = new TextDecoder().decode(
+    make.ifc({ entry, sources: to("3.1m")(files) }),
+  );
   assert.match(ifc, /=IFCBUILDINGSTOREY\(.*'Loft'.*6\.2\);/);
 });
+test("the page writes the same IFC as the command line", async () => {
+  const { entry, files: sources } = await open(alder);
+  const target = join(outside, "native");
+  const name = process.platform === "win32" ? ".exe" : "";
+  execFileSync(
+    fileURLToPath(
+      new URL("../../zig-out/bin/slopifc-authoring" + name, import.meta.url),
+    ),
+    [
+      "build",
+      fileURLToPath(new URL("../../examples/" + alder.entry, import.meta.url)),
+      "-o",
+      target,
+    ],
+  );
+  const native = await readFile(join(target, "model.ifc"));
+  assert(native.equals(Buffer.from(make.ifc({ entry, sources }))));
+});
 // The server of the page, with a stand-in for its worker.
-const module = new WebAssembly.Module(
-  await readFile(
-    new URL("../../zig-out/bin/slopifc-lsp.wasm", import.meta.url),
-  ),
-);
+const module = await moduleOf("slopifc-lsp.wasm");
 function language() {
   const news = {},
     workers = [];
@@ -296,6 +312,27 @@ test("the language server answers for unsaved text", async () => {
   assert(wrong.some(({ severity }) => severity === 1));
   await on("ground = lev|el", "hover");
   for (const { list } of Object.values(news)) assert.deepEqual(list, []);
+});
+test("the compiler starts again after it has stopped", async () => {
+  const workers = [];
+  const compile = compiling(() => {
+    const worker = {
+      terminate() {},
+      postMessage: ({ id, what, project }) =>
+        queueMicrotask(() =>
+          worker.onmessage({ data: { id, bytes: make[what](project) } }),
+        ),
+    };
+    workers.push(worker);
+    return worker;
+  });
+  const { entry, files: sources } = await open(mine);
+  const lost = compile("preview", { entry, sources });
+  workers[0].onerror();
+  workers[0].onmessage = () => {};
+  await assert.rejects(lost, /has stopped/);
+  assert((await compile("preview", { entry, sources })).byteLength > 0);
+  assert.equal(workers.length, 2);
 });
 test("a definition leads to a file of the project or to a library", async () => {
   const { files } = await open(alder);
@@ -443,11 +480,10 @@ test("an error or a product from a library names the user's call and the library
   const { files } = await open(fresh);
   const lineAt = ({ file, path = file, line }) =>
     (files[path] ?? library[path]).split("\n")[line - 1];
-  const { message } = await refused(422, "preview", {
-    project: fresh,
-    sources: { [fresh.entry]: files[fresh.entry].replace("40deg", "90deg") },
-  });
-  const failure = located(message);
+  const steep = files[fresh.entry].replace("40deg", "90deg");
+  const failure = located(
+    wrong({ entry: fresh.entry, sources: { [fresh.entry]: steep } }),
+  );
   assert.match(lineAt(failure.place), /roofs\.gable\(/);
   assert.match(lineAt(failure.library), /tan\(pitch\)/);
   assert(!failure.message.includes("std:"));
@@ -735,7 +771,7 @@ test("the draft of a deleted library stays, builds and can be saved again", asyn
   assert.deepEqual(Object.keys(p.sources), ["frame.slopifc", sizes]);
   assert.equal(p.stamps[sizes], null);
   assert.equal(p.was[sizes], null);
-  await ok("preview", { project: mine, sources: p.sources });
+  make.preview({ entry: mine.entry, sources: p.sources });
   const files = { [sizes]: { text, stamp: p.stamps[sizes] } };
   await ok("save", { project: mine, files });
   assert.equal(await onDisk(sizes), text);
@@ -805,7 +841,6 @@ test("nothing outside the open folder is read or written", async () => {
       project: mine,
       files: { [file]: { text: "x", stamp: null } },
     });
-    await refused(403, "preview", { project: mine, sources: { [file]: "x" } });
   }
   assert.equal(
     await readFile(join(outside, "secret.slopifc"), "utf8"),

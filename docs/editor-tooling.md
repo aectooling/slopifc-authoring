@@ -47,7 +47,9 @@ F12 on a name from a bundled library answers with a `slopifc-std:/roofs.slopifc`
 | `format` | in the page | returns the formatted text, or nothing if it does not parse |
 | `colors` | in the page | returns the syntax colours, from the tokens of the server   |
 
-The module needs no imports. The page must allow `wasm-unsafe-eval` in its content security policy. Geometry, preview and export stay in the native compiler, because they need the IFC SDK.
+The module needs no imports. The page must allow `wasm-unsafe-eval` in its content security policy.
+
+The compiler is a second module, `zig-out/bin/slopifc-compiler.wasm` (12 MB, 3.7 MB compressed), with the slopifc engine linked in. Its functions `preview` and `ifc` take a JSON list of `{path, source}` with the entry first, and return the preview frame described below or the IFC file. After either of them `failed` says whether the answer is an error message instead. It runs in a worker of its own. The engine imports a few WASI functions: only the clock and random bytes do anything, all others answer that there is no such file. It has one thread, so large models take up to twice as long as in the native compiler. Both make the same model with the same GlobalIds.
 
 ## Coordinates in the viewer
 

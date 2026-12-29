@@ -2,10 +2,9 @@
 const std = @import("std");
 const ifc = @import("slopifc");
 const coords = @import("coordinates.zig");
-const exchange = @import("coordinate_ifc.zig");
 const eval = @import("eval.zig");
 const val = @import("value.zig");
-const components = @import("components.zig");
+const design = @import("design.zig");
 const Text = []const u8;
 const Allocator = std.mem.Allocator;
 const eq = val.eq;
@@ -28,16 +27,10 @@ fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, datum
     const data = try cwd().readFileAlloc(init.io, file, a, .unlimited);
     var model = try ifc.Model.openBytes(a, data);
     defer model.close();
-    if (datums) |d| try exchange.verify(model, d);
+    try design.verify(a, model, datums);
     const products = try model.ofType("IfcProduct");
-    if (products.len == 0) return error.EmptyModel;
     const Row = struct { GlobalId: Text, class: Text, name: Text };
     const rows = try a.alloc(Row, products.len);
-    var seen: std.StringHashMapUnmanaged(void) = .empty;
-    for (try model.ofType("IfcRoot")) |id| {
-        const guid = try model.get(.text, id, "GlobalId");
-        if (guid.len != 22 or (try seen.getOrPut(a, guid)).found_existing) return error.InvalidIdentity;
-    }
     for (products, rows) |id, *row| {
         const guid = try model.get(.text, id, "GlobalId");
         row.* = .{ .GlobalId = guid, .class = try model.typeName(id), .name = model.get(.text, id, "Name") catch "" };
@@ -55,11 +48,8 @@ fn issue(init: std.process.Init, path: Text, identity: Text, diag: *eval.Diagnos
     const a = init.arena.allocator();
     diag.file = path;
     if (std.ascii.endsWithIgnoreCase(path, ".ifc")) return ifc.Model.open(a, path);
-    const raw = try eval.evaluateMapped(a, init.io, path, diag, &.{}, null);
-    const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, null);
-    const model = try components.emit(a, assembly, identity, identity);
-    if (coords.is(raw, "project")) try exchange.attach(a, model, identity, try coords.parse(a, raw, &diag.message), assembly.buildings.items.len > 0);
-    return model;
+    const d = try design.Design.read(a, init.io, path, &.{}, null, diag);
+    return d.author(a, identity, identity);
 }
 fn revisionOf(model: ifc.Model) Text {
     const docs = model.ofType("IfcDocumentInformation") catch return "";
@@ -124,22 +114,17 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (build != (dest != null) or !(eq(command, "check") or eq(command, "compile") or build or preview)) return error.Usage;
     var sources: eval.Sources = .{};
     const overlays = if (stdin) try @import("preview.zig").buffers(a, io) else &.{};
-    const raw = try eval.evaluateMapped(a, io, entry, diag, overlays, if (preview) &sources else null);
-    const root = coords.unwrap(raw);
-    var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
-    const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (preview) &sources.products else null);
-    const named = assembly.buildings.items.len > 0;
-    if (datums) |*metadata| {
-        const levels = try a.alloc(val.Level, if (named) 0 else assembly.levels.items.len);
-        for (levels, assembly.levels.items[0..levels.len]) |*to, l| to.* = .{ .name = l.name, .elevation = l.elevation };
-        metadata.levels = levels;
-    }
+    const d = try design.Design.read(a, io, entry, overlays, if (preview) &sources else null, diag);
+    const root = coords.unwrap(d.raw);
+    const datums = d.datums;
     const identity = namespace orelse project;
     if (preview) {
-        const model = try components.emit(a, assembly, project, identity);
+        const model = try d.author(a, project, identity);
         defer model.close();
-        if (datums) |d| try exchange.attach(a, model, identity, d, named);
-        return @import("preview.zig").emit(a, io, try model.bytes(), sources, diag, datums orelse .{}, assembly);
+        var buf: [1 << 16]u8 = undefined;
+        var out = stdout.writerStreaming(io, &buf);
+        try @import("preview.zig").emit(a, &out.interface, try model.bytes(), sources, diag, d);
+        return out.interface.flush();
     }
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
     const plan = if (datums) |data| try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data }) else try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
@@ -154,9 +139,8 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     try cwd().createDir(io, tmp, .default_dir);
     errdefer cwd().deleteTree(io, tmp) catch {};
     const path = try std.fs.path.join(a, &.{ tmp, "model.ifc" });
-    const model = try components.emit(a, assembly, project, identity);
+    const model = try d.author(a, project, identity);
     defer model.close();
-    if (datums) |d| try exchange.attach(a, model, identity, d, named);
     try model.save(path);
     const count = try publish(init, path, plan, identity, datums);
     try cwd().renamePreserve(tmp, cwd(), output, io);
@@ -184,5 +168,5 @@ test {
     _ = eval;
     _ = val;
     _ = @import("parser.zig");
-    _ = components;
+    _ = @import("components.zig");
 }
