@@ -139,7 +139,7 @@ In the [playground](../editors/web/README.md), click an object and strings of di
 
 A grid line between two members, or beyond the last one, is measured too if no member stands on it.
 
-Each line that leads out to a string has a **grip** in its middle. Drag it to another edge, centre or grid line, and its name shows where it goes. On another end of the string, the two become one. A click on a grip goes from an edge to the centre and to the other edge. **Reset dimensions** puts them back. The page remembers the ends of each object until it is closed. They are not part of the code.
+Click a length and a small **grip** appears on the line at each end of it. Drag one to another edge, centre or grid line, and its name shows where it goes. On another end of the string, the two become one. A click on a grip goes from an edge to the centre and to the other edge. **Reset dimensions** puts them back. The page remembers the ends of each object until it is closed. They are not part of the code.
 
 A string lies in the space of the model, with its strokes and its numbers. It is beside the object in one of its planes: a height on a face, a length in plan on the ground or on a face. Of the edges and sides where it could be, it takes the one that is seen most from the front, so it can change sides while you orbit.
 

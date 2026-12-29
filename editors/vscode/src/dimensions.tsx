@@ -405,8 +405,9 @@ export function drawDimensions(
   }
 }
 
-// The numbers and the grips. Click a number to type another length. Drag a grip
-// to measure from something else, or click it for the centre or the other edge.
+// The numbers and the grips. Click a number to type another length, which also
+// shows the grips at its ends. Drag one to measure from something else, or click
+// it for the centre or the other edge.
 export function Labels({
   handles,
   at,
@@ -423,6 +424,8 @@ export function Labels({
   const [typing, setTyping] = useState<string>();
   const [wrong, setWrong] = useState<string>();
   const [grip, setGrip] = useState<Gripped>();
+  // The part that was clicked. Its ends keep their names when they are moved.
+  const [chosen, choose] = useState<{ string: string; ends: string[] }>();
   const back = useRef<string>(undefined); // the number that gets the keys again
   const root = useRef<HTMLDivElement>(null);
   const parts = handles.strings.flatMap((s) => s.parts);
@@ -444,6 +447,15 @@ export function Labels({
     back.current = undefined;
     label.focus();
   });
+  // A click anywhere else takes the grips away.
+  useEffect(() => {
+    if (!chosen) return;
+    const away = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) choose(undefined);
+    };
+    addEventListener("pointerdown", away, true);
+    return () => removeEventListener("pointerdown", away, true);
+  }, [chosen]);
   // A label is new when it turns into a field and back.
   useLayoutEffect(() => {
     gripped.current = grip;
@@ -514,6 +526,10 @@ export function Labels({
       className="dims"
       ref={root}
       onKeyDown={(e) => {
+        if (e.key === "Escape" && chosen) {
+          choose(undefined);
+          e.stopPropagation();
+        }
         if (e.key !== "Tab") return;
         // Tab goes round the numbers.
         const all = parts
@@ -527,16 +543,22 @@ export function Labels({
     >
       {!handles.held &&
         handles.strings.map((s) =>
-          s.marks.map((m) => (
-            <button
-              key={gripKey(s.key, m.id)}
-              ref={keep(gripKey(s.key, m.id))}
-              className={grip?.mark === m.id ? "grip held" : "grip"}
-              tabIndex={-1}
-              title={`${m.name}\nDrag to measure from something else, click for the centre or the other edge`}
-              onPointerDown={(e) => take(e, s.key, m.id)}
-            />
-          )),
+          s.marks
+            .filter(
+              (m) => chosen?.string === s.key && chosen.ends.includes(m.id),
+            )
+            .map((m) => (
+              <button
+                key={gripKey(s.key, m.id)}
+                ref={keep(gripKey(s.key, m.id))}
+                className={grip?.mark === m.id ? "grip held" : "grip"}
+                tabIndex={-1}
+                title={`${m.name}\nDrag to measure from something else, click for the centre or the other edge`}
+                onPointerDown={(e) => take(e, s.key, m.id)}
+                // The field beside it keeps the keys.
+                onMouseDown={(e) => e.preventDefault()}
+              />
+            )),
         )}
       {grip?.target && (
         <span className="dim name" ref={keep("name")}>
@@ -564,13 +586,16 @@ export function Labels({
               close();
             }}
             onKeyDown={(e) => {
-              if (e.key === "Escape") close(p.key);
-              else if (e.key === "Enter") {
+              if (e.key === "Escape") {
+                close(p.key);
+                choose(undefined);
+              } else if (e.key === "Enter") {
                 // Or the key is typed where the focus goes next: the editor.
                 e.preventDefault();
                 const problem = handles.type(p.key, e.currentTarget.value);
                 if (problem) return setWrong(problem);
                 close(p.key);
+                choose(undefined);
               } else return;
               e.stopPropagation();
             }}
@@ -583,8 +608,16 @@ export function Labels({
               "dim" + (p.pending ? " pending" : "") + (p.fixed ? " fixed" : "")
             }
             title={p.title}
-            disabled={!p.ready || p.pending || !!handles.held}
-            onClick={() => setTyping(p.key)}
+            disabled={(!p.ready && !p.fixed) || p.pending || !!handles.held}
+            onClick={() => {
+              const s = handles.strings.find((s) => s.parts.includes(p))!;
+              const n = s.parts.indexOf(p);
+              choose({
+                string: s.key,
+                ends: [s.marks[n].id, s.marks[n + 1].id],
+              });
+              setTyping(p.key);
+            }}
             onPointerEnter={() => use(p)}
             onPointerLeave={() => use(open)}
             onFocus={() => use(p, true)}

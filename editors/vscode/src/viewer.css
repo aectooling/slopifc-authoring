@@ -188,8 +188,8 @@
 .viewer .dim.fixed {
   color: #96607c;
 }
-.viewer .dim.fixed:hover {
-  background: #ffffff73;
+.viewer .dim.fixed {
+  cursor: default;
 }
 .viewer .dim.name {
   pointer-events: none;
@@ -211,14 +211,14 @@
 .viewer .grip::before {
   content: "";
   position: absolute;
-  inset: 6px;
+  inset: 7px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 0 0 1px var(--dim);
 }
 .viewer .grip:hover::before,
 .viewer .grip.held::before {
-  inset: 4.5px;
+  inset: 5.5px;
   background: #e0007f;
 }
 .viewer .dims [role="status"] {
