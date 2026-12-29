@@ -18,8 +18,16 @@ import { fileURLToPath } from "node:url";
 import { describe, isEntry, startOf } from "./projects.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { change, located, numberBefore } from "./errors.js";
-import { importAt, useCopy } from "./library.js";
+import {
+  applied,
+  changesOf,
+  languageServer,
+  offsetOf,
+  respaced,
+} from "./language.js";
+import { useCopy } from "./library.js";
 import { parameters, rangeOf, written } from "./parameters.js";
+import { wasm } from "./wasm.js";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -95,15 +103,21 @@ const onDisk = (file) => readFile(join(folder, file), "utf8");
 test("every example found in the folder builds, and points into its own files", async () => {
   const { examples, library } = await (await ok("list", {})).json();
   assert(examples.length > 5);
-  for (const { entry, title } of examples) {
-    assert(title);
-    const project = { from: "examples", entry };
-    const { files } = await open(project);
-    const { products } = await scene(project);
-    assert(products.length > 0, entry);
-    for (const { source } of products)
-      if (source) assert(source.path in { ...files, ...library }, entry);
-  }
+  // A few at a time, since the server takes six requests at most.
+  const left = [...examples];
+  const work = async () => {
+    for (let next; (next = left.pop());) {
+      const { entry, title } = next;
+      assert(title);
+      const project = { from: "examples", entry };
+      const { files } = await open(project);
+      const { products } = await scene(project);
+      assert(products.length > 0, entry);
+      for (const { source } of products)
+        if (source) assert(source.path in { ...files, ...library }, entry);
+    }
+  };
+  await Promise.all([work(), work(), work(), work()]);
 });
 test("an entry ends in an expression and a library does not", () => {
   assert(isEntry('import "./a.slopifc" as a\nx = 1m\nassemble(\n  a: x)\n'));
@@ -213,31 +227,193 @@ test("unsaved text reaches the model, its errors and the exported IFC", async ()
   ).text();
   assert.match(ifc, /=IFCBUILDINGSTOREY\(.*'Loft'.*6\.2\);/);
 });
+// The server of the page, with a stand-in for its worker.
+const module = new WebAssembly.Module(
+  await readFile(
+    new URL("../../zig-out/bin/slopifc-lsp.wasm", import.meta.url),
+  ),
+);
+function language() {
+  const news = {},
+    workers = [];
+  const server = languageServer(
+    () => {
+      const inside = wasm(module);
+      const worker = {
+        terminate() {},
+        postMessage: (message) =>
+          queueMicrotask(() =>
+            worker.onmessage({ data: inside.serve(message) }),
+          ),
+      };
+      workers.push(worker);
+      return worker;
+    },
+    (file, text, list) => (news[file] = { text, list }),
+  );
+  // `needle` is a piece of the text of `file`, with | where the cursor is.
+  const ask = (method, sources, file, needle, more) => {
+    const before = needle.indexOf("|");
+    const at = sources[file].indexOf(needle.replace("|", "")) + before;
+    assert(at >= before, needle);
+    const lines = sources[file].slice(0, at).split("\n");
+    const position = {
+      line: lines.length - 1,
+      character: lines.at(-1).length,
+    };
+    return server.ask(method, { id: 1, sources, file, position }, more);
+  };
+  return { ...server, ask, news, workers };
+}
+const datums = "lib/datums.slopifc",
+  walls = "lib/walls.slopifc";
 test("the language server answers for unsaved text", async () => {
   const { files } = await open(alder);
-  const file = "lib/datums.slopifc";
-  const ask = async (method, line, character) =>
-    (
-      await ok("ask", {
-        project: alder,
-        sources: files,
-        question: { method, file, position: { line, character } },
-      })
-    ).json();
-  const line = files[file]
-    .split("\n")
-    .findIndex((l) => l.startsWith("ground ="));
-  assert.match(
-    (await ask("hover", line, 11)).contents.value,
-    /level\(name, elevation\)/,
-  );
-  assert((await ask("completion", line, 11)).some((o) => o.label === "level"));
-  const help = await ask(
-    "signatureHelp",
-    line,
-    files[file].split("\n")[line].length - 1,
-  );
+  const { ask, news } = language();
+  const on = (needle, method, sources = files, file = datums) =>
+    ask(method, sources, file, needle);
+  const hover = await on("ground = lev|el", "hover");
+  assert.match(hover.contents.value, /level\(name, elevation\)/);
+  const items = await on("ground = lev|el", "completion");
+  assert(items.some((o) => o.label === "level"));
+  const help = await on('ground = level("Ground floor", |', "signatureHelp");
   assert.equal(help.signatures[0].activeParameter, 1);
+  for (const { list } of Object.values(news)) assert.deepEqual(list, []);
+
+  const edited = {
+    ...files,
+    [datums]: files[datums].replace(
+      "storey_height = 2.7m",
+      "storey_height = 2.7",
+    ),
+    [walls]: files[walls].replace("d.study", "d.stu"),
+  };
+  assert(
+    (await on("d.stu|", "completion", edited, walls))[0].label === "study",
+  );
+  assert.equal(news[datums].text, edited[datums]);
+  const wrong = Object.values(news).flatMap(({ list }) => list);
+  assert(wrong.some(({ severity }) => severity === 1));
+  await on("ground = lev|el", "hover");
+  for (const { list } of Object.values(news)) assert.deepEqual(list, []);
+});
+test("a definition leads to a file of the project or to a library", async () => {
+  const { files } = await open(alder);
+  const { ask, fileOf } = language();
+  const to = async (sources, file, needle) => {
+    const { uri, range } = await ask("definition", sources, file, needle);
+    return [fileOf(uri), range.start.line];
+  };
+  const line = files[datums].split("\n").findIndex((l) => /^study =/.test(l));
+  assert.deepEqual(await to(files, walls, "d.stu|dy"), [datums, line]);
+  assert.deepEqual(await to(files, "house.slopifc", "./lib/wa|lls"), [
+    walls,
+    0,
+  ]);
+  const { files: sources } = await open(fresh);
+  assert.deepEqual(await to(sources, fresh.entry, "std:ro|ofs"), [
+    "std:roofs",
+    0,
+  ]);
+  const [file, at] = await to(sources, fresh.entry, "roofs.ga|ble");
+  const { library } = await (await ok("list", {})).json();
+  assert.match(library[file].split("\n")[at], /^gable =/);
+  // Inside a library too, which the page shows read-only.
+  const text = library[file].replace(/^.*$/m, "$&\n");
+  const uses = await ask(
+    "references",
+    { ...sources, [file]: text },
+    file,
+    "gab|le =",
+    { context: { includeDeclaration: true } },
+  );
+  assert.equal(fileOf(uses[0].uri), "std:roofs");
+});
+test("a rename reaches every file and leaves the model as it was", async () => {
+  const { files } = await open(alder);
+  const { ask, fileOf } = language();
+  const { shared, placeholder } = await ask(
+    "prepareRename",
+    files,
+    walls,
+    "d.stu|dy",
+  );
+  assert.equal(placeholder, "study");
+  assert.equal(fileOf(shared), datums);
+  const { documentChanges } = await ask("rename", files, walls, "d.stu|dy", {
+    newName: "study_axis",
+  });
+  assert(documentChanges.length > 2);
+  const sources = { ...files };
+  for (const { textDocument, edits } of documentChanges) {
+    const file = fileOf(textDocument.uri);
+    sources[file] = applied(files[file], changesOf(files[file], edits));
+  }
+  assert.match(sources[datums], /^study_axis =/m);
+  const products = (await scene(alder, () => sources)).products;
+  const guids = (list) => list.map((p) => p.guid);
+  assert.deepEqual(guids(products), guids((await scene(alder)).products));
+  await assert.rejects(
+    ask("rename", files, walls, "d.stu|dy", { newName: "kitchen" }),
+    /Cannot safely rename/,
+  );
+});
+test("the server starts again after it has stopped", async () => {
+  const { files } = await open(alder);
+  const { ask, workers } = language();
+  const lost = ask("hover", files, datums, "ground = lev|el");
+  workers[0].onerror();
+  await assert.rejects(lost, /stopped/);
+  assert(await ask("hover", files, datums, "ground = lev|el"));
+  assert.equal(workers.length, 2);
+});
+test("formatting only changes the space between the characters", async () => {
+  const { format } = wasm(module);
+  const { examples, library } = await (await ok("list", {})).json();
+  const texts = Object.values(library);
+  for (const { entry } of examples)
+    texts.push(
+      ...Object.values((await open({ from: "examples", entry })).files),
+    );
+  const bare = (text) => text.replace(/\s/g, "");
+  for (const text of texts) {
+    assert.equal(format(text), text);
+    // Without comments and strings, whose spaces are their own.
+    const messy = text
+      .replace(/#.*/g, "")
+      .replace(/^ +/gm, "\t")
+      .replace(/ (?=[=+(])|(?<=,) /g, "   ");
+    const tidy = format(messy);
+    assert(tidy, messy);
+    assert.equal(applied(messy, respaced(messy, tidy)), tidy);
+    assert.equal(bare(tidy), bare(messy));
+  }
+  assert.equal(format("a = (1m,"), "");
+  assert.equal(format(" "), "");
+  assert.deepEqual(respaced("a=1m \nb", "a = 1m\nb"), [
+    { from: 1, to: 1, insert: " " },
+    { from: 2, to: 2, insert: " " },
+    { from: 4, to: 5, insert: "" },
+  ]);
+});
+test("colours come from the tokens of the server", () => {
+  const text = '# 🏠 in\nx = 2 in 1 .. 3\ny = part("🏠", kind: :wall) |> f(x)';
+  const found = wasm(module)
+    .colors(text)
+    .map(({ from, to, kind }) => [kind, text.slice(from, to)]);
+  assert.deepEqual(found, [
+    ["comment", "# 🏠 in"],
+    ["keyword", "in"],
+    ["call", "part"],
+    ["string", '"🏠"'],
+    ["label", "kind"],
+    ["symbol", ":"],
+    ["symbol", "wall"],
+    ["operator", "|>"],
+    ["call", "f"],
+  ]);
+  assert.deepEqual(wasm(module).colors(""), []);
+  assert.equal(offsetOf("a\nbc\nd", { line: 1, character: 1 }), 3);
 });
 test("a new model builds before it has a file", async () => {
   const { products } = await scene(fresh);
@@ -350,26 +526,13 @@ test("a project can use its own copy of every library", async () => {
     ),
     'import "../roofs.slopifc" as r\n',
   );
-  assert.equal(
-    importAt('import "../b.slopifc" as b', "lib/a.slopifc"),
-    "b.slopifc",
-  );
-  assert.equal(
-    importAt('  import "./c/b.slopifc" as b', "lib/a.slopifc"),
-    "lib/c/b.slopifc",
-  );
-  assert.equal(
-    importAt('import "std:roofs" as r', "lib/a.slopifc"),
-    "std:roofs",
-  );
-  assert.equal(importAt("roofs = 1m", "a.slopifc"), undefined);
 });
 test("saving writes the edited files and keeps their line endings", async () => {
   const { projects } = await (await ok("list", {})).json();
   assert.deepEqual(projects, [
     {
       entry: "frame.slopifc",
-      files: 2,
+      files: ["frame.slopifc", sizes],
       title: "Garden frame",
       about: "Two posts",
     },

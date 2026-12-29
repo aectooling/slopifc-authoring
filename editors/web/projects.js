@@ -186,7 +186,13 @@ export async function list(root, skip) {
         const project = await open(root, entry).catch(() => null);
         if (!project) continue;
         const { files, title, about } = project;
-        found.push({ entry, files: Object.keys(files).length, title, about });
+        const at = entry.replace(/[^/]*$/, "");
+        found.push({
+          entry,
+          files: Object.keys(files).map((file) => at + file),
+          title,
+          about,
+        });
       }
     }
   };

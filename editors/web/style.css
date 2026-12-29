@@ -14,6 +14,8 @@
   --soft: #767676;
   --line: #e2e2e2;
   --wash: #f4f4f4;
+  --blue: #2c5282;
+  --green: #44683f;
   --sans: "Host Grotesk", system-ui, sans-serif;
   --mono: "Fragment Mono", Consolas, monospace;
 }
@@ -152,6 +154,12 @@ body:not(.choosing) :is(#title, #close, #list, #about),
 }
 #list [aria-selected="true"] small {
   color: #bbb;
+}
+
+/* Lines of code in the list */
+#list.code button {
+  font: 13.5px/1.6 var(--mono);
+  letter-spacing: 0;
 }
 
 /* The model */
@@ -293,6 +301,31 @@ button:focus-visible {
 .cm-editor .cm-matchingBracket,
 .cm-editor.cm-focused .cm-matchingBracket {
   background: #ddd;
+}
+.t-comment {
+  color: var(--soft);
+}
+.t-keyword,
+.t-label {
+  color: var(--mid);
+}
+.t-string,
+.t-symbol {
+  color: var(--green);
+}
+.t-call {
+  color: var(--blue);
+}
+.t-operator {
+  white-space: nowrap; /* no line break inside -> */
+}
+.wrong {
+  text-decoration: underline wavy var(--ink) 1px;
+  text-underline-offset: 4px;
+}
+.unused,
+.unused * {
+  color: #999;
 }
 .num {
   text-decoration: underline #bdbdbd 1px;

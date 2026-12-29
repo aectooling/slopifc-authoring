@@ -6,12 +6,12 @@
 
 Run `zig build tools` with Zig 0.17.1 to build `slopifc` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
 
-~~~powershell
+```powershell
 .\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
 .\zig-out\bin\slopifc.exe fmt --check examples/components
 .\zig-out\bin\slopifc.exe lint --json examples/components lib/std
 .\zig-out\bin\slopifc.exe reference --json
-~~~
+```
 
 `fmt` prints one file. Pass `--write` to replace files after an equivalence check, or `--check` to detect drift. Both flags and `lint` accept directories recursively. Use `-` for stdin with read-only commands. Lint checks syntax, names, duplicate bindings and unused private bindings or imports. Diagnostics use one-based display coordinates and zero-based UTF-8 byte offsets. Exit 1 indicates findings or formatting drift. Usage and I/O failures return 2. The SDK-linked compiler exposes the same three commands.
 
@@ -34,6 +34,20 @@ Syntax trees and lexical indexes are cached by canonical path and exact text. An
 The compiler and editor infer the six measurement dimensions, scalar arithmetic, level offsets, record fields and function results at known call sites, including pipes and imported definitions. Both arms of a conditional are checked where types are known. Only the selected arm runs. Higher-order collections, unknown values and general constraints can still require evaluation. Some assembly errors point to the final call. See the [native geometry limits](language-reference.md#native-member-geometry).
 
 Try `glazing.` and `glazing.Station(code: "W18", ` in [casements](../examples/components/windows.slopifc). Completion and signature help work on incomplete calls. A typed record slot can suggest a matching unit, and a misspelled member can suggest a unique nearby name. See the [generated API reference](api-reference.md).
+
+F12 on a name from a bundled library answers with a `slopifc-std:/roofs.slopifc` address, which the VS Code extension and the playground show read-only. The result of `textDocument/prepareRename` has an extra field `shared`: the file of a public name, or null.
+
+## The language server in the browser
+
+`zig build tools` also makes `slopifc-lsp.wasm`, about 1.3 MB, for the [playground](../editors/web/README.md). It is the same server from the same sources. [web.zig](../zig/web.zig) replaces stdio with three functions and the file system with nothing at all: the page opens every file of the project as a document.
+
+| Function | Runs        | Does                                                        |
+| -------- | ----------- | ----------------------------------------------------------- |
+| `serve`  | in a worker | takes one JSON-RPC message and returns a list of messages   |
+| `format` | in the page | returns the formatted text, or nothing if it does not parse |
+| `colors` | in the page | returns the syntax colours, from the tokens of the server   |
+
+The module needs no imports. The page must allow `wasm-unsafe-eval` in its content security policy. Geometry, preview and export stay in the native compiler, because they need the IFC SDK.
 
 ## Coordinates in the viewer
 
@@ -74,12 +88,12 @@ The following notes capture the original design and acceptance criteria. The rel
 
 Build a native Zig library for parsing, resolving names and answering queries. Use it in the compiler, CLI and language server. Keep the editor executable independent of the IFC SDK so an author can open a project without installing a geometry engine. The current [build](../build.zig) links the CLI with the SDK at startup. A second, small `slopifc-lsp` target can share the Zig modules and embedded standard library while omitting that link. Provide an editor-only build step that also works when the SDK directory is absent.
 
-| Existing code | Reuse | Missing for editing |
-|---|---|---|
-| [parser.zig](../zig/parser.zig) | Token rules, operator precedence, significant line breaks, entry and library modes | The lexer skips comments and whitespace, decodes strings and reduces some newlines. Nodes lack end positions and parenthesized expressions lose delimiters. Retain raw token ranges and trivia. |
-| [eval.zig](../zig/eval.zig) | Import boundaries, module cache, lexical captures, private exports and evaluation budgets | Modules currently read from disk. Introduce a source provider for unsaved text, a dependency graph and an index that works before evaluation. |
-| [value.zig](../zig/value.zig) and [standard libraries](../lib/std/) | Named fields, record schemas, unit types, kit signatures, library functions and stock rows | Expose declarations, parameter types, argument positions and docs through one registry. Keep validation and tooling on the same metadata. |
-| [assembly.zig](../zig/assembly.zig) | Geometry checks, including opening clearance | Keep project and library source locations together. |
+| Existing code                                                       | Reuse                                                                                      | Missing for editing                                                                                                                                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [parser.zig](../zig/parser.zig)                                     | Token rules, operator precedence, significant line breaks, entry and library modes         | The lexer skips comments and whitespace, decodes strings and reduces some newlines. Nodes lack end positions and parenthesized expressions lose delimiters. Retain raw token ranges and trivia. |
+| [eval.zig](../zig/eval.zig)                                         | Import boundaries, module cache, lexical captures, private exports and evaluation budgets  | Modules currently read from disk. Introduce a source provider for unsaved text, a dependency graph and an index that works before evaluation.                                                   |
+| [value.zig](../zig/value.zig) and [standard libraries](../lib/std/) | Named fields, record schemas, unit types, kit signatures, library functions and stock rows | Expose declarations, parameter types, argument positions and docs through one registry. Keep validation and tooling on the same metadata.                                                       |
+| [assembly.zig](../zig/assembly.zig)                                 | Geometry checks, including opening clearance                                               | Keep project and library source locations together.                                                                                                                                             |
 
 **Source model.** Keep an immutable UTF-8 buffer per document version. Use half-open byte ranges internally, including individual identifiers in `d.study`, constructor argument labels and lambda parameters. Convert through a line index to the position encoding negotiated with the client. Test UTF-16 positions with non-BMP text before a diagnostic. Keep the compiler's one-based display coordinates separate.
 
@@ -89,15 +103,15 @@ Build a native Zig library for parsing, resolving names and answering queries. U
 
 ## Author-facing behavior
 
-| Interaction | Expected behavior |
-|---|---|
-| Type `glazing.` in [windows.slopifc](../examples/components/windows.slopifc) | Offer public `W18`, `Casement`, `Station`, `schedule` and other exports. Hide private `_stock`. |
-| Type `glazing.Station(code: "W18", ` | Offer `centre:` and `sill:` with length placeholders. Hide the supplied field. Show the complete constructor signature and current argument. |
-| Type `axes \|> walls(` | Count the piped value as argument one. Highlight `thickness`, then offer remaining parameters. |
-| Hover `d.study` | Show its declaration, file, type and the last valid constant value if available. Mark stale values explicitly. |
-| Hover `W18` | Show the stock casement's width, height and panes. For a quoted catalogue key, offer lookup only when the referenced catalogue is known. |
-| Enter `sill: 30deg` | Underline the supplied angle. Explain that the field requires a length and link its declaration. Never guess the intended unit. |
-| Set an opening above its host | Show the failed check at that row with the opening mark and a related location for the host. A failure in a shared function should also point to its call site. |
+| Interaction                                                                  | Expected behavior                                                                                                                                               |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Type `glazing.` in [windows.slopifc](../examples/components/windows.slopifc) | Offer public `W18`, `Casement`, `Station`, `schedule` and other exports. Hide private `_stock`.                                                                 |
+| Type `glazing.Station(code: "W18", `                                         | Offer `centre:` and `sill:` with length placeholders. Hide the supplied field. Show the complete constructor signature and current argument.                    |
+| Type `axes \|> walls(`                                                       | Count the piped value as argument one. Highlight `thickness`, then offer remaining parameters.                                                                  |
+| Hover `d.study`                                                              | Show its declaration, file, type and the last valid constant value if available. Mark stale values explicitly.                                                  |
+| Hover `W18`                                                                  | Show the stock casement's width, height and panes. For a quoted catalogue key, offer lookup only when the referenced catalogue is known.                        |
+| Enter `sill: 30deg`                                                          | Underline the supplied angle. Explain that the field requires a length and link its declaration. Never guess the intended unit.                                 |
+| Set an opening above its host                                                | Show the failed check at that row with the opening mark and a related location for the host. A failure in a shared function should also point to its call site. |
 
 Index references using a declaration ID scoped to the module and lexical scope. Follow import aliases and declaration-before-use rules, including bindings captured by closures. Infer simple types from literals, declared records, function parameters at known call sites and pipe inputs. Unknown values remain unknown. The evaluator runs selected branches, so it cannot discover every reference or unused name on its own.
 

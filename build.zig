@@ -28,6 +28,18 @@ pub fn build(b: *std.Build) void {
         suite.has_side_effects = true;
         tool_tests.dependOn(&suite.step);
     }
+    const page = b.createModule(.{
+        .root_source_file = b.path("zig/web.zig"),
+        .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+        .optimize = .safe,
+        .strip = true,
+    });
+    embedLibraries(b, page);
+    const web = b.addExecutable(.{ .name = "slopifc-lsp", .root_module = page });
+    web.entry = .disabled;
+    web.rdynamic = true;
+    web.stack_size = 16 << 20;
+    tools.dependOn(&b.addInstallArtifact(web, .{}).step);
     b.getInstallStep().dependOn(tools);
     const dir = b.option([]const u8, "sdk", "slopifc native SDK directory") orelse "out/zig-sdk";
     const sdk = if (std.fs.path.isAbsolute(dir)) b.graph.cwdRelativePath(dir) else b.path(dir);
