@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { gesture } from "./gesture.mjs";
 import type { XYZ } from "./datums";
+import type { Behind } from "./depth";
 
 // The dimensions of an object, in strings from edge to edge or from centre to
 // centre. Whoever mounts the view finds them and changes the text. The view
@@ -59,11 +60,12 @@ export type Handles = {
 };
 // An end of a string in the hand.
 export type Gripped = { string: string; mark: string; target?: Target };
-// What is on the page for the strings, by key, and where a place along a string
-// is on the page.
+// What is on the page for the strings, by key, where a place along a string is
+// on the page, and where the strings of each direction were drawn last.
 export type Placed = {
   elements: Map<string, HTMLElement>;
   tracks: Map<string, (at: number) => THREE.Vector2 | undefined>;
+  places: Map<string, string>;
 };
 export const gripKey = (string: string, mark: string) =>
   `grip ${string} ${mark}`;
@@ -72,9 +74,13 @@ export const gripKey = (string: string, mark: string) =>
 const gap = 22; // between the object and a dimension
 const tick = 5;
 const level = 0.85; // how square to its line a number stays
+const faint = 0.3; // what is behind the model, as in the style of the numbers
+const slack = 4; // the model can be this much in front of a dimension
 const up = new THREE.Vector3(0, 0, 1);
 const vector = (p: XYZ) => new THREE.Vector3(...p);
 type Place = {
+  id: string;
+  score: number;
   a: THREE.Vector3;
   b: THREE.Vector3;
   out: THREE.Vector3; // from the line away from the object
@@ -85,14 +91,14 @@ type Place = {
 // plane is seen from the front and leads away from the object. A length in plan
 // lies on the ground or stands on a face, a height stands on a face.
 function placesOf(
-  { lines, along: way, marks, half, row, ...box }: DimensionString,
+  { lines, along: way, marks, half, ...box }: DimensionString,
   axes: XYZ[],
   eye: THREE.Vector3,
   ground: number,
 ): Place[] {
   const centre = vector(box.centre);
-  const found: { score: number; place: Place }[] = [];
-  for (const line of lines) {
+  const found: Place[] = [];
+  for (const [l, line] of lines.entries()) {
     const on = (at: number) => vector(line).addScaledVector(vector(way), at);
     const a = on(marks[0].at),
       b = on(marks.at(-1)!.at);
@@ -132,16 +138,10 @@ function placesOf(
           (out.z < -0.9 ? -0.6 : 0) + // into the ground
           (lying ? (low && middle.z < ground + 1 ? 0.6 : -0.5) : 0) + // in the air
           near * 0.5;
-        found.push({ score, place: { a, b, out, start } });
+        found.push({ id: `${l} ${n} ${sign}`, score, a, b, out, start });
       }
   }
-  found.sort((a, b) => b.score - a.score);
-  // Another one that is nearly as good will do where the best is taken. A height
-  // can be on any corner. The string outside of another stays with it.
-  const less = row ? 0 : Math.abs(way[2]) > 0.9 ? 0.8 : 0.3;
-  return found
-    .filter((f) => f.score >= found[0].score - less)
-    .map((f) => f.place);
+  return found;
 }
 
 // Draws the strings and puts each number and grip on its place, all in the
@@ -150,8 +150,9 @@ export function drawDimensions(
   canvas: HTMLCanvasElement,
   camera: THREE.Camera,
   handles: Handles,
-  { elements, tracks }: Placed,
+  { elements, tracks, places }: Placed,
   ground: number, // the lowest height of the model
+  behind: Behind,
   gripped?: Gripped,
 ) {
   const { axes, strings, lit, outline } = handles;
@@ -171,6 +172,21 @@ export function drawDimensions(
   const scaleAt = (p: THREE.Vector3) =>
     ((h / 2) * camera.projectionMatrix.elements[5]) /
     -point.copy(p).applyMatrix4(camera.matrixWorldInverse).z;
+  // Whether the model is in front of each place from one to another, in steps of
+  // some pixels.
+  const covered = (p: THREE.Vector3, q: THREE.Vector3, step = 4) => {
+    const [s, t] = [p, q].map((p) => {
+      const nearer = slack / scaleAt(p) / camera.position.distanceTo(p);
+      const at = p.clone().lerp(camera.position, nearer).project(camera);
+      return at.set(((1 + at.x) * w) / 2, ((1 - at.y) * h) / 2, at.z);
+    });
+    const length = Math.hypot(t.x - s.x, t.y - s.y) / step;
+    const count = Math.min(1000, Math.ceil(length)) || 1;
+    return Array.from({ length: count }, (_, n) => {
+      const { x, y, z } = point.lerpVectors(s, t, (n + 0.5) / count);
+      return behind(x, y, z);
+    });
+  };
   type Box = { x: number; y: number; w: number; h: number };
   const taken: Box[] = [];
   const free = (box: Box) =>
@@ -205,20 +221,47 @@ export function drawDimensions(
   }
   for (const element of elements.values()) element.style.visibility = "hidden";
   tracks.clear();
+  const busy =
+    handles.held ||
+    gripped ||
+    [...elements.values()].some((e) => e instanceof HTMLInputElement);
   for (const string of strings) {
     const along = vector(string.along);
-    const first = string.marks[0].at;
+    const first = string.marks[0].at,
+      end = string.marks.at(-1)!.at;
     const marks = string.marks.map((m) =>
       gripped?.string === string.key && gripped.mark === m.id && gripped.target
         ? { ...m, at: gripped.target.at }
         : m,
     );
     const least = gap + 24 * string.row;
-    const tried = placesOf(string, axes, camera.position, ground).flatMap(
-      (place) => layOut(place) ?? [],
-    );
-    const laid = tried.find((t) => t.lineAt(least).clear) ?? tried[0];
+    // The best place is one that the model does not cover, and rather the last
+    // one, so that it does not jump about.
+    const way = string.along.join();
+    const last = places.get(way);
+    const tried = placesOf(string, axes, camera.position, ground)
+      .flatMap((place) => layOut(place) ?? [])
+      .map((laid) => {
+        const { far } = laid.lineAt(least);
+        const all = covered(laid.on(first, far), laid.on(end, far), 12);
+        const part = all.filter(Boolean).length / all.length;
+        const kept = laid.id === last ? 0.3 : 0;
+        const under = part > 0.4 + kept ? 1 : 0;
+        return { ...laid, score: laid.score - under + kept };
+      })
+      .sort((a, b) => b.score - a.score);
+    // Another one that is nearly as good will do where the best is taken. A
+    // height can be on any corner. The string outside of another stays with it,
+    // and all stay while one is in the hand or typed in.
+    const less = Math.abs(string.along[2]) > 0.9 ? 0.8 : 0.3;
+    const laid =
+      ((string.row || busy) && tried.find((t) => t.id === last)) ||
+      (tried.find(
+        (t) => t.score >= tried[0].score - less && t.lineAt(least).clear,
+      ) ??
+        tried[0]);
     if (!laid) continue;
+    places.set(way, laid.id);
     const { a, b, out, start, x, y, outwards, scale, parts, on, lineAt } = laid;
     const size = tick / scale;
     let line = lineAt(least);
@@ -264,6 +307,16 @@ export function drawDimensions(
       label.style.visibility = "";
       label.style.transform = `matrix(${[x.x, x.y, y.x, y.y, at.x, at.y].map((v) => v.toFixed(4))})`;
       label.classList.toggle("lit", !!part.number && part.number === lit);
+      const [p, q] = parts[n].ends.map((m) => on(m.at, far));
+      const reach = Math.min(0.5, width / 2 / flat(p)!.distanceTo(flat(q)!));
+      const under = covered(
+        p.clone().lerp(q, 0.5 - reach),
+        p.clone().lerp(q, 0.5 + reach),
+      );
+      label.classList.toggle(
+        "behind",
+        under.filter(Boolean).length > under.length / 2,
+      );
     }
     // The line stops at its numbers, which are see-through.
     ctx.save();
@@ -287,14 +340,22 @@ export function drawDimensions(
       around.closePath();
     }
     ctx.clip(around, "evenodd");
-    const path = new Path2D(),
-      strong = new Path2D();
+    // What is in the open, and what is behind the model.
+    const path = [new Path2D(), new Path2D()],
+      strong = [new Path2D(), new Path2D()];
     const stroke = (p: THREE.Vector3, q: THREE.Vector3, to = path) => {
       const s = flat(p),
         t = flat(q);
       if (!s || !t) return;
-      to.moveTo(s.x, s.y);
-      to.lineTo(t.x, t.y);
+      const under = covered(p, q);
+      for (let n = 0, m = 0; n < under.length; n = m) {
+        while (m < under.length && under[m] === under[n]) m++;
+        const [from, end] = [n, m].map((k) =>
+          s.clone().lerp(t, k / under.length),
+        );
+        to[Number(under[n])].moveTo(from.x, from.y);
+        to[Number(under[n])].lineTo(end.x, end.y);
+      }
     };
     const across = along.clone().add(out).multiplyScalar(size);
     for (const { at } of marks) {
@@ -308,14 +369,17 @@ export function drawDimensions(
         on(ends[1].at, far),
         part.number && part.number === lit ? strong : path,
       );
-    ctx.globalAlpha = string.parts.some((p) => p.pending) ? 0.4 : 1;
-    draw(path);
-    draw(strong, 2);
+    for (const [n, alpha] of [1, faint].entries()) {
+      ctx.globalAlpha = alpha * (string.parts.some((p) => p.pending) ? 0.4 : 1);
+      draw(path[n]);
+      draw(strong[n], 2);
+    }
     ctx.restore();
     // The grips, in the middle of the lines that lead out to the string. For the
     // outer of two strings that is the middle between them.
     const { far: inner } = string.row ? lineAt(least - 24) : { far: start };
-    const track = (at: number) => flat(on(at, (inner + far) / 2));
+    const middle = (at: number) => on(at, (inner + far) / 2);
+    const track = (at: number) => flat(middle(at));
     tracks.set(string.key, track);
     for (const m of marks) {
       const grip = elements.get(gripKey(string.key, m.id)),
@@ -323,6 +387,8 @@ export function drawDimensions(
       if (!grip || !at) continue;
       grip.style.visibility = "";
       grip.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      const [under] = covered(middle(m.at), middle(m.at));
+      grip.classList.toggle("behind", under);
     }
     const name = elements.get("name"),
       at = gripped?.target && track(gripped.target.at);
@@ -331,7 +397,7 @@ export function drawDimensions(
       name.style.transform = `translate(${at.x}px, ${at.y - 20}px)`;
     }
 
-    function layOut({ a, b, out, start }: Place) {
+    function layOut({ a, b, out, start, id, score }: Place) {
       if (!flat(a) || !flat(b)) return;
       // A place on the string, `far` out from the object.
       const on = (at: number, far: number) =>
@@ -405,7 +471,21 @@ export function drawDimensions(
           spots.every((s, n) => !s?.fits || free(parts[n].box(s.at)));
         return { far, spots, line, clear };
       };
-      return { a, b, out, start, x, y, outwards, scale, parts, on, lineAt };
+      return {
+        id,
+        score,
+        a,
+        b,
+        out,
+        start,
+        x,
+        y,
+        outwards,
+        scale,
+        parts,
+        on,
+        lineAt,
+      };
     }
   }
 }

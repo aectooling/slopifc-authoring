@@ -18,6 +18,7 @@ import {
   type Handles,
   type Placed,
 } from "./dimensions";
+import { depthMaterial, depthOf, hiding } from "./depth";
 import { gesture } from "./gesture.mjs";
 type Props = {
   guides: Guides;
@@ -100,10 +101,13 @@ function Copies({
   pick: Props["pick"];
 }) {
   const { geometry, opacity } = all[0];
-  const parts = useMemo(
-    () => all.filter((p) => !hidden.has(p.product.guid)),
-    [all, hidden],
-  );
+  // The selected come last, so that the others can be drawn without them.
+  const [parts, others] = useMemo(() => {
+    const parts = all.filter((p) => !hidden.has(p.product.guid));
+    const is = (p: Part) => selected.has(p.product.guid);
+    const others = parts.filter((p) => !is(p));
+    return [[...others, ...parts.filter(is)], others.length];
+  }, [all, hidden, selected]);
   const material = solidOf(opacity);
   const solid = useRef<THREE.InstancedMesh>(null);
   // Only a group with something selected in it follows a drag.
@@ -132,8 +136,10 @@ function Copies({
   useLayoutEffect(() => {
     const mesh = solid.current!;
     place(mesh);
+    mesh.userData.others = others;
+    if (opacity === 1) mesh.layers.enable(hiding);
     mesh.computeBoundingSphere();
-  }, [place]);
+  }, [place, others, opacity]);
   useLayoutEffect(() => {
     const mesh = solid.current!;
     const color = new THREE.Color();
@@ -248,10 +254,13 @@ function View({
         handles,
         labels.current,
         scene.bounds.min.z,
+        depthOf(gl, world, camera),
         gripped.current,
       );
   };
   placed.current = drawOver;
+  const which = selected.join();
+  useLayoutEffect(() => labels.current.places.clear(), [which, labels]);
   const orbit = useRef<OrbitControls | null>(null);
   const fitted = useRef<{ model: string; fit: number; scene: Scene }>(
     undefined,
@@ -437,7 +446,7 @@ function View({
   useLayoutEffect(() => {
     const planes =
       cut == null ? null : [new THREE.Plane(new THREE.Vector3(0, 0, -1), cut)];
-    for (const material of [...solids.values(), ...counts])
+    for (const material of [...solids.values(), ...counts, depthMaterial])
       material.clippingPlanes = planes;
     invalidate();
   }, [groups, cut, invalidate]);
@@ -483,7 +492,11 @@ export function Viewport(props: Props) {
   const overlay = useRef<HTMLCanvasElement>(null);
   const cut = useRef<number>(undefined);
   cut.current = props.cut;
-  const labels = useRef<Placed>({ elements: new Map(), tracks: new Map() });
+  const labels = useRef<Placed>({
+    elements: new Map(),
+    tracks: new Map(),
+    places: new Map(),
+  });
   const gripped = useRef<Gripped>(undefined);
   const placed = useRef(() => {});
   // The products that change with the dimension under the mouse or in the hand.

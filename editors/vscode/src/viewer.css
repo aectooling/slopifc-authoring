@@ -193,6 +193,10 @@
   background: #ffffffd0;
   font-family: inherit;
 }
+/* The model is in front of it. As faint as its lines, until it is used. */
+.viewer .behind:not(input, .held, :hover, :focus-visible) {
+  opacity: 0.3;
+}
 /* In the middle of the lines from the object to the string */
 .viewer .grip {
   position: absolute;
