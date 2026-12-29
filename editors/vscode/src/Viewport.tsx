@@ -233,7 +233,13 @@ function View({
     drawGuides(overlay.current, camera, scene, guides);
     drawFlow(overlay.current, camera, arrows);
     if (handles)
-      drawDimensions(overlay.current, camera, handles, labels.current);
+      drawDimensions(
+        overlay.current,
+        camera,
+        handles,
+        labels.current,
+        scene.bounds.min.z,
+      );
   };
   placed.current = drawOver;
   const orbit = useRef<OrbitControls | null>(null);

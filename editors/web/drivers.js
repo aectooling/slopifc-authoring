@@ -171,8 +171,8 @@ export function landmarks(model, guids) {
 // A dimension has `lines`, the places in the model where it can be drawn. A
 // position has `along`, the way the object goes when the number grows. It is
 // drawn only if it starts from something, as `landmark` tells. One that is not
-// drawn can still be dragged, unless it moves other objects too. `centre` and
-// `corners` are of the box, in the model.
+// drawn can still be dragged, unless it moves other objects too. `centre`,
+// `axes`, `half` its size along them and `corners` are of the box, in the model.
 export function read(box, frame, answers, landmark = () => true) {
   const extent = (k) => box.max[k] - box.min[k];
   const level = frame[2][2] > 0.999;
@@ -263,6 +263,8 @@ export function read(box, frame, answers, landmark = () => true) {
       ...also.map((a) => ({ ...a, lines: [] })),
     ],
     centre: world(centre),
+    axes: frame,
+    half: axes.map((k) => extent(k) / 2),
     // The eight corners of the box. Two that differ in one bit share an edge.
     corners: Array.from({ length: 8 }, (_, n) =>
       world(axes.map((k) => ((n >> k) & 1 ? box.max[k] : box.min[k]))),
