@@ -3,6 +3,7 @@
 // read back from it, so the text stays the only source, with its undo history,
 // its save and its errors.
 import { isolateHistory } from "@codemirror/commands";
+import { grab } from "./numbers.js";
 import { limitsFor, parameters } from "./parameters.js";
 import { nudged, typed } from "./typed.js";
 
@@ -86,14 +87,17 @@ function box(view, getParameter, tried) {
   const limitsText = ({ unit }, low, high) =>
     ` in ${low}${unit} .. ${high}${unit}`;
 
+  // Keeps the number that `digits` takes the place of.
+  function leave(was, digits) {
+    if (was === digits) return;
+    const others = tried.filter(
+      (t) => Number(t) !== Number(was) && Number(t) !== Number(digits),
+    );
+    tried.splice(0, tried.length, was, ...others.slice(0, 7));
+  }
   function put(digits, limits) {
     const p = getParameter();
-    if (digits !== p.digits) {
-      const others = tried.filter(
-        (t) => Number(t) !== p.value && Number(t) !== Number(digits),
-      );
-      tried.splice(0, tried.length, p.digits, ...others.slice(0, 7));
-    }
+    leave(p.digits, digits);
     const { state } = view();
     limits ??= state.sliceDoc(p.to + p.unit.length, p.end);
     const text = digits + p.unit + limits;
@@ -199,8 +203,20 @@ function box(view, getParameter, tried) {
       }
     };
   }
+  // Drag the card left and right, unless something is being typed on it.
+  function hold(e) {
+    const p = getParameter();
+    if (e.button !== 0 || value.value !== p.digits) return;
+    const { low: least = -Infinity, high: most = Infinity } = p.limits ?? {};
+    const end = () => {
+      leave(p.digits, getParameter().digits);
+      show(getParameter());
+    };
+    grab(view(), e, { ...p, least, most }, { start: () => value.focus(), end });
+  }
   return {
     show,
+    hold,
     input: value,
     beside: before,
     parts: [
@@ -230,10 +246,13 @@ function toggle(view, getParameter) {
 }
 
 // Fills `parent` with one card for each parameter of the text in the editor.
-export function fields(parent, view) {
+// `used` is called when another card is.
+export function fields(parent, view, used) {
   let cards = [],
     found = [],
-    place;
+    place,
+    over, // the card under the mouse
+    inside; // the one with the keyboard
   const tried = new Map(); // for each number, by its place and name
   const keyOf = (p) => p.name + ("on" in p ? "?" : p.unit) + p.note;
   const triedIn = (key) => {
@@ -248,6 +267,7 @@ export function fields(parent, view) {
       cards.length === found.length &&
       cards.every((card, i) => card.key === keyOf(found[i]));
     if (!same) {
+      over = inside = undefined;
       place = at;
       cards = found.map((p, i) => {
         const get = () => found[i];
@@ -263,6 +283,25 @@ export function fields(parent, view) {
         label.title = label.textContent;
         const top = element("div", {}, label, control.beside ?? "");
         const dom = element("div", { className: "card" }, top);
+        dom.onpointerdown = (e) => {
+          if (!e.target.closest("button, .ends input:focus")) control.hold?.(e);
+        };
+        dom.onpointerenter = () => {
+          over = i;
+          used();
+        };
+        dom.onpointerleave = () => {
+          over = undefined;
+          used();
+        };
+        dom.onfocusin = () => {
+          inside = i;
+          used();
+        };
+        dom.onfocusout = () => {
+          inside = undefined;
+          used();
+        };
         // A click beside the boxes is one in the number.
         dom.onmousedown = (e) => {
           if (e.target.closest("input, button, label")) return;
@@ -287,5 +326,18 @@ export function fields(parent, view) {
     else cards[i].dom.after(dom);
     dom.scrollIntoView({ block: "nearest" });
   }
-  return { update, error };
+  // Where the number of the used card is in the text.
+  function at() {
+    const p = found[over ?? inside];
+    return p?.digits && p.from + p.digits.startsWith("-");
+  }
+  // Marks the card of the number at a place in the text, or none.
+  function light(at, scroll) {
+    found.forEach((p, i) => {
+      const lit = at >= p.from && at <= p.to;
+      cards[i].dom.classList.toggle("lit", lit);
+      if (lit && scroll) cards[i].dom.scrollIntoView({ block: "nearest" });
+    });
+  }
+  return { update, error, at, light };
 }

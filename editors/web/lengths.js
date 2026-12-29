@@ -96,12 +96,6 @@ export function written(si, { unit, least, most }) {
   const value = Math.min(most, Math.max(least, si / units[unit]));
   return tidy(value, unit === "m" ? 4 : 1);
 }
-// 1, 2 or 5 times a power of ten, nearest to x. For the step of a drag.
-export function round(x) {
-  const power = 10 ** Math.floor(Math.log10(x));
-  const n = x / power;
-  return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * power;
-}
 
 // The numbers of a project, those nearest in the code first. `places` are where
 // the object was made, as { path, line, column }. Near is: in the same

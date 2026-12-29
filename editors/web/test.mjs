@@ -28,6 +28,7 @@ import {
 import { useCopy } from "./library.js";
 import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
 import { limitsFor, parameters } from "./parameters.js";
+import { setStep, snapped, steps } from "./snap.js";
 import { nudged, typed } from "./typed.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
@@ -269,6 +270,29 @@ test("an arrow key moves the last decimal that is written", () => {
   assert.equal(up("2.70", 1), "2.71");
   assert.equal(up("0.1", -1), "0.0");
   assert.equal(up("8", 10), "18");
+});
+test("a dragged number stops at multiples of its step", () => {
+  const drag = (text, count) => {
+    const [{ digits, value, unit, limits }] = parameters("x = " + text);
+    const { low: least = -Infinity, high: most = Infinity } = limits ?? {};
+    return snapped({ digits, value, unit, least, most }, count);
+  };
+  assert.equal(drag("312mm", 0), "312");
+  assert.equal(drag("312mm", 1), "315");
+  assert.equal(drag("312mm", -1), "310");
+  assert.equal(drag("315mm", 1), "320");
+  assert.equal(drag("4m", 1), "4.05");
+  assert.equal(drag("4m", 20), "5");
+  assert.equal(drag("2.70m", 2), "2.80");
+  assert.equal(drag("40deg", -3), "37");
+  assert.equal(drag("0.05m", -1), "0.00");
+  assert.equal(drag("20", 2), "22");
+  assert.equal(drag("2.0", 1), "2.1");
+  assert.equal(drag("20 in 4 .. 21", 5), "21");
+  setStep("mm", "12,5");
+  assert.equal(drag("312mm", 1), "312.5");
+  setStep("mm", "0");
+  assert.equal(steps.mm, 5);
 });
 test("a number without limits has some to start from", () => {
   const limits = (text) =>

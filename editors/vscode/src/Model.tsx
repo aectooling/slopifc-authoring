@@ -180,7 +180,14 @@ function Model(props: Props) {
             <span className="set">
               {handles.also.length > 0 && "also set by"}
               {handles.also.map((a) => (
-                <button key={a.key} title={a.title} onClick={a.go}>
+                <button
+                  key={a.key}
+                  className={a.key === handles.lit ? "lit" : undefined}
+                  title={a.title}
+                  onClick={a.go}
+                  onPointerEnter={() => handles.point(a.key)}
+                  onPointerLeave={() => handles.point()}
+                >
                   {a.text}
                 </button>
               ))}

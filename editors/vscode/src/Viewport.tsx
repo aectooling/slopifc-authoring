@@ -396,7 +396,7 @@ function View({
           canvas.style.cursor = "grabbing";
         }
         // The place on the line of the drag nearest to the ray of the mouse.
-        const box = aim(e);
+        aim(e);
         const { origin, direction } = ray.ray;
         const apart = from.clone().sub(origin);
         const b = way!.dot(direction),
@@ -404,20 +404,7 @@ function View({
           f = direction.dot(apart);
         if (1 - b * b < 1e-4) return;
         const metres = (b * f - d) / (1 - b * b);
-        // About eight pixels a step, as a round length.
-        const pixel =
-          (2 *
-            Math.tan(THREE.MathUtils.degToRad(lens.fov / 2)) *
-            origin.distanceTo(from)) /
-          box.height;
-        const power = 10 ** Math.floor(Math.log10(8 * pixel));
-        const n = (8 * pixel) / power;
-        const round = (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * power;
-        const step = Math.min(
-          1,
-          Math.max(0.001, round / (e.shiftKey ? 10 : 1)),
-        );
-        session.to(Math.min(1000, Math.max(-1000, metres)), step);
+        session.to(Math.min(1000, Math.max(-1000, metres)), e.shiftKey);
       };
       const end = (e: Event) => {
         removeEventListener("pointermove", move);
@@ -500,7 +487,8 @@ export function Viewport(props: Props) {
   const { handles } = props;
   const others =
     handles?.dimensions.find((d) => d.key === handles.held)?.others ??
-    (handles && hovered);
+    (handles && hovered) ??
+    handles?.dimensions.find((d) => d.key === handles.lit)?.others;
   const also = useMemo(
     () => (others?.length ? new Set(others) : undefined),
     [others],

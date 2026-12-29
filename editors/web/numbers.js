@@ -16,11 +16,10 @@ import {
 } from "@codemirror/state";
 import { isolateHistory, undo } from "@codemirror/commands";
 import { parameters } from "./parameters.js";
+import { pixels, snapped } from "./snap.js";
 
 // Comments, strings and names are matched first, so their digits are skipped.
 const token = /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
-const pixels = 16; // per step
-const steps = { m: 0.1, mm: 10, cm: 1, deg: 1 };
 
 const mark = Decoration.mark({ class: "num" });
 const matcher = new MatchDecorator({
@@ -76,11 +75,11 @@ function numberAt(state, pos) {
     const operand = /[\w)\]}]\s*[-+*/]\s*$/.test(before) && !minus;
     return {
       from: start - (minus ? 1 : 0),
-      digits: start,
+      start,
+      digits: (minus ? "-" : "") + m[1],
       end: start + m[1].length,
       to: start + m[0].length,
       value: Number(m[1]) * (minus ? -1 : 1),
-      decimals: m[1].split(".")[1]?.length ?? 0,
       unit: m[2],
       // "x - -10mm" reads badly, so an operand stops at zero.
       least: limits?.low ?? (operand ? 0 : -Infinity),
@@ -88,25 +87,6 @@ function numberAt(state, pos) {
     };
   }
 }
-function stepped(number, count) {
-  const step =
-    steps[number.unit] ?? (number.decimals ? 10 ** -number.decimals : 1);
-  const decimals = Math.max(number.decimals, step < 1 ? 1 : 0);
-  const value = Math.min(
-    number.most,
-    Math.max(number.least, number.value + count * step),
-  );
-  let text = value.toFixed(decimals);
-  while (
-    text.includes(".") &&
-    text.split(".")[1].length > number.decimals &&
-    text.endsWith("0")
-  )
-    text = text.slice(0, -1);
-  text = text.replace(/\.$/, "");
-  return Number(text) === 0 ? text.replace("-", "") : text;
-}
-
 // On every change that a drag makes.
 export const dragged = Annotation.define();
 // Changes the text at `from` while something is dragged. All of it is one step
@@ -134,48 +114,72 @@ export function hold(view, from, original) {
   return { put, end };
 }
 
-function drag(view, down) {
-  const pos = view.posAtCoords({ x: down.clientX, y: down.clientY }, false);
-  const number = numberAt(view.state, pos);
-  if (!number) return false;
-  const { from } = number;
-  const { put, end: letGo } = hold(
-    view,
-    from,
-    view.state.sliceDoc(from, number.end),
-  );
+// Changes a number while the mouse goes left and right. `start` is called when
+// it does, `click` when it did not, and `end` after the drag.
+export function grab(view, down, number, { start, end, click }) {
+  const { put, end: letGo } = hold(view, number.from, number.digits);
+  const apart = pixels(number);
   let x = down.clientX,
     count = 0,
     moved = false;
   const move = (e) => {
-    const n = Math.trunc((e.clientX - x) / pixels);
+    const far = e.clientX - x;
+    if (!moved && Math.abs(far) < 4) return;
+    const n = Math.trunc(far / apart);
     if (!n) return;
     if (!moved) {
       moved = true;
       document.body.classList.add("dragging");
+      start?.();
+    }
+    x += n * apart;
+    count += n * (e.shiftKey ? 10 : 1);
+    put(snapped(number, count));
+  };
+  const stop = (e) => {
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", stop);
+    removeEventListener("pointercancel", stop);
+    removeEventListener("keydown", escape, true);
+    document.body.classList.remove("dragging");
+    if (!moved) return click?.();
+    letGo(e.type !== "pointerup");
+    end?.();
+  };
+  const escape = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    stop(e);
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", stop);
+  addEventListener("pointercancel", stop);
+  addEventListener("keydown", escape, true);
+}
+// Marks the number at `range` in the text, or none.
+export const point = (view, range) =>
+  view.dispatch({ effects: setHeld.of(range ?? null) });
+
+function drag(view, down) {
+  const pos = view.posAtCoords({ x: down.clientX, y: down.clientY }, false);
+  const number = numberAt(view.state, pos);
+  if (!number) return;
+  grab(view, down, number, {
+    start: () =>
       view.dispatch({
         selection: { anchor: number.to },
         effects: setHeld.of(number),
-      });
-    }
-    x += n * pixels;
-    count += n * (e.shiftKey ? 10 : 1);
-    put(stepped(number, count));
-  };
-  const end = (e) => {
-    removeEventListener("pointermove", move);
-    removeEventListener("pointerup", end);
-    removeEventListener("pointercancel", end);
-    document.body.classList.remove("dragging");
-    view.focus();
-    if (!moved) return view.dispatch({ selection: { anchor: pos } });
-    letGo(e.type === "pointercancel");
-    view.dispatch({ effects: setHeld.of(null) });
-  };
-  addEventListener("pointermove", move);
-  addEventListener("pointerup", end);
-  addEventListener("pointercancel", end);
-  return true;
+      }),
+    end() {
+      view.focus();
+      point(view);
+    },
+    click() {
+      view.focus();
+      view.dispatch({ selection: { anchor: pos } });
+    },
+  });
 }
 function step(count) {
   return (view) => {
@@ -185,7 +189,7 @@ function step(count) {
       changes: {
         from: number.from,
         to: number.end,
-        insert: stepped(number, count),
+        insert: snapped(number, count),
       },
       userEvent: "step",
     });
@@ -215,7 +219,7 @@ export const numbers = [
             "pointerup",
             () =>
               view.dispatch({
-                selection: EditorSelection.single(n.digits, n.end),
+                selection: EditorSelection.single(n.start, n.end),
               }),
             { once: true },
           );

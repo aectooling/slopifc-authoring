@@ -1,5 +1,5 @@
 .viewer {
-  --dim: #a35c08c0; /* the amber of the numbers in the text, for a light ground */
+  --dim: #e0007fd0; /* what is measured in the model. The text has amber. */
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -164,16 +164,20 @@
   border-radius: 5px;
   background: #ffffff73;
   backdrop-filter: blur(6px) saturate(1.3);
-  color: #111;
+  color: #b80062;
   font: 11.5px/17px var(--mono, var(--vscode-editor-font-family, monospace));
   white-space: nowrap;
   cursor: text;
 }
+.viewer .dim.lit,
 .viewer .dim:hover,
 .viewer .dim:focus-visible {
-  background: #96550ae6;
-  color: #fff;
+  background: #ffd3e9d9;
+  color: #b80062;
   outline: none;
+}
+.viewer .dim::selection {
+  background: #e0007f40;
 }
 .viewer .dim small {
   margin-left: 5px;
@@ -195,6 +199,9 @@
 }
 .viewer input.dim[aria-invalid="true"] {
   outline-style: dashed;
+}
+.viewer .tools .lit {
+  color: #b80062;
 }
 .viewer .tools .set {
   display: flex;
