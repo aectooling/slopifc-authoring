@@ -26,10 +26,11 @@ const add = (a, b) => a.map((v, i) => v + b[i]);
 const keyOf = ({ file, index }) => file + ":" + index;
 // As on a drawing: in millimetres without a unit, to half of one.
 const inMm = (m) => String(Math.round(m * 2000) / 2);
-// What was typed for a part, in metres. 4.2 is metres, 4200 and 90 are not.
+// What was typed for a part, in metres. 4.2 is metres, 4200 and 90 are not, nor
+// is 9.5 for a part of a few centimetres.
 function lengthOf(text, now) {
   text = text.trim();
-  if (/^\d{0,2}[.,]\d+$/.test(text)) text += "m";
+  if (now >= 0.1 && /^\d{0,2}[.,]\d+$/.test(text)) text += "m";
   const digits = inMm(now);
   const read = typed(text, { digits, value: Number(digits), unit: "mm" });
   return read === null ? null : Number(read) / 1000;
@@ -162,7 +163,7 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     s.waiting = false;
     const work = async (probe) => {
       while (todo.length) {
-        if (performance.now() > until) return void (s.waiting = true);
+        if (performance.now() > until) return;
         const length = todo.shift();
         const build = (text) =>
           probe("measure", { entry: p.file, sources: text });
@@ -174,7 +175,9 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
       }
     };
     await Promise.all(probes.map(work));
-    if (now === run) render();
+    if (now !== run) return;
+    s.waiting = todo.length > 0;
+    render();
   }
 
   const about = (length, others) =>
@@ -353,7 +356,10 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     const mine = moved.get(own.id) ?? {};
     const string = { ...mine[key], [mark]: target };
     if (!target || target.id + "@" + target.side === mark) delete string[mark];
-    moved.set(own.id, { ...mine, [key]: string });
+    const ends = { ...mine, [key]: string };
+    if (!Object.keys(string).length) delete ends[key];
+    if (Object.keys(ends).length) moved.set(own.id, ends);
+    else moved.delete(own.id);
     again();
   }
   // From one edge of the thing to its centre, and on to the other edge. Not to
@@ -387,15 +393,21 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
   const usable = () => fresh() && !search?.stale && !drag;
 
   // What is wrong with what was typed for a part of a string, or nothing when
-  // the number behind it is written.
-  function type(key, input) {
+  // the number behind it is written. `number` is the one that was offered: by
+  // now another can have been found that fits better.
+  function type(key, input, number) {
     const part = search?.strings
-      .flatMap((x) => x.parts.map((part) => ({ ...part, string: x.key })))
+      .flatMap((x) =>
+        x.parts.map((part) => ({ ...part, string: x.key, k: x.k })),
+      )
       .find(({ a, b, string }) => key === `${string} ${a.id} ${b.id}`);
-    if (!usable() || !part?.driver) return "The text has changed. Try again.";
-    const { a, b, driver } = part;
+    const { a, b, k } = part ?? {};
+    const offered = search?.answers.filter((x) => keyOf(x.length) === number);
+    const driver = part && driverOf(offered, a, b, k, search.own);
+    if (!usable() || !driver) return "The text has changed. Try again.";
     const { length } = driver.answer;
     const now = b.at - a.at;
+    if (input.trim() === inMm(now)) return;
     const wanted = lengthOf(input, now);
     if (wanted === null || wanted < 0)
       return "Type a length or a sum, such as 4200, 4.2m, +100 or 8m/3";
@@ -436,7 +448,7 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
         const step =
           metres(steps[length.unit], length.unit) * (coarse ? 10 : 1);
         const si = Math.round((length.si + far) / step) * step;
-        drag.digits = written(Math.max(0, si), length);
+        drag.digits = written(si, length);
         held.put(drag.digits);
         follow();
       },
@@ -445,6 +457,8 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
         pointed();
         if (cancelled || drag.digits === length.digits) {
           drag = undefined;
+          // A pause in the drag can have built another text.
+          if (!fresh()) return edited();
           render();
           return more();
         }
@@ -459,7 +473,7 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     const { length } = answer;
     const to = metres(digits, length.unit);
     const built = model.sources[length.file].slice(length.from);
-    const drawn = metres(built.match(/^\d+(?:\.\d+)?/)[0], length.unit);
+    const drawn = metres(built.match(/^-?\d+(?:\.\d+)?/)[0], length.unit);
     const by = along.map((v) => v * (to - length.si));
     present({
       by: to - length.si,
@@ -487,6 +501,30 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     look();
   }
 
+  // The text has changed.
+  function edited() {
+    if (drag && !drag.done) return;
+    run++;
+    if (drag) return settle();
+    const s = search;
+    if (!s) return;
+    // The same text as the model again, after an undo.
+    if (fresh()) return look();
+    const { sources } = where().p;
+    const now = {};
+    s.stale = true;
+    // The numbers are the same ones if there are as many as before.
+    for (const [key, answer] of s.used) {
+      const { file, index, unit } = answer.length;
+      now[file] ??= lengthsIn(file, sources[file] ?? "");
+      const length = now[file][index];
+      if (now[file].length === s.counts[file]?.length && length.unit === unit)
+        s.used.set(key, { ...answer, length });
+      else s.used.delete(key);
+    }
+    present();
+  }
+
   return {
     use: (compilers) => (probes = compilers),
     // A product was clicked, or nothing was.
@@ -504,29 +542,7 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
       if (drag) return drag.done ? settle() : follow();
       look();
     },
-    // The text has changed.
-    edited() {
-      if (drag && !drag.done) return;
-      run++;
-      if (drag) return settle();
-      const s = search;
-      if (!s) return;
-      // The same text as the model again, after an undo.
-      if (fresh()) return look();
-      const { sources } = where().p;
-      const now = {};
-      s.stale = true;
-      // The numbers are the same ones if there are as many as before.
-      for (const [key, answer] of s.used) {
-        const { file, index, unit } = answer.length;
-        now[file] ??= lengthsIn(file, sources[file] ?? "");
-        const length = now[file][index];
-        if (now[file].length === s.counts[file]?.length && length.unit === unit)
-          s.used.set(key, { ...answer, length });
-        else s.used.delete(key);
-      }
-      present();
-    },
+    edited,
     // The cursor went somewhere.
     cursor() {
       if (!own) free = true;

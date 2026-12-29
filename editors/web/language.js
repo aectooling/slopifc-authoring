@@ -44,7 +44,9 @@ export function languageServer(start, findings) {
       for (const { id, method, params, result, error } of data) {
         if (method) {
           const doc = sent.get(params.uri);
-          if (doc) findings(fileOf(params.uri), doc.text, params.diagnostics);
+          // Not what was wrong in an earlier text.
+          if (doc && (params.version ?? doc.version) === doc.version)
+            findings(fileOf(params.uri), doc.text, params.diagnostics);
           continue;
         }
         const { ok, fail } = waiting.get(id) ?? {};

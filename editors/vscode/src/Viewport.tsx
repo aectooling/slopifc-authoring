@@ -18,6 +18,7 @@ import {
   type Handles,
   type Placed,
 } from "./dimensions";
+import { gesture } from "./gesture.mjs";
 type Props = {
   guides: Guides;
   scene: Scene;
@@ -419,23 +420,10 @@ function View({
         const metres = (b * f - d) / (1 - b * b);
         session.to(Math.min(1000, Math.max(-1000, metres)), e.shiftKey);
       };
-      const end = (e: Event) => {
-        removeEventListener("pointermove", move);
-        removeEventListener("pointerup", end);
-        removeEventListener("pointercancel", end);
-        removeEventListener("keydown", escape, true);
+      gesture(move, (cancelled) => {
         canvas.style.cursor = "";
-        session?.end(e.type !== "pointerup");
-      };
-      const escape = (e: KeyboardEvent) => {
-        if (e.key !== "Escape") return;
-        e.stopPropagation();
-        end(e);
-      };
-      addEventListener("pointermove", move);
-      addEventListener("pointerup", end);
-      addEventListener("pointercancel", end);
-      addEventListener("keydown", escape, true);
+        session?.end(cancelled);
+      });
     };
     root.addEventListener("pointerdown", down, true);
     root.addEventListener("pointermove", over);

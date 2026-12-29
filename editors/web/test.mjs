@@ -25,6 +25,7 @@ import {
   offsetOf,
   respaced,
 } from "./language.js";
+import { importsOf } from "./imports.js";
 import { useCopy } from "./library.js";
 import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
 import { limitsFor, parameters } from "./parameters.js";
@@ -167,6 +168,39 @@ test("an address leads to a model and a file of it", () => {
   for (const address of ["", "#", "#examples", "#examples/%"])
     assert.equal(placeIn(address), null);
 });
+test("a comma in the name of a model does not end it", () => {
+  const entry = "a/front.slopifc,old.slopifc";
+  for (const file of ["lib/b,c.slopifc", undefined])
+    assert.deepEqual(placeIn(linkTo("folder/" + entry, file)), {
+      from: "folder",
+      entry,
+      file,
+    });
+});
+
+test("a text names the files it imports as the project does", () => {
+  const text = String.raw`import "../lib/a.slopifc" as a
+import ".\/b.slopifc" as b
+import "std:roofs" as r
+import "C:/c.slopifc" as c
+# import "d.slopifc" as d
+`;
+  assert.deepEqual(importsOf(text, "parts/x.slopifc"), [
+    "lib/a.slopifc",
+    "parts/b.slopifc",
+  ]);
+  assert.deepEqual(importsOf(text, "x.slopifc")[0], "../lib/a.slopifc");
+});
+
+test("a file that is gone from the disk is kept only if it has unsaved text", () => {
+  const p = { sources: {}, was: {}, stamps: {}, states: {} };
+  merge(p, {}, { files: { a: "1", b: "2", c: "3" } });
+  p.sources.b = "2 and more";
+  merge(p, {}, { files: { a: "1" } });
+  assert.deepEqual(p.sources, { a: "1", b: "2 and more" });
+  assert.deepEqual(p.was, { a: "1", b: null });
+});
+
 test("a search takes every word, whatever the accents", () => {
   const text = plain("Façades. Six fronts from Athena Nike");
   assert(finds("facade", text) && finds("ATHENA  six", text));
@@ -261,6 +295,8 @@ test("a box takes a number as it is typed, another unit and a sum", () => {
   // A minus takes away, unless the number may be negative itself.
   reads("-2m", { "-3": "-3", "+1": "-1", "-0": "0" });
   reads("1m in -4m .. 4m", { "-2": "-2" });
+  reads("8m", { "8m/3": "2.667", "8m / 3": "2.667" });
+  assert.deepEqual(parameters("x = 8m/3"), []);
   reads("2.0", { 3: "3.0", "/2": "1.0" });
   reads("20", { 7: "7", "+1": "21" });
 });

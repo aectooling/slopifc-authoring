@@ -96,7 +96,7 @@ const moved = (a, b) =>
       Math.abs(a.max[k] - b.max[k]) > noise,
   );
 // The products that are not as they were, each seen in its own directions.
-export function changed(before, after) {
+function changed(before, after) {
   const found = [];
   for (const [guid, product] of before) {
     product.own ??= upright(product.frame);

@@ -147,7 +147,7 @@ A string lies in the space of the model, with its strokes and its numbers. It is
 
 What a string shows is rarely what the code says. A door is `at(4m)` with its middle, and the string shows 3650 from its edge to the end of the wall. The page does not know what `at` or any other function does with its arguments. It asks the compiler instead.
 
-1. **Try.** For one length in your files, build the model once more with that length 10 mm longer.
+1. **Try.** For one length in your files, build the model once more with that length 10 mm longer, or by what its limits leave.
 2. **Compare.** See how far each edge, centre and grid line of the strings went for it. That is the rate of the length there: 1 for the door's edges, 0 for the end of the wall.
 3. **Decide.** A part of a string can be typed if some length has a different rate at its two ends. If there are several, first comes one that moves the object itself, one to one, that changes little else, and that is about as long as the part.
 4. **Type.** The length in the code changes by what the part has to change, divided by the difference of the rates. For 3500 instead of 3650, `4m` becomes `4.15m`.
@@ -164,11 +164,13 @@ Every answer holds for one text only. After any edit the dimensions are shown fa
 
 ### Typing and dragging
 
-Type millimetres such as `4200`, metres such as `4.2` or `4.2m`, or a sum such as `+100` or `8m/3`. The number is written in the unit the code already uses, and stays within limits such as `in 3m .. 6m`. If the number is in another file of the project, that file opens at it.
+Type millimetres such as `4200`, metres such as `4.2` or `4.2m`, or a sum such as `+100` or `8m/3`. The number is written in the unit the code already uses, and stays within limits such as `in 3m .. 6m`. A decimal such as `9.5` is millimetres where the part is shorter than 100. If the number is in another file of the project, that file opens at it.
+
+The rate is measured at the length as it is now. Where a number does not act evenly, such as one that is squared or that a condition looks at, the part can come out a little different from what was typed.
 
 Dragging on the selected object moves it, and the cursor shows a cross of arrows there. Dragging anywhere else turns the view. The object goes along the number that fits the mouse best, one that moves only this object before a shared one. A drag stops at multiples of the **Snap** setting for the unit of the number, 5 mm or 0.05 m at first, and Shift makes it ten times coarser. The model is built when the drag pauses or ends. In between only the object itself is drawn moved, so a hole in a wall follows a little later. A drag or a typed length is one step for Ctrl+Z.
 
-A click on the model gives it the keyboard. Tab goes round the dimensions, Enter opens one, Esc leaves it, and Esc once more deselects. During a drag Esc puts the number back.
+A click on the model gives it the keyboard. Tab goes through the dimensions and their grips, Enter opens a dimension or moves a grip on, Esc leaves it, and Esc once more deselects. During a drag Esc puts the number back.
 
 Other ways were weighed. Reading the call that made the product needs a table of every function and its arguments, and breaks with each function a user writes. Carrying the source of every value through the evaluator tells where a number came from, but not what it does to the shape. Asking the compiler needs neither, and is right for user functions and libraries alike.
 

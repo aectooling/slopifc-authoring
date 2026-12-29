@@ -34,7 +34,11 @@ export function merge(p, drafts, { files, stamps = {} }) {
     p.sources[file] = text;
   }
   // Unsaved text of a file that is gone is all there is left of it.
-  for (const file of Object.keys(p.sources))
-    if (!(file in files) && p.sources[file] !== p.was[file])
-      p.was[file] = p.stamps[file] = null;
+  for (const file of Object.keys(p.sources)) {
+    if (file in files) continue;
+    if (p.sources[file] !== p.was[file]) p.was[file] = p.stamps[file] = null;
+    else
+      for (const part of [p.sources, p.was, p.stamps, p.states])
+        delete part[file];
+  }
 }

@@ -3,13 +3,22 @@
 // link to an address such as #examples/alder/house.slopifc,lib/walls.slopifc.
 // The page only follows its address, so the browser's Back works too.
 
+import { element } from "./dom.js";
+
+// The comma parts the two, so one in a name is written as %2C.
+const part = (path) => encodeURI(path).replaceAll(",", "%2C");
 export const linkTo = (key, file) =>
-  "#" + encodeURI(file ? key + "," + file : key);
+  "#" + part(key) + (file ? "," + part(file) : "");
 export function placeIn(address) {
   try {
     const [, from, entry, file] =
-      decodeURI(address).match(/^#(\w+)\/(.+?\.slopifc)(?:,(.+))?$/) ?? [];
-    return from ? { from, entry, file } : null;
+      address.match(/^#(\w+)\/([^,]+\.slopifc)(?:,(.+))?$/) ?? [];
+    if (!from) return null;
+    return {
+      from,
+      entry: decodeURIComponent(entry),
+      file: file && decodeURIComponent(file),
+    };
   } catch {
     return null;
   }
@@ -45,11 +54,6 @@ export function shelvesOf(catalogue, examples) {
   }));
 }
 
-const element = (tag, props = {}, ...children) => {
-  const dom = Object.assign(document.createElement(tag), props);
-  dom.append(...children);
-  return dom;
-};
 function markUnsaved(link, on) {
   link.classList.toggle("unsaved", on);
   link.ariaLabel = on ? link.firstChild.textContent + ", unsaved" : null;
@@ -66,7 +70,9 @@ export function navigation({ unsaved, leave }) {
   const narrow = matchMedia("(max-width: 1099px)");
   // On a wide page it stays, unless `pinned` is off. `open` has the groups.
   const saved = { pinned: true, open: ["folder"] };
-  Object.assign(saved, JSON.parse(localStorage.getItem(memory) ?? "{}"));
+  try {
+    Object.assign(saved, JSON.parse(localStorage.getItem(memory)));
+  } catch {}
   const open = new Set(saved.open);
   const store = () =>
     remember(memory, JSON.stringify({ ...saved, open: [...open] }));
@@ -118,17 +124,19 @@ export function navigation({ unsaved, leave }) {
 
   // ---- What it lists ----
   function groupOf(name, items, id = name) {
-    const rows = items.map(({ key, file, title, small, about, tags, words }) => {
-      const link = element(
-        "a",
-        { href: linkTo(key, file), title: about ?? "" },
-        element("span", { textContent: title }),
-      );
-      if (small) link.append(element("small", { textContent: small }));
-      if (about) link.append(element("p", { textContent: about }));
-      const text = plain([title, small, about, words, tags].join(" "));
-      return { key, file, tags, link, text, title: plain(title) };
-    });
+    const rows = items.map(
+      ({ key, file, title, small, about, tags, words }) => {
+        const link = element(
+          "a",
+          { href: linkTo(key, file), title: about ?? "" },
+          element("span", { textContent: title }),
+        );
+        if (small) link.append(element("small", { textContent: small }));
+        if (about) link.append(element("p", { textContent: about }));
+        const text = plain([title, small, about, words, tags].join(" "));
+        return { key, file, tags, link, text, title: plain(title) };
+      },
+    );
     const list = element("ul", { ariaLabel: name });
     for (const row of rows) list.append(element("li", {}, row.link));
     const count = element("small");
@@ -218,7 +226,8 @@ export function navigation({ unsaved, leave }) {
   // { file, title, small, unsaved }.
   function show(now) {
     if (JSON.stringify(now) === JSON.stringify(current)) return;
-    const namesOf = (p) => p?.key + p?.files.map((f) => f.file);
+    const namesOf = (p) =>
+      p?.key + p?.files.map((f) => f.file + (f.small ?? ""));
     const moved = current?.key !== now.key;
     if (namesOf(now) !== namesOf(current)) {
       files = groupOf(

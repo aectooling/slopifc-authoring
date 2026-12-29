@@ -28,7 +28,11 @@ function stopWith(message) {
   console.error(message);
   process.exit(1);
 }
-if (!existsSync(join(tools, "slopifc-compiler.wasm")))
+if (
+  !["slopifc-compiler.wasm", "slopifc-lsp.wasm"].every((file) =>
+    existsSync(join(tools, file)),
+  )
+)
   stopWith("Build the compiler first: zig build -Dsdk=PATH");
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);

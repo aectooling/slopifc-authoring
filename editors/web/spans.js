@@ -4,7 +4,8 @@
 import { boxIn } from "./drivers.js";
 
 const same = 1e-3; // metres. Two places this close are one.
-const near = 0.03; // how far from a round rate a response may be
+const near = 0.03; // a smaller rate is none
+const noise = 0.005; // how far from a round rate a measured one may be
 const row = 12; // members on each side, at most
 const [low, middle, high] = [0, 1, 2]; // the sides of an item
 
@@ -233,7 +234,7 @@ export function stringsOf(own, items, place, upright) {
   return strings;
 }
 
-export const idOf = ({ item, side }) => item.id + "@" + side;
+const idOf = ({ item, side }) => item.id + "@" + side;
 // In order, and each place once: the side of the object itself before others.
 export function sorted(marks, k, { at }, own) {
   const all = marks
@@ -302,7 +303,7 @@ export function rate(answer, { item, side }, k) {
         ? move.max[k]
         : (move.min[k] + move.max[k]) / 2;
   const round = Math.round(2 * by) / 2;
-  return Math.abs(by - round) < near ? round : by;
+  return Math.abs(by - round) < noise ? round : by;
 }
 // The number to change when the part between two marks is typed, with how much
 // the part grows for it. First comes one that moves the object itself and
@@ -321,7 +322,7 @@ export function driverOf(answers, a, b, k, own) {
     const { si, order } = answer.length;
     const long = Math.abs(b.at - a.at);
     const cost =
-      Math.min(1, Math.abs(long - si * Math.abs(grows)) / long) +
+      Math.min(1, Math.abs(long - Math.abs(si * grows)) / long) +
       (Math.abs(Math.abs(grows) - 1) < 1e-6 ? 0 : 1) +
       (moves ? 0 : 1) +
       Math.min(2.5, Math.log10(1 + answer.others.length)) +

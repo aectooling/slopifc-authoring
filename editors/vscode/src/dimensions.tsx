@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { gesture } from "./gesture.mjs";
 import type { XYZ } from "./datums";
 
 // The dimensions of an object, in strings from edge to edge or from centre to
@@ -45,7 +46,7 @@ export type Handles = {
   more?: () => void; // look at more numbers
   reset?: () => void; // put the ends of the strings back
   // Gives what is wrong with the text, if it is not a length.
-  type: (key: string, text: string) => string | undefined;
+  type: (key: string, text: string, number?: string) => string | undefined;
   // `metres` is how far the object was dragged along the way.
   drag: (key: string) => {
     to: (metres: number, coarse: boolean) => void;
@@ -341,10 +342,14 @@ export function drawDimensions(
       const middle = a.clone().add(b).multiplyScalar(0.5);
       const scale = scaleAt(middle);
       // How the two directions of the plane look on the page.
-      const seen = (v: THREE.Vector3) =>
-        flat(middle.clone().addScaledVector(v, 1 / scale))!.sub(flat(middle)!);
+      const seen = (v: THREE.Vector3) => {
+        const from = flat(middle);
+        const to = flat(middle.clone().addScaledVector(v, 1 / scale));
+        return from && to?.sub(from);
+      };
       const x = seen(along),
         y = seen(out);
+      if (!x || !y) return; // too near to the camera
       if (flat(a)!.distanceTo(flat(b)!) < 4) return; // seen from its end
       const short = Math.max(0.3, y.length());
       x.normalize();
@@ -421,7 +426,8 @@ export function Labels({
   placed: React.RefObject<() => void>; // puts all of it on its place
   gripped: React.RefObject<Gripped | undefined>;
 }) {
-  const [typing, setTyping] = useState<string>();
+  // With the number that was behind the part when it was clicked.
+  const [typing, setTyping] = useState<{ key: string; number?: string }>();
   const [wrong, setWrong] = useState<string>();
   const [grip, setGrip] = useState<Gripped>();
   // The part that was clicked. Its ends keep their names when they are moved.
@@ -429,7 +435,9 @@ export function Labels({
   const back = useRef<string>(undefined); // the number that gets the keys again
   const root = useRef<HTMLDivElement>(null);
   const parts = handles.strings.flatMap((s) => s.parts);
-  const open = parts.find((p) => p.key === typing && p.ready && !p.pending);
+  const open = parts.find(
+    (p) => p.key === typing?.key && p.ready && !p.pending,
+  );
   const { elements } = at.current;
   const keep = (key: string) => (element: HTMLElement | null) => {
     if (element) elements.set(key, element);
@@ -447,6 +455,8 @@ export function Labels({
     back.current = undefined;
     label.focus();
   });
+  // Nothing is under the mouse any more.
+  useEffect(() => () => hover(undefined), [hover]);
   // A click anywhere else takes the grips away.
   useEffect(() => {
     if (!chosen) return;
@@ -501,25 +511,12 @@ export function Labels({
       now = { string, mark, target };
       setGrip(now);
     };
-    const end = (e: Event) => {
-      removeEventListener("pointermove", move);
-      removeEventListener("pointerup", end);
-      removeEventListener("pointercancel", end);
-      removeEventListener("keydown", escape, true);
+    gesture(move, (cancelled) => {
       setGrip(undefined);
-      if (e.type !== "pointerup") return;
+      if (cancelled) return;
       if (!now) handles.turn(string, mark);
       else if (now.target) handles.put(string, mark, now.target);
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      end(e);
-    };
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", end);
-    addEventListener("pointercancel", end);
-    addEventListener("keydown", escape, true);
+    });
   };
   return (
     <div
@@ -530,15 +527,6 @@ export function Labels({
           choose(undefined);
           e.stopPropagation();
         }
-        if (e.key !== "Tab") return;
-        // Tab goes round the numbers.
-        const all = parts
-          .filter((p) => p.ready && !p.pending)
-          .flatMap((p) => elements.get(p.key) ?? []);
-        const next =
-          all.indexOf(e.target as HTMLElement) + (e.shiftKey ? -1 : 1);
-        all[(next + all.length) % all.length]?.focus();
-        e.preventDefault();
       }}
     >
       {!handles.held &&
@@ -552,9 +540,12 @@ export function Labels({
                 key={gripKey(s.key, m.id)}
                 ref={keep(gripKey(s.key, m.id))}
                 className={grip?.mark === m.id ? "grip held" : "grip"}
-                tabIndex={-1}
                 title={`${m.name}\nDrag to measure from something else, click for the centre or the other edge`}
                 onPointerDown={(e) => take(e, s.key, m.id)}
+                onClick={(e) => {
+                  // From the keyboard. The mouse is dealt with above.
+                  if (!e.detail) handles.turn(s.key, m.id);
+                }}
                 // The field beside it keeps the keys.
                 onMouseDown={(e) => e.preventDefault()}
               />
@@ -589,10 +580,18 @@ export function Labels({
               if (e.key === "Escape") {
                 close(p.key);
                 choose(undefined);
-              } else if (e.key === "Enter") {
+              } else if (
+                e.key === "Enter" ||
+                // Tab goes on by itself if there is nothing to take over.
+                (e.key === "Tab" && e.currentTarget.value !== p.text)
+              ) {
                 // Or the key is typed where the focus goes next: the editor.
                 e.preventDefault();
-                const problem = handles.type(p.key, e.currentTarget.value);
+                const problem = handles.type(
+                  p.key,
+                  e.currentTarget.value,
+                  typing!.number,
+                );
                 if (problem) return setWrong(problem);
                 close(p.key);
                 choose(undefined);
@@ -616,7 +615,7 @@ export function Labels({
                 string: s.key,
                 ends: [s.marks[n].id, s.marks[n + 1].id],
               });
-              setTyping(p.key);
+              if (p.ready) setTyping({ key: p.key, number: p.number });
             }}
             onPointerEnter={() => use(p)}
             onPointerLeave={() => use(open)}

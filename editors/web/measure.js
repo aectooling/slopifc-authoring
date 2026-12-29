@@ -86,7 +86,11 @@ export function measure(data) {
         ],
         grid: "grid " + tag,
       });
-    const ends = (axes) => [axes[0].offset - 1, axes.at(-1).offset + 1];
+    // The axes can go down as well as up.
+    const ends = (axes) => {
+      const all = axes.map((a) => a.offset);
+      return [Math.min(...all) - 1, Math.max(...all) + 1];
+    };
     if (!g.x.length || !g.y.length) continue;
     for (const { tag, offset } of g.x)
       put(

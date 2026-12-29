@@ -147,17 +147,16 @@ export function drawGuides(
       project(g.origin[0] + u * x - v * y, g.origin[1] + v * x + u * y, z);
     const tag = (a: Axis) =>
       data.grids.length > 1 ? g.name + " · " + a.tag : a.tag;
+    // The axes can go down as well as up.
+    const ends = (axes: Axis[]) => {
+      const all = axes.map((a) => a.offset);
+      return [Math.min(...all) - e, Math.max(...all) + e];
+    };
+    const [left, right] = ends(x),
+      [front, back] = ends(y);
     for (const a of x)
-      line(
-        planar(a.offset, y[0].offset - e),
-        planar(a.offset, y[y.length - 1].offset + e),
-        tag(a),
-      );
+      line(planar(a.offset, front), planar(a.offset, back), tag(a));
     for (const a of y)
-      line(
-        planar(x[0].offset - e, a.offset),
-        planar(x[x.length - 1].offset + e, a.offset),
-        tag(a),
-      );
+      line(planar(left, a.offset), planar(right, a.offset), tag(a));
   }
 }

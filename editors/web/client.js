@@ -24,8 +24,10 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
+import { element } from "./dom.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { handling } from "./handles.js";
+import { importsOf } from "./imports.js";
 import {
   change,
   errorBlock,
@@ -53,15 +55,11 @@ import { dragged, numbers, point } from "./numbers.js";
 import { setStep, steps } from "./snap.js";
 import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
+import { letGo } from "../vscode/src/gesture.mts";
 import { mount } from "../vscode/src/Model";
 import { decode, madeAt, placeOf } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
-const element = (tag, props = {}, ...children) => {
-  const dom = Object.assign(document.createElement(tag), props);
-  dom.append(...children);
-  return dom;
-};
 const short = (file) => file.replace(/^.*\/|\.slopifc$/g, "");
 
 async function request(action, body = {}) {
@@ -85,7 +83,6 @@ const projects = new Map();
 let folder, // the user's folder, null without one
   library = {}, // the text of each "std:" library
   current, // the project in the editor
-  shown, // the project to view
   drawn, // the project whose model is in the view
   editor,
   text, // formats and colours text at once
@@ -358,11 +355,13 @@ function choose(code) {
 }
 $("#numbers").onclick = () => choose(false);
 $("#coding").onclick = () => choose(true);
+// Undo from the cards and the model too, but not from a box of the page's own.
 addEventListener("keydown", (e) => {
-  if (!typing || menu || !(e.ctrlKey || e.metaKey) || e.target.closest("form"))
-    return;
   const key = e.key.toLowerCase();
-  if (key !== "z" && key !== "y") return;
+  if (!(e.ctrlKey || e.metaKey) || (key !== "z" && key !== "y")) return;
+  const box = e.target.closest("input, select");
+  if (!editor || menu || e.defaultPrevented) return;
+  if (box && !box.closest("#fields")) return;
   e.preventDefault();
   (key === "y" || e.shiftKey ? redo : undo)(editor);
 });
@@ -409,6 +408,8 @@ $("#split").onpointermove = (e) => {
   localStorage.setItem("slopifc split", x);
 };
 
+// Puts the keyboard back in the text, or on the first card.
+const backTo = () => (typing ? $("#p-0")?.focus() : editor?.focus());
 const leaveFile = () => {
   if (current?.states[current.active])
     current.states[current.active] = editor.state;
@@ -418,8 +419,8 @@ function goTo(file, line, column) {
   openFile(file, line, column);
 }
 function edit(p) {
-  if (shown !== p) p.failure = null;
-  current = shown = p;
+  if (current !== p) p.failure = null;
+  current = p;
   note();
   $("#about").textContent = p.about ?? "";
   handles.pick();
@@ -431,8 +432,24 @@ function edit(p) {
 // One build at a time, always of the newest text.
 let revision = 0,
   building = false,
-  built, // the text of the newest build
+  built = {}, // the text of the newest build
   buildTimer;
+// The files that the text has come to import since the project was opened.
+async function addImports(p) {
+  const also = Object.entries(p.sources)
+    .flatMap(([file, text]) => importsOf(text, file))
+    .filter((file) => !(file in p.sources));
+  if (!also.length || p.from === "new") return;
+  const found = await request("open", { project: idOf(p), also }).catch(
+    () => null,
+  );
+  for (const [file, text] of Object.entries(found?.files ?? {})) {
+    if (file in p.sources) continue;
+    p.sources[file] = p.was[file] = text;
+    p.stamps[file] = found.stamps[file];
+  }
+  if (p === current) heading();
+}
 async function build() {
   clearTimeout(buildTimer);
   buildTimer = null;
@@ -442,21 +459,22 @@ async function build() {
   let done;
   while (done !== revision) {
     done = revision;
-    const p = shown,
-      sources = { ...p.sources };
+    const p = current;
+    await addImports(p);
+    const sources = { ...p.sources };
     built = sources;
     try {
       const bytes = await compile("preview", { entry: p.file, sources });
       p.good = sources;
       p.failure = null;
-      if (p === shown) draw(p, bytes);
+      if (p === current) draw(p, bytes);
     } catch (e) {
-      if (p === shown && p !== drawn) clearView();
+      if (p === current && p !== drawn) clearView();
       p.failure = {
         ...located(e.message),
         since: p.failure?.since ?? Date.now(),
       };
-      if (p === shown) showError();
+      if (p === current) showError();
     }
   }
   building = false;
@@ -468,7 +486,7 @@ function buildSoon() {
 }
 function buildEdited() {
   buildTimer = null;
-  const { sources } = shown;
+  const { sources } = current;
   if (Object.keys(sources).some((f) => sources[f] !== built[f])) build();
 }
 // The mouse can move on before the number does.
@@ -479,13 +497,12 @@ let errorTimer;
 // Wait for a pause, so that a half-typed number is not an error.
 function showError() {
   clearTimeout(errorTimer);
-  const p = shown;
+  const p = current;
   if (p.failure) {
     const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
     if (wait > 0) return (errorTimer = setTimeout(showError, wait));
     if (p === drawn) show({ stale: true });
   }
-  if (p !== current) return;
   const error = p.failure ? errorHere(p) : null;
   editor.dispatch({ effects: setError.of(error) });
   panel.error(error && errorBox(error), error?.at);
@@ -656,6 +673,7 @@ function format(p, files = [p.active]) {
     const old = p.sources[file];
     const next = old && text.format(old);
     if (!next || next === old) continue;
+    letGo();
     if (p === current && file === p.active)
       editor.dispatch({
         changes: respaced(old, next),
@@ -833,7 +851,7 @@ function askText(question, value, action, use, warning = "") {
   form.onkeydown = (e) => {
     if (e.key !== "Escape") return;
     note();
-    editor.focus();
+    backTo();
   };
   note(form);
   input.select();
@@ -842,7 +860,7 @@ function askText(question, value, action, use, warning = "") {
 function adopt(p, { entry, title, stamps }, saved) {
   projects.delete(keyOf(p));
   dropDraft(localStorage, draftKey(p), p);
-  leaveFile();
+  if (p === current) leaveFile();
   if (p.from === "new") p.title = title;
   request("list").then(list, () => {});
   p.from = "folder";
@@ -863,6 +881,9 @@ function adopt(p, { entry, title, stamps }, saved) {
   }
   projects.set(keyOf(p), p);
   keep(p);
+  // Another model can have been opened while this one was saved.
+  if (p !== current) return;
+  letGo();
   openFile(p.active);
   build();
 }
@@ -874,7 +895,7 @@ addEventListener("keydown", (e) => {
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
 $("#export").onclick = async () => {
-  const p = shown;
+  const p = current;
   try {
     const { file: entry, sources } = p;
     const bytes = await compile("ifc", { entry, sources });
@@ -902,7 +923,7 @@ const show = mount($("#model"), {
 const handles = handling({
   show,
   where: () =>
-    current === shown && !menu
+    current && !menu
       ? {
           p: current,
           editor,
@@ -934,7 +955,7 @@ function goToProduct({ guid }, place) {
 }
 // Places from the compiler hold only for the text it has seen.
 const isBuilt = (p, file) =>
-  p === shown &&
+  p === current &&
   !!p.good &&
   (file in library || (file in p.sources && p.good[file] === p.sources[file]));
 // Show what the line at the cursor makes. While an edit is being built, what is
@@ -1106,14 +1127,14 @@ $("#list").addEventListener("keydown", (e) => {
 });
 const backToText = () => {
   closeMenu();
-  editor.focus();
+  backTo();
 };
 $("#close").onclick = backToText;
 
 // ---- Open ----
 const nav = navigation({
   unsaved: (key) => !!localStorage.getItem(draftKey(placeIn(linkTo(key)))),
-  leave: () => editor?.focus(),
+  leave: backTo,
 });
 $("#project").onclick = () => nav.reveal();
 $("#file").onclick = () => nav.reveal(true);
@@ -1125,10 +1146,11 @@ async function follow(address) {
   const to = placeIn(address);
   if (!to) return false;
   const here = current && keyOf(to) === keyOf(current);
-  // What has changed on disk replaces the state that is put away here.
-  leaveFile();
   const p = here && to.file ? current : await load(to);
   if (asked !== address) return true;
+  // What was typed until now, unless the file has changed on disk.
+  letGo();
+  leaveFile();
   if (menu) closeMenu();
   nav.close();
   // Without a file: the first one, or for another model the one you left.
