@@ -39,7 +39,10 @@ pub fn build(b: *std.Build) void {
     web.entry = .disabled;
     web.rdynamic = true;
     web.stack_size = 16 << 20;
-    tools.dependOn(&b.addInstallArtifact(web, .{}).step);
+    const playground = b.step("playground", "Install the playground compiler and language server");
+    const server = b.addInstallArtifact(web, .{});
+    tools.dependOn(&server.step);
+    playground.dependOn(&server.step);
     b.getInstallStep().dependOn(tools);
     const dir = b.option([]const u8, "sdk", "slopifc native SDK directory") orelse "out/zig-sdk";
     const sdk = if (std.fs.path.isAbsolute(dir)) b.graph.cwdRelativePath(dir) else b.path(dir);
@@ -97,7 +100,7 @@ pub fn build(b: *std.Build) void {
     web_compiler.wasi_exec_model = .reactor;
     web_compiler.rdynamic = true;
     web_compiler.stack_size = 16 << 20;
-    b.getInstallStep().dependOn(&b.addInstallArtifact(web_compiler, .{}).step);
+    playground.dependOn(&b.addInstallArtifact(web_compiler, .{}).step);
 
     const main = b.createModule(.{
         .root_source_file = b.path("zig/main.zig"),

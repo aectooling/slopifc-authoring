@@ -18,7 +18,9 @@ Each example has its parameters at the top: the [Farnsworth House](examples/farn
 
 Start with [Alder Lane](examples/alder/house.slopifc), the [small gable-roof house](examples/house.slopifc) or the [component examples](examples/components). Their native path uses Zig from source parsing through geometry and IFC4 export. It links against the slopifc native SDK. Running a built executable requires only the executable and matching shared library. The standard modules are embedded at build time.
 
-Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, with `slopifc_native.wasm.a` for the playground (`zig build native-wasm` in slopifc), or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
+Build with Zig 0.17.1. Put the SDK headers `slopifc_native.h` and `slopifc_geometry.h` and the matching native library in `out/zig-sdk`, or pass `-Dsdk=/path/to/sdk` to both build commands. Use an SDK with BIM commands, including wall connections and roof clipping. The Windows build was tested with the SDK from the December M01 sample collection.
+
+For the playground, add `slopifc_native.wasm.a` to the SDK (`zig build native-wasm` in slopifc) and run `zig build playground`. This installs both WebAssembly modules.
 
 ~~~powershell
 zig build

@@ -3,7 +3,7 @@
 Edit a `.slopifc` model in the browser and see it change. Everything runs on this machine and works offline.
 
 ```powershell
-zig build -Dsdk=out/zig-sdk
+zig build playground -Dsdk=out/zig-sdk
 npm ci --prefix editors/vscode
 npm ci --prefix editors/web
 npm start --prefix editors/web -- C:/work/models

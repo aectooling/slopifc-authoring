@@ -139,15 +139,6 @@ pub const Check = struct {
             try c.note(n.line, column, value.look());
         }
     }
-    fn common(kids: []const Type) Look {
-        var look: Look = .unknown;
-        for (kids) |t| {
-            if (t.look() == .unknown) continue;
-            if (look != .unknown and look != t.look()) return .unknown;
-            look = t.look();
-        }
-        return look;
-    }
     fn made(name: Text) Look {
         if (one(name, "part aggregate assemble cut wall walls join slab space host opening at")) return .product;
         if (one(name, "rect ring clip slopes")) return .shape;
@@ -480,9 +471,15 @@ pub const Check = struct {
                 return named("tuple");
             },
             .map, .list => {
-                const items = try c.a.alloc(Type, kids.len);
-                for (kids, items) |k, *t| t.* = try c.expr(if (k.kind == .arg) k.children[0] else k, s);
-                return .{ .name = @tagName(n.kind), .of = common(items) };
+                var look: Look = .unknown;
+                var mixed = false;
+                for (kids) |k| {
+                    const item = (try c.expr(if (k.kind == .arg) k.children[0] else k, s)).look();
+                    if (item == .unknown) continue;
+                    if (look != .unknown and item != look) mixed = true;
+                    look = item;
+                }
+                return .{ .name = @tagName(n.kind), .of = if (mixed) .unknown else look };
             },
             else => return .{},
         }

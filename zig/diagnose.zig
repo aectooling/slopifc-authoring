@@ -90,14 +90,15 @@ fn checkEntry(a: Allocator, scratch: Allocator, io: std.Io, docs: []const Docume
         const start = editor.compilerOffset(source, w.line, w.column);
         var end = start;
         var depth: usize = 0;
-        while (end < source.len) : (end += 1) switch (source[end]) {
-            '(', '[', '{' => depth += 1,
-            ')', ']', '}' => if (depth == 0) break else {
+        for (docs[i].index.tokens) |token| {
+            if (token.start < start) continue;
+            if (token.is("(") or token.is("[") or token.is("{")) depth += 1;
+            if (token.is(")") or token.is("]") or token.is("}")) {
+                if (depth == 0) break;
                 depth -= 1;
-            },
-            ',', '\n', '\r' => if (depth == 0) break,
-            else => {},
-        };
+            } else if (depth == 0 and (token.is(",") or token.tag == .eol)) break;
+            end = token.end;
+        }
         try add(a, &lists[i], .{ .range = editor.range(source, start, end), .severity = 2, .code = "W_ORDER", .message = try a.dupe(u8, w.message) });
     }
 }
@@ -204,6 +205,19 @@ test "the same unsaved library error reaches its own UTF-16 span once" {
     try std.testing.expectEqualStrings("E_EVAL", issue.code);
     const plus = std.mem.findScalar(u8, grid, '+').?;
     try std.testing.expectEqualDeep(editor.range(grid, plus, plus + 1), issue.range);
+}
+
+test "order warnings include a quoted label and stop before comments" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const label = "\"C,D\": 1m";
+    const src = "axes = grid(\"G\", x: {A: 0m, B: 2m, " ++ label ++ " # (\n}, y: {E: 0m, F: 1m})\naxes.at(\"A\", \"E\")";
+    const doc = try sample(a, try editor.canonical(a, std.testing.io, "grid.slopifc"), src, true);
+    const findings = (try check(a, std.testing.io, &.{doc}))[0];
+    try std.testing.expectEqual(1, findings.len);
+    const start = std.mem.find(u8, src, label).?;
+    try std.testing.expectEqualDeep(editor.range(src, start, start + label.len), findings[0].range);
 }
 
 test "syntax and index findings survive independently of an entry" {

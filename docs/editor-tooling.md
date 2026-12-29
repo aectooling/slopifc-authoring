@@ -114,7 +114,7 @@ VS Code takes the colours of the types from your theme. To see the values too, a
 
 The module needs no imports. The page must allow `wasm-unsafe-eval` in its content security policy.
 
-The compiler is a second module, `zig-out/bin/slopifc-compiler.wasm` (12 MB, 3.7 MB compressed), with the slopifc engine linked in. Its functions `preview` and `ifc` take a JSON list of `{path, source}` with the entry first, and return the preview frame described below or the IFC file. After either of them `failed` says whether the answer is an error message instead. It runs in a worker of its own. The engine imports a few WASI functions: only the clock and random bytes do anything, all others answer that there is no such file. It has one thread, so large models take up to twice as long as in the native compiler. Both make the same model with the same GlobalIds.
+Run `zig build playground` with `slopifc_native.wasm.a` in the SDK to install both modules. The compiler is a second module, `zig-out/bin/slopifc-compiler.wasm` (12 MB, 3.7 MB compressed), with the slopifc engine linked in. Its functions `preview` and `ifc` take a JSON list of `{path, source}` with the entry first, and return the preview frame described below or the IFC file. After either of them `failed` says whether the answer is an error message instead. It runs in a worker of its own. The engine imports a few WASI functions: only the clock and random bytes do anything, all others answer that there is no such file. It has one thread, so large models take up to twice as long as in the native compiler. Both make the same model with the same GlobalIds.
 
 ## Coordinates in the viewer
 

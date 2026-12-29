@@ -160,6 +160,8 @@ end
 _turn = (a, b) ->
   round_to(atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y), 0.001deg)
 
+_Curtain = record(points: :points2)
+
 # A glazed wall along a line of plan points, with one mitred mullion at each corner. The line is the middle of the
 # mullions. Each side is divided evenly into bays of at most `spacing`, and panes stay flat, so an arc is a line of
 # short sides. `transoms` lists the heights of the rails between bottom and top. `pane` fills a cell. It gets the width
@@ -182,7 +184,8 @@ curtain = (
     body: box(w, 28mm, h) |> move(0m, -14mm)
   )
 ) -> do
-  n = count(points)
+  path = _Curtain(points: points)
+  n = count(path.points)
   sides = if(closed, n, n - 1)
   # The underside of each rail.
   z = [0mm] <> (transoms |> map(t -> t - rail / 2)) <> [height - rail]
@@ -215,7 +218,7 @@ curtain = (
     a = points[i]
     w = ways[i]
     length = abs(points[mod(i + 1, n)] - a)
-    bays = ceil_count(length / spacing - 0.000001)
+    bays = ceil_count(max(1, length / spacing - 0.000001))
     step = length / bays
     from = j -> j * step + if(j == 0, _reach(turns[i], bar, depth), bar / 2)
     to = j ->

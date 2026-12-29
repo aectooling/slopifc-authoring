@@ -20,7 +20,7 @@ fn classify(tokens: []const Token, i: usize) ?Kind {
             if (t.is("true") or t.is("false")) return .number;
             if (analysis.isKeyword(t.value)) return .keyword;
             if (t.is("->") or t.is("|>")) return .operator;
-            if (t.is(":") and next.tag == .id and next.start == t.end and !(before != null and before.?.end == t.start)) return .symbol;
+            if (t.is(":") and next.tag == .id and next.start == t.end and !(before != null and (before.?.tag == .id or before.?.tag == .string))) return .symbol;
             return null;
         },
         .id => {
@@ -43,9 +43,7 @@ pub fn spans(a: Allocator, source: []const u8) ![]const Span {
     var unit: u32 = 0;
     const count = struct {
         fn to(text: []const u8, at: *usize, n: *u32, end: usize) u32 {
-            for (text[at.*..end]) |b| {
-                if (b & 0xc0 != 0x80) n.* += if (b >= 0xf0) @as(u32, 2) else 1;
-            }
+            for (text[at.*..end]) |b| n.* += @import("editor.zig").utf16Units(b);
             at.* = end;
             return n.*;
         }
@@ -77,4 +75,15 @@ test "colours follow the tokens and count UTF-16 units" {
     for (try spans(a, source)) |s|
         try out.appendSlice(a, try std.fmt.allocPrint(a, "{t} {s}\n", .{ s.kind, try std.unicode.utf16LeToUtf8Alloc(a, units[s.start..s.end]) }));
     try std.testing.expectEqualStrings("number 2\nunit mm\nkeyword in\nnumber 1\nunit mm\nnumber 4\nunit mm\ncomment # \u{1f3e0} \"a\"\ncall part\nstring \"\u{1f3e0} #\"\nlabel kind\nsymbol :\nsymbol wall\noperator |>\ncall f\nkeyword end\n", out.items);
+}
+
+test "symbols can follow punctuation without a space" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const source = "aggregate(:door) [:a,:b] {kind::wall,\"x\":value}";
+    var symbols: std.ArrayList(u8) = .empty;
+    for (try spans(arena.allocator(), source)) |s| {
+        if (s.kind == .symbol) try symbols.appendSlice(arena.allocator(), source[s.start..s.end]);
+    }
+    try std.testing.expectEqualStrings(":door:a:b:wall", symbols.items);
 }

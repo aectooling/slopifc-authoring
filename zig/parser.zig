@@ -62,8 +62,9 @@ pub const Diagnostic = struct {
     }
 };
 
-const Token = struct {
+pub const Token = struct {
     start: usize = 0,
+    end: usize = 0,
     tag: enum { id, number, string, word, eol, eof } = .word,
     value: Text = "",
     line: usize = 1,
@@ -73,7 +74,7 @@ const Token = struct {
         return self.tag == .word and eq(self.value, s);
     }
 
-    fn precedence(self: Token) u8 {
+    pub fn precedence(self: Token) u8 {
         if (self.tag != .word) return 0;
         if (self.is("or")) return 1;
         if (self.is("and")) return 2;
@@ -181,6 +182,7 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
                 t.value = src[start..i];
             },
         }
+        t.end = i;
         if (pending) |eol| {
             if (!t.is("|>")) {
                 // A minus can also begin an expression.
@@ -209,20 +211,22 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
         col += codepoints(src[start..i]);
     }
     if (tokens.items.len != 0) try tokens.append(a, pending orelse .{ .tag = .eol, .line = line, .column = col });
-    try tokens.append(a, .{ .tag = .eof, .line = line, .column = col });
+    try tokens.append(a, .{ .tag = .eof, .line = line, .column = col, .start = src.len, .end = src.len });
     return tokens.items;
 }
 
 /// A default can run over several lines. A signature is one.
-fn oneLine(a: Allocator, source: Text) ![]const u8 {
+fn oneLine(a: Allocator, source: Text, tokens: []const Token) !Text {
     var out: std.ArrayList(u8) = .empty;
-    var lines = std.mem.tokenizeAny(u8, source, "\r\n");
-    while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \t");
-        if (line.len == 0) continue;
-        const opened = out.items.len == 0 or std.mem.findScalar(u8, "([{", out.items[out.items.len - 1]) != null;
-        if (!opened and std.mem.findScalar(u8, ")]}", line[0]) == null) try out.append(a, ' ');
-        try out.appendSlice(a, line);
+    var end = tokens[0].start;
+    for (tokens) |t| {
+        if (t.tag == .eol) continue;
+        if (t.start > end and std.mem.findScalar(u8, source[end..t.start], '\n') != null) {
+            if (std.mem.findScalar(u8, "([{", source[end - 1]) == null and std.mem.findScalar(u8, ")]}", source[t.start]) == null) try out.append(a, ' ');
+            end = t.start;
+        }
+        try out.appendSlice(a, source[end..t.end]);
+        end = t.end;
     }
     return out.items;
 }
@@ -374,6 +378,7 @@ const Parser = struct {
         var seen: std.StringHashMapUnmanaged(void) = .empty;
         const parens = p.accept("(");
         while (true) {
+            const first = p.pos;
             const here = p.current();
             const param = try p.id();
             if ((try seen.getOrPut(p.a, param)).found_existing) return p.diagnostic.fail(here, "Duplicate parameter");
@@ -381,7 +386,7 @@ const Parser = struct {
                 try children.append(p.a, try p.expression(1));
                 if (p.current().tag == .eof or p.current().tag == .eol) return p.diagnostic.fail(p.current(), "Expected ')' after parameters");
                 if (labels.items.len == 0) try labels.appendSlice(p.a, params.items);
-                try labels.append(p.a, try oneLine(p.a, p.source[here.start..p.current().start]));
+                try labels.append(p.a, try oneLine(p.a, p.source, p.tokens[first..p.pos]));
             } else if (children.items.len > 1) return p.diagnostic.fail(here, "Required parameters must precede parameters with defaults");
             try params.append(p.a, param);
             if (!parens or !p.accept(",")) break;
@@ -536,12 +541,16 @@ const Parser = struct {
 };
 
 pub fn parse(a: Allocator, source: Text, library: bool, diagnostic: *Diagnostic) !*const Node {
+    return (try parseWithTokens(a, source, library, diagnostic)).tree;
+}
+
+pub fn parseWithTokens(a: Allocator, source: Text, library: bool, diagnostic: *Diagnostic) !struct { tree: *const Node, tokens: []const Token } {
     diagnostic.* = .{};
     if (source.len > max_source) return diagnostic.fail(.{}, "Source file is too large");
     const bytes = try a.dupe(u8, source);
     const tokens = try lex(a, bytes, diagnostic);
     var p: Parser = .{ .a = a, .source = bytes, .tokens = tokens, .diagnostic = diagnostic };
-    return p.program(library);
+    return .{ .tree = try p.program(library), .tokens = tokens };
 }
 
 test "imports, typed records, field access, nested map and pipeline continuation" {
@@ -644,6 +653,8 @@ test "lambda defaults are trailing expressions with complete signature labels" {
     try std.testing.expectEqualStrings("y: max(x, 2)", node.param_labels[1]);
     const lines = (try parse(a, "(x, y: f(\n  x,\n  2\n)) -> y", false, &diag)).children[0];
     try std.testing.expectEqualStrings("y: f(x, 2)", lines.param_labels[1]);
+    const commented = (try parse(a, "(x, y: f(\"#\", # note\n  x)) -> y", false, &diag)).children[0];
+    try std.testing.expectEqualStrings("y: f(\"#\", x)", commented.param_labels[1]);
     try std.testing.expectEqual(Kind.tuple, node.children[2].kind);
     for ([_]Text{ "(x: 1, y) -> y", "(x, x: 1) -> x", "(x:) -> x", "(x: 1, y: ) -> x", "(x: 1", "(x: 1)" }) |src|
         try std.testing.expectError(error.Syntax, parse(a, src, false, &diag));
