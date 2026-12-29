@@ -49,7 +49,7 @@ import {
 import { useCopy } from "./library.js";
 import { linkTo, navigation, placeIn, remember } from "./navigation.js";
 import { numbers } from "./numbers.js";
-import { sliders } from "./sliders.js";
+import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
 import { mount } from "../vscode/src/Model";
 import { decode, madeAt, placeOf } from "../vscode/src/scene";
@@ -315,23 +315,25 @@ function openFile(file, line, column = 1) {
   remember("slopifc last", at);
 }
 
-// ---- Sliders or code ----
-const panel = sliders($("#sliders"), () => editor);
+// ---- Numbers or code ----
+const panel = fields($("#fields"), () => editor);
 let coding = localStorage.getItem("slopifc view") === "code",
-  sliding = false; // the sliders are in view
+  typing = false; // the numbers are in view
 function look() {
-  const some = !(current.active in library) && panel.update(current.active) > 0;
+  const some =
+    !(current.active in library) &&
+    panel.update(keyOf(current) + "," + current.active) > 0;
   $("#views").hidden = !some;
-  sliding = some && !coding;
-  $("#sliders").hidden = !sliding;
-  $("#editor").hidden = sliding;
-  $("#sliding").setAttribute("aria-pressed", sliding);
-  $("#coding").setAttribute("aria-pressed", !sliding);
+  typing = some && !coding;
+  $("#fields").hidden = !typing;
+  $("#editor").hidden = typing;
+  $("#numbers").setAttribute("aria-pressed", typing);
+  $("#coding").setAttribute("aria-pressed", !typing);
   foot();
 }
 function choose(code) {
   coding = code;
-  localStorage.setItem("slopifc view", code ? "code" : "sliders");
+  localStorage.setItem("slopifc view", code ? "code" : "numbers");
   look();
   showError();
   highlight();
@@ -343,23 +345,15 @@ function choose(code) {
   });
   editor.focus();
 }
-$("#sliding").onclick = () => choose(false);
+$("#numbers").onclick = () => choose(false);
 $("#coding").onclick = () => choose(true);
 addEventListener("keydown", (e) => {
-  if (!sliding || menu || !(e.ctrlKey || e.metaKey) || e.target.closest("form"))
+  if (!typing || menu || !(e.ctrlKey || e.metaKey) || e.target.closest("form"))
     return;
   const key = e.key.toLowerCase();
   if (key !== "z" && key !== "y") return;
   e.preventDefault();
   (key === "y" || e.shiftKey ? redo : undo)(editor);
-});
-$("#sliders").addEventListener("pointerover", (e) => {
-  hinted = e.target.closest(".row");
-  foot();
-});
-$("#sliders").addEventListener("pointerleave", () => {
-  hinted = null;
-  foot();
 });
 
 // The line between the text and the model can be dragged.
@@ -665,7 +659,8 @@ function heading() {
     ...Object.keys(p.sources).map((file) => ({
       file,
       title: short(file),
-      small: p.stamps[file] === null ? "not on disk" : file.match(/.*(?=\/)/)?.[0],
+      small:
+        p.stamps[file] === null ? "not on disk" : file.match(/.*(?=\/)/)?.[0],
       unsaved: p.sources[file] !== p.was[file],
     })),
     ...librariesOf(p).map((file) => ({ file, title: file })),
@@ -858,7 +853,7 @@ const show = mount($("#model"), {
   selected: [],
   pick(product) {
     show({ selected: product ? [product.guid] : [] });
-    if (product && !sliding) goToProduct(product, placeOf(product));
+    if (product && !typing) goToProduct(product, placeOf(product));
   },
   library: (product) => goToProduct(product, product.source),
 });
@@ -876,7 +871,7 @@ const isBuilt = (p, file) =>
 // highlighted stays.
 function highlight(first) {
   const p = current;
-  if (!p || menu || sliding || !isBuilt(p, p.active)) return;
+  if (!p || menu || typing || !isBuilt(p, p.active)) return;
   const { head } = editor.state.selection.main;
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
@@ -887,8 +882,7 @@ function highlight(first) {
 // The footer names the parameters of the call at the cursor.
 let signature = [],
   signatureTimer,
-  over = false, // a number is under the mouse
-  hinted; // the row under the mouse
+  over = false; // a number is under the mouse
 // This is also how the server gets to see each edit.
 function askSignature() {
   clearTimeout(signatureTimer);
@@ -947,17 +941,17 @@ function doubts() {
 function foot() {
   const content = menu
     ? ["↑ ↓ move  ·  Enter open  ·  Esc back"]
-    : sliding
-      ? [panel.hint(hinted)]
+    : typing
+      ? ["Enter apply  ·  ↑ ↓ last decimal  ·  +100mm or 8/3 to calculate"]
       : over || document.body.classList.contains("dragging")
         ? ["drag to change  ·  Shift ×10  ·  double-click to type"]
         : doubts().length
           ? doubts()
           : signature.length
             ? signature
-          : current?.active in library
-            ? ["read-only  ·  Save copy to change it"]
-            : ["F12 definition  ·  Shift+F12 uses  ·  F2 rename"];
+            : current?.active in library
+              ? ["read-only  ·  Save copy to change it"]
+              : ["F12 definition  ·  Shift+F12 uses  ·  F2 rename"];
   $("#foot").replaceChildren(...content);
 }
 $("#editor").addEventListener("pointerover", (e) => {

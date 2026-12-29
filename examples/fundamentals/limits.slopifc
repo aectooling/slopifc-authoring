@@ -1,4 +1,4 @@
-# Limits. Say how far a number may go, and its slider ends there.
+# Limits. Say how far a number may go. Anything beyond is an error.
 storeys = 5 in 1 .. 12
 rise = 3m in 2.4m .. 4.5m
 turn = 6deg in 0deg .. 15deg

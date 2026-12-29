@@ -1,0 +1,268 @@
+// The numbers of a file as boxes to type in, with their limits on both sides,
+// and its true/false as switches. They write into the text of the editor and
+// read back from it, so the text stays the only source, with its undo history,
+// its save and its errors.
+import { isolateHistory } from "@codemirror/commands";
+import { limitsFor, parameters } from "./parameters.js";
+import { nudged, typed } from "./typed.js";
+
+const element = (tag, props = {}, ...children) => {
+  const dom = Object.assign(document.createElement(tag), props);
+  dom.append(...children);
+  return dom;
+};
+// Replaces a part of the text, as one step to undo.
+const write = (view, from, to, insert) =>
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from },
+    annotations: isolateHistory.of("full"),
+    userEvent: "drag",
+  });
+
+// `tried` has the numbers that were in this box before, the latest first.
+function box(view, getParameter, tried) {
+  const bar = element("i");
+  const before = element("span", { className: "tried" });
+  const message = element("div", { className: "msg" });
+  const inputOf = (what) => {
+    const input = element("input", { spellcheck: false, autocomplete: "off" });
+    input.ariaLabel = getParameter().name + (what ? ", " + what : "");
+    input.inputMode = "text";
+    return input;
+  };
+  const value = inputOf(""),
+    ends = { low: inputOf("least"), high: inputOf("most") };
+  ends.low.placeholder = "min";
+  ends.high.placeholder = "max";
+
+  const say = (...content) => message.replaceChildren(...content);
+  const textOf = (input, p) =>
+    input === value
+      ? p.digits
+      : (p.limits?.[input === ends.low ? "lowDigits" : "highDigits"] ?? "");
+  function show(p) {
+    for (const input of [value, ends.low, ends.high])
+      if (input.value !== textOf(input, p)) {
+        input.value = textOf(input, p);
+        if (input === document.activeElement) input.select();
+      }
+    const { low, high } = p.limits ?? {};
+    const part = (p.value - low) / (high - low);
+    bar.style.width = (part >= 0 ? Math.min(part, 1) * 100 : 0) + "%";
+    say();
+    chips(p);
+  }
+  function chips(p) {
+    const fit = tried.filter(
+      (digits) =>
+        Number(digits) !== p.value &&
+        !(Number(digits) < p.limits?.low || Number(digits) > p.limits?.high),
+    );
+    before.replaceChildren(
+      ...fit
+        .slice(0, 3)
+        .reverse()
+        .map((digits) =>
+          element("button", {
+            textContent: digits,
+            title: "Back to " + digits + p.unit,
+            onclick: () => put(digits),
+          }),
+        ),
+    );
+  }
+  const limitsText = ({ unit }, low, high) =>
+    ` in ${low}${unit} .. ${high}${unit}`;
+
+  function put(digits, limits) {
+    const p = getParameter();
+    if (digits !== p.digits) {
+      const others = tried.filter(
+        (t) => Number(t) !== p.value && Number(t) !== Number(digits),
+      );
+      tried.splice(0, tried.length, p.digits, ...others.slice(0, 7));
+    }
+    const { state } = view();
+    limits ??= state.sliceDoc(p.to + p.unit.length, p.end);
+    const text = digits + p.unit + limits;
+    if (text !== state.sliceDoc(p.from, p.end))
+      write(view(), p.from, p.end, text);
+  }
+  function setValue(digits) {
+    const p = getParameter();
+    const { lowDigits, highDigits, low, high } = p.limits ?? {};
+    const under = Number(digits) < low,
+      over = Number(digits) > high;
+    if (!under && !over) return put(digits);
+    const allow = () =>
+      put(
+        digits,
+        limitsText(p, under ? digits : lowDigits, over ? digits : highDigits),
+      );
+    say(
+      `${digits}${p.unit} is ${under ? "under" : "over"} ${under ? lowDigits : highDigits}${p.unit}`,
+      element("button", {
+        textContent: "Allow it",
+        // Before the box loses the keyboard and takes the number back.
+        onpointerdown: (e) => e.preventDefault(),
+        onclick: allow,
+      }),
+    );
+    return false;
+  }
+  function setEnd(input, digits) {
+    const p = getParameter();
+    const { limits, unit } = p;
+    const other = limits
+      ? { low: limits.lowDigits, high: limits.highDigits }
+      : limitsFor(p);
+    const { low, high } = {
+      ...other,
+      [input === ends.low ? "low" : "high"]: digits,
+    };
+    if (Number(low) > p.value || Number(high) < p.value || +low >= +high) {
+      say(`${p.digits}${unit} has to stay between min and max`);
+      return false;
+    }
+    put(p.digits, limitsText(p, low, high));
+  }
+  // Takes what is in the box. False if it stays there to be corrected.
+  function take(input) {
+    const p = getParameter();
+    const was = textOf(input, p);
+    if (input.value.trim() === was) return say();
+    if (input !== value && !input.value.trim()) return put(p.digits, "");
+    const base =
+      input === value
+        ? p
+        : { ...p, digits: was || p.digits, value: Number(was || p.digits) };
+    const digits = typed(input.value, base);
+    if (digits === null) {
+      say("Type a number or a sum, such as ", `2${p.unit}, +1${p.unit} or 8/3`);
+      return false;
+    }
+    if (digits === was) return show(p);
+    return input === value ? setValue(digits) : setEnd(input, digits);
+  }
+  for (const input of [value, ends.low, ends.high]) {
+    input.onfocus = () => input.select();
+    // A click selects all of it, also when the keyboard is there already.
+    input.onmousedown = (e) => {
+      if (input.value !== textOf(input, getParameter())) return;
+      e.preventDefault();
+      input.focus();
+      input.select();
+    };
+    // While a sum is typed, its result stands beside the box.
+    input.oninput = () => {
+      say();
+      const p = getParameter();
+      if (input !== value) return;
+      const result = typed(input.value, p);
+      if (!result || result === input.value.trim()) return chips(p);
+      before.replaceChildren("= " + result + p.unit);
+    };
+    input.onblur = () => take(input);
+    input.onkeydown = (e) => {
+      const p = getParameter();
+      const undoes = (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
+      if (undoes && input.value !== textOf(input, p)) e.stopPropagation();
+      if (e.key === "Enter") {
+        if (take(input) !== false) input.select();
+      } else if (e.key === "Escape") {
+        show(p);
+        input.select();
+      } else if (input === value && /^Arrow(Up|Down)$/.test(e.key)) {
+        e.preventDefault();
+        const digits = typed(input.value, p) ?? p.digits;
+        const count = (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+        const next = nudged({ digits, value: Number(digits) }, count);
+        if (!(Number(next) < p.limits?.low || Number(next) > p.limits?.high))
+          view().dispatch({
+            changes: { from: p.from, to: p.to, insert: next },
+            userEvent: "drag",
+          });
+        input.select();
+      }
+    };
+  }
+  return {
+    show,
+    input: value,
+    parts: [
+      before,
+      element("span", { className: "end" }, ends.low),
+      element("span", { className: "value" }, value, bar),
+      element("span", { className: "end" }, ends.high),
+      element("span", { className: "unit", textContent: getParameter().unit }),
+      message,
+    ],
+  };
+}
+function toggle(view, getParameter) {
+  const input = element("button", { type: "button" });
+  input.setAttribute("role", "switch");
+  input.onclick = () => {
+    const { from, to, on } = getParameter();
+    write(view(), from, to, String(!on));
+  };
+  return {
+    show: ({ on }) => input.setAttribute("aria-checked", on),
+    input,
+    parts: [input],
+  };
+}
+
+// Fills `parent` with one row for each parameter of the text in the editor.
+export function fields(parent, view) {
+  let rows = [],
+    found = [],
+    place;
+  const tried = new Map(); // for each number, by its place and name
+  const keyOf = (p) => p.name + ("on" in p ? "?" : p.unit) + p.note;
+  const triedIn = (key) => {
+    if (!tried.has(key)) tried.set(key, []);
+    return tried.get(key);
+  };
+  // `at` names the file, also among other projects.
+  function update(at) {
+    found = parameters(view().state.doc.toString());
+    const same =
+      at === place &&
+      rows.length === found.length &&
+      rows.every((row, i) => row.key === keyOf(found[i]));
+    if (!same) {
+      place = at;
+      rows = found.map((p, i) => {
+        const get = () => found[i];
+        const control =
+          "on" in p
+            ? toggle(view, get)
+            : box(view, get, triedIn(at + " " + keyOf(p)));
+        const id = "p-" + i;
+        control.input.id = id;
+        const label = element("label", { htmlFor: id, textContent: p.name });
+        if (p.note)
+          label.append(" ", element("small", { textContent: p.note }));
+        const dom = element("div", { className: "row" }, label);
+        dom.append(...control.parts);
+        return { key: keyOf(p), show: control.show, dom };
+      });
+      parent.replaceChildren(...rows.map((row) => row.dom));
+      parent.scrollTop = 0;
+    }
+    rows.forEach((row, i) => row.show(found[i]));
+    return found.length;
+  }
+  // The build error under the row at that place in the text, or else on top.
+  function error(dom, at) {
+    parent.querySelector(".err")?.remove();
+    if (!dom) return;
+    const i = found.findIndex((p) => at >= p.from && at <= p.end);
+    if (i < 0) parent.prepend(dom);
+    else rows[i].dom.after(dom);
+    dom.scrollIntoView({ block: "nearest" });
+  }
+  return { update, error };
+}
