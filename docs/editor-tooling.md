@@ -4,13 +4,13 @@
 
 ## Try the tools
 
-Run `zig build tools` with Zig 0.17.1 to build `slopifc` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
+Run `zig build tools` with Zig 0.17.1 to build `slopifc-tools` and `slopifc-lsp` in `zig-out/bin`. The tools have no IFC SDK or Python dependency. The [VS Code extension](../editors/vscode/README.md) bundles the Windows x64 server. Install the VSIX locally and open a trusted project. Other clients can launch `slopifc-lsp` over standard input and output with no arguments.
 
 ```powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
-.\zig-out\bin\slopifc.exe fmt --check examples/components
-.\zig-out\bin\slopifc.exe lint --json examples/components lib/std
-.\zig-out\bin\slopifc.exe reference --json
+.\zig-out\bin\slopifc-tools.exe fmt examples/components/studio.slopifc
+.\zig-out\bin\slopifc-tools.exe fmt --check examples/components
+.\zig-out\bin\slopifc-tools.exe lint --json examples/components lib/std
+.\zig-out\bin\slopifc-tools.exe reference --json
 ```
 
 `fmt` prints one file. Pass `--write` to replace files after an equivalence check, or `--check` to detect drift. Both flags and `lint` accept directories recursively. Use `-` for stdin with read-only commands. Lint checks syntax, names, duplicate bindings and unused private bindings or imports. Diagnostics use one-based display coordinates and zero-based UTF-8 byte offsets. Exit 1 indicates findings or formatting drift. Usage and I/O failures return 2. The SDK-linked compiler exposes the same three commands.
@@ -187,7 +187,8 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 5. Where a model states its construction [stages](language-reference.md#what-is-built-when), **Stages** opens a slider that shows what stands after each one, from before the works to the end. Openings in a wall show from the start, since each product has one shape.
 6. **Flow** appears when you click something that is connected with `feed`. It darkens everything that feeds it and everything it feeds, with arrows for the direction, and names its neighbours.
 7. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
-8. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+8. Select **Rooms** for labelled spaces and plan areas. Open the overlap count and choose a room to locate its source. A model with only rooms opens in this view.
+9. Use **slopifc: Export IFC to New Folder** to write `model.ifc`, `plan.json`, `manifest.json`, `schedule.csv`, `orders.csv` and `takeoff.csv` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
 Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 
@@ -199,7 +200,7 @@ Each preview product has a `source` for its constructor. For a constructor in a 
 
 Run `zig build`, `zig build test` and `node tests/lsp.mjs`. In [editors/vscode](../editors/vscode), run `npm ci`, `npm test` and `npm run package`. The tests exercise real worker output, ray picking, source matches, revisions, GlobalIds, explicit export and both sweep fixtures. The [extension-host test](../editors/vscode/integration/preview.cjs) takes the examples folder as its VS Code workspace. Run with a fresh user data directory, the extension folder as `--extensionDevelopmentPath` and the test file as `--extensionTestsPath`. It measures an edit through the animation frame following the Three.js draw call. It does not measure monitor presentation or GPU completion.
 
-Regenerate the reference with `slopifc reference > docs/api-reference.md` in a UTF-8 shell after changing signatures.
+Regenerate the reference with `slopifc-tools reference > docs/api-reference.md` in a UTF-8 shell after changing signatures.
 
 ## Design notes and remaining goals
 

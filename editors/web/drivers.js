@@ -96,16 +96,27 @@ const moved = (a, b) =>
       Math.abs(a.max[k] - b.max[k]) > noise,
   );
 // The products that are not as they were, each seen in its own directions.
-function changed(before, after) {
+function changed(before, after, room) {
   const found = [];
   for (const [guid, product] of before) {
+    if (product.grid || product.room !== room) continue;
     product.own ??= upright(product.frame);
     product.box ??= boxOf(product.points, product.own);
     const now = after.get(guid);
-    if (!now || moved(product.box, boxOf(now.points, product.own)))
+    if (
+      !now ||
+      now.room !== room ||
+      moved(product.box, boxOf(now.points, product.own))
+    )
       found.push(guid);
   }
-  for (const guid of after.keys()) if (!before.has(guid)) found.push(guid);
+  for (const [guid, product] of after)
+    if (
+      !product.grid &&
+      product.room === room &&
+      before.get(guid)?.room !== room
+    )
+      found.push(guid);
   return found;
 }
 
@@ -141,8 +152,8 @@ export function answer(before, after, { guids, frame, items }, length, by) {
     min: mine?.min ?? [0, 0, 0],
     max: mine?.max ?? [0, 0, 0],
     moves,
-    others: changed(before, after).filter(
-      (guid) => !own.has(guid) && !guid.startsWith("grid:"),
+    others: changed(before, after, before.get(guids[0]).room).filter(
+      (guid) => !own.has(guid),
     ),
   };
 }

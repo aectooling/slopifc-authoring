@@ -14,13 +14,13 @@ const isWall = (kind) => kind.startsWith("IfcWall");
 const isMember = (kind) => /^Ifc(Column|Beam|Member|Pile)$/.test(kind);
 
 // What a string can go through: a whole door, a wall, a post, a grid line.
-export function itemsOf(products, model) {
+export function itemsOf(products, model, room) {
   const items = new Map();
   for (const p of products) {
+    if (model.get(p.guid)?.room !== room) continue;
     let up = p;
     while (up && !isOpening(up.kind)) up = products[up.parent];
     const { guid, name, kind, width, height } = up ?? p;
-    if (!model.has(p.guid)) continue;
     const item = items.get(guid) ?? { id: guid, guids: [], name, kind };
     if (up) Object.assign(item, { width, height });
     else item.parent = p.parent ?? undefined;
@@ -269,6 +269,7 @@ export function targets(own, items, k, place) {
     isOpening(i.kind) ||
     isMember(i.kind) ||
     isWall(i.kind) ||
+    i.kind === "IfcSpace" ||
     i.kind === "IfcSlab";
   const found = [...items.values()]
     .filter((i) => whole(i) && (i.parent === undefined || i === own))

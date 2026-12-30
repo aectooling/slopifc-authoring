@@ -14,11 +14,19 @@ main = material("B500B main bars", appearance: rgb(139, 81, 62))
 link = material("B500B links", appearance: rgb(130, 145, 150))
 mesh = material("B500B slab bars", appearance: rgb(86, 121, 114))
 gold = material("B500B footing and stair bars", appearance: rgb(158, 134, 88))
-bar = (a, b, d, mat) ->
-  layout.member(a, b, circle(d), mat, kind: :reinforcing_bar, role: :main)
+bar = (a, b, d, mat) -> part(
+  kind: :reinforcing_bar,
+  role: :main,
+  nominal_diameter: d,
+  nominal_length: abs(b - a),
+  material: mat,
+  body: sweep(circle(d), line(a, b))
+)
+# Bent bars declare their diameter only. Their cut length needs bend and hook details.
 tie = (w, h) -> part(
   kind: :reinforcing_bar,
   role: :ligature,
+  nominal_diameter: 8mm,
   material: link,
   body: sweep(
     circle(8mm),
@@ -45,6 +53,7 @@ pad = w -> do
   u = length -> part(
     kind: :reinforcing_bar,
     role: :main,
+    nominal_diameter: 16mm,
     material: gold,
     body: sweep(
       circle(16mm),

@@ -83,5 +83,12 @@ export function compiler(module) {
       return bytes.buffer;
     };
   const preview = make("preview");
-  return { preview, ifc: make("ifc"), measure: (p) => measure(preview(p)) };
+  return {
+    preview,
+    ifc: make("ifc"),
+    schedule: make("schedule"),
+    orders: make("orders"),
+    takeoff: make("takeoff"),
+    measure: (p) => measure(preview(p)),
+  };
 }

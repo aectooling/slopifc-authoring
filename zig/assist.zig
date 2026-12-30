@@ -99,7 +99,7 @@ const Info = struct {
             }
             if ((eq(self.name, "runs") and eq(self.parameters[index], "every")) or (eq(self.name, "repeat") and eq(self.parameters[index], "n"))) return "integer";
             if (eq(self.name, "box") and eq(self.parameters[index], "centred")) return "bool";
-            if (eq(self.name, "sqrt")) return "scalar";
+            if (eq(self.name, "sqrt")) return "scalar or area";
             return if (@import("infer.zig").dimension(self.name, self.parameters[index], index)) |dim| @tagName(dim) else "";
         }
         const start = std.mem.findScalar(u8, self.signature, '(') orelse return "";
@@ -310,7 +310,14 @@ const Query = struct {
             }
             if (end > 0 and self.tokens[end - 1].tag == .number and self.tokens[end - 1].end >= self.offset) {
                 const t = self.tokens[end - 1];
-                const dimension = if (c.info.measurement(c.active)) |m| m.dimension else std.meta.stringToEnum(units.Dimension, c.info.paramType(c.active)) orelse return "[]";
+                // Only the area overload of sqrt takes a unit suffix.
+                const kind = c.info.paramType(c.active);
+                const dimension: units.Dimension = if (c.info.measurement(c.active)) |m|
+                    m.dimension
+                else if (eq(kind, "scalar or area"))
+                    .area
+                else
+                    std.meta.stringToEnum(units.Dimension, kind) orelse return "[]";
                 const typed = self.doc.source[t.start..self.offset];
                 const cut = std.mem.findNone(u8, typed, "0123456789.") orelse typed.len;
                 const Edit = struct { range: editor.Range, newText: Text };
@@ -465,6 +472,8 @@ const Item = struct {
 };
 fn placeholder(kind: Text) Text {
     if (eq(kind, "length")) return "0mm";
+    if (eq(kind, "area")) return "0m2";
+    if (eq(kind, "volume")) return "0m3";
     if (eq(kind, "angle")) return "0deg";
     for (units.measurements) |m| if (eq(kind, @tagName(m.dimension))) return m.example;
     if (eq(kind, "point2")) return "(0mm, 0mm)";
@@ -530,6 +539,26 @@ test "assist: incomplete imports and named record arguments" {
     try std.testing.expect(std.mem.find(u8, rest, "\"label\":\"code:\"") == null);
     const sig = try queryAtEnd(a, "textDocument/signatureHelp", partial ++ "sill: ");
     try std.testing.expect(std.mem.find(u8, sig, "\"activeParameter\":2") != null);
+}
+
+test "assist: area and volume slots offer only compatible units" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const prefix = "Takeoff = record(face: :area, net: :volume)\nTakeoff(";
+    const names = try queryAtEnd(a, "textDocument/completion", prefix);
+    try std.testing.expect(std.mem.find(u8, names, "face: 0m2") != null);
+    try std.testing.expect(std.mem.find(u8, names, "net: 0m3") != null);
+    const options = try queryAtEnd(a, "textDocument/completion", prefix ++ "net: 3m");
+    try std.testing.expect(std.mem.find(u8, options, "\"label\":\"3mm3\"") != null);
+    try std.testing.expect(std.mem.find(u8, options, "\"label\":\"3m3\"") != null);
+    try std.testing.expect(std.mem.find(u8, options, "\"label\":\"3m2\"") == null);
+    const roots = try queryAtEnd(a, "textDocument/completion", "side = sqrt(9m");
+    try std.testing.expect(std.mem.find(u8, roots, "\"label\":\"9m2\"") != null);
+    try std.testing.expect(std.mem.find(u8, roots, "\"label\":\"9mm2\"") != null);
+    try std.testing.expect(std.mem.find(u8, roots, "\"label\":\"9m3\"") == null);
+    const help = try queryAtEnd(a, "textDocument/hover", "face = 250000mm2");
+    try std.testing.expect(std.mem.find(u8, help, "250000mm2 = 0.25 m2") != null);
 }
 
 test "assist: material pipes skip the input and retain units" {

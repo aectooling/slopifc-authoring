@@ -5,6 +5,89 @@ const eval = @import("eval.zig");
 const components = @import("components.zig");
 const io = std.testing.io;
 
+test "two cut lengths share a named section but retain distinct finished types" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    const entry = "examples/components/stock.slopifc";
+    const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{});
+    const draft = try components.author(a, root, "Stock", "Stock");
+    defer draft.close();
+    const model = try ifc.Model.openBytes(a, try draft.bytes());
+    defer model.close();
+    const beams = try model.ofType("IfcBeamType");
+    try std.testing.expectEqual(2, beams.len);
+    const items = try model.read(struct { SweptArea: u64, Depth: f64 }, try model.ofType("IfcExtrudedAreaSolid"));
+    try std.testing.expectEqual(2, items.len);
+    try std.testing.expectEqual(6, @min(items[0].Depth, items[1].Depth));
+    try std.testing.expectEqual(7, @max(items[0].Depth, items[1].Depth));
+    try std.testing.expectEqual(items[0].SweptArea, items[1].SweptArea);
+    try std.testing.expectEqualStrings("WF500", try model.get(.text, items[0].SweptArea, "ProfileName"));
+}
+
+test "nominal bolt and bar dimensions reach both IFC occurrences and types" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: eval.Diagnostic = .{};
+    const entry = "hardware.slopifc";
+    const source =
+        \\import "std:fittings" as fix
+        \\assemble(
+        \\  pin: fix.bolt(fix.M12x40, "Steel"),
+        \\  bar: part(kind: :reinforcing_bar, nominal_diameter: 16mm, nominal_length: 3m, body: extrude(circle(16mm), 3m)),
+        \\  tie: part(kind: :reinforcing_bar, nominal_diameter: 8mm,
+        \\    body: sweep(circle(8mm), polyline([(0m,0m,0m), (1m,0m,0m), (1m,1m,0m)]))))
+    ;
+    const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
+    const draft = try components.author(a, root, "Cage", "Cage");
+    defer draft.close();
+    const model = try ifc.Model.openBytes(a, try draft.bytes());
+    defer model.close();
+    inline for (.{ "", "Type" }) |tail| {
+        const bolts = try model.read(struct { NominalDiameter: f64, NominalLength: f64 }, try model.ofType("IfcMechanicalFastener" ++ tail));
+        try std.testing.expectEqual(1, bolts.len);
+        try std.testing.expectApproxEqAbs(0.012, bolts[0].NominalDiameter, 1e-10);
+        try std.testing.expectApproxEqAbs(0.04, bolts[0].NominalLength, 1e-10);
+        const bars = try model.read(struct { NominalDiameter: f64, BarLength: ?f64 }, try model.ofType("IfcReinforcingBar" ++ tail));
+        try std.testing.expectEqual(2, bars.len);
+        const straight: usize = if (bars[0].BarLength != null) 0 else 1;
+        try std.testing.expectApproxEqAbs(0.016, bars[straight].NominalDiameter, 1e-10);
+        try std.testing.expectEqual(@as(?f64, 3), bars[straight].BarLength);
+        try std.testing.expectApproxEqAbs(0.008, bars[1 - straight].NominalDiameter, 1e-10);
+        try std.testing.expect(bars[1 - straight].BarLength == null);
+    }
+}
+
+test "stock shape and nominal sizes cannot conflict or silently disappear" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const entry = "invalid-stock.slopifc";
+    const header =
+        \\beam = (mark, w, span) -> part(mark, kind: :beam, body: rectangle(w, 500mm) |> named_profile("R500") |> extrude(span))
+        \\pin = d -> part("P", kind: :fastener, nominal_diameter: d, body: extrude(circle(12mm), 40mm))
+        \\
+    ;
+    const cases = [_][2][]const u8{
+        .{ "assemble(a: beam(\"A\", 200mm, 6m), b: beam(\"B\", 250mm, 7m))", "already describes another section" },
+        .{ "assemble(a: beam(\"A\", 200mm, 6m), b: beam(\"A\", 200mm, 7m))", "Drop the code" },
+        .{ "assemble(a: pin(12mm), b: pin(14mm))", "nominal dimensions" },
+        .{ "assemble(a: part(kind: :slab, nominal_length: 1m, body: box(1m, 1m, 1m)))", "only to :fastener" },
+        .{ "assemble(a: pin(0mm))", "greater than" },
+        .{ "assemble(a: part(kind: :beam, body: sweep(named_profile(circle(20mm), \"P\"), polyline([(0m,0m,0m), (1m,0m,0m), (1m,1m,0m)]))))", "straight sweep" },
+    };
+    for (cases) |case| {
+        var diag: eval.Diagnostic = .{};
+        const source = try std.mem.concat(a, u8, &.{ header, case[0] });
+        const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
+        try std.testing.expect(std.meta.isError(@import("assembly.zig").resolveWith(a, root, &diag, null)));
+        errdefer std.debug.print("{s}: {s}\n", .{ case[0], diag.message });
+        try std.testing.expect(std.mem.find(u8, diag.message, case[1]) != null);
+    }
+}
+
 test "layered studio shares definitions while an insulation edit changes geometry and preserves identities" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -111,15 +194,16 @@ test "custom material measurements have explicit units and typed IFC values" {
     const entry = try std.fs.path.join(a, &.{ dir, "custom.slopifc" });
     const source =
         \\m = material("Alloy")
-        \\  |> properties("Trial", {Stress: 2MPa, Density: 7.85g/cm3, K: 50W/mK, C: 0.47kJ/kgK})
+        \\  |> properties("Trial", {Stress: 2MPa, Density: 7.85g/cm3, K: 50W/mK, C: 0.47kJ/kgK, Sheet: 500000mm2})
         \\assemble(panel: wall((0m, 0m), (1m, 0m), 12mm, from: level("G", 0m), to: level("H", 1m), material: m))
+        \\  |> properties("Dimensions", {Gross: 1m * 1m * 12mm})
     ;
     var diag: eval.Diagnostic = .{};
     const root = try eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = source }});
     const file = try std.fs.path.join(a, &.{ dir, "custom.ifc" });
     try components.write(a, root, "Custom", "custom", file);
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(1 << 20));
-    for ([_][]const u8{ "IFCPRESSUREMEASURE(", "IFCMASSDENSITYMEASURE(", "IFCTHERMALCONDUCTIVITYMEASURE(", "IFCSPECIFICHEATCAPACITYMEASURE(" }, [_]f64{ 2e6, 7850, 50, 470 }) |measure, expected| {
+    for ([_][]const u8{ "IFCPRESSUREMEASURE(", "IFCMASSDENSITYMEASURE(", "IFCTHERMALCONDUCTIVITYMEASURE(", "IFCSPECIFICHEATCAPACITYMEASURE(", "IFCAREAMEASURE(", "IFCVOLUMEMEASURE(" }, [_]f64{ 2e6, 7850, 50, 470, 0.5, 0.012 }) |measure, expected| {
         const start = (std.mem.find(u8, bytes, measure) orelse return error.MissingMeasure) + measure.len;
         const end = std.mem.findScalarPos(u8, bytes, start, ')') orelse return error.InvalidMeasure;
         try std.testing.expectEqual(expected, try std.fmt.parseFloat(f64, bytes[start..end]));

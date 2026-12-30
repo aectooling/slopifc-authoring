@@ -1,0 +1,29 @@
+# Move the second sill. One installation changes, the order stays at two W18s.
+import "std:windows" as glazing
+
+sill = 900mm
+ground = level("Ground", 0m)
+head = ground + 3m
+windows = {
+  W01: glazing.Station(code: "W18", centre: 2m, sill: 750mm),
+  W02: glazing.Station(code: "W18", centre: 6m, sill: sill)
+}
+front = wall(
+  (0m, 0m),
+  (8m, 0m),
+  200mm,
+  from: ground,
+  to: head,
+  material: "Brick"
+)
+  |> host(glazing.schedule(windows, glazing.catalog))
+  |> host({D01: glazing.door(1m, 2.1m, code: "D10") |> at(4m)})
+
+room = label -> space(rect(4m, 3m), label, from: ground, to: head)
+assemble(
+  front: front,
+  west: room("Studio") |> move(0m, 100mm),
+  east: room("Meeting") |> move(4m, 100mm)
+)
+  |> stages([stage("Enclosure", built: "front")])
+  |> project(identity: "studio-architecture")

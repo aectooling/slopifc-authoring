@@ -25,7 +25,7 @@ import {
   offsetOf,
   respaced,
 } from "./language.js";
-import { importsOf } from "./imports.js";
+import { importsOf, withImports } from "./imports.js";
 import { useCopy } from "./library.js";
 import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
 import { limitsFor, parameters } from "./parameters.js";
@@ -127,6 +127,22 @@ test("every example found in the folder builds, and points into its own files", 
     for (const { source } of products)
       if (source) assert(source.path in { ...files, ...library }, entry);
   }
+});
+test("space-only previews have geometry, sources and same-storey overlap areas", async () => {
+  const source = `g = level("Ground", 0m)
+r = name -> space(rect(4m,3m), name, from: g, to: g + 3m)
+assemble(a: r("Study"), b: r("Office") |> move(3m, 0m))`;
+  const frame = await scene(fresh, () => ({ [fresh.entry]: source }));
+  assert(frame.meshes.length > 0);
+  assert.deepEqual(
+    frame.rooms.map((room) => room.area),
+    [12, 12],
+  );
+  const [{ first, second, area }] = frame.overlaps;
+  assert.equal(area, 3);
+  assert.equal(frame.products[first].name, "a");
+  assert.equal(frame.products[second].name, "b");
+  assert.equal(frame.products[first].source.path, fresh.entry);
 });
 test("examples/library.json gives every example one place", async () => {
   const { examples, catalogue } = await (await ok("list", {})).json();
@@ -262,6 +278,45 @@ x == 3`;
   );
   assert.equal(found[0].note, "Including the podium.");
 });
+test("export and preview share pending imports and keep their own edits", async () => {
+  const entry = "frame.slopifc";
+  const file = "lib/sizes.slopifc";
+  const edit = 'import "./lib/sizes.slopifc" as sizes\n';
+  const p = {
+    from: "folder",
+    entry,
+    sources: { [entry]: edit },
+    was: {},
+    stamps: {},
+  };
+  let reads = 0,
+    updates = 0;
+  const load = () =>
+    withImports(
+      p,
+      async (project, also) => {
+        reads++;
+        assert.deepEqual(project, { from: "folder", entry });
+        assert.deepEqual(also, [file]);
+        return {
+          files: { [file]: "height = 3m", [entry]: "# saved" },
+          stamps: { [file]: 7 },
+        };
+      },
+      () => updates++,
+    );
+  const preview = load();
+  p.sources[entry] += "h = sizes.height";
+  const download = load();
+  assert.deepEqual(await preview, { [entry]: edit, [file]: "height = 3m" });
+  assert.deepEqual(await download, {
+    [entry]: edit + "h = sizes.height",
+    [file]: "height = 3m",
+  });
+  assert.equal(reads, 1);
+  assert.equal(updates, 1);
+  assert.equal(p.stamps[file], 7);
+});
 test("a box takes a number as it is typed, another unit and a sum", () => {
   const read = (now, text) => typed(text, parameters("x = " + now)[0]);
   const reads = (now, cases) => {
@@ -281,6 +336,8 @@ test("a box takes a number as it is typed, another unit and a sum", () => {
     "/2": "1.35",
     "8/3": "2.667",
     "(1 + 2) * 1.5m": "4.5",
+    "(6m / 2m) * 4m": "12",
+    "/2m": null,
     "2 - -1": "3",
     // As on a drawing, unless it is long already or has its unit.
     4200: "4.2",
@@ -291,7 +348,32 @@ test("a box takes a number as it is typed, another unit and a sum", () => {
   for (const text of ["", "abc", "2.7deg", "8/", "2m*2m", "8/2m", "1 2", "1/0"])
     assert.equal(read("2.7m", text), null, text);
   reads("300mm", { "0.35m": "350", "+5cm": "350", 250.5: "250.5" });
-  reads("35deg", { "40deg": "40", "+2.5": "37.5" });
+  reads("1m2", {
+    "500000mm2": "0.5",
+    "2m * 1500mm": "3",
+    "8m3 / 2m": "4",
+    "*3": "3",
+    "*3m2": null,
+    "+500000mm2": "1.5",
+    "2m + 1m2": null,
+    "4mm3": null,
+  });
+  reads("2mm2", { "2m2": "2000000", "2m * 15mm": "30000" });
+  reads("0.0000001m2", { "*2": "0.0000002" });
+  reads("1", {
+    "6m / 2m": "3",
+    "12m2 / 4000000mm2": "3",
+    "6m3 / 2m3": "3",
+    "2m": null,
+    "6m / 2m2": null,
+  });
+  reads("1m3", { "1mm3": "0.000000001", "6m * 3m * 300mm": "5.4" });
+  reads("1mm3", { "2m2 * 500mm": "1000000000" });
+  reads("35deg", {
+    "40deg": "40",
+    "+2.5": "37.5",
+    "2deg * 4deg / 2deg": null,
+  });
   // A minus takes away, unless the number may be negative itself.
   reads("-2m", { "-3": "-3", "+1": "-1", "-0": "0" });
   reads("1m in -4m .. 4m", { "-2": "-2" });
@@ -321,6 +403,12 @@ test("a dragged number stops at multiples of its step", () => {
   assert.equal(drag("4m", 20), "5");
   assert.equal(drag("2.70m", 2), "2.80");
   assert.equal(drag("40deg", -3), "37");
+  assert.equal(drag("0.000000001m3", 1), "0.000000002");
+  assert.equal(drag("0.0000001m2", 1), "0.0000002");
+  assert.equal(drag("0.0000000001m3", -1), "0.0000000000");
+  assert.equal(drag("1m2 in 0.0000001m2 .. 2m2", -2), "0.0000001");
+  assert.equal(drag("0.000001m2 in 0m2 .. 0.0000015m2", 1), "0.0000015");
+  assert.equal(drag("2.00 in 0.0 .. 3.0", 500), "3.00");
   assert.equal(drag("0.05m", -1), "0.00");
   assert.equal(drag("20", 2), "22");
   assert.equal(drag("2.0", 1), "2.1");
@@ -338,8 +426,31 @@ test("a number without limits has some to start from", () => {
   assert.equal(limits("317mm"), "140 640");
   assert.equal(limits("60deg"), "30 90");
   assert.equal(limits("-2m"), "-4 -1");
+  for (const unit of ["", "mm", "deg"])
+    assert.equal(limits("-1" + unit), "-2 0");
   assert.equal(limits("2.0"), "1.0 4.0");
   assert.equal(limits("0m"), "0 10");
+  assert.equal(limits("0.000001m2"), "0.0000005 0.000002");
+  assert.equal(limits("0.000000001m3"), "0.0000000005 0.000000002");
+});
+test("dragging small areas and volumes reaches both generated bounds and compiles", () => {
+  const entry = "limits.slopifc";
+  const body = "assemble(c: part(kind: :column, body: box(1m, 1m, 1m)))";
+  for (const literal of ["0.000001m2", "0.000000001m3", "-0.000001m2"]) {
+    const [p] = parameters("x = " + literal);
+    const { low, high } = limitsFor(p);
+    const range = " in " + low + p.unit + " .. " + high + p.unit;
+    for (const [count, bound] of [
+      [-1, low],
+      [1, high],
+    ]) {
+      const digits = snapped({ ...p, least: +low, most: +high }, count);
+      assert.equal(digits, bound);
+      const source = "x = " + digits + p.unit + range + "\n" + body;
+      assert.equal(parameters(source).length, 1);
+      make.preview({ entry, sources: { [entry]: source } });
+    }
+  }
 });
 test("unsaved text reaches the model, its errors and the exported IFC", async () => {
   const file = "lib/datums.slopifc";
@@ -383,6 +494,10 @@ test("the page writes the same IFC as the command line", async () => {
   );
   const native = await readFile(join(target, "model.ifc"));
   assert(native.equals(Buffer.from(make.ifc({ entry, sources }))));
+  for (const report of ["schedule", "orders", "takeoff"]) {
+    const csv = await readFile(join(target, report + ".csv"));
+    assert(csv.equals(Buffer.from(make[report]({ entry, sources }))), report);
+  }
 });
 // The server of the page, with a stand-in for its worker.
 const module = await moduleOf("slopifc-lsp.wasm");
@@ -1031,4 +1146,22 @@ test("the last good number is found from the edit", () => {
   assert.equal(numberBefore("a = 2.7m", "a = 2.75m"), "2.7m");
   assert.equal(numberBefore("a = 2m\nb = 3m", "a = 2m"), undefined);
   assert.deepEqual(change("aba", "abba"), { from: 2, to: 2, insert: "b" });
+});
+test("project identity follows a rename in preview and IFC export", () => {
+  const id = (entry, identity) => {
+    const source = `assemble(post: part(kind: :column, body: box(1m,1m,3m)))
+      |> project(identity: "${identity}")`;
+    const project = { entry, sources: { [entry]: source } };
+    const bytes = Buffer.from(make.preview(project));
+    const { products } = JSON.parse(
+      bytes.subarray(4, 4 + bytes.readUInt32LE()),
+    );
+    const { guid } = products.find((p) => p.name === "post");
+    const ifc = new TextDecoder().decode(make.ifc(project));
+    assert(ifc.includes(`=IFCCOLUMN('${guid}'`));
+    return guid;
+  };
+  const initial = id("main.slopifc", "structure");
+  assert.equal(id("issued.slopifc", "structure"), initial);
+  assert.notEqual(id("main.slopifc", "architecture"), initial);
 });

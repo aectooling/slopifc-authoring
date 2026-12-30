@@ -1,3 +1,5 @@
+import { decimal } from "./parameters.js";
+
 // How far a dragged number goes at a time. One setting for the cards, the text
 // and the model. A number lands on multiples of its step: 312mm goes to 315mm.
 const defaults = { mm: 5, m: 0.05, deg: 1 };
@@ -15,7 +17,14 @@ export function snapped(number, count) {
   const near = value / step;
   const from = count > 0 ? Math.floor(near + 1e-6) : Math.ceil(near - 1e-6);
   const next = Math.min(most, Math.max(least, (from + count) * step));
-  let text = next.toFixed(6);
+  // A limit can lie between steps. Rounding it back to the step's precision
+  // could put the written number outside the range or make the end unreachable.
+  if (next === least || next === most) {
+    const bound = decimal(next);
+    if (places(bound) >= places(digits)) return bound;
+  }
+  const precision = Math.max(places(digits), number.unit === "m3" ? 9 : 6);
+  let text = next.toFixed(Math.min(precision, 100));
   while (places(text) > places(digits) && text.endsWith("0"))
     text = text.slice(0, -1);
   text = text.replace(/\.$/, "");

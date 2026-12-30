@@ -36,7 +36,7 @@
     },
     {
       "name": "constant.numeric.slopifc",
-      "match": "\\b[0-9]+(?:\\.[0-9]+)?(mm|m|deg|Pa|kPa|MPa|GPa|kg/m3|g/cm3|W/mK|k?J/kgK)?\\b",
+      "match": "\\b[0-9]+(?:\\.[0-9]+)?(mm[23]?|m[23]?|deg|Pa|kPa|MPa|GPa|kg/m3|g/cm3|W/mK|k?J/kgK)?\\b",
       "captures": {
         "1": {
           "name": "keyword.other.unit.slopifc"

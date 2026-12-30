@@ -1,6 +1,6 @@
 // Comments, strings and names are matched first, so their digits are skipped.
 export const token =
-  /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)([A-Za-z]*)/g;
+  /#.*|"(?:[^"\\]|\\.)*"|[A-Za-z_]\w*|(\d+(?:\.\d+)?)((?:[A-Za-z]\w*)?)/g;
 
 // The numbers and switches of a file: its lines such as `width = 11m`,
 // `storeys = 20 in 4 .. 40` or `garage = true` that start at the margin.
@@ -39,12 +39,20 @@ function round(x) {
 }
 const tidy = (x) => Number(x.toPrecision(12));
 
+// The language has no exponent notation. Keep enough digits to read an
+// existing bound back as the same number, including sub-mm² and mm³ limits.
+const decimals = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumSignificantDigits: 17,
+});
+export const decimal = (x) => decimals.format(x === 0 ? 0 : x);
+
 // Limits to start from for a number that has none: about half and twice of it.
 export function limitsFor({ value, unit, digits }) {
   const size = Math.abs(value);
   if (!size) return { low: "0", high: digits.includes(".") ? "1.0" : "10" };
   // Counts, degrees and the like stay whole.
-  const whole = !digits.includes(".") && unit !== "m";
+  const whole = !digits.includes(".") && !/^m[23]?$/.test(unit);
   const grid = Math.max(round(size / 10), whole ? 1 : 0);
   let low = tidy(Math.floor(size / 2 / grid + 1e-9) * grid);
   let high = tidy(Math.ceil((size * 2) / grid - 1e-9) * grid);
@@ -52,6 +60,6 @@ export function limitsFor({ value, unit, digits }) {
   if (value < 0) [low, high] = [-high, -low];
   // Without a unit, 2.0 has limits such as 1.0 .. 4.0.
   const text = (x) =>
-    !unit && !whole && Number.isInteger(x) ? x + ".0" : String(x);
+    decimal(x) + (!unit && !whole && Number.isInteger(x) ? ".0" : "");
   return { low: text(low), high: text(high) };
 }

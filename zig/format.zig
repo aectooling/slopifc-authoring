@@ -737,6 +737,7 @@ test "a conditional can start a sum in a function" {
 
 test "formatter spaces the limits of a number" {
     try example("x=-2m   in -3m..-1m# west\nin=1\nin-x", "x = -2m in -3m .. -1m  # west\nin = 1\nin - x");
+    try example("a=2m2+3mm2\nb=4m3/5mm3", "a = 2m2 + 3mm2\nb = 4m3 / 5mm3");
 }
 
 test "formatter leaves malformed input unformatted" {

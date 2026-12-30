@@ -20,7 +20,7 @@ export function compiling(start) {
         fail(Error("The compiler has stopped. The model may be too large."));
     };
   }
-  // `what` is "preview" or "ifc", see wasm.js.
+  // `what` selects a preview, IFC or CSV report, see wasm.js.
   return (what, project) =>
     new Promise((ok, fail) => {
       if (!worker) begin();

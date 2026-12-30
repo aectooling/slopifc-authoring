@@ -112,6 +112,8 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
   const exportDir = path.join(dest, "export");
   try {
     await worker(main, overlay, exportDir);
+    for (const report of ["schedule.csv", "orders.csv", "takeoff.csv"])
+      assert(fs.statSync(path.join(exportDir, report)).size > 0);
     const manifest = JSON.parse(
       fs.readFileSync(path.join(exportDir, "manifest.json")),
     );
@@ -130,7 +132,14 @@ test("Alder unsaved edit reaches real native geometry and matches explicit expor
     );
     assert.equal(fs.readFileSync(datum, "utf8"), original);
   } finally {
-    for (const f of ["manifest.json", "model.ifc", "plan.json"])
+    for (const f of [
+      "manifest.json",
+      "model.ifc",
+      "plan.json",
+      "schedule.csv",
+      "orders.csv",
+      "takeoff.csv",
+    ])
       fs.rmSync(path.join(exportDir, f), { force: true });
     if (fs.existsSync(exportDir)) fs.rmdirSync(exportDir);
     fs.rmdirSync(dest);
@@ -179,6 +188,70 @@ test("sloped custom profile keeps its axes, colour, reusable mesh and pick ident
   assert.ok(edited.bounds.max.z > 5);
   scene.dispose();
   edited.dispose();
+});
+
+test("room-only and mixed views use the same spaces, labels and overlap endpoints", async () => {
+  const path = file("house");
+  const room = `ground = level("Ground", 2m)
+office = space(rect(4m, 3m), "Office", from: ground, to: ground + 3m)
+lab = space(rect(4m, 3m), "Lab", from: ground, to: ground + 3m) |> move(3m, 0m)
+assemble(a: office, b: lab`;
+  for (const extra of ["", ", c: part(kind: :column, body: box(1m, 1m, 1m))"]) {
+    const scene = decode(
+      await worker(path, [{ path, source: room + extra + ")" }]),
+    );
+    assert.equal(scene.roomsOnly, !extra);
+    assert.equal(scene.roomLayer.parts.length, 2);
+    assert.equal(scene.parts.length, extra ? 1 : 2);
+    close(scene.bounds.max.x, extra ? 1 : 7);
+    close(scene.roomLayer.bounds.min.z, 2);
+    close(scene.roomLayer.bounds.max.x, 7);
+    assert.equal(scene.rooms.length, 2);
+    assert.equal(scene.overlaps.length, 1);
+    const [{ a, b, area }] = scene.overlaps;
+    assert.equal(area, 3);
+    assert.equal(a.name, "Office");
+    assert.equal(b.name, "Lab");
+    assert.equal(a.area, 12);
+    assert.equal(b.area, 12);
+    assert.deepEqual(b.label, [5, 1.5, 3.5]);
+    assert.equal(placeOf(a.product).line, 2);
+    assert.equal(placeOf(b.product).line, 3);
+    const mesh = scene.roomLayer.parts.find((p) => p.product === b.product);
+    assert(
+      mesh.geometry.boundingBox
+        .clone()
+        .applyMatrix4(mesh.matrix)
+        .containsPoint(new Vector3(...b.label)),
+    );
+    assert(madeAt(scene.products, placeOf(b.product)).includes(b.product.guid));
+    scene.dispose();
+  }
+});
+
+test("room labels at the same screen position give priority to selection", () => {
+  const { placeRooms, squareMetres } = load("rooms");
+  const { OrthographicCamera } = require("three");
+  const camera = new OrthographicCamera(-10, 10, 10, -10, 0.1, 50);
+  camera.position.set(0, 0, 20);
+  const canvas = { clientWidth: 400, clientHeight: 400 };
+  const rooms = ["a", "b"].map((guid) => ({
+    label: [1, 1, 3],
+    product: { guid },
+  }));
+  const buttons = new Map(
+    rooms.map(({ product }) => [product.guid, { style: {}, offsetWidth: 70 }]),
+  );
+  placeRooms(canvas, camera, buttons, rooms, "b");
+  assert.equal(buttons.get("a").style.visibility, "hidden");
+  assert.equal(buttons.get("b").style.visibility, "visible");
+  const start = parseFloat(buttons.get("b").style.left);
+  placeRooms(canvas, camera, buttons, rooms, "b", Infinity, [5, 0, 0]);
+  close(parseFloat(buttons.get("b").style.left), start + 100);
+  assert.equal(buttons.get("a").style.visibility, "visible");
+  close(parseFloat(buttons.get("a").style.left), start);
+  assert.equal(squareMetres(12), "12 m²");
+  assert.equal(squareMetres(0.002), "<0.01 m²");
 });
 
 test("each construction stage shows what stands after it", async () => {

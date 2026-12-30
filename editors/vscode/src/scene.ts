@@ -21,6 +21,24 @@ export type Stage = {
   start?: string | null;
   finish?: string | null;
 };
+type RoomInfo = {
+  name: string;
+  area: number; // drawn footprint in m²
+  label: import("./datums").XYZ;
+};
+export type Room = RoomInfo & {
+  product: Product;
+  floor: number;
+  color: THREE.Color;
+};
+type Part = {
+  geometry: THREE.BufferGeometry;
+  product: Product;
+  matrix: THREE.Matrix4;
+  color: THREE.Color;
+  opacity: number;
+};
+const roomColors = [0x408d9e, 0xe3a054, 0x859d65, 0xb08db5, 0x728dc8];
 // Whether a product stands once the first `done` stages are finished.
 export const stands = ({ built, removed }: Product, done: number) =>
   (built ?? -1) < done && (removed ?? Infinity) >= done;
@@ -59,6 +77,8 @@ interface Header {
   products: Product[];
   stages: Stage[];
   feeds: import("./flow").Feed[];
+  rooms?: (RoomInfo & { product: number })[];
+  overlaps?: { first: number; second: number; area: number }[];
   fallbacks: number;
 }
 export function header(data: ArrayBuffer): Header {
@@ -123,13 +143,43 @@ export function decode(data: ArrayBuffer) {
     g.computeBoundingBox();
     return g;
   });
-  const bounds = new THREE.Box3();
-  const parts = Array.from(geo, (mesh, i) => {
+  const rooms = new Map<number, Room>();
+  for (const [i, info] of (h.rooms ?? []).entries()) {
+    const product = h.products[info.product];
+    if (product?.kind !== "IfcSpace") throw Error("Missing room product");
+    const color = new THREE.Color(roomColors[i % roomColors.length]);
+    rooms.set(info.product, { ...info, product, floor: Infinity, color });
+  }
+  const overlaps = (h.overlaps ?? []).map(({ first, second, area }) => {
+    const a = rooms.get(first),
+      b = rooms.get(second);
+    if (!a || !b) throw Error("Missing room in overlap");
+    return { a, b, area };
+  });
+  const bounds = new THREE.Box3(),
+    roomBounds = new THREE.Box3();
+  const parts: Part[] = [],
+    roomParts: Part[] = [];
+  geo.forEach((mesh, i) => {
     const geometry = geometries[mesh],
       product = h.products[entity[i]];
     if (!product || !geometry) throw Error("Missing IFC product or geometry");
     const matrix = new THREE.Matrix4().fromArray(transforms, i * 16);
-    bounds.union(geometry.boundingBox!.clone().applyMatrix4(matrix));
+    const box = geometry.boundingBox!.clone().applyMatrix4(matrix);
+    const room = rooms.get(entity[i]);
+    if (room) {
+      roomBounds.union(box);
+      room.floor = Math.min(room.floor, box.min.z);
+      roomParts.push({
+        geometry,
+        product,
+        matrix,
+        color: room.color,
+        opacity: 0.56,
+      });
+      return;
+    }
+    bounds.union(box);
     const k = mat[i] * 4;
     const color =
       k + 3 < rgba.length
@@ -141,16 +191,26 @@ export function decode(data: ArrayBuffer) {
           )
         : new THREE.Color(0xbfc6cb);
     const opacity = rgba[k + 3] ?? 1;
-    return { geometry, product, matrix, color, opacity };
+    parts.push({ geometry, product, matrix, color, opacity });
   });
+  // Keep room meshes out of the normal camera fit and picking pass. In a
+  // space-only design there is no building layer to switch back to.
+  const roomsOnly = !parts.length;
+  const finite = (box: THREE.Box3) =>
+    !box.isEmpty() &&
+    Number.isFinite(box.getSize(new THREE.Vector3()).length());
   if (
-    bounds.isEmpty() ||
-    !Number.isFinite(bounds.getSize(new THREE.Vector3()).length())
+    (!roomsOnly && !finite(bounds)) ||
+    ((rooms.size || roomsOnly) && !finite(roomBounds))
   )
     throw Error("No finite bounds");
   return {
-    parts,
-    bounds,
+    parts: roomsOnly ? roomParts : parts,
+    bounds: roomsOnly ? roomBounds : bounds,
+    roomLayer: { parts: roomParts, bounds: roomBounds },
+    roomsOnly,
+    rooms: [...rooms.values()],
+    overlaps,
     coordinates: h.coordinates,
     products: h.products,
     stages: h.stages,

@@ -32,6 +32,7 @@
   "fundamentals/layers": [["insulation = 140mm", "insulation = 200mm"]],
   "fundamentals/roofs": [["pitch = 35deg", "pitch = 10deg"], ["pitch = 35deg", "pitch = 55deg"]],
   "fundamentals/grid": [["B: 4m", "B: 3m"]],
+  "fundamentals/identity": [["quay-structure", "quay-architecture"]],
   "fundamentals/import": [["seats = 3", "seats = 6"]],
   "fundamentals/stages": [["days: 3", "days: 6"]]
 }

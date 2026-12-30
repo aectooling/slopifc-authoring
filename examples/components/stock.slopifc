@@ -1,0 +1,11 @@
+# Two cut lengths of the same wide flange. Each finished piece has its own code.
+import "std:profiles" as steel
+
+section = steel.wide_flange(200mm, 500mm, 10mm, 16mm) |> named_profile("WF500")
+beam = (mark, span) -> part(
+  mark,
+  kind: :beam,
+  material: "Steel",
+  body: sweep(section, line((0m, 0m, 0m), (span, 0m, 0m)), x: :y)
+)
+assemble(short: beam("B6", 6m), long: beam("B7", 7m) |> move(0m, 2m))

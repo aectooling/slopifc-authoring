@@ -513,7 +513,8 @@ rack = assemble(
       (bay, 0m, 4.5m),
       rectangle(120mm, 120mm),
       steel,
-      role: :brace
+      role: :brace,
+      x: :x
     )
   ) |> move(bay, -3m)
 )

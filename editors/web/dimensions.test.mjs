@@ -91,6 +91,27 @@ const house = "house.slopifc";
 const door = "walls/south/door/fill/leaf";
 const survey = "components/survey.slopifc";
 
+test("dimensions and shared drivers stay in the picked layer", async () => {
+  const file = "components/orders.slopifc";
+  const wall = await found(file, "front");
+  const height = (view) => view.strings.find((s) => s.key === "up").parts[0];
+  assert.equal(height(wall.view).ready, true);
+  assert.deepEqual(height(wall.view).others, []);
+  const room = await found(file, "west", (files) => ({
+    ...files,
+    "orders.slopifc": files["orders.slopifc"].replace(
+      "move(0m, 100mm)",
+      "move(0m, 500mm)",
+    ),
+  }));
+  assert.deepEqual(room.mm("side1"), [3000]);
+  const targets = room.view.targets("side1");
+  assert.ok(targets.some((t) => t.name.startsWith("east")));
+  assert.ok(targets.every((t) => !t.name.startsWith("front")));
+  assert.equal(height(room.view).others.length, 1);
+  assert.ok(targets.some((t) => t.id === height(room.view).others[0]));
+});
+
 test("a door is measured from end to end of its wall, over each opening", async () => {
   const { mm, set, drags } = await found(house, door);
   assert.deepEqual(mm("along"), [1150, 1600, 900, 1000, 3650]);
@@ -273,7 +294,7 @@ test("the limits themselves are not lengths of the model", () => {
 });
 
 test("only numbers with a length or an angle are tried", () => {
-  const text = `# 3m high\nwall2 = 2m\nname = "4m"\ngrey = rgb(1, 2, 3)\nturn = 35deg\nmass = 2400kg/m3\nn = 1.5\n`;
+  const text = `# 3m high\nwall2 = 2m\nname = "4m"\ngrey = rgb(1, 2, 3)\nturn = 35deg\nmass = 2400kg/m3\nn = 1.5\narea = 2m2\nvolume = 40mm3\n`;
   const all = lengthsIn("a", text);
   assert.deepEqual(
     all.map((l) => l.text),

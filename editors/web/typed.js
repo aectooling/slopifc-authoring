@@ -2,8 +2,7 @@
 const token =
   /\s*(?:(\d+\.?\d*|\.\d+)\s*([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?|([-+*/()]))\s*/y;
 const metres = { mm: 0.001, cm: 0.01, m: 1 };
-const factor = (from, to) =>
-  !from || from === to ? 1 : metres[from] / metres[to] || null;
+const spatial = (unit) => /^(mm|cm|m)([23])?$/.exec(unit);
 
 // The digits to write for `text`, or null if it cannot be read. `p` is the
 // number it replaces, as parameters.js finds it. A plain number keeps the
@@ -13,7 +12,9 @@ export function typed(text, { digits, value, unit, limits }) {
   // A minus in front takes away, unless the number may be negative itself.
   const takes = limits ? limits.low >= 0 : value > 0;
   if (/^[+*/]/.test(text) || (takes && text.startsWith("-")))
-    text = digits + text;
+    // Relative edits act on the measured value, including its dimension.
+    // Otherwise "*2m2" silently treats an existing area as a scalar.
+    text = digits + unit + text;
   // 900 or 4200 for a door in metres is millimetres, as on a drawing. A length
   // of 100 metres or more is only meant where there is a long one already, or
   // with its unit: 120m.
@@ -36,7 +37,10 @@ export function typed(text, { digits, value, unit, limits }) {
   }
   let i = 0;
   const is = (signs) => parts[i]?.[3] && signs.includes(parts[i][3]);
-  // Each part has a value `n`, and `size` if it was typed with a unit.
+  // Work in the card's base length (m or mm). Track its power so 2m * 3m
+  // belongs on an area card and cannot silently replace a length.
+  const target = spatial(unit);
+  const power = Number(target?.[2] ?? 1);
   function one() {
     if (is("-")) {
       i++;
@@ -51,19 +55,25 @@ export function typed(text, { digits, value, unit, limits }) {
       return inner;
     }
     const [, number, own] = parts[i++] ?? [];
-    const by = factor(own, unit);
-    if (!number || by === null) throw 0;
-    return { n: Number(number) * by, size: !!own };
+    if (!number) throw 0;
+    if (!own) return { n: Number(number), size: 0 };
+    if (own === unit) return { n: Number(number), size: power };
+    const source = spatial(own);
+    if (!source || (unit && !target)) throw 0;
+    const size = Number(source[2] ?? 1);
+    const by = metres[source[1]] / metres[target?.[1] ?? "m"];
+    return { n: Number(number) * by ** size, size };
   }
   function product() {
     let left = one();
     while (is("*/")) {
       const times = parts[i++][3] === "*";
       const right = one();
-      if (right.size && (left.size || !times)) throw 0;
+      const size = left.size + (times ? right.size : -right.size);
+      if (size < 0 || size > (target || !unit ? 3 : 1)) throw 0;
       left = {
         n: times ? left.n * right.n : left.n / right.n,
-        size: left.size || right.size,
+        size,
       };
     }
     return left;
@@ -73,6 +83,7 @@ export function typed(text, { digits, value, unit, limits }) {
     while (is("+-")) {
       const plus = parts[i++][3] === "+";
       const right = product();
+      if (left.size && right.size && left.size !== right.size) throw 0;
       left = {
         n: plus ? left.n + right.n : left.n - right.n,
         size: left.size || right.size,
@@ -81,9 +92,14 @@ export function typed(text, { digits, value, unit, limits }) {
     return left;
   }
   try {
-    const { n } = sum();
+    const { n, size } = sum();
+    // A ratio of physical quantities is a scalar. A bare calculation such
+    // as 8/3 still takes the unit of its card.
+    if (parts.some((part) => part[2]) && size !== (unit ? power : 0))
+      return null;
     if (i < parts.length || !Number.isFinite(n)) return null;
-    return tidy(n.toFixed(3).replace(/\.?0+$/, ""));
+    const decimals = Math.max(power * 3, digits.split(".")[1]?.length ?? 0);
+    return tidy(n.toFixed(Math.min(decimals, 100)).replace(/\.?0+$/, ""));
   } catch {
     return null;
   }

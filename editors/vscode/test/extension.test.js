@@ -55,7 +55,7 @@ test("TextMate recognizes authoring syntax without coloring comments inside stri
   assert.equal(tools["2.7"], "constant.numeric.slopifc");
   assert.equal(tools[":hip"], "constant.other.symbol.slopifc");
   assert.equal(tools.walls, "entity.name.function.slopifc");
-  for (const unit of ["Pa", "kPa", "MPa", "GPa", "kg/m3", "g/cm3", "J/kgK", "kJ/kgK", "W/mK"]) {
+  for (const unit of ["m2", "mm2", "m3", "mm3", "Pa", "kPa", "MPa", "GPa", "kg/m3", "g/cm3", "J/kgK", "kJ/kgK", "W/mK"]) {
     assert.equal(scopesFor("value = 7.85" + unit)[unit], "keyword.other.unit.slopifc");
   }
   registry.dispose();

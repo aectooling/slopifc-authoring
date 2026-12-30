@@ -35,7 +35,7 @@ const primitives = [_]values.Primitive{
     .{ "cos", "angle", "Cosine of an angle, exact at multiples of 90deg." },
     .{ "tan", "angle", "Tangent of an angle. Odd multiples of 90deg are undefined." },
     .{ "atan2", "y x", "Angle from +X to (x, y). Use matching dimensions and at least one nonzero coordinate." },
-    .{ "sqrt", "scalar", "Square root of a nonnegative scalar." },
+    .{ "sqrt", "scalar", "Square root of a nonnegative scalar or area. The square root of an area is a length." },
     .{ "abs", "value", "Absolute value or Euclidean vector length with the original units." },
     .{ "direction", "value", "Unit vector along a nonzero pair or triple, returned as scalars." },
     .{ "lerp", "a b t", "Interpolate matching numbers or points at scalar fraction t. Use 0.5 for the midpoint." },
@@ -43,7 +43,7 @@ const primitives = [_]values.Primitive{
     .{ "min", "a b", "Smaller of two numbers with matching dimensions." },
     .{ "max", "a b", "Larger of two numbers with matching dimensions." },
     .{ "mod", "a b", "Nonnegative remainder with the original units. Use matching dimensions and a nonzero divisor." },
-    .{ "text", "value", "Format an integer or a length in millimetres as text." },
+    .{ "text", "value", "Format an integer, a length in mm, an area in m2 or a volume in m3 as text." },
     .{ "repeat", "n fn", "Call a function for each index from zero to n minus one, keyed by its decimal text. Zero gives an empty map." },
     .{ "filter", "collection fn", "Keep list items or map entries whose values satisfy the predicate, preserving order and keys." },
     .{ "runs", "range fn every:?", "Group consecutive integers satisfying a predicate into inclusive (first, last) pairs keyed by text(first)." },
@@ -55,6 +55,7 @@ const primitives = [_]values.Primitive{
 } ++ values.geometry_calls;
 
 fn parameterHelp(func: Text, arg: Text) Text {
+    if (values.eq(func, "project") and values.eq(arg, "identity")) return "Stable text key for this model. Reuse the last export's manifest identity to keep existing IDs.";
     if (values.eq(func, "place") and values.eq(arg, "about")) return "Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.";
     if (values.eq(func, "place") and values.eq(arg, "from")) return "Point or frame in the object's own axes that lands on where.";
     if (values.eq(func, "move") and values.eq(arg, "dx")) return "Length along X, or the whole shift as a pair or triple of lengths.";
@@ -69,6 +70,11 @@ fn parameterHelp(func: Text, arg: Text) Text {
     if (values.eq(func, "properties")) {
         if (values.eq(arg, "name")) return "Property set name. Material sets reserve Pset_ names and Slopifc_Mechanical.";
         if (values.eq(arg, "fields")) return "Nonempty map of new text, Boolean or numeric properties with optional units.";
+    }
+    if (values.eq(func, "quantities")) {
+        if (values.eq(arg, "component")) return "One product, aggregate or building. Apply per-item amounts to each member individually.";
+        if (values.eq(arg, "name")) return "Quantity set name such as Qto_ColumnBaseQuantities.";
+        if (values.eq(arg, "fields")) return "Map of lengths, areas, volumes or whole counts. Declared values take precedence over measured values.";
     }
     if (values.eq(func, "material") or group) {
         const descriptions = .{
@@ -130,6 +136,7 @@ fn summary(name: Text) Text {
         .{ "mechanical", "Add one or more mechanical properties to a material. Existing fields cannot be replaced." },
         .{ "appearance", "Set the surface colour and opacity with rgb(...). Physical properties stay unchanged." },
         .{ "properties", "Add a named property set or extend it with new keys. Duplicate keys are errors." },
+        .{ "quantities", "Declare an IFC quantity set. Use lengths, areas, volumes or whole counts." },
         .{ "rgb", "Use integer red, green and blue channels from 0 to 255. Opacity runs from 0 (transparent) to 1 (opaque, the default)." },
         .{ "layer", "Pair a material with a positive layer thickness." },
         .{ "layers", "Build a named stack of ordered layers. Read the total length with .thickness." },
@@ -139,7 +146,7 @@ fn summary(name: Text) Text {
         .{ "to_model", "Convert surveyed easting, northing and height to local XYZ." },
         .{ "control_mark", "Check a local XYZ against surveyed easting, northing and height." },
         .{ "survey_map", "Map a local anchor into survey metres. Specify grid_bearing clockwise from grid north to project +Y, or a second control mark." },
-        .{ "project", "Attach grids, named storeys and one optional survey mapping to a complete model." },
+        .{ "project", "Attach grids, storeys and a survey mapping. Set identity to a stable model key to preserve IFC IDs across file renames." },
         .{ "level", "Declare a named level at an elevation, or pass the elevation alone." },
         .{ "screen", "Framed grid in XZ with equal clear openings. Set pane: 0mm for bars alone." },
         .{ "curtain", "Glazed wall along a line of plan points, with one mitred mullion at each corner. pane(width, height, side, bay, row) fills a cell." },
@@ -216,7 +223,8 @@ fn declaration(a: Allocator, module: Text, node: *const parser.Node) !Entry {
             .{ "along", "Call fn(point, direction) at exact spacing along a list of points. Use the outgoing tangent at bends." },
             .{ "posts", "Place posts around a rectangle from the origin at most spacing apart, sharing corners." },
             .{ "catalogue", "Display a list of (text key, sample) pairs on copies of a plinth in row order." },
-            .{ "member", "Sweep a section between two XYZ points. Give x: to control its orientation." },
+            .{ "member", "Sweep a section between two XYZ points. For non-round sections, set x: or use upright to avoid changes in roll." },
+            .{ "upright", "Keep section X level and section Y facing upward along a span. Give x: for a vertical member or a custom orientation." },
         };
         inline for (descriptions) |pair| if (values.eq(node.value, pair[0])) {
             result.documentation = pair[1];

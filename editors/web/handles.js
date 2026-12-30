@@ -92,14 +92,18 @@ export function handling({ show, where, goTo, build, rest, pointed }) {
     if (now !== run) return;
     model.base ??= measure(model.bytes);
     const { base } = model;
-    // A product without a shape, such as a room, has nothing to measure.
+    // An aggregate without its own mesh has nothing to measure.
     if (!base.has(picked)) {
       search = view = undefined;
       return show({ handles: undefined });
     }
-    const parts = elementOf(p.products, picked).filter((g) => base.has(g));
+    // Rooms and building elements share a preview, but are drawn separately.
+    const { room } = base.get(picked);
+    const parts = elementOf(p.products, picked).filter(
+      (g) => base.get(g)?.room === room,
+    );
     const guids = [picked, ...parts.filter((g) => g !== picked)];
-    const items = itemsOf(p.products, base);
+    const items = itemsOf(p.products, base, room);
     const mine = [...items.values()].find((i) => i.guids.includes(picked));
     const own = { ...mine, guids };
     items.set(own.id, own);

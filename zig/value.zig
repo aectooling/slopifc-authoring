@@ -78,6 +78,8 @@ pub const Value = union(enum) {
     boolean: bool,
     scalar: f64,
     length: f64,
+    area: f64,
+    volume: f64,
     angle: f64,
     pressure: f64,
     density: f64,
@@ -174,8 +176,8 @@ pub fn known(t: Text, options: Text) bool {
 // an optional argument, a colon a named one, and "..." an open set of keys.
 pub const Primitive = struct { Text, Text, Text };
 pub const geometry_calls = [_]Primitive{
-    .{ "part", "code? kind: role:? material:? body:", "Make a typed product from one solid or a list. Equal bodies share a representation map." },
-    .{ "aggregate", "group kind role:?", "Create one parent product for the group." },
+    .{ "part", "code? kind: role:? material:? body: nominal_diameter:? nominal_length:?", "Make a typed product from one solid or a list. Fasteners and reinforcing bars can declare their nominal diameter and length." },
+    .{ "aggregate", "group kind role:? code:?", "Create one parent product for the group. For doors and windows, code: names a shared catalogue type." },
     .{ "cut", "component holes", "Cut keyed rings vertically through overlapping products." },
     .{ "place", "component where? from:? turn:? about:? on:?", "Place a component, solid or frame at a point or frame, optionally on a level. With from:, that point or plane of it lands there. Turn about a direction (default +Z) before translating." },
     .{ "move", "body dx dy? dz?", "Translate a plan, section, solid, component or frame by dx, dy and dz, or by one pair or triple of lengths." },
@@ -184,13 +186,14 @@ pub const geometry_calls = [_]Primitive{
     .{ "wall", "start end thickness from: to: material:? line:?", "Draw a wall through two points between levels or roofs. Layers run right to left and the right side is the outside. line: is the part of the wall on the points: :outside, :middle (default), :inside or a distance from the outside." },
     .{ "join", "group", "Join wall ends at corners and T junctions." },
     .{ "slab", "plan thickness top: material:?", "Build a slab below the top level, with layers bottom to top." },
-    .{ "space", "plan name from: to:", "Bound a room by a plan and two levels or roofs." },
+    .{ "space", "plan name from: to: allow_overlap:?", "Bound a room by a plan and two levels or roofs. Set allow_overlap: true to omit this space from room overlap warnings." },
     .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, a list of maps to a group in the order of its walls, or maps by wall key." },
     .{ "at", "opening station", "Locate the opening centre along the wall from its start." },
     .{ "opening", "width height? sill:? fill:?", "Define an opening by width and height, or by one section drawn with X along the wall and Y up, and an optional single product to fill it." },
     .{ "circle", "diameter", "Draw a circular section by diameter." },
     .{ "chs", "diameter wall:", "Define a circular hollow section by diameter and wall thickness." },
     .{ "profile", "outline holes:?", "Draw a section with a ring and optional ring or circle holes, each moved to its place." },
+    .{ "named_profile", "section name", "Name a stock section shared by extrusions and straight sweeps of different lengths. Each name identifies one section." },
     .{ "frame", "origin z: x:", "Project X perpendicular to Z to form a right-handed frame. Read its origin and its unit directions x, y and z." },
     .{ "rectangle", "width depth", "Draw a centred rectangular section." },
     .{ "ring", "points", "Close a simple polygon of 2D points." },
@@ -311,7 +314,7 @@ pub const signatures = [_]Signature{
     .{ .name = "to_model", .required = "survey point" },
     .{ .name = "survey_map", .required = "anchor easting northing elevation", .optional = "grid_bearing second crs vertical_datum true_north scale checks tolerance" },
     .{ .name = "control_mark", .required = "name point surveyed" },
-    .{ .name = "project", .required = "model", .optional = "grid grids levels survey" },
+    .{ .name = "project", .required = "model", .optional = "grid grids levels survey identity" },
     .{ .name = "level", .required = "name elevation" },
     .{ .name = "material", .required = "name", .optional = "category density conductivity specific_heat young_modulus poisson_ratio yield_strength appearance properties density_kg_m3 conductivity_w_mk specific_heat_j_kgk young_modulus_pa yield_strength_pa" },
     .{ .name = "physical", .required = "material", .optional = "density density_kg_m3" },
@@ -319,6 +322,7 @@ pub const signatures = [_]Signature{
     .{ .name = "mechanical", .required = "material", .optional = "young_modulus poisson_ratio yield_strength young_modulus_pa yield_strength_pa" },
     .{ .name = "appearance", .required = "material colour" },
     .{ .name = "properties", .required = "material name fields" },
+    .{ .name = "quantities", .required = "component name fields" },
     .{ .name = "material_name", .required = "material" },
     .{ .name = "rgb", .required = "red green blue", .optional = "opacity" },
     .{ .name = "layer", .required = "material thickness" },
@@ -334,8 +338,9 @@ pub fn emptyGroup(v: Value) bool {
     var item = v;
     while (item == .record and item.record.schema == null) {
         if (eq(item.record.name, "assemble")) return item.record.fields.len == 0;
-        if (!known(item.record.name, "place move aggregate join properties building feed system stages revision")) break;
-        item = get(item.record.fields, if (eq(item.record.name, "properties")) "material" else "0") orelse break;
+        if (!known(item.record.name, "place move aggregate join properties quantities building feed system stages revision")) break;
+        const key = if (eq(item.record.name, "properties")) "material" else if (eq(item.record.name, "quantities")) "component" else "0";
+        item = get(item.record.fields, key) orelse break;
     }
     if (item != .map) return false;
     for (item.map) |entry| if (!emptyGroup(entry.value)) return false;
@@ -360,7 +365,7 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     const name = fn_value.builtin;
     if (eq(name, "record")) {
         if (args.len != 0 or kwargs.len == 0 or kwargs.len > 128) return fail(a, msg, "record expects 1-128 named fields", .{});
-        for (kwargs) |f| if (f.value != .symbol or !known(f.value.symbol, "length angle pressure density conductivity specific_heat scalar integer symbol text bool level point2 point3 points2")) return fail(a, msg, "invalid field type for {s}", .{f.name});
+        for (kwargs) |f| if (f.value != .symbol or !known(f.value.symbol, "length area volume angle pressure density conductivity specific_heat scalar integer symbol text bool level point2 point3 points2")) return fail(a, msg, "invalid field type for {s}", .{f.name});
         return .{ .schema = .{ .name = "", .fields = try a.dupe(Field, kwargs) } };
     }
     if (eq(name, "level") and args.len == 1 and kwargs.len == 0 and args[0] == .length) return .{ .level = .{ .name = "", .elevation = args[0].length } };
@@ -465,6 +470,9 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
     if (plane and get(kwargs, "on") != null) return fail(a, msg, "place: a frame belongs to no storey and takes no on:. Place the component on the level", .{});
     if (eq(name, "box")) if (get(kwargs, "centred")) |v| {
         if (v != .boolean) return fail(a, msg, "box: centred: expects true or false", .{});
+    };
+    if (eq(name, "space")) if (get(kwargs, "allow_overlap")) |v| {
+        if (v != .boolean) return fail(a, msg, "space: allow_overlap: expects true or false", .{});
     };
     if (eq(name, "rect") or (eq(name, "move") and args.len > 0 and @import("coordinates.zig").is(args[0], "rect"))) {
         const move = eq(name, "move");

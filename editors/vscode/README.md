@@ -13,7 +13,8 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 5. Where a model states its construction [stages](../../docs/language-reference.md#what-is-built-when), **Stages** opens a slider that shows what stands after each one, from before the works to the end. Openings in a wall show from the start, since each product has one shape.
 6. **Flow** appears when you click something that is connected with `feed`. It darkens everything that feeds it and everything it feeds, with arrows for the direction, and names its neighbours.
 7. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
-8. Use **slopifc: Export IFC to New Folder** from the source editor to write `model.ifc`, `plan.json` and `manifest.json` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+8. Select **Rooms** for labelled spaces and plan areas. Open the overlap count and choose a room to locate its source. A model with only rooms opens in this view.
+9. Use **slopifc: Export IFC to New Folder** to write `model.ifc`, `plan.json`, `manifest.json`, `schedule.csv`, `orders.csv` and `takeoff.csv` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
 
 Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 

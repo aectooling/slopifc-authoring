@@ -15,12 +15,12 @@ No compatibility with 0.6 is needed. Remove what this replaces.
 
 ## Values
 
-Existing literals, pipes, functions, `do` blocks, records, maps, lists, levels, materials and layers stay. Added:
+Lengths, areas and volumes use SI values internally. The parser, checker and evaluator agree on the power of length for products, quotients and square roots. A `6m * 3m * 300mm` volume can be written as `5.4m3`.
 
 | Function | Meaning |
 |---|---|
 | `sin cos tan(angle)`, `atan2(y, x)` | Scalars from angles and back. `atan2` takes two values of one dimension. |
-| `sqrt(scalar)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
+| `sqrt(scalar)`, `sqrt(area)`, `abs min max(…)`, `mod(a, b)` | `abs`, `min`, `max`, `mod` keep the dimension. |
 | `lerp(a, b, t)` | Interpolate matching numbers or points at scalar fraction t. |
 | `abs(v)`, `direction(v)` | Euclidean length and unit direction of a pair or triple of lengths or scalars. Zero has no direction. |
 | `rows[i][j]`, `size(2).x` | Read a zero-based list item or a field, including on a call result. Vectors expose `x`, `y` and in 3D `z`. |
@@ -77,15 +77,19 @@ Coordinates are right-handed with +Z up. Geometric checks use a tolerance of 0.0
 
 ## Products
 
-`part(code?, kind:, role:?, material:?, body:)` takes a solid or a list of solids. The [class table](../zig/kinds.zig) supplies the IFC4 kind, role names and allowed forms for parts and aggregates. Civil elements use ObjectType alone. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
+`part(code?, kind:, role:?, material:?, body:, nominal_diameter:?, nominal_length:?)` takes a solid or a list of solids. The [class table](../zig/kinds.zig) supplies the IFC4 kind, role names and allowed forms for parts and aggregates. Civil elements use ObjectType alone. `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED.
 
-Parts are **equal** when kind, role, material and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
+Parts are **equal** when kind, role, material, nominal dimensions and body agree once the body's own pose is taken out: a straight sweep from `a` to `b` is an extrusion placed at `a`; a panel is a polygon placed at its first point. Equal parts share one type and one geometry, and the pose goes to the placement. A code names that type and keys its GlobalId. Without a code the type has no key, so its GlobalId comes from its content: a resize makes a new type while every occurrence keeps its own id.
 
 `assemble` makes a **group**. A group only adds keys; wherever a component is expected a map of components is a group. Keys from `repeat` are positions: adding at the end keeps every id, adding at the start shifts them. Use named keys where position is not identity.
 
-`aggregate(group, kind, role:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. Ramps, transport elements and distribution equipment can also own pieces. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
+`aggregate(group, kind, role:?, code:?)` turns a group into one parent product: `stair roof curtain_wall assembly door window`. Ramps, transport elements and distribution equipment can also own pieces. The parent has no geometry, sits at the group's origin and owns every product in the group. Aggregates nest. Give nested aggregates of the same kind distinct keys. Spaces belong to the spatial structure and cannot be aggregate children or opening fills. For a door the role fills OperationType (`:rolling_up`), for a window PartitioningType.
 
-`properties(component, "Pset_X", {Field: value})` attaches a set. Text, true or false, a number, a length and an angle are accepted. On a group it reaches every product in it; an aggregate counts as its parent alone, and doors and windows in a wall are not reached, so give them their own. A second call with the same set merges; a repeated field is an error.
+For doors and windows, `code:` names the shared specification. Marks, sills and placements belong to each occurrence. `named_profile` lets cuts of different lengths share a section independently of the finished part type.
+
+`properties(component, "Pset_X", {Field: value})` attaches text, booleans, numbers, lengths, areas, volumes and angles. On a group it reaches each product. An aggregate counts as its parent alone. Give doors and windows their own sets. A second call with the same set merges fields. A repeated field is an error.
+
+`quantities(component, "Order", {Spare: 0.27m3, TestCubes: 3})` writes an IfcElementQuantity on a single product, aggregate or building. Use nonnegative lengths, areas, volumes or whole counts. A declaration overrides a measurement with the same set and field. Use `quantities` for names starting with `Qto_`. See [schedules and takeoffs](schedules.md) for supported measurements and limitations.
 
 `cut(component, {key: ring})` cuts vertically through every product of the component that the ring overlaps in plan, the ring being read in the frame of the call. A cut reaches existing opening fills. A space cannot be cut. Each product cut gets its own opening, keyed `<product>/<key>`. A hole that belongs to a section (a tube, a bolt hole) goes in `profile`; a hole in a product (stair well, hatch, chimney) is a `cut`.
 
@@ -107,7 +111,7 @@ Geometry says where a thing is. Three more facts are stated about products that 
 
 **Stages.** The list is the order: each stage follows the one before. A product is built by at most one stage and removed by at most one, after it was built. From this each product but an opening has one status: built is new, removed is to be demolished, built and later removed is temporary, and a product that no stage builds was there before the works and is existing. A stage with neither products nor days is a milestone. Durations and dates are recorded as given. Nothing is derived from them, except that a finish may not lie before its start.
 
-**Revisions.** A program does not know its past, and a file should not carry a second copy of the design. So the language records only which issue a file is. What changed is a comparison of two issues: `slopifc-authoring compare OLD NEW` takes two programs or `.ifc` files and lists each product that was added, removed or changed, by GlobalId, with what changed (placement, shape, properties, attributes, relationships). Keys are identity, so the comparison stays meaningful when the program is rewritten around them. Existing, new and demolished parts of one design are stages, not revisions.
+**Revisions.** The entry can declare a stable `project(identity: ...)`. Each file records one issue. `compare OLD NEW` checks product IDs, assignments, type materials and survey alignment across programs or IFC files. Only complete comparisons report an unchanged count. Partial or incompatible inputs give a nonzero exit.
 
 ## Levels and storeys
 
@@ -133,7 +137,7 @@ A level fixes height. A group that holds anything fixed to a level (`on:`, `from
 | `at(opening, s)` | Puts the opening's centre `s` along the line from `a`; for `walls`, from the plan corner where that side starts. Joins do not move it. |
 | `host(wall, {key: opening})`, `host(group, wall_key: {…}, …)` | Adds openings by key. `host(group, [{…}, {}, …])` takes one map for each wall, in the order of the group. |
 | `slab(plan, thickness or layers, top:, material:?)` | A floor below `top:`. Layers are listed bottom to top. |
-| `space(plan, name, from:, to:)` | A room. Its plan is drawn, never guessed from walls. |
+| `space(plan, name, from:, to:, allow_overlap: false)` | A room with a drawn footprint. Areas shared by rooms with intersecting heights in the same building and storey raise a warning unless an overlap is allowed. |
 
 **The line of a wall.** The two points say where one part of the wall lies: `line: :outside` puts its right face there, `:inside` its left face, `:middle` the middle, and a length counts from the outside, so `line: 102.5mm` is the back of a facing brick. That part stays where it is when the thickness changes. Corners are cut again, and openings keep their places. The file records it as the offset of the layers from the wall's axis.
 
@@ -172,6 +176,9 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | `building` | IfcBuilding under the one IfcSite, placed where it stands, with its IfcBuildingStoreys, whose Elevation counts from its base. Without one, a single IfcBuilding with the project's name |
 | `aggregate` | the parent and IfcRelAggregates; only the outermost parent is contained in the storey |
 | `properties` | one IfcPropertySet and IfcRelDefinesByProperties per product |
+| `quantities` | IfcElementQuantity per set and product, with a measured or declared basis per field |
+| `named_profile` | A shared IfcProfileDef with ProfileName for stock sections |
+| Door and window aggregates | An IfcDoorType or IfcWindowType per code, with the mark on each occurrence |
 | `feed` | an IfcDistributionPort on each end (SOURCE, then SINK; DUCT, PIPE, CABLE or CABLECARRIER), nested in its product by IfcRelNests, and IfcRelConnectsPorts from the source to the sink |
 | `system` | IfcDistributionSystem and IfcRelAssignsToGroup |
 | `stages` | IfcWorkSchedule declared in the project, with an IfcTask for each stage under IfcRelAssignsToControl and IfcRelSequence FINISH_START between neighbours. Days and dates go to its IfcTaskTime. The task is CONSTRUCTION, DEMOLITION or, with both, RENOVATION. The schedule starts on the first `start:` given, else on the file's date |
@@ -233,7 +240,7 @@ IFC4. Faces are written only where IFC has no exact solid: `loft`, `surface` and
 | Removed before built | `stages: "Enabling" removes crane, which "Frame" builds later` |
 | Finish before start | `stage "Frame": finish 2027-02-01 is before start 2027-03-01` |
 | Status written by hand | `pump: properties: Pset_PumpTypeCommon.Status comes from the stages. Leave it out` |
-| Property value | `properties: FireRating is a list. Use text, true or false, a number, a length or an angle.` |
+| Property value | `properties: FireRating is a list. Use text, true or false, a number, a length, an area, a volume or an angle.` |
 
 ## Left out
 

@@ -72,7 +72,8 @@ catalogue = (samples, base, dx: 3m, dy: 9m, columns: 3) -> do
   (1 .. count(samples)) |> map(i -> show(i - 1)) |> to_map()
 end
 
-# Use the same reference as a round sweep unless the section has a specified orientation.
+# Keep the original round-sweep reference for existing models. The default
+# can switch axes as the span changes. Use upright or supply x: for sections.
 member = (
   a,
   b,
@@ -87,6 +88,16 @@ member = (
   material: material,
   body: sweep(section, line(a, b), x: x)
 )
+
+# Section X lies level, to the left of the span in plan. Section Y points up
+# the plane of the web. A vertical member needs an explicit reference.
+_across = d -> if(abs((d.x, d.y)) > 0m,
+  direction((-d.y, d.x, 0m)),
+  fail("upright: give x: for a vertical member")
+)
+upright = (
+  a, b, section, material, role: :notdefined, kind: :member, x: _across(b - a)
+) -> member(a, b, section, material, role: role, kind: kind, x: x)
 
 # Points on the arc from a through b to c, at most `spacing` apart. Both ends are included.
 bow = (a, b, c, spacing: 1m) -> do

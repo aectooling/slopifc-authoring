@@ -61,6 +61,19 @@ fn measure(body: Text, volume: f64, lo: f.V, hi: f.V) !void {
     }
 }
 
+test "named stock offsets stay in the solid placement for extrusions and sweeps" {
+    try measure(
+        \\s = rectangle(200mm,500mm) |> named_profile("R")
+        \\assemble(a:part(kind: :beam,body:extrude(s,6m)),
+        \\         b:part(kind: :beam,body:extrude(s |> move(1m,0m),7m)))
+    , 1.3, .{ -0.1, -0.25, 0 }, .{ 1.1, 0.25, 7 });
+    try measure(
+        \\s = rectangle(200mm,500mm) |> named_profile("R")
+        \\beam = by -> sweep(s |> move(by,0m),line((0m,0m,0m),(6m,0m,0m)),x: :y)
+        \\assemble(a:part(kind: :beam,body:[beam(-1m),beam(1m)]))
+    , 1.2, .{ 0, -1.1, -0.25 }, .{ 6, 1.1, 0.25 });
+}
+
 test "standard steel sections span their stated envelope and keep their axes" {
     const lo = f.V{ -0.05, -0.06, 0 };
     const hi = f.V{ 0.05, 0.06, 1 };
@@ -241,7 +254,7 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         .{ "assemble(hall: " ++ wall ++ ",kitchen: wall((2m,1m),(2m,60mm),200mm,from: ground,to: top)) |> join()", "join: kitchen ends 40 mm inside hall. End it on hall's line or at its face." },
         .{ "assemble(first: slab(plan,200mm,top: ground) |> cut({stair: ring([(5m,5m),(6m,5m),(6m,6m)])}))", "first: cut \"stair\" overlaps no product" },
         .{ "assemble(south: " ++ wall ++ " |> host({door: opening(1m,2m,fill: assemble(x: " ++ beam ++ ")) |> at(2m)}))", "south/door: a fill is one product. Wrap the group in aggregate(…, :door)." },
-        .{ beam ++ " |> properties(\"Pset_X\",{FireRating: [1]})", "properties: FireRating is a list. Use text, true or false, a number, a length or an angle." },
+        .{ beam ++ " |> properties(\"Pset_X\",{FireRating: [1]})", "properties: FireRating is a list. Use text, true or false, a number, a length, an area, a volume or an angle." },
     }) |case| {
         var diag: eval.Diagnostic = .{};
         const raw = try evaluate(a, case[0]);
@@ -249,6 +262,61 @@ test "rejected geometry includes source coordinates, paths and measured dimensio
         try std.testing.expectEqualStrings(case[1], diag.message);
         try std.testing.expect(diag.line > 1 and diag.column > 0 and diag.file.len != 0);
     }
+}
+
+test "upright keeps a level section X through a change of slope and requires a vertical reference" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const setup =
+        \\start = (0m,0m,0m)
+        \\section = sections.wide_flange(200mm,500mm,10mm,16mm)
+        \\beam = end_point -> layout.upright(start,end_point,section,"Steel",kind: :beam)
+        \\
+    ;
+    const m = try assembly.resolve(a, try evaluate(a, setup ++
+        \\assemble(before: beam((6m,0m,2.90m)), after: beam((6m,0m,2.91m)),
+        \\  across: beam((0m,4m,-1m)), post: layout.upright(start,(0m,0m,3m),section,"Steel",x: :x))
+    ));
+    for ([_]Text{ "before", "after", "across", "post" }, [_]f.V{ f.Y, f.Y, .{ -1, 0, 0 }, f.X }) |name, expected| {
+        const p = try product(m, name);
+        try std.testing.expectApproxEqAbs(0, f.norm(f.sub(expected, p.pose.x)), 1e-10);
+        if (p.pose.z[2] != 1) try std.testing.expect(f.cross(p.pose.z, p.pose.x)[2] > 0);
+    }
+    const entry = "vertical.slopifc";
+    var diag: eval.Diagnostic = .{};
+    try std.testing.expectError(error.EvaluationFailed, eval.evaluateWithOverlays(a, io, entry, &diag, &.{.{ .path = entry, .source = header ++ setup ++ "beam((0m,0m,3m))" }}));
+    try std.testing.expect(std.mem.find(u8, diag.message, "give x: for a vertical member") != null);
+}
+
+test "wall openings compare actual circles and profiles in the elevation of the wall" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const setup =
+        \\w = wall((1m,2m),(1m,6m),200mm,from: ground,to: top)
+        \\first = opening(circle(1m),sill: 0.5m) |> at(1.5m)
+        \\square = opening(1m,1m,sill: 0.5m) |> at(1.5m)
+        \\round = opening(circle(1m) |> move(2m,3m),sill: 1.3m) |> at(2.3m)
+        \\low = opening(profile(ring([(0m,0m),(1m,0m),(0m,1m)])),sill: 0.5m) |> at(1.5m)
+        \\high = opening(profile(ring([(1m,0m),(1m,1m),(0m,1m)])),sill: 0.6m) |> at(1.6m)
+        \\
+    ;
+    for ([_]Text{
+        "w |> host({a:first,b:round})",
+        "w |> host({a:first,b:opening(circle(1m),sill:1.3m) |> at(2.1m)})", // tangent
+        "w |> host({a:square,b:opening(circle(1m),sill:1.4m) |> at(2.4m)})",
+        "w |> host({a:opening(circle(1m),sill:1.4m) |> at(2.4m),b:square})",
+        "w |> host({a:low,b:high})",
+    }) |case| {
+        const raw = try evaluate(a, try std.mem.concat(a, u8, &.{ setup, case }));
+        const model = try components.author(a, raw, "Wall", "test");
+        defer model.close();
+        try std.testing.expectEqual(2, (try model.ofType("IfcRelVoidsElement")).len);
+    }
+    try refuse(setup ++ "w |> host({a:first,b:opening(circle(1m),sill:1.3m) |> at(2.09m)})", "opening overlaps");
+    try refuse(setup ++ "w |> host({a:square,b:round})", "opening overlaps");
+    try refuse(setup ++ "w |> host({a:low,b:square})", "opening overlaps");
 }
 
 test "target house includes a space, joined walls and two independently filled openings" {
@@ -469,6 +537,79 @@ test "the part of a lower roof beyond the wall cannot block the upper roof" {
 }
 
 const joined_wall = "w = wall((0m,0m),(5m,0m),200mm,from:ground,to:top)\n";
+
+test "window marks and a scheduled type survive sill and placement edits" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    for ([_]Text{ "900mm", "950mm" }) |sill| {
+        const source = try std.mem.concat(a, u8, &.{
+            joined_wall ++
+                "rows = { W01: win.Station(code: \"Custom\", centre: 1m, sill: 750mm), W02: win.Station(code: \"Custom\", centre: 4m, sill: ",
+            sill,
+            ") }\nassemble(front: w |> host(win.schedule(rows, {Custom: win.W18}))) |> place(turn: 32deg)",
+        });
+        const model = try components.author(a, try evaluate(a, source), "House", "test");
+        defer model.close();
+        const saved = try ifc.Model.openBytes(a, try model.bytes());
+        defer saved.close();
+        const types = try saved.ofType("IfcWindowType");
+        try std.testing.expectEqual(1, types.len);
+        try std.testing.expectEqualStrings("Custom", try saved.get(.text, types[0], "Name"));
+        const windows = try saved.ofType("IfcWindow");
+        try std.testing.expectEqual(2, windows.len);
+        for (windows, [_]Text{ "W01", "W02" }) |id, mark| {
+            try std.testing.expectEqualStrings(mark, try saved.get(.text, id, "Tag"));
+            const expected = components.guid("test", "IfcWindow", &.{ "front", mark, "fill" });
+            try std.testing.expectEqualStrings(&expected, try saved.get(.text, id, "GlobalId"));
+        }
+        const links = try saved.read(struct { RelatingType: u64, RelatedObjects: []const u64 }, try saved.ofType("IfcRelDefinesByType"));
+        for (links) |link| {
+            if (link.RelatingType != types[0]) continue;
+            try std.testing.expectEqualSlices(u64, windows, link.RelatedObjects);
+            break;
+        } else return error.MissingTypeRelation;
+    }
+}
+
+test "joinery catalogue checks compare specifications in the local frame" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const pair = joined_wall ++
+        \\front = w |> host({W01:win.at_centre(win.W18,1m,900mm),D01:win.door(1m,2m,code:"D-A") |> at(4m)})
+        \\assemble(a:front, b:front |> place((8m,3m),turn:37deg))
+    ;
+    const model = try components.author(a, try evaluate(a, pair), "House", "test");
+    defer model.close();
+    inline for (.{ .{ "IfcWindowType", "W18" }, .{ "IfcDoorType", "D-A" } }) |row| {
+        const types = try model.ofType(row[0]);
+        try std.testing.expectEqual(1, types.len);
+        try std.testing.expectEqualStrings(row[1], try model.get(.text, types[0], "Name"));
+    }
+    const uncoded = try assembly.resolve(a, try evaluate(a, joined_wall ++
+        \\doors = w |> host({a:win.door(1m,2m) |> at(1m),b:win.door(1m,2m,role: :single_swing_right) |> at(4m)})
+        \\assemble(a:doors, b:doors |> place((8m,3m),turn:37deg))
+    ));
+    try std.testing.expectEqual(2, uncoded.joinery.count());
+    for (uncoded.joinery.values()) |item| try std.testing.expectEqual(2, item.members.items.len);
+    const prefix = joined_wall ++ "w |> host({a:win.door(1m,2m,code:\"D\") |> at(1m),b:";
+    for ([_]Text{
+        "win.door(900mm,2m,code:\"D\")",
+        "win.door(1m,2m,role: :single_swing_right,code:\"D\")",
+        "win.door(1m,2m,material:\"Steel\",code:\"D\")",
+    }) |other| try refuse(try std.mem.concat(a, u8, &.{ prefix, other, " |> at(4m)})" }), "different specification");
+    try refuse("part(kind: :plate, body:box(1m,1m,1m)) |> aggregate(:assembly,code:\"A\")", "only to doors and windows");
+    const rated =
+        \\d = (ref, rating) -> aggregate(assemble(leaf:part(kind: :plate,body:box(1m,50mm,2m))),:door,code:"D1")
+        \\  |> properties("Pset_DoorCommon",{FireRating:rating,Reference:ref})
+        \\
+    ;
+    try refuse(rated ++ "assemble(a:d(\"A\",\"EI30\"),b:d(\"B\",\"EI60\"))", "different specification");
+    const same = try assembly.resolve(a, try evaluate(a, rated ++ "assemble(a:d(\"A\",\"EI30\"),b:d(\"B\",\"EI30\"))"));
+    try std.testing.expectEqual(1, same.joinery.count());
+    try refuse(joined_wall ++ "assemble(a:w,b:w |> move(0m,2m)) |> quantities(\"Order\",{Cubes:3})", "choose one product");
+}
 
 test "join refuses coincident, reversed and offset parallel walls" {
     inline for (.{ "w", "wall((5m,0m),(0m,0m),200mm,from:ground,to:top)", "w |> move(0m,150mm)" }) |b|

@@ -27,7 +27,7 @@ import { compiling } from "./compile.js";
 import { element } from "./dom.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { handling } from "./handles.js";
-import { importsOf } from "./imports.js";
+import { withImports } from "./imports.js";
 import {
   change,
   errorBlock,
@@ -449,31 +449,16 @@ let revision = 0,
   buildTimer;
 // The text now, with the files that it has come to import since the project was
 // opened.
-async function withImports(p) {
-  const sources = { ...p.sources },
-    key = keyOf(p);
-  const also = Object.entries(sources)
-    .flatMap(([file, text]) => importsOf(text, file))
-    .filter((file) => !(file in sources));
-  // What is not there is asked for once.
-  if (p.missing === also.join() || p.from === "new") return sources;
-  p.missing = also.join();
-  if (!also.length) return sources;
-  const found = await request("open", { project: idOf(p), also }).catch(
-    () => null,
+function sourcesOf(p) {
+  return withImports(
+    p,
+    (project, also) => request("open", { project, also }),
+    () => {
+      if (p !== current) return;
+      heading();
+      askNames(0);
+    },
   );
-  // It can have been saved under another name meanwhile.
-  if (!found || key !== keyOf(p)) return sources;
-  for (const [file, text] of Object.entries(found.files)) {
-    if (file in p.sources) continue;
-    sources[file] = p.sources[file] = p.was[file] = text;
-    p.stamps[file] = found.stamps[file];
-  }
-  if (p === current) {
-    heading();
-    askNames(0);
-  }
-  return sources;
 }
 async function build() {
   clearTimeout(buildTimer);
@@ -485,7 +470,7 @@ async function build() {
   while (done !== revision) {
     done = revision;
     const p = current;
-    const sources = await withImports(p);
+    const sources = await sourcesOf(p);
     built = sources;
     try {
       const bytes = await compile("preview", { entry: p.file, sources });
@@ -845,7 +830,7 @@ function askName(p) {
         ? (parts.at(-2) ?? parts[0])
         : parts.at(-1);
   askText("Save in " + folder + " as ", name, "Save", async (name) => {
-    const sources = await withImports(p);
+    const sources = await sourcesOf(p);
     const copy = await request("save", {
       project: idOf(p),
       name,
@@ -922,18 +907,42 @@ addEventListener("keydown", (e) => {
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
-$("#export").onclick = async () => {
+async function download(format) {
   const p = current;
+  if (!p) return;
   try {
-    const { file: entry, sources } = p;
-    const bytes = await compile("ifc", { entry, sources });
-    const href = URL.createObjectURL(new Blob([bytes]));
-    element("a", { href, download: short(p.entry) + ".ifc" }).click();
+    const { file: entry } = p;
+    const csv = format !== "ifc";
+    const name = short(p.entry) + (csv ? "." + format + ".csv" : ".ifc");
+    const sources = await sourcesOf(p);
+    const bytes = await compile(format, { entry, sources });
+    const type = csv ? "text/csv;charset=utf-8" : "application/octet-stream";
+    const href = URL.createObjectURL(new Blob([bytes], { type }));
+    element("a", { href, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
   } catch (e) {
-    note(located(e.message).message);
+    if (p === current) note(located(e.message).message);
   }
-};
+}
+$("#export").onclick = () => download("ifc");
+const reports = $("#reports");
+for (const button of reports.querySelectorAll("button")) {
+  button.onclick = () => {
+    reports.open = false;
+    reports.querySelector("summary").focus();
+    download(button.dataset.report);
+  };
+}
+addEventListener("pointerdown", (e) => {
+  if (!reports.contains(e.target)) reports.open = false;
+});
+reports.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    reports.open = false;
+    reports.querySelector("summary").focus();
+    e.stopPropagation();
+  }
+});
 // ---- View ----
 const show = mount($("#model"), {
   model: "",

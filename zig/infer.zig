@@ -103,6 +103,7 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "grid_bearing true_north")) return .angle;
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
+    if (eq(name, "part") and one(key, "nominal_diameter nominal_length")) return .length;
     if (one(name, "sin cos tan")) return .angle;
     if ((eq(name, "place") and eq(key, "turn")) or (eq(name, "revolve") and eq(key, "angle"))) return .angle;
     if (one(name, "extrude surface") and index == 1) return .length;
@@ -293,7 +294,13 @@ pub const Check = struct {
         }
         if (one(name, "sin cos tan sqrt abs atan2 min max mod") and args.len > 0) {
             const first = args[0].ty;
-            const expected: Text = if (one(name, "sin cos tan")) "angle" else if (eq(name, "sqrt")) "scalar" else "";
+            if (eq(name, "sqrt")) {
+                if (first.name.len == 0) return .{};
+                if (eq(first.name, "area")) return named("length");
+                if (!eq(first.name, "scalar")) return c.fail(n, "sqrt expects a scalar or area, got {s}", .{first.name});
+                return first;
+            }
+            const expected: Text = if (one(name, "sin cos tan")) "angle" else "";
             for (args, 0..) |arg, i| {
                 const actual = arg.ty.name;
                 if (actual.len == 0) continue;
@@ -338,10 +345,11 @@ pub const Check = struct {
         if (eq(name, "lookup") and args.len > 0) return .{ .of = args[0].ty.of };
         if (eq(name, "frame")) return named("frame");
         if (one(name, "sweep extrude box panel loft surface revolve subtract")) return named("solid");
-        if (one(name, "rectangle chs circle profile")) return named("profile");
+        if (one(name, "rectangle chs circle profile named_profile")) return named("profile");
         if (one(name, "line arc polyline curve path")) return named("path");
         if (one(name, "move offset place building feed system stages revision") and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
+        if (eq(name, "quantities")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("component");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");
         if (one(name, "text material_name")) return named("text");
         if (one(name, "count floor_count ceil_count")) return named("scalar");
@@ -449,6 +457,7 @@ pub const Check = struct {
                 if (eq(op, "*") and eq(x, "scalar")) return r;
                 if (one(op, "* /") and eq(y, "scalar")) return l;
                 if (eq(op, "/") and eq(x, y)) return named("scalar");
+                if (one(op, "* /")) if (units.spatialResult(x, y, eq(op, "/"))) |dim| return named(@tagName(dim));
                 if (eq(x, y) and one(op, "+ -")) return l;
                 if (eq(x, y) and one(op, "== != < <= > >=")) return named("bool");
                 if (eq(op, "..")) return .{ .name = "list", .of = .quantity };

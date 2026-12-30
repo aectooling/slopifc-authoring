@@ -6,11 +6,11 @@ Write a building in `.slopifc`, compile it to a deterministic JSON plan and insp
 
 Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Type or drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The language server, the compiler and the geometry engine all run in the page, as WebAssembly.
 
-Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a model, plan and manifest.
+Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a verified IFC, plan, manifest and [three CSV reports](docs/schedules.md). Select **Rooms** in the preview to inspect named spaces, areas and overlaps.
 
 For grid intersections, level-based placement and survey alignment, open the [survey frame](examples/components/survey.slopifc). The [coordinate guide](docs/language-reference.md#project-coordinates) covers checking a survey against known marks and exporting IFC4.
 
-New to the language? The [fundamentals](examples/fundamentals) show it in 35 small steps, from [a first part](examples/fundamentals/part.slopifc) to [building stages](examples/fundamentals/stages.slopifc). The [playground](editors/web/README.md) lists them in order.
+New to the language? The [fundamentals](examples/fundamentals) show it in 36 small steps, from [a first part](examples/fundamentals/part.slopifc) to [building stages](examples/fundamentals/stages.slopifc). The [playground](editors/web/README.md) lists them in order.
 
 Each example has its parameters at the top: the [Farnsworth House](examples/farnsworth.slopifc), an [office](examples/office.slopifc), a [warehouse](examples/warehouse.slopifc), a [diagrid tower](examples/diagrid.slopifc), a [ribbed dome](examples/dome.slopifc), a [timber lattice](examples/lattice.slopifc), [four stairs](examples/stairs.slopifc), [seven roofs](examples/roofs.slopifc), the [pipes and ducts of a washroom](examples/pipes.slopifc), a [studio drawn from one line](examples/outline.slopifc), a [farmhouse roofed from its outline](examples/farmhouse.slopifc), a [honeycomb of rooms](examples/honeycomb.slopifc), a [showroom with a bowed glass front](examples/showroom.slopifc), a [room with joists, boards and tiles](examples/fill.slopifc) and a [street of houses up a hill](examples/street.slopifc). [83 sample models](examples/models) cover everything from a door to a cathedral, a harbour and a roller coaster. For smaller examples, try the [sloped L section](examples/components/brace.slopifc) and [quarter bend](examples/components/bend.slopifc). See [native geometry support](docs/language-reference.md#native-member-geometry) and [project discovery](docs/editor-tooling.md#editing-a-project).
 
@@ -29,9 +29,13 @@ node tests/alder.mjs
 .\zig-out\bin\slopifc-authoring.exe check examples/alder/house.slopifc
 .\zig-out\bin\slopifc-authoring.exe build examples/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder
 .\zig-out\bin\slopifc-authoring.exe build examples/components/bolts.slopifc --identity detail-01 -o out/joint
+.\zig-out\bin\slopifc-authoring.exe orders examples/components/orders.slopifc
+.\zig-out\bin\slopifc-authoring.exe takeoff examples/components/quantities.slopifc
 ~~~
 
-`compare OLD NEW` lists the products that were added, removed or changed between two issues of a design, each a program or an `.ifc` file. Use a new directory for each build. `compile FILE` writes the resolved native plan to stdout. `build` stages the plan, IFC and manifest, reopens the IFC, verifies unique product IDs, then publishes the directory. The native manifest records the namespace, hashes, and product IDs.
+`compare OLD NEW` compares two programs or issued IFC files by GlobalId. It reports product changes, task assignments and survey changes. A partial result or schema mismatch returns a nonzero exit code. Give each model a stable key with `project(identity: "quay-structure")` to keep IDs across renames.
+
+`compile FILE` writes the resolved plan to stdout. `build` reopens the IFC, verifies product IDs, then publishes the model, plan, manifest and CSVs in a new directory. Use `schedule`, `orders` or `takeoff` to get one report on stdout. Try the [window order](examples/components/orders.slopifc) and [quantity takeoff](examples/components/quantities.slopifc).
 
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
 - [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials, stairs and roofs
@@ -42,12 +46,14 @@ The native build covers keyed assemblies, joined walls, layered floors, panel ro
 
 ## Editing without the IFC SDK
 
+The IFC engine owns the `slopifc` command. Use `slopifc-authoring` for authoring and `slopifc-tools` for SDK-free formatting, linting and reference help. When upgrading, use a fresh install directory so an old authoring copy of `slopifc.exe` cannot shadow the engine on PATH.
+
 Build the standalone Zig tools with `zig build tools` and run their tests with `zig build test-tools`. The language server uses stdio. The [VS Code extension](editors/vscode/README.md) starts it automatically. Open an entry or an imported library. The server discovers importing entries inside the workspace. Use **slopifc: Select Project Entry** if several entries share a library.
 
 ~~~powershell
-.\zig-out\bin\slopifc.exe fmt examples/components/studio.slopifc
-.\zig-out\bin\slopifc.exe lint examples/components lib/std
-.\zig-out\bin\slopifc.exe reference --json
+.\zig-out\bin\slopifc-tools.exe fmt examples/components/studio.slopifc
+.\zig-out\bin\slopifc-tools.exe lint examples/components lib/std
+.\zig-out\bin\slopifc-tools.exe reference --json
 node tests/lsp.mjs
 ~~~
 

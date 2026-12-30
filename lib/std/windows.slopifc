@@ -31,9 +31,27 @@ catalog = {
 _glass = material("Glass", appearance: rgb(141, 191, 217, opacity: 0.28))
 _frame = material("Joinery", appearance: rgb(228, 220, 199))
 
+# Keep the public Casement record usable for custom sizes too. An explicit
+# schedule code wins, even when two suppliers sell the same size.
+_stock_code = spec -> do
+  codes = ["W18", "W15", "W12", "WK", "W09", "W06", "WG", "WD"]
+  matches = codes |> filter(key -> do
+    c = lookup(catalog, key)
+    c.width == spec.width and c.height == spec.height and
+      c.panes == spec.panes and c.frame_width == spec.frame_width and
+      c.frame_depth == spec.frame_depth
+  end)
+  if(count(matches) == 0, "", matches[0])
+end
+
+_joinery = (parts, kind, role, code) -> if(code == "",
+  aggregate(parts, kind, role: role),
+  aggregate(parts, kind, role: role, code: code)
+)
+
 window = (
   width, height, sill: 900mm, panes: 1, bar: 50mm, depth: 70mm,
-  material: _frame, glass: _glass
+  material: _frame, glass: _glass, code: ""
 ) -> do
   clear = height - 2 * bar
   pitch = (width - bar) / panes
@@ -51,22 +69,23 @@ window = (
     frame: part(kind: :member, material: material, body: bars),
     glass: part(kind: :plate, material: glass, body: lights)
   )
-    |> aggregate(
+    |> _joinery(
       :window,
-      role: if(panes == 1,
+      if(panes == 1,
         :single_panel,
         if(panes == 2,
           :double_panel_vertical,
           if(panes == 3, :triple_panel_vertical, :notdefined)
         )
-      )
+      ),
+      code
     )
   opening(width, height, sill: sill, fill: unit)
 end
 
 door = (
   width, height, bar: 50mm, depth: 80mm, material: _frame,
-  role: :single_swing_left
+  role: :single_swing_left, code: ""
 ) -> do
   jamb = box(bar, depth, height - bar) |> move(0m, -depth / 2)
   head = box(width, depth, bar) |> move(0m, -depth / 2, height - bar)
@@ -78,24 +97,28 @@ door = (
       body: [jamb, jamb |> move(width - bar, 0m), head]
     ),
     leaf: part(kind: :plate, material: material, body: leaf)
-  ) |> aggregate(:door, role: role)
+  ) |> _joinery(:door, role, code)
   opening(width, height, fill: unit)
 end
 
-unit = (spec, sill) -> window(
+unit = (spec, sill, code: "") -> window(
   spec.width,
   spec.height,
   panes: spec.panes,
   sill: sill,
   bar: spec.frame_width,
-  depth: spec.frame_depth
+  depth: spec.frame_depth,
+  code: if(code == "", _stock_code(spec), code)
 )
 
-at_centre = (spec, centre, sill) -> unit(spec, sill) |> at(centre)
+at_centre = (spec, centre, sill, code: "") ->
+  unit(spec, sill, code: code) |> at(centre)
 
 Station = record(code: :text, centre: :length, sill: :length)
 schedule = (rows, types) ->
-  rows |> map(row -> at_centre(lookup(types, row.code), row.centre, row.sill))
+  rows |> map(row ->
+    at_centre(lookup(types, row.code), row.centre, row.sill, code: row.code)
+  )
 
 # Local X runs across the opening and Z up, with the frame centred in depth.
 # Full-height stiles, rails between them, and one optional pane per cell.

@@ -8,7 +8,8 @@ import {
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import * as THREE from "three";
-import type { Scene } from "./scene";
+import type { Room, Scene } from "./scene";
+import { placeRooms, squareMetres } from "./rooms";
 import { drawFlow, type Arrows } from "./flow";
 import { drawGuides, type Guides, type XYZ } from "./datums";
 import {
@@ -27,6 +28,7 @@ type Props = {
   fit: number;
   cut?: number;
   hidden: Set<string>; // products that do not stand at the chosen stage
+  rooms?: Room[]; // visible labels in the isolated room view
   selected: string[];
   chain?: Set<string>; // what is upstream and downstream, drawn dark
   arrows: Arrows; // what feeds what, drawn over the model
@@ -228,6 +230,8 @@ function View({
   pick,
   rendered,
   guides,
+  rooms,
+  tags,
   overlay,
   handles,
   labels,
@@ -236,6 +240,7 @@ function View({
   also,
 }: Props & {
   overlay: React.RefObject<HTMLCanvasElement | null>;
+  tags: React.RefObject<Map<string, HTMLButtonElement>>;
   labels: React.RefObject<Placed>;
   gripped: React.RefObject<Gripped | undefined>;
   placed: React.RefObject<() => void>;
@@ -246,6 +251,16 @@ function View({
   const drawOver = () => {
     if (!overlay.current) return;
     drawGuides(overlay.current, camera, scene, guides);
+    if (rooms)
+      placeRooms(
+        overlay.current,
+        camera,
+        tags.current,
+        rooms,
+        selected[0],
+        cut,
+        handles?.shift,
+      );
     drawFlow(overlay.current, camera, arrows);
     if (handles)
       drawDimensions(
@@ -314,7 +329,17 @@ function View({
   }, [scene, center, model, fit, camera, invalidate]);
   useLayoutEffect(() => {
     invalidate();
-  }, [guides, hidden, arrows, handles, also, invalidate]);
+  }, [
+    guides,
+    hidden,
+    arrows,
+    handles,
+    also,
+    rooms,
+    selected,
+    chain,
+    invalidate,
+  ]);
   useFrame(() => {
     // Keep the depth range tight, or thin boards show their dark insides.
     const lens = camera as THREE.PerspectiveCamera;
@@ -490,6 +515,7 @@ function View({
 
 export function Viewport(props: Props) {
   const overlay = useRef<HTMLCanvasElement>(null);
+  const tags = useRef(new Map<string, HTMLButtonElement>());
   const cut = useRef<number>(undefined);
   cut.current = props.cut;
   const labels = useRef<Placed>({
@@ -539,6 +565,7 @@ export function Viewport(props: Props) {
         <View
           {...props}
           overlay={overlay}
+          tags={tags}
           labels={labels}
           gripped={gripped}
           placed={placed}
@@ -546,6 +573,22 @@ export function Viewport(props: Props) {
         />
       </Canvas>
       <canvas className="guides" ref={overlay} aria-hidden="true" />
+      {props.rooms?.map(({ product, name, area }) => (
+        <button
+          className="room-label"
+          key={product.guid}
+          ref={(el) => {
+            if (el) tags.current.set(product.guid, el);
+            else tags.current.delete(product.guid);
+          }}
+          title={product.name}
+          aria-pressed={props.selected.includes(product.guid)}
+          onClick={() => props.pick(product.guid)}
+        >
+          <strong>{name}</strong>
+          {squareMetres(area)}
+        </button>
+      ))}
       {handles && (
         <Labels
           handles={handles}

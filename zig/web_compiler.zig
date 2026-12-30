@@ -5,6 +5,7 @@ const eval = @import("eval.zig");
 const page = @import("page.zig");
 const design = @import("design.zig");
 const view = @import("preview.zig");
+const reports = @import("schedules.zig");
 
 fn quiet(comptime _: std.log.Level, comptime _: @EnumLiteral(), comptime _: []const u8, _: anytype) void {}
 pub const std_options: std.Options = .{ .logFn = quiet };
@@ -22,34 +23,45 @@ export fn failed() bool {
 }
 /// What the view draws, see preview.zig.
 export fn preview(len: usize) usize {
-    return answer(len, true);
+    return answer(len, .preview);
 }
 /// The IFC file.
 export fn ifc(len: usize) usize {
-    return answer(len, false);
+    return answer(len, .ifc);
 }
-
-fn answer(len: usize, scene: bool) usize {
+export fn schedule(len: usize) usize {
+    return answer(len, .{ .csv = .schedule });
+}
+export fn orders(len: usize) usize {
+    return answer(len, .{ .csv = .orders });
+}
+export fn takeoff(len: usize) usize {
+    return answer(len, .{ .csv = .takeoff });
+}
+const Output = union(enum) { preview, ifc, csv: reports.Report };
+fn answer(len: usize, output: Output) usize {
     const a = page.fresh();
     var diag: eval.Diagnostic = .{};
     refused = false;
-    const bytes = compile(a, page.given[0..len], scene, &diag) catch |err| blk: {
+    const bytes = compile(a, page.given[0..len], output, &diag) catch |err| blk: {
         refused = true;
         const message = if (diag.message.len != 0) diag.message else @errorName(err);
         break :blk std.fmt.allocPrint(a, "{s}:{d}:{d}: {s}", .{ local(diag.file), diag.line, diag.column, message }) catch @trap();
     };
     return page.reply(bytes);
 }
-fn compile(a: std.mem.Allocator, body: []const u8, scene: bool, diag: *eval.Diagnostic) ![]const u8 {
+fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.Diagnostic) ![]const u8 {
     const files = try view.decode(a, body);
     for (files) |*f| f.path = try std.mem.concat(a, u8, &.{ root, f.path });
     if (files.len == 0) return error.Usage;
     const entry = files[0].path;
     const name = std.fs.path.stem(entry);
     var sources: eval.Sources = .{};
-    const d = try design.Design.read(a, page.io, entry, files, if (scene) &sources else null, diag);
-    const bytes = try d.bytes(a, name, name);
-    if (!scene) {
+    const d = try design.Design.read(a, page.io, entry, files, if (output == .preview) &sources else null, diag);
+    const identity = d.declaredIdentity() orelse name;
+    if (output == .csv) return reports.csv(a, output.csv, d.assembly, identity);
+    const bytes = try d.bytes(a, name, identity);
+    if (output == .ifc) {
         const again = try @import("slopifc").Model.openBytes(a, bytes);
         defer again.close();
         try design.verify(a, again, d.datums);
