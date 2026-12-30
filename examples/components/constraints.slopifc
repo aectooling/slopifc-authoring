@@ -1,0 +1,23 @@
+# Linked windows. Move the door and watch two windows follow.
+import "std:windows" as win
+
+door_centre = 1.5m
+side_gap = 300mm
+minimum_pier = 600mm
+ground = level("Ground", 0m)
+first = level("First", 3m)
+wall_at = z ->
+  wall((0m, 0m), (7m, 0m), 250mm, from: z, to: z + 3m, material: "Brick")
+window = x -> win.at_centre(win.W12, x, 900mm)
+assemble(
+  front: wall_at(ground)
+    |> host({
+      door: win.door(1m, 2.1m) |> at(door_centre),
+      near: window(2.9m),
+      far: window(5.5m)
+    }),
+  upper: wall_at(first) |> host({above: window(1.5m)})
+)
+  |> lock("upper/above", :centre_x, "front/door", :centre_x)
+  |> lock("front/near", :min_x, "front/door", :max_x, offset: side_gap)
+  |> clearance("front/near", "front/far", axis: :x, min: minimum_pier)

@@ -1,6 +1,15 @@
 import * as THREE from "three";
+import type { XYZ } from "./datums";
 
 export type Source = { path: string; line: number; column: number };
+// Stable, authored names. A point repeats its location, and one feature may
+// have several pickable segments (e.g. both sides of a window jamb).
+export type GeometricReference = {
+  name: string;
+  feature: string;
+  a: XYZ;
+  b: XYZ;
+};
 export type Product = {
   id: number;
   guid: string;
@@ -9,6 +18,10 @@ export type Product = {
   source: Source | null;
   caller: Source | null; // the user's call, when a library made the product
   exact: boolean;
+  anchor?: string | null;
+  dimensions?: string[] | null;
+  // Unit directions in which one more rule could still move it. None if held.
+  free?: XYZ[] | null;
   width?: number | null;
   height?: number | null;
   built?: number | null; // the stages that build and remove it, by index
@@ -75,6 +88,25 @@ interface Header {
   lengths: number[];
   meshes: [number, number, number, number, number, number][];
   products: Product[];
+  references?: GeometricReference[];
+  constraints?: {
+    kind?: string;
+    first_feature?: string | null;
+    second_feature?: string | null;
+    centre_of?: string | null;
+    centre_binding?: { path: string; line: number; column: number } | null;
+    centre_use?: { path: string; line: number; column: number } | null;
+    distance_source?: { path: string; line: number; column: number } | null;
+    first: string;
+    second: string;
+    axis: string;
+    side: string;
+    target: string;
+    minimum: boolean;
+    distance: number;
+    file: string;
+    line: number;
+  }[];
   stages: Stage[];
   feeds: import("./flow").Feed[];
   rooms?: (RoomInfo & { product: number })[];
@@ -98,8 +130,7 @@ export function header(data: ArrayBuffer): Header {
 
 // SDK geometry is shared across placements. Its triangle indices are absolute
 // within each chunk, while a Three.js attribute begins at the mesh offset.
-export function decode(data: ArrayBuffer) {
-  const h = header(data);
+export function decode(data: ArrayBuffer, h = header(data)) {
   let offset = 4 + new DataView(data).getUint32(0, true);
   const blocks = h.lengths.map((n) => {
     const start = offset;
@@ -213,6 +244,8 @@ export function decode(data: ArrayBuffer) {
     overlaps,
     coordinates: h.coordinates,
     products: h.products,
+    references: h.references ?? [],
+    constraints: h.constraints ?? [],
     stages: h.stages,
     feeds: h.feeds,
     fallbacks: h.fallbacks,

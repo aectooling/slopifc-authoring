@@ -25,6 +25,22 @@ export fn failed() bool {
 export fn preview(len: usize) usize {
     return answer(len, .preview);
 }
+/// The interactive view can keep local meshes from its previous drawing.
+export fn redraw(len: usize) usize {
+    return answer(len, .redraw);
+}
+/// Where the products are, for measure.js. It reads a preview the same way.
+export fn measure(len: usize) usize {
+    return answer(len, .measure);
+}
+/// Index the displayed project without rebuilding its IFC geometry.
+export fn measure_base(len: usize) usize {
+    return answer(len, .base);
+}
+/// Measure the groups that differ from the last successful measure_base.
+export fn measure_delta(len: usize) usize {
+    return answer(len, .delta);
+}
 /// The IFC file.
 export fn ifc(len: usize) usize {
     return answer(len, .ifc);
@@ -41,7 +57,7 @@ export fn takeoff(len: usize) usize {
 export fn impact(len: usize) usize {
     return answer(len, .impact);
 }
-const Output = union(enum) { preview, ifc, impact, csv: reports.Report };
+const Output = union(enum) { preview, redraw, measure, base, delta, ifc, impact, csv: reports.Report };
 fn answer(len: usize, output: Output) usize {
     const a = page.fresh();
     var diag: eval.Diagnostic = .{};
@@ -49,6 +65,7 @@ fn answer(len: usize, output: Output) usize {
     const bytes = compile(a, page.given[0..len], output, &diag) catch |err| blk: {
         refused = true;
         const message = if (diag.message.len != 0) diag.message else @errorName(err);
+        if (diag.caller) |at| break :blk std.fmt.allocPrint(a, "{s}:{d}:{d}: {s}\nCalled from {s}:{d}:{d}", .{ local(diag.file), diag.line, diag.column, message, local(at.file), at.line, at.column }) catch @trap();
         break :blk std.fmt.allocPrint(a, "{s}:{d}:{d}: {s}", .{ local(diag.file), diag.line, diag.column, message }) catch @trap();
     };
     return page.reply(bytes);
@@ -79,11 +96,21 @@ fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.D
     const entry = files[0].path;
     const name = std.fs.path.stem(entry);
     var sources: eval.Sources = .{};
-    const d = try design.Design.read(a, page.io, entry, files, if (output == .preview) &sources else null, diag);
+    const probing = output == .measure or output == .delta;
+    const d = try design.Design.read(a, page.io, entry, files, if (output == .preview or output == .redraw or probing) &sources else null, diag);
     const identity = d.declaredIdentity() orelse name;
     if (output == .csv) return reports.csv(a, output.csv, d.assembly, identity);
-    const bytes = try d.bytes(a, name, identity);
+    if (output == .base) {
+        try @import("measure.zig").baseline(a, identity, d.assembly);
+        return "";
+    }
+    if (probing) {
+        var out: std.Io.Writer.Allocating = .init(a);
+        // Without a measurement the preview says what is wrong.
+        if (@import("measure.zig").emit(a, &out.writer, name, identity, d, sources, output == .delta)) return out.written() else |_| {}
+    }
     if (output == .ifc) {
+        const bytes = try d.bytes(a, name, identity);
         const again = try @import("slopifc").Model.openBytes(a, bytes);
         defer again.close();
         try design.verify(a, again, d.datums);
@@ -100,7 +127,28 @@ fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.D
         }
     }
     if (sources.fallback) |*last| last.path = local(last.path);
+    const interactive = output == .redraw and d.assembly.products.items.len >= 250;
+    var snapshot: @import("rebuild.zig").Snapshot = .{};
+    defer snapshot.deinit();
+    const model = try d.authorWith(a, name, identity, if (interactive) &snapshot else null);
+    var saved: ?[]const u8 = null;
+    defer {
+        model.close();
+        if (saved) |file| snapshot.remember(name, identity, file);
+    }
+    const bytes = try model.bytes();
+    if (interactive) saved = if (snapshot.file.len != 0) snapshot.file else bytes;
+    errdefer saved = null;
     var out: std.Io.Writer.Allocating = .init(a);
-    try view.emit(a, &out.writer, bytes, sources, diag, d);
+    if (interactive) {
+        // Any ambiguity or incomplete geometry goes through the regular
+        // drawing path, including its source-located error messages.
+        var trial: eval.Diagnostic = .{};
+        if (@import("redraw.zig").emit(a, &out.writer, model, bytes, identity, sources, &trial, d)) return out.written() else |_| {}
+        out = .init(a);
+    }
+    const scene = try view.Scene.open(bytes);
+    defer scene.close();
+    try view.emitScene(a, &out.writer, scene, model, sources, diag, d);
     return out.written();
 }

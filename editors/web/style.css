@@ -390,7 +390,17 @@ svg {
 }
 body:not(.choosing) :is(#title, #close, #list),
 .choosing
-  :is(#project, #slash, #file, #views, #save, #fields, #editor, #exports) {
+  :is(
+    #project,
+    #slash,
+    #file,
+    #views,
+    #save,
+    #rules,
+    #fields,
+    #editor,
+    #exports
+  ) {
   display: none;
 }
 
@@ -509,7 +519,7 @@ body:not(.choosing) :is(#title, #close, #list),
 }
 #about {
   left: 24px;
-  right: 220px;
+  right: 316px;
   color: var(--mid);
   white-space: nowrap;
   overflow: hidden;
@@ -615,6 +625,166 @@ button:focus-visible {
 .card .value input {
   font-size: 16px;
   color: var(--amber);
+}
+/* Results are separate from the editable, authored lengths. */
+.solved-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 4px;
+  color: #b2d9f6;
+  font: 12px/19px var(--mono);
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+.solved-value strong {
+  font-weight: 400;
+}
+.solved-value::before {
+  content: "→";
+}
+.solved-value.locked {
+  color: #ffacd1;
+}
+.solved-value.locked::before {
+  content: "";
+  width: 10px;
+  height: 12px;
+  background: currentColor;
+  clip-path: path(
+    "M1 5 V4 A4 4 0 0 1 9 4 V5 H10 V12 H0 V5 Z M2.5 5 H7.5 V4 A2.5 2.5 0 0 0 2.5 4 Z"
+  );
+}
+.card.has-solution .value::before {
+  content: "Base";
+  margin-right: 5px;
+  font: 12px var(--sans);
+}
+.card .solved-value {
+  display: flex;
+  margin-top: 3px;
+}
+.card .solved-value strong::before {
+  content: "Preview ";
+}
+.card .solved-value.locked:not(.draft) strong::before {
+  content: "Solved ";
+}
+.cm-line .solved-value.draft strong::before {
+  content: "Preview ";
+}
+.card .solved-value::after {
+  content: "↗";
+}
+.solved-inline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  max-width: calc(100cqw - 78px);
+  padding: 2px 0;
+  white-space: nowrap;
+  font: 12px/19px var(--mono);
+}
+/* A single calculation fits beside the declaration on larger screens. */
+@container (width > 565px) {
+  .cm-line:not(:has(.solved-inline ~ .solved-inline)) .solved-inline {
+    display: inline-flex;
+    max-width: none;
+    margin-left: 12px;
+    padding: 0;
+    gap: 0;
+  }
+}
+.cm-line .solved-value {
+  padding: 0 6px;
+}
+.solved-value:is(:hover, :focus-visible, .active, [aria-expanded="true"]) {
+  background: #ffffff0d;
+  outline-color: currentColor;
+}
+.solved-formula {
+  color: #aaa;
+}
+.solved-formula .gap-term,
+.solved-detail .gap-term {
+  color: #ffacd1;
+  font-family: var(--mono);
+  background: #fa72ac1c;
+  box-shadow: 0 0 0 2px #fa72ac1c;
+  border-radius: 2px;
+}
+.solved-formula button.gap-term,
+.solved-detail button.gap-term {
+  text-decoration: underline;
+  text-decoration-color: #ffacd184;
+  text-underline-offset: 2px;
+}
+.solved-formula button.gap-term:is(:hover, :focus-visible),
+.solved-detail button.gap-term:is(:hover, :focus-visible) {
+  background: #8f2f5b;
+  color: white;
+  outline-color: #ffacd1;
+}
+.cm-line .measured-source {
+  color: #ffacd1;
+  background: #fa72ac1c;
+  border-radius: 2px;
+  box-shadow: inset 0 -1px #fa72ac;
+}
+/* Keep the editable distance in view even on a long generated rule.
+   The surrounding code retains its original lines and indentation. */
+.cm-editor .cm-line:has(.measured-source) {
+  max-width: calc(100cqw - 80px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cm-line .solved-value::after {
+  content: "▸";
+  color: #949494;
+}
+.cm-line .solved-value[aria-expanded="true"]::after {
+  content: "▾";
+}
+.solved-detail {
+  display: grid;
+  gap: 2px;
+  width: min(300px, 100%);
+  padding: 8px 14px;
+  border-left: 2px solid #ffacd166;
+  color: #ccc;
+  font: 12px/18px var(--sans);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.solved-detail > :is(div, strong) {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.solved-detail > div:first-child {
+  color: #999;
+  margin-bottom: 3px;
+}
+.solved-detail .measured {
+  color: #ffacd1;
+}
+.solved-detail strong {
+  border-top: 1px solid #ffffff24;
+  padding-top: 4px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.solved-detail span:last-child,
+.solved-detail strong {
+  font-family: var(--mono);
+}
+.solved-detail button {
+  color: var(--blue);
+  justify-self: start;
+}
+.solved-detail button:hover {
+  text-decoration: underline;
 }
 /* Every card has the line. With limits it shows where the number stands. */
 .card::after,
@@ -891,6 +1061,24 @@ button:focus-visible {
   border-color: var(--red);
   margin: 4px 0 8px;
 }
+.err strong,
+.err code {
+  display: block;
+  color: var(--ink);
+}
+.err strong {
+  margin-bottom: 4px;
+}
+.err code {
+  color: var(--mid);
+  margin: 4px 0;
+  font: 12px/1.5 var(--mono);
+}
+.err button.try-value {
+  display: block;
+  color: var(--green);
+  margin: 6px 0 2px;
+}
 .room {
   padding: 4px 0 8px 8px;
 }
@@ -937,10 +1125,174 @@ button:focus-visible {
   }
 }
 
+#constraints,
 #options {
   margin-right: 18px;
 }
+#constraints[aria-pressed="true"],
 #options[aria-pressed="true"] {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+/* The constraint editor sits with the parameters so the whole model stays pickable. */
+#rules {
+  max-height: 61%;
+  flex-shrink: 0;
+  overflow: auto;
+  margin: 0 16px 8px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--raised);
+  font: 13px/1.45 var(--sans);
+}
+#rules p,
+#rule-help,
+#rules label,
+#rule-result {
+  color: var(--mid);
+}
+#rules .rule-head,
+#rules .rule-action,
+#rule-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+#rules .rule-head b {
+  font-size: 15px;
+}
+#close-rules {
+  font-size: 20px;
+  line-height: 1;
+}
+#rules .rule-pair,
+#rules .rule-values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 10px;
+  margin: 10px 0;
+}
+#rules .rule-values {
+  grid-template-columns: minmax(0, 1.7fr) minmax(106px, 1fr);
+}
+#rules .rule-values:has(#axis-field:not([hidden])) {
+  grid-template-columns: minmax(0, 1.5fr) 56px minmax(80px, 1fr);
+}
+#rules .rule-values:has(#distance-field[hidden]),
+#rules .rule-pair:has(#second-field[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#rules select,
+#rules input {
+  display: block;
+  margin-top: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--track);
+  border-radius: 5px;
+  width: 100%;
+  height: 32px;
+  padding: 4px 6px;
+  font: 13px var(--sans);
+}
+#rules .rule-pair div {
+  --marker: #7bd3c5;
+}
+#rules #second-field {
+  --marker: var(--amber);
+}
+#rules .rule-pair div:has(button[aria-pressed="true"]) select {
+  border-color: var(--marker);
+}
+#rules .rule-pair div button::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--marker);
+  margin-right: 6px;
+}
+#rules .rule-pair button[aria-pressed="true"] {
+  color: var(--marker);
+}
+#rules button:hover {
+  color: var(--amber);
+}
+#rules #swap-elements {
+  align-self: center;
+  margin-top: 19px;
+  font-size: 18px;
+}
+#rules button[type="submit"] {
+  background: var(--amber);
+  color: var(--paper);
+  flex: none;
+  padding: 7px 10px;
+  font-weight: 600;
+  border-radius: 5px;
+}
+#rules :is(button, select):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+#rules #rule-result:not(:empty) {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+#rules #rule-result.problem {
+  color: var(--red);
+}
+#rule-list > div {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--track);
+}
+#rule-list button:first-child {
+  overflow-wrap: anywhere;
+}
+#rule-list button:last-child:not(:first-child) {
+  flex-shrink: 0;
+  color: var(--mid);
+}
+#rule-list button:last-child:not(:first-child):hover {
+  color: var(--red);
+}
+#rules #pick-hint {
+  margin-top: 4px;
+}
+@media (max-width: 980px) {
+  #exports {
+    font-size: 13px;
+    right: 6px;
+  }
+  #options,
+  #constraints {
+    margin-right: 10px;
+  }
+  #about {
+    display: none;
+  }
+  #rules {
+    margin-inline: 8px;
+    padding: 10px;
+  }
+}
+@media (max-width: 800px) {
+  #left:has(#rules:not([hidden])) #foot {
+    display: none;
+  }
+  #rules {
+    max-height: calc(100% - 136px);
+  }
+  #rules:not([hidden]) + #fields {
+    padding: 4px 8px;
+  }
+}
+@media (max-width: 800px) and (max-height: 620px) {
+  #rules {
+    max-height: calc(100% - 72px);
+  }
 }

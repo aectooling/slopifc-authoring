@@ -1,0 +1,32 @@
+{
+  "bakery": [
+    ["entry_centre = 1.6m", "entry_centre = 1.9m"],
+    ["pier = 600mm", "pier = 750mm"],
+    ["shop_width = 2.2m", "shop_width = 1.8m"],
+    ["parapet = upstairs + 3.3m", "parapet = upstairs + 3.5m"]
+  ],
+  "garden_office": [
+    ["door_centre = 1.5m", "door_centre = 2m"],
+    ["door_width = 1m", "door_width = 1.2m"],
+    ["gap = 1100mm", "gap = 1300mm"],
+    ["window_width = 1.2m", "window_width = 1m"]
+  ],
+  "reading_room": [
+    ["frontage = 8m", "frontage = 9m"],
+    ["corner = 750mm", "corner = 1000mm"],
+    ["gap = 900mm", "gap = 1150mm"],
+    ["turn = 12deg", "turn = 37deg"]
+  ],
+  "galley": [
+    ["width = 2.5m", "width = 2.74m"],
+    ["sink_centre = 2.2m", "sink_centre = 2.5m"],
+    ["deep = 600mm", "deep = 555mm"],
+    ["worktop = 910mm", "worktop = 880mm"]
+  ],
+  "market_hall": [
+    ["entry_bay = 7.5m", "entry_bay = 8m"],
+    ["bays = 5", "bays = 6"],
+    ["pier = 700mm", "pier = 900mm"],
+    ["pitch = 12deg", "pitch = 14deg"]
+  ]
+}

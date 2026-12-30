@@ -54,6 +54,7 @@
       "models/balcony": "architecture",
       "models/floors": "architecture, interior",
       "models/ceilings": "architecture, interior",
+      "models/galley": "architecture, interior",
       "roofs": "architecture",
       "stairs": "architecture",
       "models/ramp": "architecture",
@@ -69,6 +70,11 @@
       "components/brace": "structure",
       "components/bracket": "structure",
       "components/orders": "architecture",
+      "components/constraints": "architecture",
+      "components/pick": "architecture",
+      "components/jambs": "architecture",
+      "components/terrace": "architecture",
+      "components/returns": "architecture, structure",
       "components/quantities": "architecture, structure",
       "components/stock": "structure",
       "components/windows": "architecture",
@@ -79,6 +85,7 @@
     "Building services": {
       "pipes": "services",
       "models/air": "services",
+      "plant/plant_void": "services, structure",
       "models/power": "services",
       "models/sprinklers": "services"
     }
@@ -105,6 +112,7 @@
       "models/village": "architecture"
     },
     "Offices": {
+      "models/garden_office": "architecture",
       "models/pavilion": "architecture, structure",
       "office": "architecture, structure",
       "models/energy": "architecture",
@@ -114,10 +122,13 @@
       "diagrid": "architecture, structure"
     },
     "Culture": {
+      "models/reading_room": "architecture, landscape",
       "models/library": "architecture, landscape",
       "models/museum": "architecture",
       "models/theatre": "architecture, interior",
       "models/market": "architecture, structure",
+      "models/market_hall": "structure, architecture",
+      "models/bakery": "architecture",
       "models/cave": "architecture",
       "models/fold": "architecture",
       "models/river": "architecture",
@@ -133,6 +144,7 @@
       "models/pagoda": "architecture, structure"
     },
     "Health and education": {
+      "outpatient/entrance": "architecture, interior",
       "models/clinic": "architecture",
       "models/surgery": "architecture, interior, services",
       "models/hospital": "architecture, landscape",

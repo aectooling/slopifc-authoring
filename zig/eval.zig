@@ -95,11 +95,82 @@ pub fn bundled(name: Text) ?Text {
 // One frame per block or call. Capturing a prefix keeps subsequent bindings
 // invisible, so functions can be shared without mutable environments.
 const Scope = struct {
+    const Call = struct { scope: *const Scope, node: *const Node, file: Text, piped: ?*const Node };
+    call_site: ?*const Call = null,
     parent: ?*const Scope = null,
     fields: []const Field = &.{},
     index: ?*Index = null,
     /// The block whose lines, or the function whose parameters, are the fields.
     node: *const Node,
+
+    // A single call such as bay(c) can also use its parameter to size a part.
+    // Check the body and defaults, including captures by nested functions.
+    fn alsoReads(node: *const Node, read: *const Node) bool {
+        if (node == read) return false;
+        if (node.kind == .name) return eq(node.value, read.value);
+        for (node.children) |child| {
+            if (child.kind == .lambda) {
+                // A nested parameter can hide the outer name in its body.
+                for (child.children[1..]) |default| if (alsoReads(default, read)) return true;
+                for (child.params) |param| {
+                    if (eq(param, read.value)) break;
+                } else if (alsoReads(child.children[0], read)) return true;
+            } else if (alsoReads(child, read)) return true;
+        }
+        return false;
+    }
+
+    // Follow a bare name through forwarded function arguments. An expression
+    // such as at(offset + x) is not the value of either input by itself.
+    fn binding(scope: *const Scope, name: *const Node, file: Text) ?values.Binding {
+        var read = name;
+        var exclusive = true;
+        var filename = file;
+        var current: ?*const Scope = scope;
+        while (current) |frame| {
+            const key = read.value;
+            const use: ?values.Span = if (exclusive) .{ .file = filename, .line = read.line, .column = read.column } else null;
+            if (std.mem.findScalar(u8, key, '.')) |dot| {
+                const module = frame.get(key[0..dot]) orelse return null;
+                if (module != .module) return null;
+                for (module.module) |field| {
+                    if (eq(field.name, key[dot + 1 ..])) return .{ .declaration = (field.key_at orelse return null).*, .use = use };
+                }
+                return null;
+            }
+            const i = Index.find(frame.index, frame.fields, key) orelse {
+                current = frame.parent;
+                continue;
+            };
+            if (frame.node.kind != .lambda) {
+                const decl = frame.node.children[i];
+                if (decl.kind != .bind) return null;
+                return .{ .declaration = .{ .file = filename, .line = decl.line, .column = decl.column }, .use = use };
+            }
+            const call = frame.call_site orelse return null;
+            if (exclusive and alsoReads(frame.node, read)) exclusive = false;
+            if (i == 0) if (call.piped) |input| {
+                if (input.kind != .name) return null;
+                read = input;
+                filename = call.file;
+                current = call.scope;
+                continue;
+            };
+            var index: usize = @intFromBool(call.piped != null);
+            for (call.node.children) |arg| {
+                const matches = if (arg.named) eq(arg.value, key) else index == i;
+                if (!arg.named) index += 1;
+                if (!matches) continue;
+                const input = arg.children[0];
+                if (input.kind != .name) return null;
+                read = input;
+                filename = call.file;
+                current = call.scope;
+                break;
+            } else return null;
+        }
+        return null;
+    }
 
     /// The line that gave `key` its value.
     fn line(scope: *const Scope, key: Text) ?usize {
@@ -252,7 +323,7 @@ const Engine = struct {
         return imported;
     }
 
-    fn frame(self: *Engine, node: *const Node, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*const Scope {
+    fn frame(self: *Engine, node: *const Node, parent: ?*const Scope, fields: []const Field, index: ?*Index) !*Scope {
         const scope = try self.a.create(Scope);
         scope.* = .{ .node = node, .parent = parent, .fields = fields, .index = index };
         return scope;
@@ -270,6 +341,8 @@ const Engine = struct {
             var value = if (child.kind == .import) try self.importModule(child) else try self.expr(child.children[0], scope);
             if (value == .schema and value.schema.name.len == 0) value.schema.name = name;
             bindings[i] = .{ .name = name, .value = value };
+            if (library and self.sources != null and value == .length and !std.mem.startsWith(u8, self.file, "std:"))
+                bindings[i].key_at = try self.keySpan(child);
             if (index) |idx| idx.slots.putAssumeCapacity(name, i);
             scope = try self.frame(n, parent, bindings[0 .. i + 1], index);
         }
@@ -304,6 +377,22 @@ const Engine = struct {
             return self.fail(n, try std.fmt.allocPrint(self.a, "{d}D vector has no coordinate '{s}'", .{ coords.len, key }));
         }
         if (obj != .module and obj != .record) return self.fail(n, "expected a module or record");
+        if (@import("coordinates.zig").is(obj, "ref")) {
+            var spot = n.*;
+            spot.column = column;
+            if (values.field(obj, "feature")) |selected|
+                return self.fail(&spot, try std.fmt.allocPrint(self.a, "Already selected .{s}. Choose .{s} on the original reference instead.", .{ selected.symbol, key }));
+            if (values.referenceHelp(key) == null) {
+                for (values.reference_features) |group| {
+                    var names = std.mem.tokenizeScalar(u8, group.names, ' ');
+                    while (names.next()) |name| if (near(name, key))
+                        return self.fail(&spot, try std.fmt.allocPrint(self.a, "Unknown reference feature '.{s}'. Did you mean '.{s}'?", .{ key, name }));
+                }
+                return self.fail(&spot, try std.fmt.allocPrint(self.a, "Unknown reference feature '.{s}'. Select a feature such as .centre_x, .axis or .left_jamb.", .{key}));
+            }
+            const fields = try self.a.dupe(Field, &.{ obj.record.fields[0], .{ .name = "feature", .value = .{ .symbol = key } } });
+            return .{ .record = .{ .name = "ref", .fields = fields, .positional = 1, .at = self.span(&spot) } };
+        }
         if (@import("coordinates.zig").is(obj, "frame") and values.known(key, "origin x y z")) return @import("frames.zig").member(self.a, obj, key);
         if (eq(key, "points") and values.isOutline(obj)) {
             var msg: Text = "";
@@ -442,7 +531,7 @@ const Engine = struct {
                 const lhs = try self.expr(children[0], scope);
                 if (eq(text, "|>")) {
                     var result = lhs;
-                    for (children[1..], 0..) |stage, i| result = self.call(stage, scope, result) catch |err| {
+                    for (children[1..], 0..) |stage, i| result = self.call(stage, scope, .{ .value = result, .input = children[i] }) catch |err| {
                         if (i != 0 or err != error.EvaluationFailed or children[0].kind != .binary or !eq(children[0].value, "<>")) return err;
                         return self.fail(n, try std.fmt.allocPrint(self.a, "{s}. The pipe applies to the whole concatenation. To pipe only the right side, write a <> (b |> {s}(...)).", .{ self.diag.message, stage.value }));
                     };
@@ -585,7 +674,8 @@ const Engine = struct {
         };
     }
 
-    fn call(self: *Engine, n: *const Node, scope: *const Scope, piped: ?Value) anyerror!Value {
+    const Pipe = struct { value: Value, input: *const Node };
+    fn call(self: *Engine, n: *const Node, scope: *const Scope, piped: ?Pipe) anyerror!Value {
         if (n.kind != .call) return self.fail(n, "expected a call after |>");
         const target = try self.resolve(n, scope);
         if (target != .closure and target != .builtin and target != .schema and !@import("coordinates.zig").is(target, "grid.at")) {
@@ -601,20 +691,62 @@ const Engine = struct {
         var i: usize = 0;
         var j: usize = 0;
         if (piped) |v| {
-            args[i] = v;
+            args[i] = v.value;
             i += 1;
         }
         for (n.children) |arg| {
             const v = try self.expr(arg.children[0], scope);
             if (arg.named) {
                 kwargs[j] = .{ .name = arg.value, .value = v, .key_at = if (eq(n.value, "assemble")) try self.keySpan(arg) else null };
+                // A constraint's distance can be several lines from the call.
+                // Keep its literal (including its unit) or the named declaration
+                // for navigation. Do not pick one operand of an expression.
+                if (self.sources != null and target == .builtin and values.known(target.builtin, "constrain align lock") and values.known(arg.value, "distance offset")) {
+                    const input = arg.children[0];
+                    const magnitude = if (input.kind == .unary and eq(input.value, "-")) input.children[0] else input;
+                    if (magnitude.kind == .number) {
+                        kwargs[j].key_at = try self.keySpan(magnitude);
+                    } else if (magnitude.kind == .name) {
+                        if (scope.binding(magnitude, self.file)) |origin| {
+                            const at = try self.a.create(values.Span);
+                            at.* = origin.declaration;
+                            kwargs[j].key_at = at;
+                        }
+                    }
+                }
                 j += 1;
             } else {
                 args[i] = v;
                 i += 1;
             }
         }
-        const result = try self.invoke(n, target, args[0..i], kwargs[0..j]);
+        // A constraint appended in the editor belongs to the project model.
+        // Keep the outer identity, levels, grid and survey intact.
+        if (target == .builtin and values.known(target.builtin, values.constraint_calls) and i > 0 and @import("coordinates.zig").is(args[0], "project")) {
+            var project = args[0];
+            const fields = try self.a.dupe(Field, project.record.fields);
+            for (fields) |*f| if (eq(f.name, "model")) {
+                args[0] = f.value;
+                f.value = try self.invoke(n, target, args[0..i], kwargs[0..j]);
+                project.record.fields = fields;
+                return project;
+            };
+        }
+        const site: ?Scope.Call = if (self.sources != null and target == .closure)
+            .{ .scope = scope, .node = n, .file = self.file, .piped = if (piped) |p| p.input else null }
+        else
+            null;
+        var result = try self.invokeFrom(n, target, args[0..i], kwargs[0..j], site);
+        if (self.sources != null and target == .builtin and eq(target.builtin, "at") and result == .record and i == 2) {
+            const centre = n.children[if (piped != null) @as(usize, 0) else 1].children[0];
+            if (centre.kind == .name) {
+                if (scope.binding(centre, self.file)) |origin| {
+                    const at = try self.a.create(values.Binding);
+                    at.* = origin;
+                    result.record.centre_binding = at;
+                }
+            }
+        }
         if (target == .builtin and (eq(target.builtin, "grid") or eq(target.builtin, "project"))) try self.inOrder(n, result.record);
         return result;
     }
@@ -663,7 +795,7 @@ const Engine = struct {
         return result;
     }
 
-    fn bindClosure(self: *Engine, n: *const Node, fnc: *const Closure, args: []const Value, kwargs: []const Field) !*const Scope {
+    fn bindClosure(self: *Engine, n: *const Node, fnc: *const Closure, args: []const Value, kwargs: []const Field) !*Scope {
         const node = fnc.node;
         const required = node.requiredParams();
         if (required == node.params.len) {
@@ -698,6 +830,10 @@ const Engine = struct {
     }
 
     fn invoke(self: *Engine, n: *const Node, target: Value, args: []const Value, kwargs: []const Field) anyerror!Value {
+        return self.invokeFrom(n, target, args, kwargs, null);
+    }
+
+    fn invokeFrom(self: *Engine, n: *const Node, target: Value, args: []const Value, kwargs: []const Field, site: ?Scope.Call) anyerror!Value {
         if (self.calls >= 64) return self.fail(n, "too many nested calls");
         self.calls += 1;
         defer self.calls -= 1;
@@ -709,15 +845,25 @@ const Engine = struct {
             if (!std.mem.startsWith(u8, fnc.file, "std:")) {
                 self.caller = null;
             } else if (!std.mem.startsWith(u8, self.file, "std:")) {
-                const site = try self.a.create(values.Span);
-                site.* = self.span(n);
-                self.caller = site;
+                const caller_span = try self.a.create(values.Span);
+                caller_span.* = self.span(n);
+                self.caller = caller_span;
             }
             const scope = try self.bindClosure(n, fnc, args, kwargs);
+            if (site) |origin| {
+                const saved = try self.a.create(Scope.Call);
+                saved.* = origin;
+                scope.call_site = saved;
+            }
             const previous = self.file;
             self.file = fnc.file;
             defer self.file = previous;
-            return self.expr(fnc.node.children[0], scope);
+            return self.expr(fnc.node.children[0], scope) catch |err| {
+                if (self.diag.caller == null and !std.mem.startsWith(u8, previous, "std:") and
+                    (!eq(self.diag.file, previous) or self.diag.line != n.line))
+                    self.diag.caller = .{ .file = previous, .line = n.line, .column = n.column };
+                return err;
+            };
         }
         if (target == .builtin) {
             const name = target.builtin;
@@ -761,7 +907,13 @@ const Engine = struct {
         // assembly loses the source position of an imported construction.
         if (target == .builtin and eq(target.builtin, "layer")) {
             _ = @import("layers.zig").Layer.parse(result) catch |err| {
-                if (err == error.InvalidLayerThickness) return self.fail(n, "layer thickness must be a positive finite length greater than 0.01 mm");
+                if (err == error.InvalidLayerThickness) {
+                    const t = values.field(result, "thickness").?;
+                    const material = values.field(result, "material").?;
+                    const label = if (material == .text) material.text else "This layer";
+                    const actual = if (t == .length) try std.fmt.allocPrint(self.a, "{d} mm", .{@import("geometry.zig").mm(t.length)}) else @tagName(t);
+                    return self.fail(n, try std.fmt.allocPrint(self.a, "{s} has a thickness of {s}. Layer thickness must be a positive finite length greater than 0.01 mm.", .{ label, actual }));
+                }
                 return self.fail(n, "layer expects a valid material name or definition");
             };
         }
@@ -1889,4 +2041,136 @@ test "point and direction coordinates are fields even on calls" {
     const v = try runTest(arena.allocator(), "size = n -> (n * 1m, 1m)\nsize(2).x * direction((0m, 1m)).y", &d);
     try std.testing.expectEqual(2, v.length);
     try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), "(1m, 2m).z", &d));
+}
+
+test "reference features travel through bindings and functions without modifying the original" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const result = try runTest(arena.allocator(),
+        \\door = ref("front/door")
+        \\endpoint = w -> do
+        \\  last = w.end
+        \\  last
+        \\end
+        \\[door, door.left_jamb, door.end_head, ref("front").end, endpoint(ref("rear"))]
+    , &diag);
+    try std.testing.expect(values.field(result.list[0], "feature") == null);
+    for (result.list[1..], [_]Text{ "left_jamb", "end_head", "end", "end" }, [_]Text{ "front/door", "front/door", "front", "rear" }) |item, feature, name| {
+        try std.testing.expectEqualStrings("ref", item.record.name);
+        try std.testing.expectEqualStrings(feature, values.field(item, "feature").?.symbol);
+        try std.testing.expectEqualStrings(name, values.field(item, "0").?.text);
+    }
+}
+
+test "reference feature errors identify invalid paths, spelling and chained selection" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][2]Text{
+        .{ "ref(42)", "nonempty element path" },
+        .{ "ref(\"  \")", "nonempty element path" },
+        .{ "ref(\"door\").rihgt_jamb", "Did you mean '.right_jamb'?" },
+        .{ "w = ref(\"wall\")\nw.unknown", "Unknown reference feature" },
+        .{ "ref(\"door\").base.top", "Already selected .base" },
+    }) |case| {
+        var diag: Diagnostic = .{};
+        try std.testing.expectError(error.EvaluationFailed, runTest(arena.allocator(), case[0], &diag));
+        try std.testing.expect(std.mem.find(u8, diag.message, case[1]) != null);
+    }
+}
+
+test "reference constraints wrap a project model and leave identity intact" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var diag: Diagnostic = .{};
+    const result = try runTest(arena.allocator(),
+        \\a = ref("a")
+        \\b = ref("b")
+        \\p = part(kind: :column, body: box(1m, 1m, 2m))
+        \\assemble(a: p, b: p) |> project(identity: "pinned")
+        \\  |> fix(a)
+        \\  |> constrain(a.max_x, b.min_x, distance: 100mm)
+        \\  |> align(a.centre_y, b.centre_y)
+        \\  |> equal(a.width, b.width)
+    , &diag);
+    try std.testing.expectEqualStrings("pinned", values.field(result, "identity").?.text);
+    var item = values.field(result, "model").?;
+    for ([_]Text{ "equal", "align", "constrain", "fix" }) |name| {
+        try std.testing.expectEqualStrings(name, item.record.name);
+        item = values.field(item, "0").?;
+    }
+    try std.testing.expectEqualStrings("assemble", item.record.name);
+}
+
+test "locks solve per axis in dependency order and preserve project metadata" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const program =
+        \\post = part(kind: :column, body: box(200mm, 300mm, 2m))
+        \\assemble(anchor: post |> move(2m, 3m), b: post, c: post)
+        \\  |> project(identity: "locked")
+        \\  |> lock("c", :min_x, "b", :max_x, offset: 500mm)
+        \\  |> clearance("anchor", "b", axis: :x, min: 800mm)
+        \\  |> lock("b", :min_x, "anchor", :max_x, offset: 800mm)
+        \\  |> lock("anchor", :max_y, "c", :max_y, offset: -200mm)
+        \\  |> lock("c", :min_z, "anchor", :max_z)
+    ;
+    const raw = try runTest(a, program, &diag);
+    try std.testing.expectEqualStrings("locked", values.field(raw, "identity").?.text);
+    const made = try @import("assembly.zig").resolveWith(a, raw, &diag, null);
+    const ps = made.products.items;
+    try std.testing.expectEqual(3, ps.len);
+    try std.testing.expectApproxEqAbs(3.1, ps[1].pose.origin[0], 1e-9);
+    try std.testing.expectApproxEqAbs(3.8, ps[2].pose.origin[0], 1e-9);
+    try std.testing.expectApproxEqAbs(-0.05, ps[0].pose.origin[1], 1e-9);
+    try std.testing.expectApproxEqAbs(2.0, ps[2].pose.origin[2], 1e-9);
+}
+
+test "reversed wall and opening locks solve before overlap checks and follow the moving host once" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var diag: Diagnostic = .{};
+    const raw = try runTest(a,
+        \\g = level("G",0m)
+        \\wall_a = wall((10m,0m),(0m,0m),200mm,from:g,to:g+3m)
+        \\hole = opening(1m,1m) |> at(2m)
+        \\base = slab(rect(10m,3m),200mm,top:g) |> move(2m,0m)
+        \\assemble(front: wall_a |> host({a:hole, b:hole}), base:base)
+        \\  |> lock("front", :min_x, "base", :min_x)
+        \\  |> lock("front/b", :min_x, "front/a", :max_x, offset: 250mm)
+        \\  |> lock("front/b", :min_z, "front/a", :max_z, offset: 150mm)
+        \\  |> clearance("front/a", "front/b", axis: :x, min: 250mm)
+    , &diag);
+    const ps = (try @import("assembly.zig").resolveWith(a, raw, &diag, null)).products.items;
+    try std.testing.expectEqual(4, ps.len);
+    try std.testing.expectApproxEqAbs(12.0, ps[0].pose.origin[0], 1e-9);
+    try std.testing.expectApproxEqAbs(10.5, ps[2].pose.origin[0], 1e-9);
+    try std.testing.expectApproxEqAbs(11.75, ps[3].pose.origin[0], 1e-9);
+    try std.testing.expectApproxEqAbs(1.15, ps[3].pose.origin[2], 1e-9);
+}
+
+test "constraint diagnostics identify the conflicting rule, element and axis" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const base = "p = part(kind: :column, body: box(1m, 1m, 2m))\nassemble(a:p, b:p |> move(1.2m,0m), c:p)\n  |> ";
+    for ([_][2]Text{
+        .{ "lock(\"a\", :min_x, \"a\", :max_x)", "cannot reference itself" },
+        .{ "lock(\"a\", :max_x, \"b\", :max_y)", "same axis" },
+        .{ "lock(\"a\", :min_x, \"gone\", :max_x)", "single element named \"gone\"" },
+        .{ "lock(\"a\", :min_x, \"b\", :max_x, offset: 3)", "with units" },
+        .{ "lock(\"a\", :min_x, \"b\", :max_x) |> lock(\"b\", :min_x, \"a\", :max_x)", "Circular lock on x" },
+        .{ "lock(\"a\", :min_x, \"b\", :max_x) |> lock(\"a\", :min_x, \"c\", :max_x)", "already locked to b on x" },
+        .{ "clearance(\"a\", \"b\", axis: :x, min: 300mm)", "200 mm. Minimum 300 mm. Increase the gap by 100 mm" },
+        .{ "clearance(\"a\", \"b\", axis: :x, min: -1mm)", "cannot be negative" },
+    }) |example| {
+        var diag: Diagnostic = .{};
+        const raw = try runTest(a, try std.mem.concat(a, u8, &.{ base, example[0] }), &diag);
+        try std.testing.expectError(error.InvalidGeometry, @import("assembly.zig").resolveWith(a, raw, &diag, null));
+        try std.testing.expect(std.mem.find(u8, diag.message, example[1]) != null);
+        try std.testing.expectEqual(3, diag.line);
+    }
 }

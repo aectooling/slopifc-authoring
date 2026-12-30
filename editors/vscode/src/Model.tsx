@@ -3,15 +3,16 @@ import { createRoot } from "react-dom/client";
 import { cutHeight, toSurvey, type Level, type XYZ } from "./datums";
 import { chainOf, linkedOf, arrowsOf, withParts, type Arrows } from "./flow";
 import type { Handles } from "./dimensions";
-import { stands, type Product, type Scene } from "./scene";
+import type { ReferenceProps } from "./references";
+import { decode, stands, type Product, type Scene } from "./scene";
 import { squareMetres } from "./rooms";
-import { Viewport } from "./Viewport";
+import { Viewport, type Framing } from "./Viewport";
 import { ImpactPanel, tint, type Impact, type Options } from "./Impact";
 import "./viewer.css";
 
 // The view of one model, without a word about where it comes from. The VS Code
 // preview and the web playground both mount it.
-export type Props = {
+export type Props = ReferenceProps & {
   impact?: Impact;
   options?: Options;
   scene?: Scene;
@@ -25,11 +26,20 @@ export type Props = {
   handles?: Handles; // the dimensions of the selected product, if it has any
 };
 const none: Arrows = [];
+// A tiny southern component keeps north up when orbiting from the top.
+const directions: Record<string, XYZ> = {
+  "3D": [0.8, -1.35, 0.85],
+  Top: [0, -1e-5, 1],
+  Front: [0, -1, 0],
+  Right: [1, 0, 0],
+  Back: [0, 1, 0],
+  Left: [-1, 0, 0],
+};
 const metres = (z: number) => z.toFixed(3).replace(/0{1,2}$/, "");
 
 function Model(props: Props) {
   const {
-    scene: source,
+    scene: saved,
     model,
     stale,
     message,
@@ -38,7 +48,15 @@ function Model(props: Props) {
     library,
     rendered,
   } = props;
-  const handles = stale ? undefined : props.handles;
+  const handles = stale || props.pickReference ? undefined : props.handles;
+  // Keep the committed scene alive. Escape can put it back immediately.
+  const preview = handles?.preview;
+  const previewHeader = handles?.previewHeader;
+  const draft = useMemo(
+    () => preview && decode(preview, previewHeader),
+    [preview, previewHeader],
+  );
+  const source = draft ?? saved;
   const impact = stale ? undefined : props.impact;
   const colours = useMemo(
     () =>
@@ -46,7 +64,8 @@ function Model(props: Props) {
       new Map(impact.evidence.products.map((p) => [p.guid, tint[p.status]])),
     [impact],
   );
-  const [fit, setFit] = useState(0);
+  const [fit, setFit] = useState<Framing>({});
+  const [concealed, conceal] = useState<string[]>([]);
   const [flow, setFlow] = useState(false);
   const [spaces, setSpaces] = useState(false);
   const rooms = !!source?.rooms.length && (source.roomsOnly || spaces);
@@ -59,9 +78,11 @@ function Model(props: Props) {
   const [level, setLevel] = useState<string>();
   const [done, setDone] = useState<number>(); // the finished stages
   const [point, setPoint] = useState<XYZ>();
-  useEffect(() => () => source?.dispose(), [source]);
+  useEffect(() => () => saved?.dispose(), [saved]);
+  useEffect(() => () => draft?.dispose(), [draft]);
   useEffect(() => {
     setLevel(undefined);
+    conceal([]);
     setDone(undefined);
     setSpaces(false);
   }, [model]);
@@ -80,15 +101,13 @@ function Model(props: Props) {
       ? undefined
       : Math.min(done, stages.length);
   const stage = last ? stages[last - 1] : undefined;
-  const hidden = useMemo(
-    () =>
-      new Set(
-        last === undefined
-          ? []
-          : scene?.products.filter((p) => !stands(p, last)).map((p) => p.guid),
-      ),
-    [scene, last],
-  );
+  const hidden = useMemo(() => {
+    const off = new Set(concealed);
+    if (last !== undefined)
+      for (const p of scene?.products ?? [])
+        if (!stands(p, last)) off.add(p.guid);
+    return off;
+  }, [scene, last, concealed]);
   const target = scene?.products.find(
     (p) => p.guid === selected[0] && !hidden.has(p.guid),
   );
@@ -171,6 +190,9 @@ function Model(props: Props) {
           selected={!product ? [] : chain ? chain.chosen : selected}
           arrows={chain?.arrows ?? none}
           guides={{ grids, survey }}
+          pickReference={stale ? undefined : props.pickReference}
+          referenceFeatures={props.referenceFeatures}
+          selectedReferences={stale ? undefined : props.selectedReferences}
           pick={(guid, hit) => {
             setPoint(hit);
             pick(scene.products.find((p) => p.guid === guid));
@@ -270,7 +292,69 @@ function Model(props: Props) {
               {product.source.path}, line {product.source.line}
             </button>
           )}
-          <button onClick={() => setFit(fit + 1)}>Fit</button>
+          <button
+            className="fit-view"
+            title="Fit the whole model at this angle"
+            onClick={() => setFit({})}
+          >
+            Fit
+          </button>
+          <select
+            className="view-angle"
+            aria-label="View direction"
+            value=""
+            onChange={(e) => {
+              const angle = e.currentTarget.value;
+              if (angle === "hide") {
+                conceal((ids) => [...new Set([...ids, ...selected])]);
+                pick();
+                return;
+              }
+              setFit(
+                angle === "selection"
+                  ? { selection: selected }
+                  : { direction: directions[angle] },
+              );
+            }}
+          >
+            <option value="" disabled>
+              View
+            </option>
+            {product && <option value="selection">Zoom to selection</option>}
+            {product && !rooms && <option value="hide">Hide selection</option>}
+            {Object.keys(directions).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+          {!!levels.length && (
+            <select
+              className="compact-levels"
+              aria-label="Visible storey"
+              value={level ?? ""}
+              onChange={(e) => setLevel(e.currentTarget.value || undefined)}
+            >
+              <option value="">Whole model</option>
+              {levels.map((l) => (
+                <option key={keyOf(l)} value={keyOf(l)}>
+                  {l.building != null ? buildings[l.building] + " · " : ""}
+                  {l.name} ·{" "}
+                  {metres(
+                    mapped
+                      ? toSurvey([0, 0, l.elevation], mapped)[2]
+                      : l.elevation,
+                  )}
+                </option>
+              ))}
+            </select>
+          )}
+          {!!concealed.length && (
+            <button
+              title="Restore temporarily hidden parts. Hiding only affects this view."
+              onClick={() => conceal([])}
+            >
+              Show hidden ({concealed.length})
+            </button>
+          )}
           {!!scene.rooms.length && !scene.roomsOnly && (
             <button
               aria-pressed={rooms}

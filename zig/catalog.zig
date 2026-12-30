@@ -55,6 +55,10 @@ const primitives = [_]values.Primitive{
 } ++ values.geometry_calls;
 
 fn parameterHelp(func: Text, arg: Text) Text {
+    if (values.eq(func, "ref") and values.eq(arg, "path")) return "A nonempty path such as \"front/door\" relative to the group receiving the rule.";
+    if (values.eq(func, "constrain") and values.eq(arg, "distance")) return "Signed length from the first feature to the second, for example 300mm.";
+    if (values.eq(func, "align") and values.eq(arg, "offset")) return "Signed length between references. The default is zero.";
+    if (values.eq(func, "fix") and values.eq(arg, "element")) return "An entire reference or a feature on it.";
     if (values.eq(func, "project") and values.eq(arg, "identity")) return "Stable text key for this model. Reuse the last export's manifest identity to keep existing IDs.";
     if (values.eq(func, "place") and values.eq(arg, "about")) return "Right-hand axis for turn: as :x, :y, :z (default) or a nonzero triple of scalars.";
     if (values.eq(func, "place") and values.eq(arg, "from")) return "Point or frame in the object's own axes that lands on where.";

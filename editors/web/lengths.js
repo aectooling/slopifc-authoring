@@ -33,7 +33,11 @@ function statements(file, text) {
 export function lengthsIn(file, text, parts = statements(file, text)) {
   const lines = parameters(text).filter((p) => p.digits);
   const found = [];
+  let previous;
   for (const m of text.matchAll(token)) {
+    if (m[0].startsWith("#")) continue;
+    const before = previous;
+    previous = m;
     const [, positive, unit] = m;
     if (!positive || !(unit in nudges)) continue;
     const to = m.index + positive.length;
@@ -41,11 +45,27 @@ export function lengthsIn(file, text, parts = statements(file, text)) {
     const own = lines.find((p) => p.from >= line && p.from <= m.index);
     // The limits themselves are not lengths of the model.
     if (own && own.to !== to) continue;
-    // Only a number alone after its name has a minus of its own.
-    const from = own?.from ?? m.index,
-      digits = own?.digits ?? positive;
+    // Directed distances can cross zero, including when the solver must
+    // probe in the negative direction to separate touching jambs. Keep a
+    // subtraction sign in an expression out of the replacement range.
+    const directed =
+      before &&
+      /^(distance|offset)$/.test(before[0]) &&
+      /^\s*:\s*(-?)$/.exec(
+        text
+          .slice(before.index + before[0].length, m.index)
+          .replace(/#.*/g, ""),
+      );
+    const negative =
+      /(^|[-+*/=<>(,:[{]|\b(?:and|or|not|if|then|else))\s*-$/.test(
+        text.slice(line, m.index),
+      );
+    const from = own?.from ?? m.index - Number(negative),
+      digits = text.slice(from, to);
     const {
-      low: least = from < m.index ? -Infinity : 0,
+      low: least = directed || negative || (own && own.value <= 0)
+        ? -Infinity
+        : 0,
       high: most = Infinity,
     } = own?.limits ?? {};
     const statement = parts.findLast((s) => s.from <= from);
@@ -62,10 +82,12 @@ export function lengthsIn(file, text, parts = statements(file, text)) {
       si: Number(digits) * (units[unit] ?? NaN),
       least,
       most,
+      bounded: !!own?.limits,
       index: found.length,
       row,
       column: Array.from(text.slice(line, from)).length + 1,
       statement,
+      offset: /[\w)]\s*[-+]\s*$/.test(text.slice(line, from)),
       // How to call it in a few words: its name, or the line it is on.
       name:
         alone && statement?.from === line
@@ -81,10 +103,11 @@ export const put = (text, { from, to }, digits) =>
   text.slice(0, from) + digits + text.slice(to);
 // The text with one number a little larger, or with `back` a little smaller.
 // `by` says by how much, in metres for a length. Limits can leave less room.
-export function nudged(text, length, back = false) {
+export function nudged(text, length, back = false, cap = Infinity) {
   const { value, least, most, unit } = length;
-  const step = Math.min(nudges[unit], back ? value - least : most - value);
-  if (step < nudges[unit] / 10 - 1e-9) return null;
+  const amount = Math.min(nudges[unit], cap / (units[unit] ?? 1));
+  const step = Math.min(amount, back ? value - least : most - value);
+  if (step < amount / 10 - 1e-9 || step < 1e-6) return null;
   const by = back ? -step : step;
   return {
     text: put(text, length, tidy(value + by, 6)),
@@ -92,9 +115,17 @@ export function nudged(text, length, back = false) {
   };
 }
 
-// A length in metres as its number in the text, to a tenth of a millimetre.
-export function written(si, { unit, least, most }) {
-  const digits = tidy(si / units[unit], unit === "m" ? 4 : 1);
+// Round the measurement to a tenth of a millimetre. If a length is repeated,
+// keep enough digits that the rounding error across all the bays still fits.
+export function written(si, { unit, least, most }, rate = 1) {
+  let places = unit === "m" ? 4 : 1;
+  let digits = tidy(si / units[unit], places);
+  while (
+    Math.abs(rate) > 1 &&
+    places < 9 &&
+    Math.abs((Number(digits) * units[unit] - si) * rate) > 0.000050001
+  )
+    digits = tidy(si / units[unit], ++places);
   // A limit can have more decimals.
   const value = Math.min(most, Math.max(least, Number(digits)));
   return value === Number(digits) ? digits.replace(/^-0$/, "0") : String(value);

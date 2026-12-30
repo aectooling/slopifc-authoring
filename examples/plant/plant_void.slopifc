@@ -1,0 +1,345 @@
+# Plant room. Check the space between the duct, beams and ceiling.
+# Supply duct, chilled-water pipe and cable tray pass through a builders' work opening
+# below structural downstand beams and above a suspended acoustic ceiling.
+import "std:layout" as layout
+import "std:runs" as runs
+import "std:windows" as win
+import "./services.slopifc" as mep
+
+# Coordinated zone heights.
+slab_height = 3.8m in 3.3m .. 4.5m
+beam_depth = 350mm in 250mm .. 500mm
+ceiling_height = 2.65m in 2.4m .. 3.0m
+
+# Service sizes and centrelines in the ceiling void.
+duct_width = 450mm in 300mm .. 600mm
+duct_height = 280mm in 200mm .. 400mm
+duct_z = 3.15m in 2.85m .. 3.35m
+duct_y = 2.85m in 2.6m .. 3.2m
+duct_bend = 350mm in 200mm .. 600mm
+
+pipe_d = 90mm in 60mm .. 150mm
+pipe_z = 3.05m in 2.75m .. 3.35m
+pipe_y = 2.15m in 1.9m .. 2.45m
+
+tray_width = 220mm in 150mm .. 350mm
+tray_z = 2.95m in 2.75m .. 3.3m
+tray_y = 1.75m in 1.66m .. 1.9m
+
+# Plantroom partition openings.
+door_centre = 0.85m in 0.65m .. 1.15m
+opening_y = 2.45m in 2.1m .. 2.7m
+opening_width = 1.8m in 1.4m .. 2.2m
+opening_sill = 2.75m in 2.65m .. 2.85m
+opening_height = 600mm in 450mm .. 700mm
+
+# Minimum coordination clearances.
+min_ceiling_clear = 200mm
+min_beam_clear = 100mm
+min_service_gap = 150mm
+
+floor = level("Ground", 0m)
+soffit = level("Soffit", slab_height)
+beam_soffit = level("Beam soffit", slab_height - beam_depth)
+axes = grid(
+  "MEP",
+  x: {A: 0.2m,
+      B: 2.6m,
+      C: 6.2m,
+      D: 8.2m
+      },
+  y: {"1": 0.2m,
+      "2": 4.0m
+      }
+)
+
+# Structural bay: floor slab, steel columns, downstand beams and cut-away soffit.
+col = part(
+  kind: :column,
+  role: :column,
+  material: mep.steel,
+  body: box(220mm, 220mm, slab_height, centred: true)
+)
+beam = part(
+  kind: :beam,
+  role: :beam,
+  material: mep.steel,
+  body: box(200mm, 3.58m, beam_depth)
+    |> move(-100mm, 310mm, slab_height - beam_depth)
+)
+col_at = (gx, gy) -> do
+  p = axes.at(gx, gy)
+  col |> place((p.x, p.y, 0m), on: floor)
+end
+structure = assemble(
+  floor: slab(rect(8.4m, 4.2m), 200mm, top: floor, material: mep.concrete),
+  soffit: slab(
+    rect(8.4m, 4.2m),
+    200mm,
+    top: soffit + 200mm,
+    material: mep.soffit_glass
+  ),
+  columns: assemble(
+    a1: col_at("A", "1"),
+    a2: col_at("A", "2"),
+    b1: col_at("B", "1"),
+    b2: col_at("B", "2"),
+    c1: col_at("C", "1"),
+    c2: col_at("C", "2"),
+    d1: col_at("D", "1"),
+    d2: col_at("D", "2")
+  ),
+  beams: assemble(
+    b: beam |> move(2.6m, 0m),
+    c: beam |> move(6.2m, 0m),
+    d: beam |> move(8.2m, 0m)
+  ) |> place(on: floor)
+)
+
+# Cut-away plantroom enclosure and corridor partition with hosted builders' work opening.
+walls_group = assemble(
+  north: wall(
+    (8.4m, 4.2m),
+    (0m, 4.2m),
+    200mm,
+    from: floor,
+    to: soffit,
+    material: mep.blockwork,
+    line: :outside
+  ),
+  west: wall(
+    (0m, 4.2m),
+    (0m, 0m),
+    200mm,
+    from: floor,
+    to: soffit,
+    material: mep.blockwork,
+    line: :outside
+  ),
+  partition: wall(
+    (2.6m, 0m),
+    (2.6m, 4.2m),
+    200mm,
+    from: floor,
+    to: beam_soffit,
+    material: mep.blockwork
+  )
+    |> host({
+      access: win.door(950mm, 2.1m) |> at(door_centre),
+      builders_work: opening(opening_width, opening_height, sill: opening_sill)
+        |> at(opening_y)
+    })
+) |> join()
+
+# Suspended acoustic ceiling in the corridor bay, fitted between column faces with diffuser cutouts.
+diffuser_xs = [3.7m, 5.1m]
+diffuser_size = 500mm
+diffuser_h = 60mm
+ceiling = part(
+  kind: :covering,
+  role: :ceiling,
+  material: mep.ceiling_tile,
+  body: extrude(
+    profile(
+      rect(5.6m, 3.58m),
+      holes: diffuser_xs |> map(x ->
+        rect(diffuser_size, diffuser_size)
+          |> move(
+            x - 2.7m - diffuser_size / 2, duct_y - 310mm - diffuser_size / 2
+          )
+      )
+    ),
+    40mm
+  )
+) |> place((2.7m, 310mm, ceiling_height), on: floor)
+
+# Threaded drop-rod hangers anchored to the structural soffit, clear of downstand beams.
+rod = (z0, z1) -> part(
+  kind: :discrete_accessory,
+  role: :bracket,
+  material: mep.steel,
+  body: extrude(circle(12mm), z1 - z0) |> move(0m, 0m, z0)
+)
+trapeze = (span, z0) -> assemble(
+  bar: part(
+    kind: :discrete_accessory,
+    role: :bracket,
+    material: mep.steel,
+    body: box(40mm, span + 80mm, 24mm, centred: true)
+  ) |> move(0m, 0m, z0 - 24mm),
+  south: rod(z0, slab_height) |> move(0m, -(span / 2 + 20mm)),
+  north: rod(z0, slab_height) |> move(0m, span / 2 + 20mm)
+)
+hangers = assemble(
+  duct: layout.row(
+    trapeze(duct_width, duct_z - duct_height / 2),
+    (3.2m, duct_y),
+    (7.6m, duct_y),
+    n: 3
+  ),
+  pipe: layout.row(
+    rod(pipe_z + pipe_d / 2, slab_height),
+    (3.2m, pipe_y),
+    (7.0m, pipe_y),
+    n: 3
+  ),
+  tray: layout.row(
+    trapeze(tray_width, tray_z - 30mm),
+    (3.2m, tray_y),
+    (7.1m, tray_y),
+    n: 3
+  )
+) |> place(on: floor)
+
+# Supply air: AHU rises to ceiling void and feeds two corridor diffusers.
+ahu_x = 1.15m
+ahu_h = 1.1m
+plinth_h = 100mm
+ahu_top = plinth_h + ahu_h + 80mm
+duct_pts = [
+  (ahu_x, duct_y, ahu_top), (ahu_x, duct_y, duct_z), (7.8m, duct_y, duct_z)
+]
+drop_reach = duct_z - (ceiling_height + diffuser_h)
+supply = assemble(
+  plinth: part(
+    kind: :slab,
+    role: :base_slab,
+    material: mep.concrete,
+    body: box(1.3m, 1m, plinth_h, centred: true)
+  ) |> move(ahu_x, duct_y, 0m),
+  ahu: mep.ahu(1.15m, 850mm, ahu_h)
+    |> move(ahu_x, duct_y, plinth_h)
+    |> properties("MEP_Equipment", {Tag: "AHU-01", Airflow_Ls: 850}),
+  duct: runs.duct(
+    duct_pts,
+    duct_width,
+    duct_height,
+    bend: duct_bend,
+    across: (0, 1, 0),
+    material: mep.supply_sheet,
+    fittings: mep.supply_fitting,
+    tees: (0 .. 1) |> map(i -> runs.tee(
+      "d" <> text(i + 1),
+      (duct_z - ahu_top) + (diffuser_xs[i] - ahu_x),
+      d: 180mm,
+      toward: (0, 0, -1),
+      reach: drop_reach
+    ))
+  ),
+  diffusers: repeat(2, i ->
+    mep.diffuser(diffuser_size, diffuser_h)
+      |> move(diffuser_xs[i], duct_y, ceiling_height)
+  )
+)
+  |> place(on: floor)
+  |> feed("ahu", "duct/legs/start")
+  |> runs.connect([
+    ("duct/tees/d1", "diffusers/0"),
+    ("duct/tees/d2", "diffusers/1")
+  ])
+  |> system("Supply air", role: :airconditioning)
+
+# Chilled water: pump rises through isolating valve, turns into the void and feeds a fan coil.
+pump_x = 1.15m
+pump_y = 1.85m
+pump_h = 440mm
+valve_z = 1.1m
+chw = assemble(
+  plinth: part(
+    kind: :slab,
+    role: :base_slab,
+    material: mep.concrete,
+    body: box(650mm, 480mm, plinth_h, centred: true)
+  ) |> move(pump_x, pump_y, 0m),
+  pump: mep.pump_set(520mm, 360mm, pump_h)
+    |> move(pump_x, pump_y, plinth_h)
+    |> properties("MEP_Equipment", {Tag: "CHWP-01", Flow_Ls: 2.4}),
+  riser_low: runs.pipe(
+    [(pump_x, pump_y, plinth_h + pump_h), (pump_x, pump_y, valve_z)],
+    pipe_d,
+    material: mep.chw_pipe,
+    fittings: mep.chw_fitting
+  ),
+  valve: mep.valve |> move(pump_x, pump_y, valve_z),
+  pipe: runs.pipe(
+    [
+      (pump_x, pump_y, valve_z + 160mm), (pump_x, pump_y, pipe_z),
+      (1.85m, pump_y, pipe_z), (1.85m, pipe_y, pipe_z),
+      (7.225m, pipe_y, pipe_z)
+    ],
+    pipe_d,
+    material: mep.chw_pipe,
+    fittings: mep.chw_fitting
+  ),
+  fcu: mep.fan_coil(750mm, 520mm, 240mm)
+    |> move(7.6m, pipe_y, pipe_z - 120mm)
+    |> properties("MEP_Equipment", {Tag: "FCU-01", Cooling_kW: 6.5})
+)
+  |> place(on: floor)
+  |> feed("pump", "riser_low/legs/start")
+  |> feed("riser_low/legs/start", "valve", "pipe/legs/start")
+  |> feed("pipe/legs/end", "fcu")
+  |> system("Chilled water", role: :chilledwater)
+
+# Electrical: distribution board feeds cable tray running parallel in the ceiling void.
+power = assemble(
+  board: mep.dist_board(240mm, 700mm, 900mm)
+    |> move(320mm, tray_y, 1.05m)
+    |> properties("MEP_Equipment", {Tag: "DB-L1", Voltage_V: 400}),
+  riser: part(
+    kind: :cable_carrier_segment,
+    role: :cable_tray_segment,
+    material: mep.tray_zinc,
+    body: box(60mm, tray_width, tray_z - 30mm - 1.95m, centred: true)
+  ) |> move(320mm, tray_y, 1.95m),
+  tray: mep.cable_tray(290mm, 7.8m, tray_y, tray_z, tray_width, 60mm)
+)
+  |> place(on: floor)
+  |> feed("board", "riser", "tray")
+  |> system("Small power", role: :powerdistribution)
+
+# Named spaces for room schedule and overlap checks.
+rooms = assemble(
+  plantroom: rect(2.3m, 3.8m)
+    |> move(200mm, 200mm)
+    |> space("Plantroom", from: floor, to: soffit),
+  corridor: rect(5.5m, 3.8m)
+    |> move(2.7m, 200mm)
+    |> space("Corridor", from: floor, to: floor + ceiling_height)
+)
+
+assemble(
+  structure: structure,
+  walls: walls_group,
+  ceiling: ceiling,
+  hangers: hangers,
+  supply: supply,
+  chw: chw,
+  power: power,
+  rooms: rooms
+)
+  |> project(grid: axes, levels: [floor, soffit], identity: "mep-plant-void")
+  |> clearance(
+    "ceiling",
+    "supply/duct/legs/end",
+    axis: :z,
+    min: min_ceiling_clear
+  )
+  |> clearance(
+    "supply/duct/legs/end",
+    "structure/beams/c",
+    axis: :z,
+    min: min_beam_clear
+  )
+  |> clearance(
+    "chw/pipe/legs/end",
+    "supply/duct/legs/end",
+    axis: :y,
+    min: min_service_gap
+  )
+  |> clearance(
+    "power/tray",
+    "chw/pipe/legs/end",
+    axis: :y,
+    min: min_service_gap
+  )

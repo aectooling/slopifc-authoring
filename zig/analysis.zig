@@ -100,7 +100,8 @@ pub fn tokenize(a: Allocator, source: Text) ![]const Token {
             },
             '_', 'A'...'Z', 'a'...'z' => {
                 while (pos < source.len and ident(source[pos])) pos += 1;
-                if (!isKeyword(source[start..pos])) tok.tag = .id;
+                const member_end = eq(source[start..pos], "end") and result.items.len > 0 and result.items[result.items.len - 1].is(".");
+                if (member_end or !isKeyword(source[start..pos])) tok.tag = .id;
             },
             else => {
                 if (pos < source.len and oneOf(source[start .. pos + 1], "-> |> .. <> == != <= >=")) pos += 1;
@@ -119,7 +120,7 @@ fn opens(t: Token) bool {
     return t.is("(") or t.is("[") or t.is("{") or t.is("do");
 }
 fn closes(t: Token) bool {
-    return t.is(")") or t.is("]") or t.is("}") or t.is("end");
+    return t.is(")") or t.is("]") or t.is("}") or (t.tag == .word and t.is("end"));
 }
 
 const Scope = struct {

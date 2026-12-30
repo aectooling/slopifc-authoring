@@ -1,0 +1,73 @@
+# Mirrored terraces. Change one 600 mm gap to move the windows on all four fronts.
+import "std:windows" as win
+
+frontage = 5.4m in 4.8m .. 6.6m
+pier = 600mm in 0mm .. 1200mm
+party = 700mm in 300mm .. 1200mm
+door_width = 1m in 0.9m .. 1.2m
+bay_width = 1.8m in 1.2m .. 2.4m
+turn = -20deg
+
+# Starting positions for the openings. The two constraints below place each pair.
+door_centre = 1.2m
+bay_centre = 3.2m
+
+street = level("Street", 0m)
+first = level("First", 3m)
+eaves = first + 2.7m
+brick = material("Stock brick", appearance: rgb(178, 140, 104))
+paint = material("Painted timber", appearance: rgb(42, 61, 72))
+
+# Stations count from the party wall that the pair shares.
+house = mirrored -> do
+  along = x -> if(mirrored, frontage - x, x)
+  door = ref("front/door")
+  bay = ref("front/bay")
+  near = if(mirrored, door.end_jamb, door.start_jamb)
+  far = if(mirrored, door.start_jamb, door.end_jamb)
+  edge = if(mirrored, bay.end_jamb, bay.start_jamb)
+  corner = if(mirrored, ref("front").end, ref("front").start)
+  assemble(
+    front: wall(
+      (0m, 0m),
+      (frontage, 0m),
+      330mm,
+      from: street,
+      to: first,
+      material: brick
+    )
+      |> host({
+        door: win.door(door_width, 2.2m, material: paint) |> at(door_centre),
+        bay: win.window(bay_width, 1.8m, sill: 600mm, panes: 3, material: paint)
+          |> at(bay_centre)
+      }),
+    upper: wall(
+      (0m, 0m),
+      (frontage, 0m),
+      330mm,
+      from: first,
+      to: eaves,
+      material: brick
+    )
+      |> host({
+        a: win.window(1m, 1.5m, sill: 600mm, panes: 2, material: paint)
+          |> at(along(1.2m)),
+        b: win.window(1m, 1.5m, sill: 600mm, panes: 2, material: paint)
+          |> at(along(3.4m))
+      })
+  )
+    # Order the edges from left to right, whichever way the house faces.
+    |> constrain(
+      if(mirrored, near, corner),
+      if(mirrored, corner, near),
+      distance: party
+    )
+    |> constrain(
+      if(mirrored, edge, far),
+      if(mirrored, far, edge),
+      distance: pier
+    )
+end
+
+assemble(repeat(4, i -> house(mod(i, 2) == 0) |> move(i * frontage, 0m)))
+  |> place(turn: turn)

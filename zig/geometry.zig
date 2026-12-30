@@ -21,13 +21,15 @@ pub const Path = []const Text;
 pub const Diagnostic = struct {
     a: Alloc,
     out: *@import("diagnostic.zig").Diagnostic,
+    /// What the code raising an error knows beyond its name, for explain.
+    note: Text = "",
     pub fn fail(d: *Diagnostic, v: Value, path: Path, comptime fmt: Text, args: anytype) error{ InvalidGeometry, OutOfMemory } {
         d.out.fail(d.a, v, path, fmt, args) catch return error.OutOfMemory;
         return error.InvalidGeometry;
     }
     pub fn explain(d: *Diagnostic, v: Value, path: Path, err: anyerror) anyerror {
         if (err == error.OutOfMemory or d.out.message.len != 0) return err;
-        const reason: Text = switch (err) {
+        const reason: Text = if (d.note.len != 0) d.note else switch (err) {
             error.ExpectedNamedLevel => "use a named level such as level(\"Ground\", 0m)",
             error.ConflictingLevel => "each level name needs one consistent elevation",
             error.CurveLimit => "the curve exceeds the precision available for a vertical cut",
@@ -76,6 +78,12 @@ pub fn point(v: Value) !Point {
     return .{ try f.length(v.tuple[0]), try f.length(v.tuple[1]) };
 }
 pub fn outline(a: Alloc, input: Value) !Ring {
+    return readOutline(a, input, null, &.{});
+}
+pub fn hostOutline(d: *Diagnostic, input: Value, path: Path) !Ring {
+    return readOutline(d.a, input, d, path);
+}
+fn readOutline(a: Alloc, input: Value, diag: ?*Diagnostic, path: Path) !Ring {
     var v = input;
     var x: f64 = 0;
     var y: f64 = 0;
@@ -92,8 +100,20 @@ pub fn outline(a: Alloc, input: Value) !Ring {
     if (raw != .list) return error.InvalidProfileWinding;
     const pts = try a.alloc(Point, raw.list.len);
     for (pts, raw.list) |*p, item| p.* = plan.along(try point(item), .{ x, y }, 1);
-    if (plan.area(pts) < 0) std.mem.reverse(Point, pts);
-    try plan.validate(pts);
+    const reversed = plan.area(pts) < 0;
+    if (reversed) std.mem.reverse(Point, pts);
+    var edges: [2]usize = undefined;
+    plan.validateAt(pts, &edges) catch |err| {
+        const d = diag orelse return err;
+        if (err == error.InvalidProfileWinding) return d.fail(v, path, "This outline encloses no usable area. Give at least three corners and check their order.", .{});
+        if (reversed) for (&edges) |*i| {
+            i.* = (2 * pts.len - 2 - i.*) % pts.len;
+        };
+        const one = edges[0] + 1;
+        const two = edges[1] + 1;
+        if (err == error.DegenerateProfile) return d.fail(v, path, "The outline collapses at edges {d} and {d}. Check for a repeated corner or an edge that doubles back.", .{ one, two });
+        return d.fail(v, path, "Outline edges {d} and {d} cross or touch. Check corners {d}–{d} and {d}–{d} in the ring.", .{ one, two, one, one % pts.len + 1, two, two % pts.len + 1 });
+    };
     return pts;
 }
 /// A list, or the values of a map in their order.

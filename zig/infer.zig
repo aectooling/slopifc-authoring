@@ -42,7 +42,7 @@ pub const Type = struct {
         if (t.function != null or t.constructor) return .function;
         if (t.of != .unknown) return t.of;
         if (numeric(t.name)) return .quantity;
-        if (vector(t.name) or one(t.name, "solid profile path points2 frame")) return .shape;
+        if (vector(t.name) or one(t.name, "solid profile path points2 frame reference feature")) return .shape;
         if (one(t.name, "level grid survey_map control_mark")) return .level;
         if (one(t.name, "material layers")) return .material;
         if (one(t.name, "text symbol")) return .text;
@@ -51,6 +51,7 @@ pub const Type = struct {
     }
     pub fn get(t: Type, key: Text) Type {
         if (Index.find(t.index, t.fields, key)) |i| return t.fields[i].ty;
+        if (t.schema == null and eq(t.name, "reference") and @import("value.zig").referenceHelp(key) != null) return named("feature");
         if (vector(t.name) and (one(key, "x y") or (eq(key, "z") and one(t.name, "point3 vector3"))))
             return named(if (one(t.name, "point2 point3")) "length" else "scalar");
         if (eq(t.name, "frame")) {
@@ -103,6 +104,7 @@ pub fn dimension(name: Text, key: Text, index: usize) ?units.Dimension {
     if (eq(name, "survey_map") and one(key, "grid_bearing true_north")) return .angle;
     if (eq(name, "survey_map") and one(key, "easting northing elevation tolerance")) return .length;
     if (eq(name, "grid") and eq(key, "extension")) return .length;
+    if ((eq(name, "align") and eq(key, "offset")) or (eq(name, "constrain") and eq(key, "distance"))) return .length;
     if (eq(name, "part") and one(key, "nominal_diameter nominal_length")) return .length;
     if (one(name, "sin cos tan")) return .angle;
     if ((eq(name, "place") and eq(key, "turn")) or (eq(name, "revolve") and eq(key, "angle"))) return .angle;
@@ -347,7 +349,8 @@ pub const Check = struct {
         if (one(name, "sweep extrude box panel loft surface revolve subtract")) return named("solid");
         if (one(name, "rectangle chs circle profile named_profile")) return named("profile");
         if (one(name, "line arc polyline curve path")) return named("path");
-        if (one(name, "move offset place building feed system stages revision") and args.len > 0) return args[0].ty;
+        if (eq(name, "ref")) return named("reference");
+        if (one(name, "move offset place building feed system stages revision " ++ @import("value.zig").constraint_calls) and args.len > 0) return args[0].ty;
         if (eq(name, "properties")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("material");
         if (eq(name, "quantities")) return if (args.len > 0 and args[0].name.len == 0) args[0].ty else (Type{ .fields = args }).get("component");
         if (one(name, "material physical thermal mechanical appearance")) return named("material");

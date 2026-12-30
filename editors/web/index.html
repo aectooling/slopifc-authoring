@@ -52,6 +52,88 @@
             ><button id="coding">Code</button></span
           ><button id="close">Esc</button>
         </div>
+        <form id="rules" hidden aria-label="Element constraints">
+          <div class="rule-head">
+            <b>Element constraints</b
+            ><button
+              type="button"
+              id="close-rules"
+              aria-label="Close constraints"
+            >
+              ×
+            </button>
+          </div>
+          <div class="rule-values">
+            <label
+              >Relationship<select id="relation">
+                <optgroup label="Geometry">
+                  <option value="constrain">Set distance</option>
+                  <option value="align">Align with offset</option>
+                  <option value="coincident">Coincident</option>
+                  <option value="parallel">Parallel axes</option>
+                  <option value="perpendicular">Perpendicular axes</option>
+                  <option value="equal">Equal dimensions</option>
+                  <option value="fix">Pin in place</option>
+                </optgroup>
+                <optgroup label="Model axis">
+                  <option value="minimum">Minimum gap</option>
+                  <option value="centre">Lock centres</option>
+                  <option value="min">Lock low edges</option>
+                  <option value="max">Lock high edges</option>
+                  <option value="gap">Lock gap</option>
+                </optgroup>
+              </select></label
+            >
+            <label id="axis-field" hidden
+              >Axis<select id="rule-axis">
+                <option>X</option>
+                <option>Y</option>
+                <option>Z</option>
+              </select></label
+            >
+            <label id="distance-field"
+              ><span id="distance-label">Distance</span> (mm)<input
+                type="number"
+                id="rule-distance"
+                value="0"
+                required
+                step="any"
+            /></label>
+          </div>
+          <p id="pick-hint" aria-live="polite"></p>
+          <div class="rule-pair">
+            <div>
+              <button type="button" id="pick-reference">Pick first</button>
+              <select id="reference" aria-label="First element"></select>
+              <select
+                id="reference-feature"
+                aria-label="First feature"
+              ></select>
+            </div>
+            <button
+              type="button"
+              id="swap-elements"
+              title="Swap elements"
+              aria-label="Swap elements"
+            >
+              ⇄
+            </button>
+            <div id="second-field">
+              <button type="button" id="pick-follower">Pick second</button>
+              <select id="follower" aria-label="Second element"></select>
+              <select
+                id="follower-feature"
+                aria-label="Second feature"
+              ></select>
+            </div>
+          </div>
+          <div class="rule-action">
+            <span id="rule-help"></span
+            ><button type="submit">Add constraint</button>
+          </div>
+          <div id="rule-result" role="status"></div>
+          <div id="rule-list"></div>
+        </form>
         <div id="fields"></div>
         <div id="editor"></div>
         <div
@@ -77,6 +159,9 @@
         <div id="model"></div>
         <div id="about"></div>
         <div id="exports">
+          <button id="constraints" aria-pressed="false" aria-controls="rules">
+            Constraints
+          </button>
           <button id="options" aria-pressed="false">Options</button>
           <button id="export">Export IFC</button>
           <details id="reports">

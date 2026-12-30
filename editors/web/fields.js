@@ -344,5 +344,21 @@ export function fields(parent, view, used) {
       if (lit && scroll) cards[i].dom.scrollIntoView({ block: "nearest" });
     });
   }
-  return { update, error, at, light };
+  // The editable input is still the fallback if the lock is removed.
+  function solved(list, button) {
+    for (const card of cards) {
+      card.dom
+        .querySelectorAll(".solved-value")
+        .forEach((node) => node.remove());
+      card.dom.classList.remove("has-solution");
+    }
+    for (const result of list) {
+      const i = found.findIndex((p) => p.name === result.name && p.digits);
+      if (i < 0) continue;
+      const card = cards[i].dom;
+      card.classList.add("has-solution");
+      card.append(button(result));
+    }
+  }
+  return { update, error, at, light, solved };
 }

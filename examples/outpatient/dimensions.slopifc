@@ -1,0 +1,22 @@
+# Entrance dimensions. Centres are measured along the front from its left corner.
+
+# The front, from left to right.
+waiting_centre = 1.8m
+waiting_width = 1.9m in 1.2m .. 2m
+door_centre = 4.2m in 3.8m .. 4.4m
+door_width = 1.5m in 1.2m .. 1.8m
+entrance_gap = 600mm in 300mm .. 900mm
+reception_width = 2.4m in 1.8m .. 2.4m
+
+# Where the reception window stands when no rule in entrance.slopifc holds it.
+reception_centre = 6.75m
+
+# Heights above the floor.
+door_height = 2.3m in 2.1m .. 2.4m
+waiting_sill = 450mm in 300mm .. 900mm
+reception_sill = 750mm in 450mm .. 900mm
+desk_height = 760mm in 720mm .. 1100mm
+
+# The canopy.
+canopy_depth = 1.3m in 1m .. 1.5m
+canopy_margin = 400mm in 300mm .. 500mm

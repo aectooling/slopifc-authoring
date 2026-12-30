@@ -439,7 +439,7 @@ pub const Rows = struct {
         rows.clear();
     }
 
-    fn clear(rows: *Rows) void {
+    pub fn clear(rows: *Rows) void {
         rows.list.clearRetainingCapacity();
         _ = rows.scratch.reset(.retain_capacity);
     }

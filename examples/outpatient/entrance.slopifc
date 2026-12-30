@@ -1,0 +1,160 @@
+# Outpatient entrance. Change the 600 mm gap to 750 mm, then unlock the reception window.
+import "std:windows" as win
+import "./dimensions.slopifc" as size
+
+ground = level("Reception", 0m)
+eaves = ground + 3.2m
+plan = rect(9.6m, 5.6m)
+partition_y = 3.6m
+
+render = material("Lime render", appearance: rgb(234, 228, 216))
+larch = material("Larch", appearance: rgb(196, 142, 90))
+bronze = material("Bronze", appearance: rgb(74, 68, 60))
+glass = material("Clear glass", appearance: rgb(160, 200, 212, opacity: 0.25))
+zinc = material("Zinc", appearance: rgb(158, 160, 154))
+stone = material("Pale terrazzo", appearance: rgb(206, 201, 190))
+paving = material("Granite paving", appearance: rgb(164, 162, 155))
+green = material("Clinic green", appearance: rgb(38, 122, 92))
+
+# Two glazed leaves in a larch frame.
+entrance = opening(
+  size.door_width,
+  size.door_height,
+  fill: win.screen(
+    size.door_width,
+    size.door_height,
+    columns: 2,
+    bar: 70mm,
+    material: larch,
+    glass: glass
+  ) |> aggregate(:door, role: :double_door_single_swing)
+)
+window = (width, sill, panes) -> win.window(
+  width,
+  size.door_height - sill,
+  sill: sill,
+  panes: panes,
+  material: bronze,
+  glass: glass
+)
+shell = walls(
+  plan,
+  300mm,
+  line: :outside,
+  from: ground,
+  to: eaves,
+  material: render
+)
+  |> host(
+    south: {
+      waiting: window(size.waiting_width, size.waiting_sill, 2)
+        |> at(size.waiting_centre),
+      entrance: entrance |> at(size.door_centre),
+      reception: window(size.reception_width, size.reception_sill, 2)
+        |> at(size.reception_centre)
+    },
+    east: {office: window(1.2m, 900mm, 1) |> at(4.5m)},
+    west: {clinic: win.door(1.2m, 2.1m, material: larch) |> at(3.8m)}
+  )
+
+# A glass roof on larch battens, held off the wall by two brackets and centred on the door.
+canopy_width = size.door_width + 2 * size.canopy_margin
+timber = (role, solid) ->
+  part(kind: :beam, role: role, material: larch, body: solid)
+brace = profile(ring([(0m, 0m), (750mm, 750mm), (630mm, 750mm), (0m, 120mm)]))
+bracket = assemble(
+  arm: timber(:beam, box(90mm, size.canopy_depth, 120mm))
+    |> move(0m, -size.canopy_depth, 750mm),
+  brace: part(
+    kind: :member,
+    role: :brace,
+    material: larch,
+    body: extrude(brace, 90mm)
+  ) |> place(frame((90mm, 0m, 0m), z: (-1, 0, 0), x: (0, -1, 0)))
+)
+battens = ceil_count(size.canopy_depth / 220mm)
+canopy = assemble(
+  left: bracket,
+  right: bracket |> move(canopy_width - 90mm, 0m),
+  battens: repeat(battens + 1, i ->
+    timber(:joist, box(canopy_width, 45mm, 90mm))
+      |> move(0m, -45mm - i * (size.canopy_depth - 45mm) / battens, 870mm)
+  ),
+  glass: part(
+    kind: :plate,
+    role: :sheet,
+    material: glass,
+    body: box(canopy_width, size.canopy_depth, 16mm)
+  ) |> move(0m, -size.canopy_depth, 960mm)
+) |> move(size.door_centre - canopy_width / 2, 0m, 1.95m)
+
+# A raised green cross on the solid end of the front.
+sign = part(
+  kind: :building_element_proxy,
+  role: :notdefined,
+  material: green,
+  body: [
+    box(200mm, 60mm, 600mm) |> move(200mm, 0m),
+    box(200mm, 60mm, 200mm) |> move(0m, 0m, 200mm),
+    box(200mm, 60mm, 200mm) |> move(400mm, 0m, 200mm)
+  ]
+)
+
+fitted = (role, finish, solid) ->
+  part(kind: :furniture, role: role, material: finish, body: solid)
+desk = assemble(
+  front: fitted(:desk, larch, box(2.2m, 40mm, size.desk_height)),
+  side: fitted(:desk, larch, box(40mm, 660mm, size.desk_height))
+    |> move(0m, 40mm),
+  top: fitted(:worktop, stone, box(2.26m, 760mm, 40mm))
+    |> move(-30mm, -30mm, size.desk_height)
+) |> aggregate(:furniture, role: :desk)
+bench = assemble(
+  seat: fitted(:bench, larch, box(2.4m, 450mm, 60mm)) |> move(0m, 0m, 390mm),
+  legs: fitted(:bench, bronze, [
+    box(60mm, 400mm, 390mm) |> move(200mm, 25mm),
+    box(60mm, 400mm, 390mm) |> move(2.14m, 25mm)
+  ])
+) |> aggregate(:furniture, role: :bench)
+
+assemble(
+  walls: shell,
+  partition: wall(
+    (300mm, partition_y),
+    (9.3m, partition_y),
+    120mm,
+    from: ground,
+    to: eaves,
+    material: render
+  ) |> host({office: win.door(900mm, 2.1m, material: larch) |> at(3.9m)}),
+  floor: slab(plan, 200mm, top: ground, material: stone),
+  roof: slab(plan |> offset(150mm), 220mm, top: eaves + 220mm, material: zinc),
+  paving: slab(
+    rect(9.6m, 2.1m) |> move(0m, -2.1m),
+    100mm,
+    top: ground,
+    material: paving
+  ),
+  canopy: canopy |> place(on: ground),
+  sign: sign |> place((8.75m, -60mm, 1.9m), on: ground),
+  desk: desk |> place((5.3m, 1.5m, 0m), on: ground),
+  bench: bench |> place((500mm, 3m, 0m), on: ground),
+  waiting: space(
+    rect(9m, partition_y - 360mm) |> move(300mm, 300mm),
+    "Reception and waiting",
+    from: ground,
+    to: eaves
+  ),
+  office: space(
+    rect(9m, 5.24m - partition_y) |> move(300mm, partition_y + 60mm),
+    "Staff and records",
+    from: ground,
+    to: eaves
+  )
+)
+  |> project(identity: "outpatient-entrance")
+  |> constrain(
+    ref("walls/south/entrance").end_jamb,
+    ref("walls/south/reception").start_jamb,
+    distance: size.entrance_gap
+  )

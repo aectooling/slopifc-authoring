@@ -1,0 +1,61 @@
+# Garden reading room. Stretch the gable and keep both openings by the right corner.
+import "std:windows" as win
+import "std:roofs" as roofs
+
+frontage = 8m in 7m .. 10m
+corner = 750mm in 500mm .. 1100mm
+gap = 900mm in 450mm .. 1300mm
+door_centre = 6.75m
+reading_centre = 3.85m
+turn = 12deg
+
+garden = level("Garden", 0m)
+plan = rect(frontage, 5.2m)
+lining = plan |> offset(-240mm)
+timber = material("Cedar", appearance: rgb(188, 143, 98))
+trim = material("Bronze", appearance: rgb(80, 71, 60))
+zinc = material("Zinc", appearance: rgb(86, 101, 108))
+roof = roofs.gable(
+  plan,
+  garden + 3.05m,
+  24deg,
+  thickness: 180mm,
+  overhang: 360mm,
+  material: zinc
+)
+envelope = walls(
+  plan,
+  240mm,
+  line: :outside,
+  from: garden,
+  to: roof,
+  material: timber
+)
+  |> host(
+    south: {
+      reading: win.window(3m, 1.65m, sill: 550mm, panes: 3, material: trim)
+        |> at(reading_centre),
+      entry: win.door(1m, 2.2m, material: trim) |> at(door_centre)
+    },
+    east: {seat: win.at_centre(win.W18, 2.6m, 750mm)}
+  )
+
+front = ref("envelope/south")
+entry = ref("envelope/south/entry")
+reading = ref("envelope/south/reading")
+assemble(
+  envelope: envelope,
+  floor: slab(plan, 200mm, top: garden, material: "Concrete"),
+  room: space(lining, "Reading room", from: garden, to: roof),
+  roof: roof,
+  terrace: slab(
+    rect(frontage + 400mm, 1.8m) |> move(-200mm, -1.95m),
+    120mm,
+    top: garden - 30mm,
+    material: timber
+  )
+)
+  |> place(turn: turn)
+  # A negative distance measures back along the wall from its end.
+  |> constrain(front.end, entry.end_jamb, distance: -corner)
+  |> constrain(reading.end_jamb, entry.start_jamb, distance: gap)

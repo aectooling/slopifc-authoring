@@ -124,7 +124,10 @@ exports.run = async () => {
       replace(editor, shorter.replace("25deg", "35deg")),
     );
     assert.equal(drift.type, "failed");
-    assert.match(drift.error, /A2.*tolerance/);
+    assert.match(
+      drift.error,
+      /Survey check: 'A2'.*mm away from its surveyed position.*Only 1 mm is allowed/,
+    );
     const recovered = await next(() => replace(editor, original));
     assert.deepEqual(recovered.bounds, frame.bounds);
     assert.deepEqual(recovered.camera, frame.camera);
