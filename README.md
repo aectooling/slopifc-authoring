@@ -4,6 +4,8 @@ Write a building in `.slopifc`, compile it to a deterministic JSON plan and insp
 
 ## Live IFC preview
 
+Compare [design options](docs/options.md) without copying the project. In the playground, open Alder Lane and select **Options → Wider house → Try option**. Inspect the coloured model and the before-and-after room areas, materials and orders. Try **No garage** to see removals.
+
 Try the [local web playground](editors/web/README.md) in a browser or T3 Code Preview. Type or drag a number in an example and watch the model follow, click an object to find its line, save to your own folder and export IFC. The language server, the compiler and the geometry engine all run in the page, as WebAssembly.
 
 Install the local Windows x64 VSIX from [the extension build](editors/vscode/README.md). Open [Alder Lane](examples/alder/house.slopifc) in a trusted folder and run **slopifc: Open Live IFC Preview**. Edit the [storey height](examples/alder/lib/datums.slopifc) without saving. The panel keeps its camera while the model stays in view and shows the last valid scene during an error. Use **slopifc: Export IFC to New Folder** to write a verified IFC, plan, manifest and [three CSV reports](docs/schedules.md). Select **Rooms** in the preview to inspect named spaces, areas and overlaps.
@@ -25,6 +27,7 @@ For the playground, add `slopifc_native.wasm.a` to the SDK (`zig build native-wa
 ~~~powershell
 zig build
 zig build test
+node tests/options.mjs
 node tests/alder.mjs
 .\zig-out\bin\slopifc-authoring.exe check examples/alder/house.slopifc
 .\zig-out\bin\slopifc-authoring.exe build examples/alder/house.slopifc --project "Alder Lane, plot 1" -o out/alder

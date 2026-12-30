@@ -31,17 +31,17 @@ fn cell(w: *Writer, value: Text) !void {
 
 // Suppress roundoff from geometry arithmetic (e.g. 5.3999999999999995).
 // Never turn a small nonzero measurement into an apparent zero.
-fn number(w: *Writer, x: f64) !void {
+pub fn roundedNumber(x: f64) f64 {
     const rounded = @round(x * 1e9) / 1e9;
-    try w.print("{d}", .{if (@abs(x - rounded) <= @abs(x) * 1e-14) rounded else x});
+    return if (@abs(x - rounded) <= @abs(x) * 1e-14) rounded else x;
 }
 
 fn fields(w: *Writer, values: anytype) !void {
     inline for (values, 0..) |item, i| {
         if (i != 0) try w.writeByte(',');
         switch (@TypeOf(item)) {
-            ?f64 => if (item) |x| try number(w, x),
-            f64 => try number(w, item),
+            ?f64 => if (item) |x| try w.print("{d}", .{roundedNumber(x)}),
+            f64 => try w.print("{d}", .{roundedNumber(item)}),
             usize => try w.print("{d}", .{item}),
             else => try cell(w, item),
         }
@@ -74,35 +74,65 @@ fn partOfJoinery(p: *const Product) bool {
 
 const common = "GlobalId,Class,Path,Mark,Type,Building,Storey,Built,Removed,Material";
 
-fn occurrence(a: Alloc, w: *Writer, m: api.Assembly, p: *const Product, identity: Text) !void {
-    const id = guid(identity, p.class, p.path);
-    const code = if (p.joinery) |j| j.code else if (p.definition) |d| d.code orelse "" else "";
-    try fields(w, .{
-        &id,
-        p.class,
-        try p.name(a),
-        p.mark(),
-        code,
-        if (p.building) |b| b.name else "",
-        p.level orelse "",
-        if (p.built) |i| m.stages[i].name else "",
-        if (p.removed) |i| m.stages[i].name else "",
-        material(p),
-    });
+pub fn header(report: Report) Text {
+    return switch (report) {
+        .schedule => common ++ ",Role,Width_mm,Height_mm,Sill_mm,Profile,Length_mm,NominalDiameter_mm,NominalLength_mm,Room,Footprint_m2",
+        .orders => "Class,Type,Role,Width_mm,Height_mm,OrderCount,Existing,Temporary,Demolish",
+        .takeoff => common ++ ",Set,Quantity,Value,Unit,Basis,Note",
+    };
 }
 
-fn schedule(a: Alloc, w: *Writer, m: api.Assembly, identity: Text) !void {
-    try w.writeAll(common ++ ",Role,Width_mm,Height_mm,Sill_mm,Profile,Length_mm,NominalDiameter_mm,NominalLength_mm,Room,Footprint_m2\r\n");
+pub const Row = []const Text;
+
+// The comparison sees the original fields, before CSV quoting and spreadsheet
+// guards. Plain exports stream the same rows without collecting them in memory.
+const Sink = struct {
+    a: Alloc,
+    output: ?*Writer = null,
+    rows: std.ArrayList(Row) = .empty,
+
+    fn row(self: *Sink, prefix: []const Text, values: anytype) !void {
+        if (self.output) |w| {
+            for (prefix) |value| {
+                try cell(w, value);
+                try w.writeByte(',');
+            }
+            try fields(w, values);
+            return w.writeAll("\r\n");
+        }
+        const cells = try self.a.alloc(Text, prefix.len + values.len);
+        @memcpy(cells[0..prefix.len], prefix);
+        inline for (values, 0..) |v, i| {
+            cells[prefix.len + i] = switch (@TypeOf(v)) {
+                ?f64 => if (v) |x| try std.fmt.allocPrint(self.a, "{d}", .{roundedNumber(x)}) else "",
+                f64 => try std.fmt.allocPrint(self.a, "{d}", .{roundedNumber(v)}),
+                usize => try std.fmt.allocPrint(self.a, "{d}", .{v}),
+                else => v,
+            };
+        }
+        try self.rows.append(self.a, cells);
+    }
+};
+
+fn occurrence(a: Alloc, m: api.Assembly, p: *const Product, identity: Text) ![10]Text {
+    const id = guid(identity, p.class, p.path);
+    const code = if (p.joinery) |j| j.code else if (p.definition) |d| d.code orelse "" else "";
+    return .{
+        try a.dupe(u8, &id),                p.class,           try p.name(a),                             p.mark(),                                    code,
+        if (p.building) |b| b.name else "", p.level orelse "", if (p.built) |i| m.stages[i].name else "", if (p.removed) |i| m.stages[i].name else "", material(p),
+    };
+}
+
+fn schedule(a: Alloc, sink: *Sink, m: api.Assembly, identity: Text) !void {
     for (m.products.items) |p| {
         if (p.opening != null or partOfJoinery(p)) continue;
-        try occurrence(a, w, m, p, identity);
-        try w.writeByte(',');
+        const prefix = try occurrence(a, m, p, identity);
         const hole = if (p.fill) |opening| opening.opening else null;
         const def = p.definition;
         const solid = if (def != null and def.?.body.len == 1) def.?.body[0] else null;
         const profile = if (solid) |s| s.section.stock else null;
         const space = eq(p.class, "IfcSpace");
-        try fields(w, .{
+        try sink.row(&prefix, .{
             role(p),
             if (hole) |h| mm(h.width) else null,
             if (hole) |h| mm(h.height) else null,
@@ -114,12 +144,10 @@ fn schedule(a: Alloc, w: *Writer, m: api.Assembly, identity: Text) !void {
             if (space) try g.label(p.source, "1") else "",
             if (space) @as(?f64, @import("plan.zig").area(p.host.?.ring)) else null,
         });
-        try w.writeAll("\r\n");
     }
 }
 
-fn orders(w: *Writer, m: api.Assembly) !void {
-    try w.writeAll("Class,Type,Role,Width_mm,Height_mm,OrderCount,Existing,Temporary,Demolish\r\n");
+fn orders(sink: *Sink, m: api.Assembly) !void {
     for (m.joinery.values()) |j| {
         var unit: ?*Product = null;
         var counts: std.enums.EnumArray(Product.Status, usize) = .initFill(0);
@@ -130,7 +158,7 @@ fn orders(w: *Writer, m: api.Assembly) !void {
         }
         const p = unit orelse continue;
         const hole = if (p.fill) |opening| opening.opening else null;
-        try fields(w, .{
+        try sink.row(&.{}, .{
             p.class,
             j.code,
             role(p),
@@ -141,47 +169,46 @@ fn orders(w: *Writer, m: api.Assembly) !void {
             counts.get(.TEMPORARY),
             counts.get(.DEMOLISH),
         });
-        try w.writeAll("\r\n");
     }
 }
 
-fn takeoff(a: Alloc, w: *Writer, m: api.Assembly, identity: Text) !void {
-    try w.writeAll(common ++ ",Set,Quantity,Value,Unit,Basis,Note\r\n");
+fn takeoff(a: Alloc, sink: *Sink, m: api.Assembly, identity: Text) !void {
     for (m.buildings.items) |b| {
         if (b.quantities.len == 0) continue;
-        const id = guid(identity, "building", b.path);
+        const id = try a.dupe(u8, &guid(identity, "building", b.path));
         const path = try @import("diagnostic.zig").displayName(a, b.path);
-        for (b.quantities) |q| {
-            try fields(w, .{ &id, "IfcBuilding", path, "", "", b.name, "", "", "", "", q.set, q.name, q.value, q.unit(), @tagName(q.basis), "" });
-            try w.writeAll("\r\n");
-        }
+        for (b.quantities) |q|
+            try sink.row(&.{ id, "IfcBuilding", path, "", "", b.name, "", "", "", "" }, .{ q.set, q.name, q.value, q.unit(), @tagName(q.basis), "" });
     }
     for (m.products.items) |p| {
         if (p.quantities.len == 0 and p.measurement_warning == null) continue;
-        var prefix = Writer.Allocating.init(a);
-        try occurrence(a, &prefix.writer, m, p, identity);
-        for (p.quantities) |q| {
-            try w.writeAll(prefix.written());
-            try w.writeByte(',');
-            try fields(w, .{ q.set, q.name, q.value, q.unit(), @tagName(q.basis), "" });
-            try w.writeAll("\r\n");
-        }
-        if (p.measurement_warning) |why| {
-            try w.writeAll(prefix.written());
-            try w.writeAll(",,,,,unavailable,");
-            try cell(w, why);
-            try w.writeAll("\r\n");
-        }
+        const prefix = try occurrence(a, m, p, identity);
+        for (p.quantities) |q|
+            try sink.row(&prefix, .{ q.set, q.name, q.value, q.unit(), @tagName(q.basis), "" });
+        if (p.measurement_warning) |why|
+            try sink.row(&prefix, .{ "", "", "", "", "unavailable", why });
     }
+}
+
+fn write(sink: *Sink, report: Report, m: api.Assembly, identity: Text) !void {
+    switch (report) {
+        .schedule => try schedule(sink.a, sink, m, identity),
+        .orders => try orders(sink, m),
+        .takeoff => try takeoff(sink.a, sink, m, identity),
+    }
+}
+
+pub fn table(a: Alloc, report: Report, m: api.Assembly, identity: Text) ![]const Row {
+    var sink: Sink = .{ .a = a };
+    try write(&sink, report, m, identity);
+    return sink.rows.items;
 }
 
 pub fn csv(a: Alloc, report: Report, m: api.Assembly, identity: Text) !Text {
     var out = Writer.Allocating.init(a);
-    switch (report) {
-        .schedule => try schedule(a, &out.writer, m, identity),
-        .orders => try orders(&out.writer, m),
-        .takeoff => try takeoff(a, &out.writer, m, identity),
-    }
+    try out.writer.print("{s}\r\n", .{header(report)});
+    var sink: Sink = .{ .a = a, .output = &out.writer };
+    try write(&sink, report, m, identity);
     return out.written();
 }
 

@@ -9,7 +9,9 @@ npm ci --prefix editors/web
 npm start --prefix editors/web -- C:/work/models
 ```
 
-The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one there are only the examples and nothing can be saved. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
+The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one you can edit examples and save options in this browser. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
+
+Choose **Options** beside **Export IFC**. Save the current numbers and switches by name, select a baseline and compare against the current edits. **Try option** switches the draft and keeps the previous values available. Try **Wider house** and **No garage** on Alder Lane. [Design options](../../docs/options.md) explains the report and the portable JSON files.
 
 - **Navigation** on the left lists New model, the models in your folder, the examples by what they are, the standard library and, at its foot, the files of the open model. A dot marks unsaved text. The button beside the title or Ctrl+B hides it, and it stays as you left it. On a narrow page it opens over the text.
 - **Search** with Ctrl+K, also while the navigation is hidden. It looks in titles, descriptions, groups and file names. Enter opens the best match. The arrow keys go through the list, and right and left open and close a group. After Enter in the list the keyboard stays there, so you can go from one model to the next. Esc leads back to the text.

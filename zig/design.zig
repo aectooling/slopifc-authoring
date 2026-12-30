@@ -16,7 +16,11 @@ pub const Design = struct {
     assembly: Assembly,
 
     pub fn read(a: Allocator, io: std.Io, entry: Text, overlays: []const eval.Overlay, sources: ?*eval.Sources, diag: *eval.Diagnostic) !Design {
-        const raw = try eval.evaluateMapped(a, io, entry, diag, overlays, sources);
+        return readOption(a, io, entry, overlays, sources, null, diag);
+    }
+
+    pub fn readOption(a: Allocator, io: std.Io, entry: Text, overlays: []const eval.Overlay, sources: ?*eval.Sources, option: ?@import("options.zig").Option, diag: *eval.Diagnostic) !Design {
+        const raw = try eval.evaluateOption(a, io, entry, diag, overlays, sources, option);
         var datums = if (coords.is(raw, "project")) try coords.parse(a, raw, &diag.message) else null;
         const assembly = try @import("assembly.zig").resolveWith(a, raw, diag, if (sources) |s| &s.products else null);
         if (datums) |*metadata| {

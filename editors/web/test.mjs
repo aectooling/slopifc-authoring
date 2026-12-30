@@ -25,6 +25,8 @@ import {
   offsetOf,
   respaced,
 } from "./language.js";
+import { alternatives } from "./alternatives.js";
+import { snapshot, applyOption } from "./options.js";
 import { importsOf, withImports } from "./imports.js";
 import { useCopy } from "./library.js";
 import { finds, linkTo, placeIn, plain, shelvesOf } from "./navigation.js";
@@ -1164,4 +1166,153 @@ test("project identity follows a rename in preview and IFC export", () => {
   const initial = id("main.slopifc", "structure");
   assert.equal(id("issued.slopifc", "structure"), initial);
   assert.notEqual(id("main.slopifc", "architecture"), initial);
+});
+
+test("options leave expressions, units, comments and unused files alone", () => {
+  const entry = "home.slopifc";
+  const sources = {
+    [entry]:
+      'import "lib/sizes.slopifc" as d\ngarage = true\nhalf = d.width / 2\n',
+    "lib/sizes.slopifc": "width = 11m in 9m .. 15m # front\r\nrise = -4mm\r\n",
+    "unused.slopifc": "other = true",
+  };
+  const from = snapshot("Base", entry, sources);
+  assert.deepEqual(
+    from.parameters.map((p) => p.name),
+    ["garage", "width", "rise"],
+  );
+  const to = structuredClone(from);
+  to.parameters[0].value = "false";
+  to.parameters[1].value = "13m";
+  to.parameters[2].value = "18mm";
+  const changed = applyOption(sources, to);
+  assert.match(
+    changed["lib/sizes.slopifc"],
+    /^width = 13m in 9m \.\. 15m # front\r\nrise = 18mm\r\n$/,
+  );
+  assert.deepEqual(applyOption(changed, from), sources);
+  to.parameters[1].value = "13m + 2m";
+  assert.throws(() => applyOption(sources, to), /Incompatible/);
+});
+
+test("Alder impact agrees with the native CLI and follows current edits", async () => {
+  const { entry, files: sources } = await open(alder);
+  const file = fileURLToPath(
+    new URL("../../examples/alder/wider.option.json", import.meta.url),
+  );
+  const to = JSON.parse(await readFile(file, "utf8"));
+  const report = JSON.parse(
+    new TextDecoder().decode(make.impact({ entry, sources, to })),
+  );
+  const name = process.platform === "win32" ? ".exe" : "";
+  const native = JSON.parse(
+    execFileSync(
+      fileURLToPath(
+        new URL("../../zig-out/bin/slopifc-authoring" + name, import.meta.url),
+      ),
+      [
+        "impact",
+        fileURLToPath(
+          new URL("../../examples/" + alder.entry, import.meta.url),
+        ),
+        "--option",
+        file,
+        "--json",
+      ],
+    ),
+  );
+  for (const k of [
+    "from",
+    "to",
+    "identity",
+    "incomplete",
+    "schedule",
+    "orders",
+    "takeoff",
+    "totals",
+    "unavailable",
+  ])
+    assert.deepEqual(report[k], native[k], k);
+  assert.deepEqual(report.evidence.products, native.evidence.products);
+  assert.equal(report.evidence.unchanged, native.evidence.unchanged);
+  const edited = applyOption(sources, to);
+  const reversed = JSON.parse(
+    new TextDecoder().decode(
+      make.impact({
+        entry,
+        sources: edited,
+        from: snapshot("Base", entry, sources),
+      }),
+    ),
+  );
+  assert.deepEqual(reversed.totals, report.totals);
+  assert.deepEqual(reversed.schedule, report.schedule);
+  assert.throws(
+    () =>
+      make.impact({
+        entry,
+        sources,
+        to: { ...to, parameters: [{ ...to.parameters[0], value: "13deg" }] },
+      }),
+    /same unit/,
+  );
+});
+
+test("switching options keeps a return path, persists named edits and ignores stale results", async () => {
+  const { entry: file, files } = await open(alder);
+  const project = { ...alder, file, was: files, sources: files, good: files };
+  const state = {},
+    button = { setAttribute() {} },
+    saved = new Map();
+  let save;
+  const refresh = alternatives({
+    button,
+    current: () => project,
+    key: (p) => p.entry,
+    show: (update) => Object.assign(state, update),
+    compile: (_, data) => make.impact(data),
+    storageArea: {
+      getItem: (k) => saved.get(k),
+      setItem: (k, v) => saved.set(k, v),
+    },
+    note: (error) => {
+      if (error) assert.fail(error);
+    },
+    edit: (p, next) => {
+      p.sources = p.good = next;
+    },
+    askText: (_q, _v, _action, use) => {
+      save = use;
+    },
+  });
+  await button.onclick();
+  assert.deepEqual(state.options.names, [
+    "On disk",
+    "Wider house",
+    "No garage",
+  ]);
+  await state.options.select(1);
+  state.options.apply();
+  await refresh();
+  assert.equal(state.impact.from, "Previous edits");
+  assert.equal(state.impact.schedule.length, 9);
+  state.options.save();
+  await save("My option");
+  assert.equal(
+    JSON.parse(saved.get("options " + alder.entry))[0].name,
+    "My option",
+  );
+  await state.options.select(2);
+  state.options.apply();
+  await refresh();
+  assert.match(project.sources["lib/datums.slopifc"], /^width = 11m$/m);
+  assert.match(project.sources["lib/datums.slopifc"], /^garage = false$/m);
+  state.options.apply();
+  await refresh();
+  assert.match(project.sources["lib/datums.slopifc"], /^width = 13m$/m);
+  const stale = state.options.select(2);
+  button.onclick();
+  await stale;
+  assert.equal(state.impact, undefined);
+  assert.equal(state.options, undefined);
 });

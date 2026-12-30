@@ -1,0 +1,6 @@
+{
+  "name": "Wider house",
+  "parameters": [
+    { "file": "lib/datums.slopifc", "name": "width", "value": "13m" }
+  ]
+}

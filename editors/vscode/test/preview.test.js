@@ -14,13 +14,13 @@ const exe =
       (process.platform === "win32" ? ".exe" : ""),
   );
 const file = (name) => path.resolve(root, "examples", name + ".slopifc");
-function load(name) {
+function load(name, extension = ".ts") {
   const code = buildSync({
-    entryPoints: [path.join(__dirname, "../src/" + name + ".ts")],
+    entryPoints: [path.join(__dirname, "../src/" + name + extension)],
     write: false,
     platform: "node",
     bundle: true,
-    external: ["three"],
+    external: ["three", "react", "react/jsx-runtime"],
   }).outputFiles[0].text;
   const mod = { exports: {} };
   new Function("module", "require", code)(mod, require);
@@ -34,6 +34,43 @@ const worker = (entry, files = [], dest) =>
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const close = (actual, expected) =>
   assert.ok(Math.abs(actual - expected) < 1e-5, actual + " != " + expected);
+
+test("the impact panel follows unsaved changes in an imported module", async () => {
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { ImpactPanel } = load("Impact", ".tsx");
+  const entry = file("alder/house");
+  const datums = file("alder/lib/datums");
+  const option = path.join(path.dirname(entry), "compact.option.json");
+  const compare = async (files) => {
+    const data = await run(
+      exe,
+      entry,
+      files,
+      new AbortController().signal,
+      undefined,
+      option,
+    );
+    const impact = JSON.parse(new TextDecoder().decode(data));
+    return renderToStaticMarkup(
+      createElement(ImpactPanel, {
+        impact,
+        products: [],
+        pick() {},
+      }),
+    );
+  };
+  const html = await compare([]);
+  assert.match(html, /No garage → Current/);
+  assert.match(html, /Doors and windows to order.*<td>26<\/td><td>28<\/td>/);
+  assert.match(html, /10 affected/);
+  const source = fs
+    .readFileSync(datums, "utf8")
+    .replace("garage = true", "garage = false");
+  const current = await compare([{ path: datums, source }]);
+  assert.match(current, /IFC products · 0 affected/);
+  assert.match(current, /Doors and windows to order.*<td>26<\/td><td>26<\/td>/);
+});
 
 test("new edits supersede in-flight success and failure before the next debounce", async () => {
   const jobs = [],

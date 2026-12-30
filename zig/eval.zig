@@ -132,6 +132,7 @@ const Engine = struct {
     file: Text,
     diag: *Diagnostic,
     buffers: Buffers = .empty,
+    overrides: @import("options.zig").Overrides = .{},
     sources: ?*Sources = null,
     trees: std.StringHashMapUnmanaged(Overlay) = .empty,
     types: std.StringHashMapUnmanaged(infer.Type) = .empty,
@@ -184,7 +185,7 @@ const Engine = struct {
         const previous = self.file;
         self.file = key;
         defer self.file = previous;
-        const bytes = source orelse if (self.buffers.get(key)) |buffer| blk: {
+        const original = source orelse if (self.buffers.get(key)) |buffer| blk: {
             if (buffer.len > 1 << 20) {
                 self.diag.* = .{ .file = key, .message = "source exceeds 1 MiB" };
                 return error.StreamTooLong;
@@ -194,8 +195,9 @@ const Engine = struct {
             self.diag.* = .{ .file = key, .message = if (err == error.StreamTooLong) "source exceeds 1 MiB" else "cannot read source" };
             return err;
         };
+        const bytes = try self.overrides.apply(self.a, self.root, key, original, library, self.diag);
         var problem: parser.Diagnostic = .{};
-        const cached = self.trees.get(key);
+        const cached = if (bytes.ptr == original.ptr) self.trees.get(key) else null;
         const tree = (if (cached != null and cached.?.library == library) cached.?.tree else null) orelse parser.parse(self.a, bytes, library, &problem) catch |err| {
             self.diag.* = .{ .file = key, .line = problem.line, .column = problem.column, .message = problem.message };
             return err;
@@ -1030,6 +1032,9 @@ pub fn evaluateWithOverlays(arena: Allocator, io: std.Io, entry: Text, diagnosti
     return evaluateMapped(arena, io, entry, diagnostic, overlays, null);
 }
 pub fn evaluateMapped(arena: Allocator, io: std.Io, entry: Text, diagnostic: *Diagnostic, overlays: []const Overlay, sources: ?*Sources) !Value {
+    return evaluateOption(arena, io, entry, diagnostic, overlays, sources, null);
+}
+pub fn evaluateOption(arena: Allocator, io: std.Io, entry: Text, diagnostic: *Diagnostic, overlays: []const Overlay, sources: ?*Sources, option: ?@import("options.zig").Option) !Value {
     diagnostic.* = .{ .file = entry };
     var buffers: Buffers = .empty;
     var trees: std.StringHashMapUnmanaged(Overlay) = .empty;
@@ -1045,14 +1050,17 @@ pub fn evaluateMapped(arena: Allocator, io: std.Io, entry: Text, diagnostic: *Di
             else => continue,
         };
         try buffers.put(arena, resolved, overlay.source);
-        if (overlay.tree != null) try trees.put(arena, resolved, overlay);
+        if (overlay.tree != null and option == null) try trees.put(arena, resolved, overlay);
     }
     const key = resolveFile(arena, io, entry, &buffers) catch |err| {
         diagnostic.message = "cannot resolve entry file";
         return err;
     };
     var engine: Engine = .{ .a = arena, .io = io, .root = path.dirname(key) orelse return error.InvalidPath, .file = key, .diag = diagnostic, .buffers = buffers, .trees = trees, .sources = sources };
-    return engine.run(null);
+    if (option) |o| engine.overrides = try @import("options.zig").Overrides.init(arena, o, diagnostic);
+    const result = try engine.run(null);
+    try engine.overrides.finish(arena, diagnostic);
+    return result;
 }
 
 fn runTest(arena: Allocator, source: Text, diag: *Diagnostic) !Value {

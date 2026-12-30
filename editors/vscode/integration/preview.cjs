@@ -53,6 +53,16 @@ exports.run = async () => {
     const first = await next(preview);
     assert.equal(first.type, "rendered");
     assert.ok(first.products > 100);
+    const option = await next(() =>
+      vscode.commands.executeCommand(
+        "slopifc.compareOption",
+        vscode.Uri.file(path.join(root, "alder/compact.option.json")),
+      ),
+    );
+    assert.match(option.comparison, /No garage → Current/);
+    assert.match(option.totals, /Doors and windows to order.*26.*28/);
+    const base = await next(preview);
+    assert.equal(base.comparison, undefined);
     editor = await open("alder/lib/datums");
     original = editor.document.getText();
     const revised = original.replace(

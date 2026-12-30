@@ -24,6 +24,7 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
+import { alternatives } from "./alternatives.js";
 import { element } from "./dom.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { handling } from "./handles.js";
@@ -434,6 +435,7 @@ function goTo(...place) {
 function edit(p) {
   if (current !== p) p.failure = null;
   current = p;
+  refreshOptions(true);
   note();
   $("#about").textContent = p.about ?? "";
   handles.pick();
@@ -483,13 +485,17 @@ async function build() {
         ...located(e.message),
         since: p.failure?.since ?? Date.now(),
       };
-      if (p === current) showError();
+      if (p === current) {
+        showError();
+        refreshOptions();
+      }
     }
   }
   building = false;
 }
 // While a number is dragged or typed, wait for a pause.
 function buildSoon() {
+  refreshOptions(true);
   clearTimeout(buildTimer);
   buildTimer = setTimeout(buildEdited, 200);
 }
@@ -497,6 +503,7 @@ function buildEdited() {
   buildTimer = null;
   const { sources } = current;
   if (Object.keys(sources).some((f) => sources[f] !== built[f])) build();
+  else refreshOptions();
 }
 // The mouse can move on before the number does.
 addEventListener("pointermove", (e) => buildTimer && e.buttons && buildSoon());
@@ -795,6 +802,7 @@ async function saveNow(p) {
     const { stamps } = await request("save", { project: idOf(p), files });
     for (const file of Object.keys(files)) p.was[file] = files[file].text;
     Object.assign(p.stamps, stamps);
+    if (p === current) refreshOptions();
     keep(p);
     heading();
   } catch (e) {
@@ -868,6 +876,7 @@ function askText(question, value, action, use, warning = "") {
 }
 // The copy takes over the text and its undo history. The example is as it was.
 function adopt(p, { entry, title, stamps }, saved) {
+  p.previous = p.baseline = undefined;
   if (p === current) {
     letGo();
     leaveFile();
@@ -955,6 +964,30 @@ const show = mount($("#model"), {
     handles.pick(menu ? undefined : product);
   },
   library: (product) => goToProduct(product, product.source),
+});
+const refreshOptions = alternatives({
+  button: $("#options"),
+  show,
+  current: () => current,
+  compile: (...args) => compile(...args),
+  key: draftKey,
+  askText,
+  note,
+  edit(p, sources) {
+    letGo();
+    for (const [file, text] of Object.entries(sources)) {
+      if (p.sources[file] === text) continue;
+      if (file === p.active)
+        editor.dispatch({
+          changes: change(p.sources[file], text),
+          annotations: isolateHistory.of("full"),
+        });
+      else rewrite(p, file, text);
+    }
+    keep(p);
+    heading();
+    build();
+  },
 });
 // The dimensions of the clicked object, see handles.js.
 const handles = handling({
@@ -1096,7 +1129,8 @@ function draw(p, bytes) {
   const scene = decode(bytes);
   p.products = scene.products;
   drawn = p;
-  show({ scene, model: keyOf(p), stale: false });
+  show({ scene, model: keyOf(p), stale: false, impact: undefined });
+  refreshOptions();
   handles.drawn(p, bytes);
   if (menu) show({ selected: [] });
   highlight();

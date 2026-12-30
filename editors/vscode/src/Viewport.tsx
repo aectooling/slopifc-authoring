@@ -22,6 +22,7 @@ import {
 import { depthMaterial, depthOf, hiding } from "./depth";
 import { gesture } from "./gesture.mjs";
 type Props = {
+  colours?: Map<string, string>;
   guides: Guides;
   scene: Scene;
   model: string;
@@ -85,6 +86,7 @@ function groupsOf(scene: Scene) {
 }
 function Copies({
   parts: all,
+  colours,
   hidden,
   chain,
   selected,
@@ -94,6 +96,7 @@ function Copies({
   pick,
 }: {
   parts: Part[];
+  colours?: Props["colours"];
   hidden: Set<string>;
   chain?: Set<string>;
   selected: Set<string>;
@@ -148,6 +151,11 @@ function Copies({
     parts.forEach((part, i) => {
       color.copy(part.color);
       const { guid } = part.product;
+      if (colours) {
+        const tint = colours.get(guid);
+        if (tint) color.set(tint);
+        else color.lerp(pale, 0.8);
+      }
       if (selected.has(guid)) return mesh.setColorAt(i, color);
       if (chain?.has(guid)) color.lerp(ink, 0.75);
       else if (also?.has(guid)) color.lerp(pale, 0.25);
@@ -155,7 +163,7 @@ function Copies({
       mesh.setColorAt(i, color);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [parts, selected, chain, also]);
+  }, [parts, selected, chain, also, colours]);
   return (
     <>
       <instancedMesh
@@ -219,6 +227,7 @@ function hasLeft(before: Scene, now: Scene, camera: THREE.Camera) {
 }
 
 function View({
+  colours,
   scene,
   model,
   fit,
@@ -331,6 +340,7 @@ function View({
     invalidate();
   }, [
     guides,
+    colours,
     hidden,
     arrows,
     handles,
@@ -489,6 +499,7 @@ function View({
         <Copies
           key={key}
           parts={parts}
+          colours={colours}
           hidden={hidden}
           chain={chain}
           selected={chosen}

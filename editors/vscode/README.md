@@ -15,6 +15,7 @@ Open a trusted local folder and a .slopifc entry. Choose **slopifc: Open Live IF
 7. Try `2.9deg` for the storey height. The panel shows the error and keeps the last valid model in grey. Fix the input to resume. Selection follows a surviving GlobalId. Source jumps pause when the scene is stale.
 8. Select **Rooms** for labelled spaces and plan areas. Open the overlap count and choose a room to locate its source. A model with only rooms opens in this view.
 9. Use **slopifc: Export IFC to New Folder** to write `model.ifc`, `plan.json`, `manifest.json`, `schedule.csv`, `orders.csv` and `takeoff.csv` from current buffers. Choose a folder name that does not exist. Preview itself creates no files.
+10. Run **slopifc: Compare Design Option with Current Edits** and select [No garage](../../examples/alder/compact.option.json) for Alder Lane. The preview highlights current products and lists [differences in schedules, quantities and orders](../../docs/options.md). Run **slopifc: Open Live IFC Preview** again to end the comparison.
 
 Try `examples/components/brace.slopifc` and `examples/components/bend.slopifc` for directed profiles. The bundled Windows x64 compiler and SDK run in a local worker process. The webview requires WebGL 2. All scripts and styles ship with the extension.
 

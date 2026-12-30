@@ -74,17 +74,21 @@ export function compiler(module) {
   const call = caller(exports);
   const make =
     (name) =>
-    ({ entry, sources }) => {
+    ({ entry, sources, from = null, to = null }) => {
       const files = Object.entries(sources)
         .map(([path, source]) => ({ path, source }))
         .sort((a, b) => (b.path === entry) - (a.path === entry));
-      const bytes = call(name, JSON.stringify(files));
+      const bytes = call(
+        name,
+        JSON.stringify(name === "impact" ? { files, from, to } : files),
+      );
       if (exports.failed()) throw Error(textOf(bytes));
       return bytes.buffer;
     };
   const preview = make("preview");
   return {
     preview,
+    impact: make("impact"),
     ifc: make("ifc"),
     schedule: make("schedule"),
     orders: make("orders"),

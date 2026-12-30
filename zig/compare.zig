@@ -52,7 +52,7 @@ fn parse(comptime T: type, a: Alloc, text: Text) !T {
     return std.json.parseFromSliceLeaky(T, a, text, .{ .ignore_unknown_fields = true });
 }
 
-const Change = struct {
+pub const Change = struct {
     status: @FieldType(Product, "status"),
     name: Text,
     class: Text,
@@ -94,6 +94,14 @@ const Changes = struct {
 /// Write the usable evidence even on a partial result, then give the CLI the
 /// failure message for stderr and a non-zero process exit.
 pub fn write(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model) !?Text {
+    return collect(a, w, from, to, null);
+}
+pub const Evidence = struct {
+    products: []const Change = &.{},
+    unchanged: ?usize = null,
+    details: Text = "",
+};
+pub fn collect(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model, evidence: ?*Evidence) !?Text {
     const report = try ifc.compare(from, to);
     defer report.release();
     const summary = try parse(Summary, a, report.summary);
@@ -215,6 +223,11 @@ pub fn write(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model) !?Text {
         unchanged += 1;
     };
     std.mem.sort(Change, changes.items.items, {}, Change.less);
+    if (evidence) |out| {
+        out.products = changes.items.items;
+        if (complete) out.unchanged = unchanged;
+        return if (complete) null else "partial comparison: some changes could not be determined";
+    }
     var counts: std.enums.EnumArray(@FieldType(Product, "status"), usize) = .initFill(0);
     for (changes.items.items) |row| {
         counts.getPtr(row.status).* += 1;
