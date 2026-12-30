@@ -424,10 +424,12 @@ function freeze(sources, centres, openings) {
         ", outside its limits. Change the limits to unlock here.";
       continue;
     }
+    // Count reads in the source, just as uses() does. Many instances of the
+    // same facade can all be placed by one at(c), even through a helper.
     const placed = new Set(
       centres
         .filter((c) => c.binding.path === path && c.binding.line === line)
-        .map((c) => c.opening),
+        .map((c) => JSON.stringify(c.rule.centre_use)),
     );
     if (uses(sources, path, name) > placed.size) {
       problem ??=

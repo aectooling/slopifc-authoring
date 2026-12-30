@@ -692,6 +692,46 @@ test("limits, calculated centres and names with other uses are left alone", asyn
   assert.deepEqual(keyed.written[entry], ["b = 3.55m"]);
 });
 
+test("repeating a wall does not hide another use of its opening centre", async () => {
+  const model = `c = 3.9m
+g = level("G", 0m)
+w = wall((0m, 0m), (9m, 0m), 250mm, from: g, to: g + 3m) |> host({
+  a: opening(1m, 2.1m) |> at(1.6m),
+  b: opening(1.2m, 1.2m, sill: 900mm) |> at(c)
+})
+desk = aggregate({
+  top: part(kind: :column, body: box(1m, 1m, 100mm)),
+  leg: part(kind: :column, body: box(100mm, 100mm, c / 40))
+}, :assembly)
+assemble(one: w, two: w |> move(0m, 6m), desk: desk |> move(2m, 3m))
+  |> constrain(ref("one/a").end_jamb, ref("one/b").start_jamb, distance: 750mm)
+  |> constrain(ref("two/a").end_jamb, ref("two/b").start_jamb, distance: 750mm)
+`;
+  // The two windows share one at(c). The desk leg has no reference of its own.
+  await refused({ [entry]: model }, 0, /c is also used elsewhere/);
+  const imported =
+    useDims +
+    model
+      .replace("c = 3.9m\n", "")
+      .replace("at(c)", "at(dims.c)")
+      .replace("c / 40", "dims.c / 40");
+  await refused(
+    { [entry]: imported, [dims]: "c = 3.9m\n" },
+    1,
+    /c is also used elsewhere/,
+  );
+  const safe = await unlocked({ [entry]: model.replace("c / 40", "100mm") }, 0);
+  assert.deepEqual(safe.written[entry], ["c = 3.45m"]);
+
+  // Two calls to the same helper read c at different columns on one line.
+  const calls = model
+    .replace("w = wall", "w = x -> wall")
+    .replace("at(c)", "at(x)")
+    .replace("one: w, two: w", "one: w(c), two: w(c)");
+  await refused({ [entry]: calls }, 0, /c is also used elsewhere/);
+  await unlocked({ [entry]: calls.replace("c / 40", "100mm") }, 0);
+});
+
 test("one centre for two locked openings changes only if both agree", async () => {
   const model = (second) => `import "std:windows" as win
 door = 1.6m

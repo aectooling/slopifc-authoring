@@ -105,16 +105,18 @@ const Scope = struct {
 
     // Follow a bare name through forwarded function arguments. An expression
     // such as at(offset + x) is not the value of either input by itself.
-    fn binding(scope: *const Scope, name: Text, file: Text) ?values.Span {
-        var key = name;
+    fn binding(scope: *const Scope, name: *const Node, file: Text) ?values.Binding {
+        var read = name;
         var filename = file;
         var current: ?*const Scope = scope;
         while (current) |frame| {
+            const key = read.value;
+            const use = values.Span{ .file = filename, .line = read.line, .column = read.column };
             if (std.mem.findScalar(u8, key, '.')) |dot| {
                 const module = frame.get(key[0..dot]) orelse return null;
                 if (module != .module) return null;
                 for (module.module) |field| {
-                    if (eq(field.name, key[dot + 1 ..])) return if (field.key_at) |site| site.* else null;
+                    if (eq(field.name, key[dot + 1 ..])) return .{ .declaration = (field.key_at orelse return null).*, .use = use };
                 }
                 return null;
             }
@@ -125,12 +127,12 @@ const Scope = struct {
             if (frame.node.kind != .lambda) {
                 const decl = frame.node.children[i];
                 if (decl.kind != .bind) return null;
-                return .{ .file = filename, .line = decl.line, .column = decl.column };
+                return .{ .declaration = .{ .file = filename, .line = decl.line, .column = decl.column }, .use = use };
             }
             const call = frame.call_site orelse return null;
             if (i == 0) if (call.piped) |input| {
                 if (input.kind != .name) return null;
-                key = input.value;
+                read = input;
                 filename = call.file;
                 current = call.scope;
                 continue;
@@ -142,7 +144,7 @@ const Scope = struct {
                 if (!matches) continue;
                 const input = arg.children[0];
                 if (input.kind != .name) return null;
-                key = input.value;
+                read = input;
                 filename = call.file;
                 current = call.scope;
                 break;
@@ -686,9 +688,9 @@ const Engine = struct {
                     if (magnitude.kind == .number) {
                         kwargs[j].key_at = try self.keySpan(magnitude);
                     } else if (magnitude.kind == .name) {
-                        if (scope.binding(magnitude.value, self.file)) |origin| {
+                        if (scope.binding(magnitude, self.file)) |origin| {
                             const at = try self.a.create(values.Span);
-                            at.* = origin;
+                            at.* = origin.declaration;
                             kwargs[j].key_at = at;
                         }
                     }
@@ -719,8 +721,8 @@ const Engine = struct {
         if (self.sources != null and target == .builtin and eq(target.builtin, "at") and result == .record and i == 2) {
             const centre = n.children[if (piped != null) @as(usize, 0) else 1].children[0];
             if (centre.kind == .name) {
-                if (scope.binding(centre.value, self.file)) |origin| {
-                    const at = try self.a.create(values.Span);
+                if (scope.binding(centre, self.file)) |origin| {
+                    const at = try self.a.create(values.Binding);
                     at.* = origin;
                     result.record.centre_binding = at;
                 }

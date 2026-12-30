@@ -59,6 +59,9 @@ pub const Span = struct {
         return if (self.caller) |c| c.* else self;
     }
 };
+// A declaration may be read once to place many copies of one opening.
+pub const Binding = struct { declaration: Span, use: Span };
+
 pub const Record = struct {
     name: Text,
     fields: []const Field,
@@ -66,7 +69,7 @@ pub const Record = struct {
     schema: ?[]const Field = null,
     at: ?Span = null,
     // Direct binding supplied to at(centre), for the editor's solved value.
-    centre_binding: ?*const Span = null,
+    centre_binding: ?*const Binding = null,
 
     // Source coordinates belong to diagnostics and preview, never the plan.
     pub fn jsonStringify(r: Record, w: *std.json.Stringify) std.json.Stringify.Error!void {

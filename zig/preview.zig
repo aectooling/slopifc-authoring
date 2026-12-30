@@ -142,6 +142,10 @@ pub fn emitScene(a: Alloc, out: *std.Io.Writer, scene: Scene, model: ifc.Model, 
     }, model, sources, diag, design);
 }
 
+fn sourceLocation(site: @import("value.zig").Span) eval.Source {
+    return .{ .path = std.mem.cutPrefix(u8, site.file, "/project/") orelse site.file, .line = site.line, .column = site.column };
+}
+
 /// The model is borrowed and has a published transaction. All non-geometric
 /// data (including source locations and constraints) comes from this edit.
 pub fn emitFrame(a: Alloc, out: *std.Io.Writer, frame: Frame, borrowed: ifc.Model, sources: eval.Sources, diag: *eval.Diagnostic, design: @import("design.zig").Design) !void {
@@ -266,7 +270,7 @@ pub fn emitFrame(a: Alloc, out: *std.Io.Writer, frame: Frame, borrowed: ifc.Mode
     }
     if (buildings.len == 0) for (try @import("coordinate_ifc.zig").readLevels(a, model)) |l| try heights.append(a, .{ .name = l.name, .elevation = l.elevation });
     const coordinates = .{ .grids = project.grids, .buildings = buildings, .levels = heights.items, .survey = project.survey };
-    const Rule = struct { kind: Text, first_feature: ?Text, second_feature: ?Text, first: Text, second: Text, axis: Text, side: Text, target: Text, minimum: bool, distance: f64, file: Text, line: usize, centre_of: ?Text = null, centre_binding: ?eval.Source = null, distance_source: ?eval.Source = null };
+    const Rule = struct { kind: Text, first_feature: ?Text, second_feature: ?Text, first: Text, second: Text, axis: Text, side: Text, target: Text, minimum: bool, distance: f64, file: Text, line: usize, centre_of: ?Text = null, centre_binding: ?eval.Source = null, centre_use: ?eval.Source = null, distance_source: ?eval.Source = null };
     const rules = try a.alloc(Rule, assembly.rules.items.len);
     for (rules, assembly.rules.items) |*r, rule| {
         const site = if (rule.source.record.at) |span| span.primary() else return error.InvalidConstraint;
@@ -276,9 +280,12 @@ pub fn emitFrame(a: Alloc, out: *std.Io.Writer, frame: Frame, borrowed: ifc.Mode
             if (!@import("value.zig").known(input.name, "distance offset")) continue;
             const origin = input.key_at orelse continue;
             if (std.mem.startsWith(u8, origin.file, "std:")) continue;
-            r.distance_source = .{ .path = std.mem.cutPrefix(u8, origin.file, "/project/") orelse origin.file, .line = origin.line, .column = origin.column };
+            r.distance_source = sourceLocation(origin.*);
         }
-        if (rule.centre_binding) |param| r.centre_binding = .{ .path = std.mem.cutPrefix(u8, param.file, "/project/") orelse param.file, .line = param.line, .column = param.column };
+        if (rule.centre_binding) |param| {
+            r.centre_binding = sourceLocation(param.declaration);
+            r.centre_use = sourceLocation(param.use);
+        }
     }
     const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .references = references.items, .constraints = rules, .coordinates = coordinates, .vertices = frame.vertices, .indices = frame.indices, .lengths = lengths, .meshes = frame.meshes, .products = products, .stages = stages, .feeds = feeds.items, .rooms = labels, .overlaps = overlaps, .fallbacks = frame.fallbacks }, .{});
     try head(out, header);

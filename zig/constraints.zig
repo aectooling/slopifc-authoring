@@ -62,7 +62,7 @@ pub const Rule = struct {
     minimum: bool = false,
     // Preview provenance for the actual solved variable, including reversed pins.
     centre_of: ?Text = null,
-    centre_binding: ?*const val.Span = null,
+    centre_binding: ?*const val.Binding = null,
 
     pub fn read(d: *g.Diagnostic, v: val.Value, base: g.Path) !Rule {
         const kind = std.meta.stringToEnum(Kind, v.record.name) orelse return error.InvalidGeometryArguments;
