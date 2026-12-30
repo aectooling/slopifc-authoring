@@ -103,15 +103,33 @@ const Scope = struct {
     /// The block whose lines, or the function whose parameters, are the fields.
     node: *const Node,
 
+    // A single call such as bay(c) can also use its parameter to size a part.
+    // Check the body and defaults, including captures by nested functions.
+    fn alsoReads(node: *const Node, read: *const Node) bool {
+        if (node == read) return false;
+        if (node.kind == .name) return eq(node.value, read.value);
+        for (node.children) |child| {
+            if (child.kind == .lambda) {
+                // A nested parameter can hide the outer name in its body.
+                for (child.children[1..]) |default| if (alsoReads(default, read)) return true;
+                for (child.params) |param| {
+                    if (eq(param, read.value)) break;
+                } else if (alsoReads(child.children[0], read)) return true;
+            } else if (alsoReads(child, read)) return true;
+        }
+        return false;
+    }
+
     // Follow a bare name through forwarded function arguments. An expression
     // such as at(offset + x) is not the value of either input by itself.
     fn binding(scope: *const Scope, name: *const Node, file: Text) ?values.Binding {
         var read = name;
+        var exclusive = true;
         var filename = file;
         var current: ?*const Scope = scope;
         while (current) |frame| {
             const key = read.value;
-            const use = values.Span{ .file = filename, .line = read.line, .column = read.column };
+            const use: ?values.Span = if (exclusive) .{ .file = filename, .line = read.line, .column = read.column } else null;
             if (std.mem.findScalar(u8, key, '.')) |dot| {
                 const module = frame.get(key[0..dot]) orelse return null;
                 if (module != .module) return null;
@@ -130,6 +148,7 @@ const Scope = struct {
                 return .{ .declaration = .{ .file = filename, .line = decl.line, .column = decl.column }, .use = use };
             }
             const call = frame.call_site orelse return null;
+            if (exclusive and alsoReads(frame.node, read)) exclusive = false;
             if (i == 0) if (call.piped) |input| {
                 if (input.kind != .name) return null;
                 read = input;

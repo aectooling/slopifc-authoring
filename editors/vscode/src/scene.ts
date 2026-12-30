@@ -95,6 +95,7 @@ interface Header {
     second_feature?: string | null;
     centre_of?: string | null;
     centre_binding?: { path: string; line: number; column: number } | null;
+    centre_use?: { path: string; line: number; column: number } | null;
     distance_source?: { path: string; line: number; column: number } | null;
     first: string;
     second: string;

@@ -60,7 +60,9 @@ pub const Span = struct {
     }
 };
 // A declaration may be read once to place many copies of one opening.
-pub const Binding = struct { declaration: Span, use: Span };
+// A shared helper argument still points to its declaration for navigation,
+// but has no exclusive use that the editor can safely rewrite.
+pub const Binding = struct { declaration: Span, use: ?Span };
 
 pub const Record = struct {
     name: Text,

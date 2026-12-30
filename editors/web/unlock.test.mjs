@@ -732,6 +732,45 @@ assemble(one: w, two: w |> move(0m, 6m), desk: desk |> move(2m, 3m))
   await unlocked({ [entry]: calls.replace("c / 40", "100mm") }, 0);
 });
 
+test("a forwarded centre is not rewritten when the helper also sizes a part", async () => {
+  const model = `c = 3.9m
+g = level("G", 0m)
+bay = x -> assemble(w: wall((0m, 0m), (9m, 0m), 250mm, from: g, to: g + 3m) |> host({
+  a: opening(1m, 2.1m) |> at(1.6m),
+  b: opening(1.2m, 1.2m, sill: 900mm) |> at(x)
+}), desk: aggregate({
+  top: part(kind: :column, body: box(1m, 1m, 100mm)),
+  leg: part(kind: :column, body: box(100mm, 100mm, x / 40))
+}, :assembly) |> move(2m, 3m))
+assemble(bay: bay(c))
+  |> constrain(ref("bay/w/a").end_jamb, ref("bay/w/b").start_jamb, distance: 750mm)
+`;
+  await refused({ [entry]: model }, 0, /c is also used elsewhere/);
+  const nested = model
+    .replace("bay = x", "unit = x")
+    .replace(
+      "assemble(bay: bay(c))",
+      "bay = y -> unit(y)\nassemble(bay: bay(c))",
+    );
+  await refused({ [entry]: nested }, 0, /c is also used elsewhere/);
+  const safe = await unlocked({ [entry]: nested.replace("x / 40", "100mm") }, 0);
+  assert.deepEqual(safe.written[entry], ["c = 3.45m"]);
+
+  const defaults = model
+    .replace("bay = x ->", "bay = (x, h: x / 40) ->")
+    .replace("100mm, x / 40", "100mm, h");
+  await refused({ [entry]: defaults }, 0, /c is also used elsewhere/);
+
+  // A nested function may capture x or declare a separate parameter named x.
+  const helper = (name) =>
+    model
+      .replace("x / 40", "height(4m)")
+      .replace("x -> assemble", `x -> do\n  height = ${name} -> x / 40\n  assemble`)
+      .replace("assemble(bay:", "end\nassemble(bay:");
+  await refused({ [entry]: helper("y") }, 0, /c is also used elsewhere/);
+  await unlocked({ [entry]: helper("x") }, 0);
+});
+
 test("one centre for two locked openings changes only if both agree", async () => {
   const model = (second) => `import "std:windows" as win
 door = 1.6m

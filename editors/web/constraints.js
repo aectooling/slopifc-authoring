@@ -426,12 +426,12 @@ function freeze(sources, centres, openings) {
     }
     // Count reads in the source, just as uses() does. Many instances of the
     // same facade can all be placed by one at(c), even through a helper.
-    const placed = new Set(
-      centres
-        .filter((c) => c.binding.path === path && c.binding.line === line)
-        .map((c) => JSON.stringify(c.rule.centre_use)),
-    );
-    if (uses(sources, path, name) > placed.size) {
+    const reads = centres
+      .filter((c) => c.binding.path === path && c.binding.line === line)
+      .map((c) => c.rule.centre_use);
+    // A helper that reads the parameter elsewhere cannot offer an exclusive use.
+    const sites = new Set(reads.map((site) => JSON.stringify(site)));
+    if (reads.some((site) => !site) || uses(sources, path, name) > sites.size) {
       problem ??=
         name + " is also used elsewhere. Give this opening its own centre.";
       continue;

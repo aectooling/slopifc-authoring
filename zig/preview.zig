@@ -284,7 +284,7 @@ pub fn emitFrame(a: Alloc, out: *std.Io.Writer, frame: Frame, borrowed: ifc.Mode
         }
         if (rule.centre_binding) |param| {
             r.centre_binding = sourceLocation(param.declaration);
-            r.centre_use = sourceLocation(param.use);
+            if (param.use) |use| r.centre_use = sourceLocation(use);
         }
     }
     const header = try std.json.Stringify.valueAlloc(a, .{ .version = 1, .references = references.items, .constraints = rules, .coordinates = coordinates, .vertices = frame.vertices, .indices = frame.indices, .lengths = lengths, .meshes = frame.meshes, .products = products, .stages = stages, .feeds = feeds.items, .rooms = labels, .overlaps = overlaps, .fallbacks = frame.fallbacks }, .{});
