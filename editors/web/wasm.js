@@ -1,6 +1,6 @@
 // The modules of zig/web.zig and zig/web_compiler.zig. Each copy keeps its own
 // state.
-import { measure } from "./measure.js";
+import { measure, measuredChanges } from "./measure.js";
 
 export const kinds = [
   "comment",
@@ -72,12 +72,14 @@ export function compiler(module) {
   }));
   exports._initialize();
   const call = caller(exports);
+  const filesOf = (entry, sources) =>
+    Object.entries(sources)
+      .map(([path, source]) => ({ path, source }))
+      .sort((a, b) => (b.path === entry) - (a.path === entry));
   const make =
     (name) =>
     ({ entry, sources, from = null, to = null }) => {
-      const files = Object.entries(sources)
-        .map(([path, source]) => ({ path, source }))
-        .sort((a, b) => (b.path === entry) - (a.path === entry));
+      const files = filesOf(entry, sources);
       const bytes = call(
         name,
         JSON.stringify(name === "impact" ? { files, from, to } : files),
@@ -86,13 +88,35 @@ export function compiler(module) {
       return bytes.buffer;
     };
   const preview = make("preview");
+  // An older compiler has only the whole preview to measure.
+  const places = exports.measure ? make("measure") : preview;
+  const delta = make("measure_delta");
+  // A worker can restart or switch projects between any two requests.
+  // Tie its one geometry index to the exact files of the displayed build.
+  let indexed, usable;
+  function prepare({ entry, sources }) {
+    if (!exports.measure_base || !exports.measure_delta) return false;
+    const text = JSON.stringify(filesOf(entry, sources));
+    if (indexed !== text) {
+      call("measure_base", text);
+      indexed = text;
+      usable = !exports.failed();
+    }
+    return usable;
+  }
   return {
     preview,
+    redraw: exports.redraw ? make("redraw") : preview,
     impact: make("impact"),
     ifc: make("ifc"),
     schedule: make("schedule"),
     orders: make("orders"),
     takeoff: make("takeoff"),
-    measure: (p) => measure(preview(p)),
+    measure: (p) => measure(places(p)),
+    prepare,
+    probe: (p) =>
+      p.original && prepare({ entry: p.entry, sources: p.original })
+        ? measuredChanges(delta(p))
+        : measure(places(p)),
   };
 }

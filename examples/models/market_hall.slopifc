@@ -1,0 +1,201 @@
+# Portal frame hall. Widen the entrance bay and follow the grid.
+import "std:layout" as layout
+import "std:profiles" as sections
+import "std:roofs" as roofs
+import "std:stairs" as stairs
+import "std:windows" as win
+
+# Setting out. Columns stand on lines 1, 2 ... and A, B, C.
+bays = 5 in 4 .. 9
+bay = 6m in 5.5m .. 7.5m
+entry_bay = 7.5m in 6m .. 9m  # the third bay
+hall = 11m in 8m .. 14m
+aisle = 4m in 3.5m .. 5m
+gallery_height = 3.2m in 2.8m .. 3.6m
+eaves_height = 5.6m in 5.4m .. 7m
+pitch = 12deg in 8deg .. 20deg
+overhang = 900mm
+purlin_spacing = 1.8m
+
+# Openings in the back wall. The hatch keeps its distance from the door.
+door_centre = 1.6m
+hatch_centre = 4.2m
+pier = 700mm
+
+# Sizes
+post_size = 250mm
+rafter_depth = 400mm
+beam_depth = 300mm
+purlin_depth = 180mm
+deck = 200mm
+
+steel = material(
+  "Steel S355",
+  density: 7850kg/m3,
+  young_modulus: 210GPa,
+  yield_strength: 355MPa,
+  appearance: rgb(52, 74, 70)
+)
+concrete = material(
+  "Concrete C30/37",
+  density: 2500kg/m3,
+  appearance: rgb(184, 180, 170)
+)
+zinc = material("Standing seam zinc", appearance: rgb(140, 148, 150))
+brick = material("Brick", appearance: rgb(168, 112, 88))
+oak = material("Oiled oak", appearance: rgb(176, 132, 84))
+
+ground = level("Ground", 0m)
+gallery = level("Gallery", gallery_height)
+eaves = level("Eaves", eaves_height)
+
+entry = 2
+x = i -> i * bay + if(i > entry, entry_bay - bay, 0m)
+length = x(bays)
+depth = hall + aisle
+underside = y -> eaves_height + min(y, depth - y) * tan(pitch)
+span_of = i -> x(i + 1) - x(i)
+
+axes = grid(
+  "Frames",
+  x: (0 .. bays) |> map(i -> (text(i + 1), x(i))) |> to_map(),
+  y: {A: 0m,
+      B: hall,
+      C: depth
+      },
+  extension: 1.5m
+)
+
+column = height -> part(
+  kind: :column,
+  role: :column,
+  material: steel,
+  body: extrude(sections.wide_flange(post_size, post_size, 9mm, 14mm), height)
+)
+footing = part(
+  kind: :footing,
+  role: :pad_footing,
+  material: concrete,
+  body: box(1.4m, 1.4m, 500mm, centred: true)
+) |> move(0m, 0m, -700mm)
+beam = (a, b, depth) -> layout.upright(
+  a,
+  b,
+  sections.wide_flange(depth / 2, depth, 8mm, 12mm),
+  steel,
+  kind: :beam,
+  role: :beam
+)
+
+# One portal frame in its own YZ plane. Repeat it along the grid.
+rise = rafter_depth / cos(pitch) / 2
+frame_at = i -> do
+  top = y -> (0m, y, underside(y) + rise)
+  assemble(
+    A: column(underside(0m)),
+    B: column(underside(hall)) |> move(0m, hall),
+    C: column(underside(depth)) |> move(0m, depth),
+    front: beam(top(0m), top(depth / 2), rafter_depth),
+    back: beam(top(depth), top(depth / 2), rafter_depth),
+    floor: beam(
+      (0m, hall, gallery_height - deck - beam_depth / 2),
+      (0m, depth, gallery_height - deck - beam_depth / 2), beam_depth
+    )
+  )
+end
+
+# Purlins follow the slope and stop at each frame.
+rows = ceil_count(depth / 2 / purlin_spacing)
+purlin = (i, y) -> do
+  z = underside(y) + 2 * rise + purlin_depth / 2
+  beam((x(i), y, z), (x(i + 1), y, z), purlin_depth)
+end
+purlins = repeat(bays, i -> assemble(
+  front: repeat(rows + 1, j -> purlin(i, j * depth / 2 / rows)),
+  back: repeat(rows, j -> purlin(i, depth - j * depth / 2 / rows))
+))
+
+# The last bay is open for the stair.
+deck_length = x(bays - 1)
+gallery_floor = assemble(
+  slab: slab(
+    rect(deck_length, aisle) |> move(0m, hall),
+    deck,
+    top: gallery,
+    material: concrete
+  ),
+  edge: repeat(bays - 1, i -> assemble(
+    B: beam(
+      (x(i), hall, gallery_height - deck - beam_depth / 2),
+      (x(i + 1), hall, gallery_height - deck - beam_depth / 2),
+      beam_depth
+    ),
+    rail: part(
+      kind: :railing,
+      role: :guardrail,
+      material: steel,
+      body: box(span_of(i) - post_size, 40mm, 1.1m)
+    ) |> move(x(i) + post_size / 2, hall, gallery_height)
+  ))
+)
+
+risers = ceil_count(gallery_height / 180mm)
+stair = stairs.straight(ground, gallery, width: 1.1m, going: 280mm)
+  |> place((deck_length + (risers - 1) * 280mm, depth - 1.6m, 0m), turn: 90deg)
+
+stall = part(
+  "Stall",
+  kind: :furniture,
+  role: :counter,
+  material: oak,
+  body: box(2.4m, 900mm, 900mm, centred: true)
+)
+stalls = filter(0 .. bays - 1, i -> i != entry)
+  |> map(i -> (text(i), stall |> move((x(i) + x(i + 1)) / 2, 2.5m)))
+  |> to_map()
+
+plan = rect(length, depth)
+back_wall = wall(
+  (length, depth + post_size / 2),
+  (0m, depth + post_size / 2),
+  215mm,
+  from: ground,
+  to: ground + 2.6m,
+  material: brick,
+  line: :inside
+)
+  |> host({
+    door: win.door(1m, 2.1m, material: oak) |> at(door_centre),
+    hatch: win.window(1.8m, 1.1m, sill: 950mm, panes: 2) |> at(hatch_centre)
+  })
+door = ref("back_wall/door")
+hatch = ref("back_wall/hatch")
+
+assemble(
+  ground: slab(plan |> offset(600mm), 200mm, top: ground, material: concrete),
+  footings: repeat(bays + 1, i -> assemble(
+    A: footing |> move(x(i), 0m),
+    B: footing |> move(x(i), hall),
+    C: footing |> move(x(i), depth)
+  )),
+  frames: repeat(bays + 1, i -> frame_at(i) |> move(x(i), 0m)),
+  purlins: purlins,
+  gallery: gallery_floor,
+  stair: stair,
+  roof: roofs.gable(
+    plan,
+    from: eaves + 2 * rise + purlin_depth,
+    pitch: pitch,
+    overhang: overhang,
+    thickness: 100mm,
+    material: zinc
+  ),
+  stalls: stalls,
+  back_wall: back_wall
+)
+  |> constrain(door.end_jamb, hatch.start_jamb, distance: pier)
+  |> project(
+    identity: "portal-frame-hall",
+    grid: axes,
+    levels: [ground, gallery, eaves]
+  )

@@ -1,0 +1,150 @@
+# Reusable MEP materials and equipment for plantroom and ceiling-void coordination.
+
+concrete = material(
+  "Concrete",
+  category: "Concrete",
+  appearance: rgb(188, 184, 176)
+)
+soffit_glass = material(
+  "Cut-away soffit",
+  category: "Concrete",
+  appearance: rgb(196, 193, 185, opacity: 0.28)
+)
+blockwork = material(
+  "Blockwork",
+  category: "Masonry",
+  appearance: rgb(214, 209, 199)
+)
+steel = material(
+  "Structural steel",
+  category: "Steel",
+  appearance: rgb(88, 96, 104)
+)
+ceiling_tile = material(
+  "Acoustic ceiling",
+  category: "Gypsum",
+  appearance: rgb(236, 234, 226, opacity: 0.35)
+)
+supply_sheet = material(
+  "Supply galvanised",
+  category: "Steel",
+  appearance: rgb(74, 134, 176)
+)
+supply_fitting = material(
+  "Supply fittings",
+  category: "Steel",
+  appearance: rgb(52, 104, 142)
+)
+chw_pipe = material(
+  "CHW insulated",
+  category: "Copper",
+  appearance: rgb(46, 146, 128)
+)
+chw_fitting = material(
+  "CHW fittings",
+  category: "Brass",
+  appearance: rgb(32, 112, 98)
+)
+tray_zinc = material(
+  "Cable tray",
+  category: "Steel",
+  appearance: rgb(206, 152, 62)
+)
+panel_grey = material(
+  "Switchgear enamel",
+  category: "Steel",
+  appearance: rgb(76, 84, 92)
+)
+ahu_casing = material(
+  "AHU casing",
+  category: "Steel",
+  appearance: rgb(120, 142, 158)
+)
+pump_blue = material(
+  "Pump enamel",
+  category: "Steel",
+  appearance: rgb(44, 102, 132)
+)
+white_enamel = material(
+  "White enamel",
+  category: "Steel",
+  appearance: rgb(238, 236, 230)
+)
+valve_red = material(
+  "Valve enamel",
+  category: "Steel",
+  appearance: rgb(186, 62, 52)
+)
+
+# A compact air handling unit with top discharge collar, standing on its own plinth.
+ahu = (w, d, h) -> part(
+  kind: :unitary_equipment,
+  role: :air_handler,
+  material: ahu_casing,
+  body: [
+    box(w, d, h, centred: true),
+    box(w * 0.45, d * 0.55, 80mm, centred: true) |> move(0m, 0m, h)
+  ]
+)
+
+# End-suction chilled-water pump set on an inertia base.
+pump_set = (w, d, h) -> part(
+  kind: :pump,
+  role: :end_suction,
+  material: pump_blue,
+  body: [
+    box(w, d, h * 0.55, centred: true),
+    extrude(circle(min(w, d) * 0.65), h * 0.45) |> move(0m, 0m, h * 0.55)
+  ]
+)
+
+# Wall-mounted electrical distribution board.
+dist_board = (w, d, h) -> part(
+  kind: :electric_distribution_board,
+  role: :distribution_board,
+  material: panel_grey,
+  body: box(w, d, h, centred: true)
+)
+
+# Four-way ceiling supply diffuser, bottom face at Z = 0.
+diffuser = (size, height) -> part(
+  kind: :air_terminal,
+  role: :diffuser,
+  material: white_enamel,
+  body: [
+    box(size, size, 18mm, centred: true),
+    box(size * 0.68, size * 0.68, height - 18mm, centred: true)
+      |> move(0m, 0m, 18mm)
+  ]
+)
+
+# Ceiling-void fan coil unit served by chilled water.
+fan_coil = (w, d, h) -> part(
+  kind: :unitary_equipment,
+  role: :air_conditioning_unit,
+  material: chw_fitting,
+  body: box(w, d, h, centred: true)
+)
+
+# Perforated-style cable tray segment running along +X from a to b.
+cable_tray = (x0, x1, y, z, width, depth) -> part(
+  kind: :cable_carrier_segment,
+  role: :cable_tray_segment,
+  material: tray_zinc,
+  body: [
+    box(x1 - x0, width, 12mm) |> move(x0, y - width / 2, z - depth / 2),
+    box(x1 - x0, 12mm, depth) |> move(x0, y - width / 2, z - depth / 2),
+    box(x1 - x0, 12mm, depth) |> move(x0, y + width / 2 - 12mm, z - depth / 2)
+  ]
+)
+
+# Isolating valve on a vertical pipe.
+valve = part(
+  kind: :valve,
+  role: :isolating,
+  material: valve_red,
+  body: [
+    extrude(circle(140mm), 160mm),
+    box(110mm, 30mm, 30mm) |> move(70mm, -15mm, 65mm)
+  ]
+)

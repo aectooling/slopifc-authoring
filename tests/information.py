@@ -1,5 +1,5 @@
 # Run after zig build, with a Python that has IfcOpenShell: python tests/information.py
-# Builds the models that state connections, stages and revisions, and reads the answers back from the IFC files:
+# Builds the models that state constraints, connections, stages and revisions, and reads the answers back from the IFC files:
 # every terminal is followed through its ports to its source, the stages are in order with their products,
 # and two issues are compared. Then it breaks references and changes counts.
 import os
@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import ifcopenshell
+import ifcopenshell.geom
 import ifcopenshell.util.element as element
 import ifcopenshell.util.sequence as sequence
 import ifcopenshell.util.system as system
@@ -62,6 +63,38 @@ def valid(what, model):
     log = ifcopenshell.validate.json_logger()
     ifcopenshell.validate.validate(model, log, express_rules=True)
     check(what + " validates", not log.statements, str([s["message"][:120] for s in log.statements[:3]]))
+
+
+def office_openings():
+    # Read the actual jambs from the exported solids. The window's starting
+    # value in the source stays at 3.7 m while its solved placement moves.
+    settings = ifcopenshell.geom.settings()
+    settings.set("use-world-coords", True)
+
+    def jambs(opening):
+        shape = ifcopenshell.geom.create_shape(settings, opening)
+        xs = shape.geometry.verts[::3]
+        return min(xs), max(xs)
+
+    original = None
+    for tag, edits, centre, gap in [
+        ("initial", [], 3.7, 1.1),
+        ("moved", [("door_centre = 1.5m", "door_centre = 2m")], 4.2, 1.1),
+        ("wider", [("door_width = 1m", "door_width = 1.2m")], 3.8, 1.1),
+        ("spacing", [("gap = 1100mm", "gap = 1300mm")], 3.9, 1.3),
+    ]:
+        model = ifcopenshell.open(build("garden_office", edits, tag))
+        openings = {o.Name: o for o in model.by_type("IfcOpeningElement")}
+        door, window = openings["walls/south/door"], openings["walls/south/window"]
+        ids = (door.GlobalId, window.GlobalId)
+        if original is None:
+            original = ids
+        else:
+            check(f"office {tag} keeps both opening IDs", ids == original, ids)
+        left, right = jambs(window)
+        measured = left - jambs(door)[1]
+        check(f"office {tag} gap", abs(measured - gap) < 0.00005, measured)
+        check(f"office {tag} window centre", abs((left + right) / 2 - centre) < 0.00005, (left, right))
 
 
 def before(e):
@@ -301,6 +334,7 @@ def clinic():
 
 shutil.rmtree(scratch, ignore_errors=True)
 try:
+    office_openings()
     base = air()
     more = air([("stations = 3", "stations = 4")], "stations4")
     check("air: more stations give more terminals, all connected", more > base)

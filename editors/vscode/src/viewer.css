@@ -1,4 +1,5 @@
 .viewer {
+  container: model / size;
   --dim: #e0007fd0; /* what is measured in the model. The text has amber. */
   position: absolute;
   inset: 0;
@@ -39,7 +40,7 @@
 .viewer i {
   font: 12.5px/19px var(--mono, var(--vscode-editor-font-family, monospace));
 }
-.viewer [role="alert"] {
+.viewer > [role="alert"] {
   position: absolute;
   inset: 0 0 auto;
   max-height: 40%;
@@ -70,6 +71,21 @@
   color: #111;
   font-weight: 600;
   margin-right: 10px;
+}
+.viewer .view-angle {
+  height: 1.4em;
+  width: 4.15em;
+  margin: 0 -3px;
+  padding: 0;
+  border: none;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.viewer .view-angle:hover,
+.viewer .view-angle:focus-visible {
+  color: #111;
 }
 .viewer .tools i {
   margin-left: 10px;
@@ -205,13 +221,14 @@
   padding: 0 4px;
   border-radius: 5px;
   background: #ffffff73;
-  backdrop-filter: blur(6px) saturate(1.3);
   color: #b80062;
   font: 12px/17px var(--mono, var(--vscode-editor-font-family, monospace));
   white-space: nowrap;
   cursor: text;
 }
 .viewer .dim.lit,
+.viewer .dim-pair.lit .dim,
+.viewer .dim-pair:focus-within .dim,
 .viewer .dim:hover,
 .viewer .dim:focus-visible {
   background: #ffd3e9d9;
@@ -231,13 +248,327 @@
   color: #96607c;
   cursor: default;
 }
+.viewer .dim.clearance {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.viewer .dim-calc .dim-names {
+  overflow-wrap: anywhere;
+}
 .viewer .dim.name {
   pointer-events: none;
   background: #ffffffd0;
   font-family: inherit;
 }
+.viewer .dim-pair {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+}
+.viewer .dim-pair .dim {
+  position: static;
+  translate: none;
+}
+.viewer .dim-pair.editing {
+  z-index: 2;
+}
+.viewer .dim-spacer {
+  visibility: hidden;
+}
+.viewer .dim-lock {
+  /* Keep the measurement centred on its line. The hit area extends
+     beyond the glyph and touches the number so hover is continuous. */
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 18px;
+  color: #9a536f;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 3px;
+}
+.viewer .dim-lock svg {
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+}
+.viewer .dim-pair:hover .dim-lock,
+.viewer .dim-pair:focus-within .dim-lock,
+.viewer .dim-pair.lit .dim-lock,
+.viewer .dim-lock[aria-pressed="true"] {
+  pointer-events: auto;
+  opacity: 1;
+}
+.viewer .dim-lock[aria-pressed="true"] {
+  color: #b80062;
+}
+.viewer .dim-pair .dim-lock:is(:hover, :focus-visible) {
+  color: #830046;
+}
+@media (hover: none), (pointer: coarse) {
+  .viewer .dim-lock {
+    opacity: 1;
+    pointer-events: auto;
+    height: 24px;
+  }
+}
+.viewer .dim-lock:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.viewer .dim-calc {
+  position: absolute;
+  left: 16px;
+  top: 54px;
+  box-sizing: border-box;
+  width: min(278px, calc(100% - 32px));
+  padding: 11px 14px;
+  border: 1px solid #0002;
+  border-radius: 10px;
+  background: #fffffff2;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 18px #0001;
+  color: #222;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.viewer .dims:has(.dim-pair[data-above] input) .dim-calc {
+  top: auto;
+  bottom: 52px;
+}
+.viewer .dim-calc > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.viewer .dim-calc > div > :last-child {
+  white-space: nowrap;
+}
+.viewer .dim-calc .dim-measured {
+  color: #b80062;
+  font-weight: 600;
+}
+.viewer .dim-calc .dim-sum {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid #0002;
+  overflow-wrap: anywhere;
+}
+.viewer .dim-calc small {
+  display: block;
+  color: #646464;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.viewer .dim-calc .dim-origin {
+  align-items: baseline;
+  padding-bottom: 6px;
+}
+.viewer .dim-origin code {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.viewer .dim-calc .dim-driver,
+.viewer .dim-calc .dim-choices button {
+  pointer-events: auto;
+  border: 0;
+  text-align: left;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: inherit;
+  background: transparent;
+}
+.viewer .dim-calc .dim-driver {
+  margin: -2px 0 -2px -5px;
+  color: #8b2054;
+}
+.viewer .dim-calc .dim-choices {
+  padding-block: 4px;
+  border-block: 1px solid #0002;
+  margin-bottom: 5px;
+}
+.viewer .dim-calc .dim-choices button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.viewer .dim-choices span {
+  white-space: nowrap;
+  color: #666;
+  font-size: 12px;
+}
+.viewer .dim-calc .dim-choices button[aria-pressed="true"],
+.viewer .dim-calc .dim-driver:hover,
+.viewer .dim-calc .dim-choices button:hover {
+  background: #fff0f7;
+  color: #9a094b;
+}
+.viewer .dim-origin span,
+.viewer .dim-change span:last-child {
+  color: #666;
+  font-size: 12px;
+}
+.viewer .dim-origin span {
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.viewer .dim-calc .dim-change {
+  color: #b80062;
+  padding-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.viewer .dim-calc .dim-help {
+  border-top: 1px solid #0002;
+  margin-top: 7px;
+  padding-top: 7px;
+}
+.viewer .dim-problem {
+  color: #9b301c;
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.viewer .dim-problem .dim-try {
+  display: block;
+  pointer-events: auto;
+  margin-top: 6px;
+  padding: 3px 7px;
+  border: 1px solid #9b301c44;
+  border-radius: 4px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.viewer .dim-problem .dim-try:hover {
+  background: #fff4ed;
+}
+.viewer .compact-levels,
+.viewer .dim-calc .dim-equation,
+.viewer .dim-calc .dim-actions {
+  display: none;
+}
+/* In a shallow model pane, a column of levels and a multi-line status
+   block would cover the dimensions. Keep the same commands in one row. */
+@container model (max-width: 540px) or (max-height: 540px) {
+  .viewer .levels {
+    display: none;
+  }
+  .viewer .tools {
+    bottom: 0;
+    left: 0;
+    right: 0;
+    max-width: none;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 14px;
+    overflow: auto;
+    white-space: nowrap;
+    scrollbar-width: thin;
+    padding: 8px 12px;
+    border-radius: 0;
+    background: #fffffff5;
+  }
+  .viewer .tools > * {
+    flex-shrink: 0;
+  }
+  .viewer .fit-view,
+  .viewer .view-angle,
+  .viewer .compact-levels {
+    order: -1;
+  }
+  .viewer .compact-levels {
+    display: block;
+    border: 0;
+    color: #333;
+    font: inherit;
+    cursor: pointer;
+    width: 108px;
+    background: transparent;
+    text-overflow: ellipsis;
+  }
+  .viewer .dim-calc {
+    left: 8px;
+    top: 49px;
+    width: min(350px, calc(100% - 16px));
+    max-height: max(78px, calc(50% - 67px));
+    padding: 7px 10px;
+    overflow-y: auto;
+    pointer-events: auto;
+    scrollbar-width: thin;
+    border-radius: 7px;
+    font-size: 12px;
+    background: #fffffff5;
+  }
+  .viewer .dim-calc:not(:has(.dim-actions)) {
+    pointer-events: none;
+  }
+  .viewer .dim-calc .dim-term,
+  .viewer .dim-calc .dim-sum,
+  .viewer .dim-calc small:not(.dim-names) {
+    display: none;
+  }
+  .viewer .dim-calc .dim-origin,
+  .viewer .dim-calc .dim-change {
+    padding-block: 1px;
+    margin-right: 70px;
+    white-space: normal;
+    gap: 6px;
+  }
+  .viewer .dim-calc .dim-equation {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .viewer .dim-equation .dim-measured {
+    background: #ffdeed;
+    border-radius: 3px;
+  }
+  .viewer .dim-calc .dim-actions {
+    display: flex;
+    gap: 6px;
+    position: absolute;
+    top: 8px;
+    right: 8px;
+  }
+  .viewer .dim-actions button {
+    font:
+      18px/30px system-ui,
+      sans-serif;
+    width: 30px;
+    text-align: center;
+    border-radius: 6px;
+    background: #f1f1f1;
+    color: #444;
+  }
+  .viewer .dim-actions button:last-child {
+    background: #a00056;
+    color: white;
+  }
+  .viewer .dim-actions button:disabled {
+    background: #eee;
+    color: #888;
+    pointer-events: none;
+  }
+  .viewer .dim-calc:has(.dim-actions) .dim-problem {
+    margin-right: 70px;
+  }
+}
 /* The model is in front of it. As faint as its lines, until it is used. */
-.viewer .behind:not(input, .held, :hover, :focus-visible) {
+.viewer .behind:not(.held, :hover, :focus-within) {
   opacity: 0.3;
 }
 /* In the middle of the lines from the object to the string */
@@ -272,21 +603,37 @@
 .viewer .dims [role="status"] {
   position: absolute;
   left: 50%;
-  top: 64px;
+  bottom: 64px;
+  max-width: calc(100% - 48px);
+  width: max-content;
+  overflow-wrap: anywhere;
   translate: -50%;
   padding: 3px 10px;
   border-radius: 5px;
   background: #ffffffd0;
   color: #b80062;
 }
-.viewer input.dim {
+.viewer .dim-pair.editing input.dim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
   box-sizing: content-box;
-  width: 8ch;
+  padding: 2px 5px;
+  font-size: 13px;
+  line-height: 18px;
+  color: #95004f;
+  background: #fff;
+  box-shadow: 0 1px 5px #71114320;
   border: 0;
   outline: 1px solid var(--dim);
   text-align: center;
 }
-.viewer input.dim[aria-invalid="true"] {
+.viewer .dim-pair.editing .dim-lock {
+  top: calc(100% + 3px);
+}
+.viewer .dim-pair.editing input.dim[aria-invalid="true"] {
+  outline-color: #c12b16;
   outline-style: dashed;
 }
 .viewer .tools .lit {

@@ -2,7 +2,19 @@
 const token =
   /\s*(?:(\d+\.?\d*|\.\d+)\s*([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?|([-+*/()]))\s*/y;
 const metres = { mm: 0.001, cm: 0.01, m: 1 };
-const spatial = (unit) => /^(mm|cm|m)([23])?$/.exec(unit);
+// The other units that come in more than one scale, as in zig/units.zig.
+const scales = [
+  { Pa: 1, kPa: 1e3, MPa: 1e6, GPa: 1e9 },
+  { "kg/m3": 1, "g/cm3": 1e3 },
+  { "J/kgK": 1, "kJ/kgK": 1e3 },
+];
+// What a unit measures, its scale, and its power: 2 for an area.
+function measure(unit) {
+  const [, length, power = 1] = /^(mm|cm|m)([23])?$/.exec(unit) ?? [];
+  if (length) return { of: metres, scale: metres[length], power: +power };
+  const of = scales.find((units) => Object.hasOwn(units, unit));
+  return of && { of, scale: of[unit], power: 1 };
+}
 
 // The digits to write for `text`, or null if it cannot be read. `p` is the
 // number it replaces, as parameters.js finds it. A plain number keeps the
@@ -11,15 +23,15 @@ export function typed(text, { digits, value, unit, limits }) {
   text = text.trim().replaceAll(",", ".");
   // A minus in front takes away, unless the number may be negative itself.
   const takes = limits ? limits.low >= 0 : value > 0;
+  // 900 or 4200 for a door in metres is millimetres, as on a drawing, and so is
+  // +100 or -200. A length of 100 metres or more is only meant where there is a
+  // long one already, or with its unit: 120m.
+  if (unit === "m" && Math.abs(value) < 50 && /^[+-]?\s*\d{3,}$/.test(text))
+    text += "mm";
   if (/^[+*/]/.test(text) || (takes && text.startsWith("-")))
     // Relative edits act on the measured value, including its dimension.
     // Otherwise "*2m2" silently treats an existing area as a scalar.
     text = digits + unit + text;
-  // 900 or 4200 for a door in metres is millimetres, as on a drawing. A length
-  // of 100 metres or more is only meant where there is a long one already, or
-  // with its unit: 120m.
-  if (unit === "m" && Math.abs(value) < 50 && /^-?\d{3,}$/.test(text))
-    text += "mm";
   const plain = text.match(
     /^(-?)0*(\d*)(?:\.(\d*))?\s*([A-Za-z]\w*(?:\/[A-Za-z]\w*)?)?$/,
   );
@@ -37,10 +49,12 @@ export function typed(text, { digits, value, unit, limits }) {
   }
   let i = 0;
   const is = (signs) => parts[i]?.[3] && signs.includes(parts[i][3]);
-  // Work in the card's base length (m or mm). Track its power so 2m * 3m
+  // Work in the scale of the card. Track the power of a length so 2m * 3m
   // belongs on an area card and cannot silently replace a length.
-  const target = spatial(unit);
-  const power = Number(target?.[2] ?? 1);
+  const target = unit ? measure(unit) : { of: metres, scale: 1, power: 1 };
+  const power = target?.power ?? 1;
+  const spatial = target?.of === metres;
+  let places = power * 3;
   function one() {
     if (is("-")) {
       i++;
@@ -58,11 +72,15 @@ export function typed(text, { digits, value, unit, limits }) {
     if (!number) throw 0;
     if (!own) return { n: Number(number), size: 0 };
     if (own === unit) return { n: Number(number), size: power };
-    const source = spatial(own);
-    if (!source || (unit && !target)) throw 0;
-    const size = Number(source[2] ?? 1);
-    const by = metres[source[1]] / metres[target?.[1] ?? "m"];
-    return { n: Number(number) * by ** size, size };
+    const source = measure(own);
+    if (!source || source.of !== target?.of) throw 0;
+    const by = source.scale / target.scale;
+    // 5Pa on a card in GPa needs more decimals than a sum in GPa.
+    if (!spatial) {
+      const written = number.split(".")[1]?.length ?? 0;
+      places = Math.max(places, written - Math.round(Math.log10(by)));
+    }
+    return { n: Number(number) * by ** source.power, size: source.power };
   }
   function product() {
     let left = one();
@@ -70,7 +88,7 @@ export function typed(text, { digits, value, unit, limits }) {
       const times = parts[i++][3] === "*";
       const right = one();
       const size = left.size + (times ? right.size : -right.size);
-      if (size < 0 || size > (target || !unit ? 3 : 1)) throw 0;
+      if (size < 0 || size > (spatial ? 3 : 1)) throw 0;
       left = {
         n: times ? left.n * right.n : left.n / right.n,
         size,
@@ -98,7 +116,7 @@ export function typed(text, { digits, value, unit, limits }) {
     if (parts.some((part) => part[2]) && size !== (unit ? power : 0))
       return null;
     if (i < parts.length || !Number.isFinite(n)) return null;
-    const decimals = Math.max(power * 3, digits.split(".")[1]?.length ?? 0);
+    const decimals = Math.max(places, digits.split(".")[1]?.length ?? 0);
     return tidy(n.toFixed(Math.min(decimals, 100)).replace(/\.?0+$/, ""));
   } catch {
     return null;

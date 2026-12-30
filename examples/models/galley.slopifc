@@ -1,0 +1,150 @@
+# Galley kitchen. Move the sink and watch the window follow.
+import "std:windows" as win
+
+length = 4.8m in 4.2m .. 6m
+width = 2.5m in 2.2m .. 3m
+clear_aisle = 1050mm in 900mm .. 1500mm
+door_width = 800mm in 700mm .. 900mm
+door_nib = 200mm in 50mm .. 500mm
+sink_centre = 2.2m in 1m .. 4.5m
+hob_centre = 1.7m in 0.9m .. 3m
+landing = 400mm in 300mm .. 900mm
+unit_max = 600mm in 400mm .. 800mm
+worktop = 910mm in 850mm .. 950mm
+
+# Trade sizes. Carcass fronts sit 20 mm behind the worktop edge.
+deep = 600mm
+nose = 20mm
+thick = 30mm
+plinth = 120mm
+gap = 3mm
+sink_unit = 800mm
+appliance = 600mm
+tall = 2 * appliance
+
+ground = level("Kitchen", 0m)
+ceiling = ground + 2.5m
+plaster = material("Clay plaster", appearance: rgb(229, 223, 211))
+oak = material("Oak veneer", appearance: rgb(186, 150, 108))
+paint = material("Sage lacquer", appearance: rgb(132, 146, 130))
+stone = material("Honed quartz", appearance: rgb(236, 234, 228))
+dark = material("Black steel", appearance: rgb(48, 50, 50))
+steel = material("Brushed steel", appearance: rgb(176, 180, 181))
+tile = material("Limestone", appearance: rgb(203, 196, 183))
+
+# Every run is drawn along +X with its back on Y = 0 and its fronts facing -Y.
+fitted = (role, finish, solids) ->
+  part(kind: :furniture, role: role, material: finish, body: solids)
+base = w ->
+  assemble(
+    plinth: fitted(:plinth, dark, box(w, deep - 60mm, plinth))
+      |> move(0m, 60mm - deep),
+    carcass: fitted(
+      :carcass,
+      oak,
+      box(w, deep - 20mm, worktop - thick - plinth)
+    ) |> move(0m, 20mm - deep, plinth),
+    front: fitted(
+      :front,
+      paint,
+      box(w - gap, 18mm, worktop - thick - plinth - 25mm)
+    ) |> move(gap / 2, -deep, plinth)
+  )
+    |> aggregate(:furniture, role: :base_unit)
+    |> properties("Joinery", {Width: w, Height: worktop - thick, Depth: deep})
+
+# Equal bays between two fixed points, never wider than unit_max.
+bays = (from, to) -> do
+  run = to - from
+  n = ceil_count(max(0, run / unit_max - 0.000001))
+  if(abs(run) < 1mm,
+    {},
+    if(run < max(1, n) * 250mm,
+      fail(
+        "Only " <> text(round_to(run, 1mm)) <> " is left for base units. " <>
+          "Allow 250 mm each, or move the sink or hob"
+      ),
+      repeat(n, i -> base(run / n) |> move(from + i * run / n, 0m))
+    )
+  )
+end
+slab_of = long -> box(long, deep + nose, thick)
+top = body ->
+  fitted(:worktop, stone, body) |> move(0m, -deep - nose, worktop - thick)
+
+sink_run = assemble(
+  left: bays(0m, sink_centre - sink_unit / 2),
+  sink_base: base(sink_unit) |> move(sink_centre - sink_unit / 2, 0m),
+  right: bays(sink_centre + sink_unit / 2, length),
+  top: top(
+    slab_of(length)
+      |> subtract(box(540mm, 400mm, thick) |> move(sink_centre - 270mm, 110mm))
+  ),
+  sink: part(
+    kind: :sanitary_terminal,
+    role: :sink,
+    material: steel,
+    body: box(540mm, 400mm, 200mm)
+      |> subtract(box(510mm, 370mm, 190mm) |> move(15mm, 15mm, 10mm))
+  ) |> move(sink_centre - 270mm, -510mm, worktop - thick - 200mm)
+) |> move(0m, width)
+
+# The cooking run is turned to face north, so its X counts back from the far end.
+hob_x = length - hob_centre
+cook_run = assemble(
+  left: bays(tall, hob_x - appliance / 2),
+  oven: base(appliance) |> move(hob_x - appliance / 2, 0m),
+  right: bays(hob_x + appliance / 2, length),
+  top: top(slab_of(length - tall)) |> move(tall, 0m),
+  hob: part(
+    kind: :electric_appliance,
+    role: :electric_cooker,
+    material: dark,
+    body: box(580mm, 510mm, 6mm)
+  ) |> move(hob_x - 290mm, -560mm, worktop),
+  hood: part(
+    kind: :electric_appliance,
+    role: :extractor,
+    material: dark,
+    body: box(appliance, 320mm, 600mm)
+  ) |> move(tall, -320mm, worktop + 700mm),
+  tall: fitted(
+    :tall_unit,
+    paint,
+    0 .. 1 |> map(i ->
+      box(appliance - gap, deep, 2.15m) |> move(i * appliance, -deep)
+    )
+  )
+) |> place((length, 0m, 0m), turn: 180deg)
+
+plan = rect(length, width)
+passage = width - 2 * (deep + nose)
+shell = plan
+  |> walls(100mm, line: :inside, from: ground, to: ceiling, material: plaster)
+  |> host(
+    west: {door: win.door(door_width, 2.1m, material: oak) |> at(width / 2)},
+    north: {
+      window: win.window(1.2m, 1.05m, sill: worktop + 150mm, panes: 2)
+        |> at(length / 2)
+    },
+    east: {dining: opening(passage, 2.2m) |> at(width / 2)}
+  )
+
+assemble(
+  shell: shell,
+  floor: slab(plan, 20mm, top: ground, material: tile),
+  sink: sink_run |> place(on: ground),
+  cook: cook_run |> place(on: ground),
+  room: space(plan, "Galley kitchen", from: ground, to: ceiling)
+)
+  |> project(identity: "galley-kitchen")
+  |> align(ref("sink/sink").centre_x, ref("shell/north/window").centre_x)
+  |> align(ref("cook/hob").centre_x, ref("cook/hood").centre_x)
+  |> constrain(
+    ref("cook/top").max_y,
+    ref("shell/west/door").end_jamb,
+    distance: door_nib
+  )
+  |> clearance("cook/top", "sink/top", axis: :y, min: clear_aisle)
+  |> clearance("shell/west/door", "sink/top", axis: :y, min: 50mm)
+  |> clearance("cook/hob", "cook/tall", axis: :x, min: landing)

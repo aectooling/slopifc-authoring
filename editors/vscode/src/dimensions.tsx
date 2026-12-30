@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { gesture } from "./gesture.mjs";
 import type { XYZ } from "./datums";
@@ -8,6 +8,39 @@ import type { Behind } from "./depth";
 // centre. Whoever mounts the view finds them and changes the text. The view
 // only draws them and says what the user did.
 export type Mark = { id: string; at: number; name: string };
+type Calculation = {
+  name: string;
+  result: number;
+  rows: [string, number][];
+  note: string;
+};
+type DimensionLock = {
+  locked: boolean;
+  from: string;
+  to: string;
+  line?: number;
+  run: () => Promise<string | undefined>;
+};
+type Checked = {
+  after?: string;
+  error?: string;
+  preview?: () => (() => void) | undefined;
+  apply?: () => string | undefined;
+};
+type Edit = {
+  reading?: string;
+  suggestion?: string;
+  error?: string;
+  wanted?: number;
+  name?: string;
+  file?: string;
+  external?: boolean;
+  row?: number;
+  before?: string;
+  after?: string;
+  step?: number;
+  check?: () => Promise<Checked>;
+};
 export type Part = {
   key: string;
   text: string; // in millimetres
@@ -17,6 +50,26 @@ export type Part = {
   ready: boolean; // it can be typed
   fixed: boolean; // it follows from other numbers
   pending: boolean; // not measured for the text as it is now
+  explain?: (input?: string) => Calculation | undefined;
+  // Values on the drawing are millimetres, whatever the source unit.
+  step?: (input: string, count: number) => string | undefined;
+  plan?: (text: string) => Edit;
+  variants?: {
+    key: string;
+    name: string;
+    row: number;
+    title: string;
+    select: () => Part;
+  }[];
+  minimum?: {
+    mm: string;
+    line: number;
+    first: string;
+    second: string;
+    projected: boolean;
+    axis: string;
+  };
+  lock?: DimensionLock;
 };
 export type DimensionString = {
   key: string;
@@ -41,13 +94,14 @@ export type Handles = {
   lit?: string; // the one that is used in the text
   // Says which number is used here, and whether it should be in sight.
   point: (key?: string, scroll?: boolean) => void;
+  describe?: (calculation?: Calculation, checked?: boolean) => void;
   // What else sets it.
   also: { key: string; text: string; title: string; go: () => void }[];
   note?: string;
   more?: () => void; // look at more numbers
   reset?: () => void; // put the ends of the strings back
-  // Gives what is wrong with the text, if it is not a length.
-  type: (key: string, text: string, number?: string) => string | undefined;
+  preview?: ArrayBuffer; // checked draft, before the user accepts it
+  previewHeader?: ReturnType<typeof import("./scene").header>;
   // `metres` is how far the object was dragged along the way.
   drag: (key: string) => {
     to: (metres: number, coarse: boolean) => void;
@@ -66,6 +120,7 @@ export type Placed = {
   elements: Map<string, HTMLElement>;
   tracks: Map<string, (at: number) => THREE.Vector2 | undefined>;
   places: Map<string, string>;
+  centres: WeakMap<HTMLElement, THREE.Vector2>;
 };
 export const gripKey = (string: string, mark: string) =>
   `grip ${string} ${mark}`;
@@ -150,7 +205,7 @@ export function drawDimensions(
   canvas: HTMLCanvasElement,
   camera: THREE.Camera,
   handles: Handles,
-  { elements, tracks, places }: Placed,
+  { elements, tracks, places, centres }: Placed,
   ground: number, // the lowest height of the model
   behind: Behind,
   gripped?: Gripped,
@@ -188,9 +243,16 @@ export function drawDimensions(
     });
   };
   type Box = { x: number; y: number; w: number; h: number };
-  const taken: Box[] = [];
-  const free = (box: Box) =>
-    !taken.some(
+  const compact = w <= 540 || h <= 540;
+  const inside = (b: Box) =>
+    b.x >= b.w / 2 + 7 &&
+    b.x + b.w / 2 + 7 <= w &&
+    b.y >= b.h / 2 + (compact ? 52 : 7) &&
+    b.y + b.h / 2 + (compact ? 46 : 7) <= h;
+  const taken: Box[] = [],
+    labels: Box[] = [];
+  const free = (box: Box, occupied = taken) =>
+    !occupied.some(
       (t) =>
         Math.abs(t.x - box.x) < (t.w + box.w) / 2 + 2 &&
         Math.abs(t.y - box.y) < (t.h + box.h) / 2 + 2,
@@ -219,12 +281,50 @@ export function drawDimensions(
     ctx.strokeStyle = colour;
     ctx.stroke(box);
   }
-  for (const element of elements.values()) element.style.visibility = "hidden";
+  // Temporarily hiding a focused field can make the browser blur it during
+  // layout. Keep it live through redraws, even while measuring other strings.
+  const reserved: Box[] = [];
+  let field: HTMLElement | undefined;
+  let pinned: THREE.Vector2 | undefined;
+  for (const element of elements.values()) {
+    const input = element.querySelector("input");
+    if (!input) {
+      element.style.visibility = "hidden";
+      element.removeAttribute("data-above");
+      continue;
+    }
+    field = element;
+    const centre = centres.get(element);
+    if (!centre) continue;
+    // Reserve the actual, level field and its padlock before laying out
+    // other labels. Use the position where the edit began as a fraction
+    // of the viewport, so a resize can reserve it on the first frame too.
+    const width = input.offsetWidth + 4;
+    const pad = Math.max(32, width / 2 + 6);
+    pinned = new THREE.Vector2(centre.x * w, centre.y * h).clamp(
+      new THREE.Vector2(pad, 62),
+      new THREE.Vector2(w - pad, h - (compact ? 71 : 33)),
+    );
+    reserved.push({
+      x: pinned.x,
+      y: pinned.y,
+      w: width,
+      h: input.offsetHeight + 4,
+    });
+    const lock = element.querySelector<HTMLElement>(".dim-lock");
+    if (lock)
+      reserved.push({
+        x: pinned.x,
+        y:
+          pinned.y +
+          lock.offsetTop +
+          (lock.offsetHeight - element.offsetHeight) / 2,
+        w: lock.offsetWidth,
+        h: lock.offsetHeight,
+      });
+  }
   tracks.clear();
-  const busy =
-    handles.held ||
-    gripped ||
-    [...elements.values()].some((e) => e instanceof HTMLInputElement);
+  const busy = handles.held || gripped || field;
   for (const string of strings) {
     const along = vector(string.along);
     const first = string.marks[0].at,
@@ -237,41 +337,55 @@ export function drawDimensions(
     const least = gap + 24 * string.row;
     // The best place is one that the model does not cover, and rather the last
     // one, so that it does not jump about.
-    const way = string.along.join();
+    // Nested clearances can share an endpoint. They may need opposite
+    // sides of the worktop, without moving the main dimension string.
+    const clearance = string.parts.some((p) => p.minimum);
+    const way = string.along.join() + (clearance ? string.key : "");
     const last = places.get(way);
     const tried = placesOf(string, axes, camera.position, ground)
       .flatMap((place) => layOut(place) ?? [])
       .map((laid) => {
-        const { far } = laid.lineAt(least);
+        const { far, onScreen } = laid.lineAt(least);
         const all = covered(laid.on(first, far), laid.on(end, far), 12);
         const part = all.filter(Boolean).length / all.length;
         const kept = laid.id === last ? 0.3 : 0;
         const under = part > 0.4 + kept ? 1 : 0;
-        return { ...laid, score: laid.score - under + kept };
+        return {
+          ...laid,
+          onScreen,
+          score: laid.score - under + kept - (onScreen ? 0 : 3),
+        };
       })
       .sort((a, b) => b.score - a.score);
     // Another one that is nearly as good will do where the best is taken. A
     // height can be on any corner. The string outside of another stays with it,
     // and all stay while one is in the hand or typed in.
     const less = Math.abs(string.along[2]) > 0.9 ? 0.8 : 0.3;
-    const laid =
-      ((string.row || busy) && tried.find((t) => t.id === last)) ||
+    let laid =
+      ((string.row || busy) &&
+        tried.find((t) => t.id === last && (busy || t.onScreen))) ||
       (tried.find(
         (t) => t.score >= tried[0].score - less && t.lineAt(least).clear,
       ) ??
         tried[0]);
     if (!laid) continue;
+    let line = laid.lineAt(least);
+    for (let off = least + 12; !line.clear && off < 7 * gap; off += 12)
+      line = laid.lineAt(off);
+    if (!line.clear) {
+      if (clearance && !busy)
+        laid = tried.find((t) => t.lineAt(least).clear) ?? laid;
+      line = laid.lineAt(least);
+    }
     places.set(way, laid.id);
     const { a, b, out, start, x, y, outwards, scale, parts, on, lineAt } = laid;
     const size = tick / scale;
-    let line = lineAt(least);
-    for (let off = least + 12; !line.clear && off < 7 * gap; off += 12)
-      line = lineAt(off);
-    if (!line.clear) line = lineAt(least);
     const { far, spots } = line;
-    taken.push(...line.line);
     // The numbers that fit first, then the others beside their part.
     const put = new Map<number, THREE.Vector2>();
+    // Fitting labels share the string's angle. Their screen-aligned boxes
+    // can overlap even though the text fits between its own two ticks.
+    const previous = taken.concat(reserved);
     const order = parts
       .map((_, n) => n)
       .sort((m, n) => Number(spots[n]?.fits) - Number(spots[m]?.fits));
@@ -283,8 +397,13 @@ export function drawDimensions(
       const { string: held, mark, target } = gripped ?? {};
       const ends = [string.marks[n].id, string.marks[n + 1].id];
       if (target && held === string.key && ends.includes(mark!)) continue;
-      let at = spot.at;
-      if (!spot.fits) {
+      const editing = label === field;
+      const fixed = editing && pinned;
+      let at = fixed || spot.at;
+      const displaced = fixed
+        ? at.distanceTo(spot.at) > 1
+        : !spot.fits || !inside(box(at)) || !free(box(at), previous);
+      if (displaced && !fixed) {
         const beside = [1, 2, -1, 3, -2].map((k) =>
           at.clone().addScaledVector(outwards, k * (high / 2 + 7)),
         );
@@ -300,12 +419,60 @@ export function drawDimensions(
         ];
         if (p.distanceTo(q) < width / 2) beside.unshift(...past);
         else beside.push(...past);
-        at = beside.find((at) => free(box(at))) ?? beside[0];
+        // A short clearance beside a longer one can exhaust both ends
+        // and all five side positions. Look along adjacent parallel rows
+        // before allowing a fine witness line to pass behind a number.
+        const clear = (p: THREE.Vector2) =>
+          inside(box(p)) && free(box(p), reserved);
+        let chosen = beside.find((p) => clear(p) && free(box(p)));
+        if (!chosen) {
+          for (const j of [1, -1, 2, -2, 3, -3]) {
+            for (const i of [0, 1, -1, 2, -2]) {
+              const p = at
+                .clone()
+                .addScaledVector(way, j * (width + 6))
+                .addScaledVector(outwards, i * (high + 6));
+              if (inside(box(p))) beside.push(p);
+            }
+          }
+          const available = beside
+            .filter(clear)
+            .sort((a, b) => a.distanceToSquared(at) - b.distanceToSquared(at));
+          chosen =
+            available.find((p) => free(box(p))) ??
+            available.find((p) => free(box(p), labels)) ??
+            available[0];
+        }
+        at = chosen ?? beside[0];
       }
       taken.push(box(at));
-      if (spot.fits) put.set(n, at);
+      labels.push(box(at));
+      if (!displaced) put.set(n, at);
+      else if (at.distanceTo(spot.at) > high) {
+        const leader = new Path2D();
+        leader.moveTo(spot.at.x, spot.at.y);
+        const stop = at
+          .clone()
+          .lerp(spot.at, Math.min(0.8, (high * 0.62) / at.distanceTo(spot.at)));
+        leader.lineTo(stop.x, stop.y);
+        draw(leader, 0.7);
+      }
       label.style.visibility = "";
-      label.style.transform = `matrix(${[x.x, x.y, y.x, y.y, at.x, at.y].map((v) => v.toFixed(4))})`;
+      // The drawing can be oblique or vertical. Keep the text field level
+      // at the same centre, with its original footprint in the drawing.
+      if (editing) {
+        label.toggleAttribute("data-above", at.y < h / 2);
+        if (!pinned)
+          at = at
+            .clone()
+            .clamp(
+              new THREE.Vector2(32, 62),
+              new THREE.Vector2(w - 32, h - (compact ? 63 : 26)),
+            );
+      }
+      if (!fixed) centres.set(label, new THREE.Vector2(at.x / w, at.y / h));
+      const basis = editing ? [1, 0, 0, 1] : [x.x, x.y, y.x, y.y];
+      label.style.transform = `matrix(${[...basis, at.x, at.y].map((v) => v.toFixed(4))})`;
       label.classList.toggle("lit", !!part.number && part.number === lit);
       const [p, q] = parts[n].ends.map((m) => on(m.at, far));
       const reach = Math.min(0.5, width / 2 / flat(p)!.distanceTo(flat(q)!));
@@ -318,6 +485,7 @@ export function drawDimensions(
         under.filter(Boolean).length > under.length / 2,
       );
     }
+    taken.push(...line.line);
     // The line stops at its numbers, which are see-through.
     ctx.save();
     const around = new Path2D();
@@ -416,7 +584,7 @@ export function drawDimensions(
       const x = seen(along),
         y = seen(out);
       if (!x || !y) return; // too near to the camera
-      if (flat(a)!.distanceTo(flat(b)!) < 4) return; // seen from its end
+      if (x.length() < 0.12 || flat(a)!.distanceTo(flat(b)!) < 1) return; // seen from its end
       const short = Math.max(0.3, y.length());
       x.normalize();
       y.normalize();
@@ -466,10 +634,14 @@ export function drawDimensions(
             p && q ? p.clone().lerp(q, n / count) : { x: -9, y: -9 };
           return { x, y, w: 2, h: 2 };
         });
+        const onScreen = spots.every(
+          (s, n) => !!s && inside(parts[n].box(s.at)),
+        );
         const clear =
-          line.every(free) &&
+          onScreen &&
+          line.every((box) => free(box)) &&
           spots.every((s, n) => !s?.fits || free(parts[n].box(s.at)));
-        return { far, spots, line, clear };
+        return { far, spots, line, clear, onScreen };
       };
       return {
         id,
@@ -490,6 +662,253 @@ export function drawDimensions(
   }
 }
 
+const inMetres = (n: number) => Number(n.toFixed(6)) + " m";
+
+function Breakdown({
+  calc,
+  edit,
+  preview,
+  problem,
+  minimum,
+  value,
+  editing,
+  chooseSource,
+  tryLimit,
+  apply,
+  cancel,
+}: {
+  calc?: Calculation;
+  edit?: Edit;
+  preview: boolean;
+  problem?: string;
+  minimum?: Part["minimum"];
+  value?: string;
+  editing?: Part;
+  chooseSource: (part: Part) => void;
+  tryLimit: () => void;
+  apply: () => void;
+  cancel: () => void;
+}) {
+  const [expanded, expand] = useState(false);
+  const variants = editing?.variants;
+  useEffect(() => expand(false), [editing?.key]);
+  return (
+    <div className="dim-calc" onMouseDown={(e) => e.preventDefault()}>
+      {editing && (
+        <div className="dim-actions">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Cancel dimension change"
+            onClick={cancel}
+          >
+            ×
+          </button>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Apply dimension change"
+            disabled={!!problem}
+            onClick={apply}
+          >
+            ✓
+          </button>
+        </div>
+      )}
+      {edit?.name && (
+        <>
+          <div className="dim-origin">
+            {variants ? (
+              <button
+                className="dim-driver"
+                title="Choose which value to change · Alt + ↑ ↓"
+                type="button"
+                tabIndex={-1}
+                aria-expanded={expanded}
+                aria-label={"Change source parameter, currently " + edit.name}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => expand(!expanded)}
+              >
+                <code>{edit.name}</code> ▾
+              </button>
+            ) : (
+              <code>{edit.name}</code>
+            )}
+            <span title={edit.file}>
+              {edit.external && edit.file
+                ? edit.file
+                    .split("/")
+                    .pop()!
+                    .replace(/\.slopifc$/, "") +
+                  " · " +
+                  edit.row
+                : "Line " + edit.row}
+            </span>
+          </div>
+          {expanded && variants && (
+            <section className="dim-choices">
+              {variants.map((v) => (
+                <button
+                  key={v.key}
+                  type="button"
+                  title={v.title}
+                  tabIndex={-1}
+                  aria-pressed={v.key === editing?.number}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    expand(false);
+                    chooseSource(v.select());
+                  }}
+                >
+                  <code>{v.name}</code>
+                  <span>Line {v.row}</span>
+                </button>
+              ))}
+            </section>
+          )}
+          {edit.after && (
+            <div className="dim-change">
+              <span>
+                {edit.before} → {edit.after}
+              </span>
+              <span>
+                {preview ? "Preview" : "Proposed"}
+                {edit.reading && " · " + edit.reading}
+              </span>
+            </div>
+          )}
+        </>
+      )}
+      {minimum && (
+        <>
+          <div className="dim-measured">
+            <span>
+              {minimum.projected ? "Projected gap" : "Clearance"} ·{" "}
+              {minimum.axis}
+            </span>
+            <strong>{value} mm</strong>
+          </div>
+          <div>
+            <span>Minimum · line {minimum.line}</span>
+            <span>{minimum.mm} mm</span>
+          </div>
+          {minimum.projected && (
+            <small className="dim-names">
+              The parts are offset. This rule checks only the {minimum.axis}{" "}
+              direction.
+            </small>
+          )}
+          <small className="dim-names">
+            {minimum.first} ↔ {minimum.second}
+          </small>
+        </>
+      )}
+      {calc && !problem && !minimum && (
+        <>
+          <div className="dim-equation">
+            <span>
+              {calc.rows.map(([name, n], i) => (
+                <span
+                  key={i}
+                  className={name === "Measured gap" ? "dim-measured" : ""}
+                >
+                  {n < 0 ? " − " : i ? " + " : ""}
+                  {Number(Math.abs(n).toFixed(6))}
+                </span>
+              ))}
+            </span>
+            <strong>
+              {calc.rows.length > 0 && "= "}
+              {inMetres(calc.result)}
+            </strong>
+          </div>
+          {calc.rows.map(([label, value], i) => (
+            <div
+              key={i}
+              className={
+                label === "Measured gap" ? "dim-term dim-measured" : "dim-term"
+              }
+            >
+              <span>{label}</span>
+              <span>
+                {value < 0 ? "− " : i ? "+ " : ""}
+                {inMetres(Math.abs(value))}
+              </span>
+            </div>
+          ))}
+          <div className="dim-sum">
+            <code>{calc.name}</code>
+            <strong>= {inMetres(calc.result)}</strong>
+          </div>
+          <small>{calc.note}</small>
+        </>
+      )}
+      {problem && (
+        <p className="dim-problem" role="alert">
+          {problem}
+          {edit?.suggestion && (
+            <button
+              type="button"
+              className="dim-try"
+              tabIndex={-1}
+              title="Preview this value · Alt+Enter"
+              aria-keyshortcuts="Alt+Enter"
+              onClick={tryLimit}
+            >
+              Try {edit.suggestion.replace(/mm$/, " mm")}
+            </button>
+          )}
+        </p>
+      )}
+      {!!editing?.others.length && !problem && (
+        <small>
+          Also affects {editing.others.length} other{" "}
+          {editing.others.length === 1 ? "part" : "parts"}
+        </small>
+      )}
+      {edit && (
+        <small className="dim-help">
+          {problem
+            ? edit.suggestion
+              ? "Alt+Enter to preview · Esc cancel"
+              : "Change the value · Esc cancel"
+            : `↑ ↓ ${edit.step ?? ""} mm · Enter apply · Esc cancel`}
+        </small>
+      )}
+    </div>
+  );
+}
+
+function Padlock({ locked }: { locked: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    >
+      <rect
+        x="4"
+        y="9"
+        width="12"
+        height="9"
+        rx="1.6"
+        fill={locked ? "currentColor" : "none"}
+      />
+      <path
+        d={
+          locked ? "M6.5 9V6a3.5 3.5 0 0 1 7 0v3" : "M6.5 9V6a3.5 3.5 0 0 1 7 0"
+        }
+      />
+      {locked && <path stroke="white" d="M10 13v1.5" />}
+    </svg>
+  );
+}
+
 // The numbers and the grips. Click a number to type another length, which also
 // shows the grips at its ends. Drag one to measure from something else, or click
 // it for the centre or the other edge.
@@ -503,11 +922,20 @@ export function Labels({
   handles: Handles;
   at: React.RefObject<Placed>;
   hover: (others?: string[]) => void; // the products to show with it
-  placed: React.RefObject<() => void>; // puts all of it on its place
+  placed: React.RefObject<(dimensions: Handles) => void>;
   gripped: React.RefObject<Gripped | undefined>;
 }) {
   // With the number that was behind the part when it was clicked.
-  const [typing, setTyping] = useState<{ key: string; number?: string }>();
+  const [typing, setTyping] = useState<{ part: Part; replace: boolean }>();
+  const [draft, setDraft] = useState("");
+  const [over, setOver] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  useEffect(() => {
+    if (!notice || checking) return;
+    const id = setTimeout(() => setNotice(undefined), 5000);
+    return () => clearTimeout(id);
+  }, [notice, checking]);
   const [wrong, setWrong] = useState<string>();
   const [grip, setGrip] = useState<Gripped>();
   // The part that was clicked. Its ends keep their names when they are moved.
@@ -515,9 +943,7 @@ export function Labels({
   const back = useRef<string>(undefined); // the number that gets the keys again
   const root = useRef<HTMLDivElement>(null);
   const parts = handles.strings.flatMap((s) => s.parts);
-  const open = parts.find(
-    (p) => p.key === typing?.key && p.ready && !p.pending,
-  );
+  const open = parts.find((p) => p.key === typing?.part.key && !p.pending);
   const { elements } = at.current;
   const keep = (key: string) => (element: HTMLElement | null) => {
     if (element) elements.set(key, element);
@@ -529,11 +955,13 @@ export function Labels({
     const active = document.activeElement;
     if (active && active !== document.body && !active.matches(".viewer"))
       return void (back.current = undefined);
-    const label = elements.get(back.current);
+    const label = elements
+      .get(back.current)
+      ?.querySelector<HTMLButtonElement>("button.dim");
     // A number that is measured again takes the keys once it is back.
-    if (!label || (label as HTMLButtonElement).disabled) return;
+    if (!label || label.disabled) return;
     back.current = undefined;
-    label.focus();
+    label.focus({ preventScroll: true });
   });
   // Nothing is under the mouse any more.
   useEffect(() => () => hover(undefined), [hover]);
@@ -549,9 +977,12 @@ export function Labels({
   // A label is new when it turns into a field and back.
   useLayoutEffect(() => {
     gripped.current = grip;
-    placed.current();
+    // The WebGL canvas renders in a different React root. On Escape its
+    // previous frame may still contain the draft's dimension marks.
+    placed.current(handles);
   });
   const use = (p?: Part, scroll?: boolean) => {
+    setOver(p?.key);
     hover(p?.others);
     handles.point(p?.number, scroll);
   };
@@ -559,6 +990,130 @@ export function Labels({
     back.current = key;
     setTyping(undefined);
     setWrong(undefined);
+    setNotice(undefined);
+  };
+  // A worker may find another possible input after a click. Freeze the
+  // offered input and its explanation together for this edit.
+  const active = open ? typing!.part : parts.find((p) => p.key === over);
+  const edit = useMemo(() => typing?.part.plan?.(draft), [typing, draft]);
+  const tryLimit = () => {
+    if (!edit?.suggestion) return;
+    setWrong(undefined);
+    setDraft(edit.suggestion);
+    requestAnimationFrame(() => {
+      root.current?.querySelector<HTMLInputElement>("input.dim")?.select();
+    });
+  };
+  const chooseSource = (part: Part) => {
+    setTyping({ part, replace: false });
+    setWrong(undefined);
+    use(part, true);
+  };
+  const currentEdit = useRef<Edit>(undefined);
+  const previewed = useRef<{
+    edit: Edit;
+    after?: string;
+    restore?: () => void;
+  }>(undefined);
+  const restore = () => {
+    previewed.current?.restore?.();
+    previewed.current = undefined;
+  };
+  useEffect(() => restore, [typing]);
+  useLayoutEffect(() => {
+    currentEdit.current = edit;
+    return () => {
+      currentEdit.current = undefined;
+    };
+  }, [edit]);
+  // Do not preview a previous keystroke or let a pending Enter apply after
+  // Escape. The model and all its other dimensions use the checked scene.
+  useEffect(() => {
+    if (!edit?.check && !edit?.error) return restore();
+    const timer = setTimeout(async () => {
+      const checked: Checked = edit.error
+        ? { error: edit.error }
+        : await edit.check!();
+      if (currentEdit.current !== edit) return;
+      if (checked.error) {
+        restore();
+        setWrong(checked.error);
+      } else {
+        // Replace a good draft directly. Returning to the committed position
+        // between arrow presses would make the window jump back and forth.
+        previewed.current = {
+          edit,
+          after: checked.after,
+          restore: checked.preview?.(),
+        };
+      }
+    }, 240);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [edit]);
+  const accept = async (key: string) => {
+    if (edit?.error) return setWrong(edit.error);
+    if (edit?.check) {
+      const checked = await edit.check();
+      if (currentEdit.current !== edit) return;
+      const error = checked.error ?? checked.apply?.();
+      if (error) return setWrong(error);
+      currentEdit.current = undefined;
+    }
+    close(key);
+    choose(undefined);
+  };
+  useEffect(() => {
+    if (typing && !open) close();
+  }, [typing, open]);
+  const begin = (part: Part, initial?: string) => {
+    const s = handles.strings.find((s) => s.parts.includes(part))!;
+    const n = s.parts.indexOf(part);
+    choose({ string: s.key, ends: [s.marks[n].id, s.marks[n + 1].id] });
+    if (!part.ready) return;
+    setNotice(undefined);
+    setWrong(undefined);
+    setDraft(initial ?? part.text);
+    setTyping({ part, replace: initial === undefined });
+  };
+  const calc = active?.explain?.(open ? draft : undefined);
+  const { describe } = handles;
+  useEffect(() => {
+    if (!active) return;
+    describe?.(
+      open && wrong ? undefined : active.explain?.(open ? draft : undefined),
+      !!handles.preview && previewed.current?.edit === edit,
+    );
+  }, [active, describe, open, draft, wrong, handles.preview, edit]);
+  useEffect(() => {
+    if (!active) return;
+    return () => describe?.();
+  }, [!!active, describe]);
+  const toggleLock = async (lock: DimensionLock) => {
+    if (checking) return;
+    if (open && draft !== typing?.part.text) {
+      setNotice("Apply or cancel the edit before changing the lock.");
+      return;
+    }
+    // The lock changes which source number a subsequent edit must use.
+    if (open) close();
+    choose(undefined);
+    setChecking(true);
+    setNotice("Checking the constraint…");
+    try {
+      const error = await lock.run();
+      setNotice(
+        error ??
+          (lock.locked ? "Constraint removed." : "Dimension locked in Code."),
+      );
+    } catch (e) {
+      setNotice(
+        e instanceof Error ? e.message : "Could not change the constraint.",
+      );
+    } finally {
+      setChecking(false);
+    }
   };
   const take = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -636,84 +1191,210 @@ export function Labels({
           {grip.target.name}
         </span>
       )}
-      {parts.map((p) =>
-        p === open ? (
-          <input
+      {parts.map((p) => {
+        const lock = p.lock;
+        const label =
+          lock &&
+          (lock.locked ? "Unlock " : "Lock ") +
+            p.text +
+            " mm between " +
+            lock.from +
+            " and " +
+            lock.to +
+            (lock.line ? " · line " + lock.line : "");
+        return (
+          <span
             key={p.key}
             ref={keep(p.key)}
-            className="dim"
-            aria-label={p.title}
-            aria-invalid={!!wrong}
-            title={wrong}
-            defaultValue={p.text}
-            spellCheck={false}
-            autoFocus
-            onFocus={(e) => {
-              e.target.select();
-              use(p, true);
+            className={p === open ? "dim-pair editing" : "dim-pair"}
+            onPointerEnter={() => {
+              if (!open) use(p);
             }}
-            onBlur={() => {
-              use();
-              close();
+            onPointerLeave={() => {
+              if (!open) use();
             }}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                close(p.key);
-                choose(undefined);
-              } else if (
-                e.key === "Enter" ||
-                // Tab goes on by itself if there is nothing to take over.
-                (e.key === "Tab" && e.currentTarget.value !== p.text)
-              ) {
-                // Or the key is typed where the focus goes next: the editor.
-                e.preventDefault();
-                const problem = handles.type(
-                  p.key,
-                  e.currentTarget.value,
-                  typing!.number,
-                );
-                if (problem) return setWrong(problem);
-                // Tab takes the keys to the number beside it.
-                const seen = parts.filter(
-                  (q) =>
-                    q.ready &&
-                    elements.get(q.key)?.style.visibility !== "hidden",
-                );
-                const to = seen.indexOf(p) + (e.shiftKey ? -1 : 1);
-                close((e.key === "Tab" && seen[to]?.key) || p.key);
-                choose(undefined);
-              } else return;
-              e.stopPropagation();
-            }}
-          />
-        ) : (
-          <button
-            key={p.key}
-            ref={keep(p.key)}
-            className={
-              "dim" + (p.pending ? " pending" : "") + (p.fixed ? " fixed" : "")
-            }
-            title={p.title}
-            disabled={(!p.ready && !p.fixed) || p.pending || !!handles.held}
-            onClick={() => {
-              const s = handles.strings.find((s) => s.parts.includes(p))!;
-              const n = s.parts.indexOf(p);
-              choose({
-                string: s.key,
-                ends: [s.marks[n].id, s.marks[n + 1].id],
-              });
-              if (p.ready) setTyping({ key: p.key, number: p.number });
-            }}
-            onPointerEnter={() => use(p)}
-            onPointerLeave={() => use(open)}
-            onFocus={() => use(p, true)}
-            onBlur={() => use()}
           >
-            {p.text}
-          </button>
-        ),
+            {p === open ? (
+              <>
+                {/* Preserve the original label's dimensions. The wider input
+                  floats above it and never pushes a neighbouring string. */}
+                <span className="dim dim-spacer" aria-hidden="true">
+                  {typing!.part.text}
+                </span>
+                <input
+                  className="dim"
+                  aria-label={"Edit dimension in mm · " + typing!.part.title}
+                  aria-invalid={!!wrong}
+                  title={wrong}
+                  value={draft}
+                  style={{
+                    width: Math.min(18, Math.max(5, draft.length + 0.5)) + "ch",
+                  }}
+                  onChange={(e) => {
+                    setDraft(e.currentTarget.value);
+                    setWrong(undefined);
+                  }}
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  spellCheck={false}
+                  autoFocus
+                  onFocus={(e) => {
+                    if (typing!.replace) e.target.select();
+                    else e.target.setSelectionRange(draft.length, draft.length);
+                    use(typing!.part, true);
+                  }}
+                  onBlur={() => {
+                    use();
+                    close();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    const part = typing!.part;
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      close(p.key);
+                      choose(undefined);
+                    } else if (
+                      e.altKey &&
+                      e.key === "Enter" &&
+                      edit?.suggestion
+                    ) {
+                      e.preventDefault();
+                      tryLimit();
+                    } else if (
+                      part.variants &&
+                      e.altKey &&
+                      (e.key === "ArrowUp" || e.key === "ArrowDown")
+                    ) {
+                      e.preventDefault();
+                      const options = part.variants;
+                      const i = options.findIndex((v) => v.key === part.number);
+                      chooseSource(
+                        options[
+                          (i +
+                            (e.key === "ArrowUp" ? -1 : 1) +
+                            options.length) %
+                            options.length
+                        ].select(),
+                      );
+                    } else if (
+                      part.step &&
+                      (e.key === "ArrowUp" || e.key === "ArrowDown")
+                    ) {
+                      e.preventDefault();
+                      const count =
+                        (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1);
+                      const next = part.step(e.currentTarget.value, count);
+                      if (next !== undefined) {
+                        setDraft(next);
+                        setWrong(undefined);
+                        const field = e.currentTarget;
+                        requestAnimationFrame(() => {
+                          if (document.activeElement === field) field.select();
+                        });
+                      }
+                    } else if (
+                      e.key === "Enter" ||
+                      // Tab goes on by itself if there is nothing to take over.
+                      (e.key === "Tab" && e.currentTarget.value !== part.text)
+                    ) {
+                      // Or the key is typed where the focus goes next: the editor.
+                      e.preventDefault();
+                      // Tab takes the keys to the number beside it.
+                      const seen = parts.filter(
+                        (q) =>
+                          q.ready &&
+                          elements.get(q.key)?.style.visibility !== "hidden",
+                      );
+                      const to = seen.indexOf(p) + (e.shiftKey ? -1 : 1);
+                      void accept((e.key === "Tab" && seen[to]?.key) || p.key);
+                    } else return;
+                    e.stopPropagation();
+                  }}
+                />
+              </>
+            ) : (
+              <button
+                className={
+                  "dim" +
+                  (p.minimum ? " clearance" : "") +
+                  (p.pending ? " pending" : "") +
+                  (p.fixed ? " fixed" : "")
+                }
+                title={
+                  p.minimum
+                    ? `Minimum ${p.minimum.mm} mm · ${p.title}`
+                    : p.title
+                }
+                aria-label={
+                  p.minimum
+                    ? `${p.minimum.projected ? "Projected gap" : "Clearance"} ${p.text} mm along ${p.minimum.axis}, minimum ${p.minimum.mm} mm between ${p.minimum.first} and ${p.minimum.second}`
+                    : undefined
+                }
+                disabled={(!p.ready && !p.fixed) || p.pending || !!handles.held}
+                onClick={() => begin(p)}
+                onKeyDown={(e) => {
+                  if (
+                    !p.ready ||
+                    e.ctrlKey ||
+                    e.altKey ||
+                    e.metaKey ||
+                    !/^[0-9.,+*/(-]$/.test(e.key)
+                  )
+                    return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  begin(p, e.key);
+                }}
+                onFocus={() => use(p, true)}
+                onBlur={() => use()}
+              >
+                {p.text}
+              </button>
+            )}
+            {lock && (
+              <button
+                type="button"
+                className="dim-lock"
+                aria-label={label}
+                title={label}
+                aria-pressed={lock.locked}
+                disabled={checking || p.pending || !!handles.held}
+                onMouseDown={(e) => e.preventDefault()}
+                onFocus={() => use(p, true)}
+                onBlur={() => use()}
+                onClick={() => void toggleLock(lock)}
+              >
+                <Padlock locked={lock.locked} />
+              </button>
+            )}
+          </span>
+        );
+      })}
+      {(calc || open || active?.minimum) && (
+        <Breakdown
+          calc={calc}
+          minimum={active?.minimum}
+          value={open?.text ?? active?.text}
+          editing={open && active}
+          chooseSource={chooseSource}
+          tryLimit={tryLimit}
+          apply={() => open && void accept(open.key)}
+          cancel={() => {
+            close(open?.key);
+            choose(undefined);
+          }}
+          edit={
+            open &&
+            (edit && handles.preview && previewed.current?.edit === edit
+              ? { ...edit, after: previewed.current.after ?? edit.after }
+              : edit)
+          }
+          preview={!!handles.preview && previewed.current?.edit === edit}
+          problem={open && wrong}
+        />
       )}
-      {wrong && open && <div role="status">{wrong}</div>}
+      {notice && <div role="status">{notice}</div>}
     </div>
   );
 }

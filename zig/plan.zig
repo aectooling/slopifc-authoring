@@ -57,14 +57,24 @@ pub fn area(r: Ring) f64 {
     return result / 2;
 }
 pub fn validate(r: Ring) !void {
+    var edges: [2]usize = undefined;
+    return validateAt(r, &edges);
+}
+pub fn validateAt(r: Ring, edges: *[2]usize) !void {
     if (r.len < 3 or !(area(r) > eps * eps)) return error.InvalidProfileWinding;
     for (r, 0..) |a, i| {
         const b = r[(i + 1) % r.len];
         const c = r[(i + 2) % r.len];
-        if (len(sub(b, a)) <= eps or distance(a, b, c) <= eps or distance(c, a, b) <= eps) return error.DegenerateProfile;
+        if (len(sub(b, a)) <= eps or distance(a, b, c) <= eps or distance(c, a, b) <= eps) {
+            edges.* = .{ i, (i + 1) % r.len };
+            return error.DegenerateProfile;
+        }
         for (r[i + 1 ..], i + 1..) |p, j| {
             if (j == i + 1 or (i == 0 and j + 1 == r.len)) continue;
-            if (intersect(a, b, p, r[(j + 1) % r.len])) return error.SelfIntersectingProfile;
+            if (intersect(a, b, p, r[(j + 1) % r.len])) {
+                edges.* = .{ i, j };
+                return error.SelfIntersectingProfile;
+            }
         }
     }
 }

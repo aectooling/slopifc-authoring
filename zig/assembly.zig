@@ -48,6 +48,7 @@ pub const Definition = struct {
 pub const Host = struct {
     section: layers.Section,
     wall: ?plan.Wall = null,
+    join_group: bool = false,
     ring: Ring = &.{},
     from: roof.Limit = .{},
     to: roof.Limit = .{},
@@ -106,8 +107,9 @@ pub const Link = struct { from: *Product, to: *Product, medium: kinds.Medium };
 pub const System = struct { name: Text, role: Role, source: Value, members: std.AutoArrayHashMapUnmanaged(*Product, void) = .empty };
 pub const Stage = struct { name: Text, days: ?f64 = null, start: ?Text = null, finish: ?Text = null, built: List(*Product) = .empty, removed: List(*Product) = .empty };
 pub const Revision = struct { label: Text, reason: ?Text, date: ?Text };
+const constraints = @import("constraints.zig");
 const Request = struct { v: Value, path: Path };
-const Light = struct { field: Field, cuts: List(*Cut) = .empty };
+pub const Light = struct { field: Field, shift: Point = .{ 0, 0 }, cuts: List(*Cut) = .empty };
 const Cut = struct {
     v: Value,
     path: Path,
@@ -139,6 +141,14 @@ const Context = struct {
         return pose;
     }
 };
+/// Resizing a single occurrence must use the same IFC type key as an
+/// equivalent part authored directly at the solved size.
+pub fn partContent(a: Alloc, name: Text, role: Role, mat: ?Material, body: []const g.Solid, diameter: ?f64, length: ?f64) !Text {
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body }, false);
+    if (diameter != null or length != null) hash(&h, .{ diameter, length }, false);
+    return a.dupe(u8, &std.fmt.bytesToHex(h.finalResult(), .lower));
+}
 // Use the plan resolution for lengths, but preserve axis and angle precision.
 // Rounding a unit vector like a length could displace a long member by millimetres.
 fn hash(h: *std.crypto.hash.sha2.Sha256, x: anytype, comptime angular: bool) void {
@@ -250,6 +260,7 @@ pub const Assembly = struct {
     links: List(Link) = .empty,
     linked: std.AutoHashMapUnmanaged([2]*Product, void) = .empty,
     systems: std.StringArrayHashMapUnmanaged(*System) = .empty,
+    rules: List(constraints.Rule) = .empty,
     plan: ?Request = null,
     stages: []Stage = &.{},
     revision: ?Revision = null,
@@ -302,11 +313,38 @@ pub const Assembly = struct {
         const l = v.level;
         const z = l.base orelse l.elevation;
         for (m.levels.items) |prev| if (prev.building == building and eq(l.name, prev.name)) {
-            if (@abs(z - prev.elevation) > eps) return error.ConflictingLevel;
+            if (@abs(z - prev.elevation) > eps) {
+                m.diag.note = try std.fmt.allocPrint(m.a, "level \"{s}\" is at {d} m here but {d} m earlier, and each level name needs one consistent elevation", .{ l.name, g.metres(z), g.metres(prev.elevation) });
+                return error.ConflictingLevel;
+            }
             return l;
         };
         try m.levels.append(m.a, .{ .name = l.name, .elevation = z, .building = building });
         return l;
+    }
+    /// Name the material or layers that two products define differently.
+    fn clash(m: *Assembly, err: anyerror, dimension: ?Value) anyerror {
+        const stack = err == error.ConflictingLayerSetDefinition;
+        if (!stack and err != error.ConflictingMaterialDefinition) return err;
+        const conflict = m.catalog.materials.conflict;
+        const name = if (stack) field(dimension.?, "name").?.text else conflict.name;
+        const where = for (m.products.items) |p| {
+            if (uses(p, name, stack)) break try std.fmt.allocPrint(m.a, "on {s}", .{try p.name(m.a)});
+        } else "earlier in this product";
+        m.diag.note = if (stack)
+            try std.fmt.allocPrint(m.a, "layers \"{s}\" already has different materials or thicknesses {s}. Share one definition or give this one its own name", .{ name, where })
+        else
+            try std.fmt.allocPrint(m.a, "material \"{s}\" already has a different {s} {s}. Share one definition or give this one its own name", .{ name, conflict.difference, where });
+        return err;
+    }
+    fn uses(p: *const Product, name: Text, stack: bool) bool {
+        const single = if (p.definition) |def| def.material else if (p.host) |h| h.section.material else null;
+        if (single) |material| return !stack and eq(material.name, name);
+        const set = (p.host orelse return false).section.layers orelse return false;
+        if (stack) return eq(set.name, name);
+        return for (set.items) |layer| {
+            if (eq(layer.material.name, name)) break true;
+        } else false;
     }
     fn constrain(m: *Assembly, v: Value, path: Path, c: Context, l: val.Level) !void {
         const noun = if (is(v, "wall") or is(v, "walls")) "wall" else "product";
@@ -340,7 +378,7 @@ pub const Assembly = struct {
         const role = try Role.init(kind, v);
         const code = if (field(v, "0") != null) try g.label(v, "0") else if (field(v, "code") != null) try g.label(v, "code") else null;
         const mat = if (field(v, "material")) |raw| try Material.parse(raw) else null;
-        if (mat) |material| try m.catalog.materials.register(m.a, material);
+        if (mat) |material| m.catalog.materials.register(m.a, material) catch |err| return m.clash(err, null);
         const diameter = if (field(v, "nominal_diameter") != null) try g.size(v, "nominal_diameter") else null;
         const length = if (field(v, "nominal_length") != null) try g.size(v, "nominal_length") else null;
         const nominal = diameter != null or length != null;
@@ -357,10 +395,7 @@ pub const Assembly = struct {
         const pose = body[0].pose;
         for (body) |*s| s.pose = pose.inverse().compose(s.pose);
         body[0].pose = .{};
-        var h = std.crypto.hash.sha2.Sha256.init(.{});
-        hash(&h, .{ name, role, if (mat) |material| material.name else @as(Text, ""), body }, false);
-        if (nominal) hash(&h, .{ diameter, length }, false);
-        const content = try m.a.dupe(u8, &std.fmt.bytesToHex(h.finalResult(), .lower));
+        const content = try partContent(m.a, name, role, mat, body, diameter, length);
         const key = if (code) |id| try std.fmt.allocPrint(m.a, "code/{s}", .{id}) else content;
         const slot = try m.defs.getOrPut(m.a, key);
         if (slot.found_existing) {
@@ -399,6 +434,7 @@ pub const Assembly = struct {
         // storey. Share the level registry, but never emit these products or cuts.
         var value = Assembly{ .a = m.a, .diag = m.diag, .levels = m.levels };
         try value.visit(raw, &.{"roof"}, .{ .on = c.on, .building = c.building, .pose = .{ .origin = .{ 0, 0, c.lift() } } });
+        if (value.rules.items.len != 0) try constraints.solve(&value);
         m.levels = value.levels;
         for (value.products.items) |p| {
             const def = p.definition orelse continue;
@@ -416,7 +452,10 @@ pub const Assembly = struct {
         const base = try arg(v, if (slab) "top" else "from");
         const level = if (base == .level) try m.register(base, c.building) else if (field(v, "to")) |t| if (t == .level) try m.register(t, c.building) else null else return error.ExpectedNamedLevel;
         if (level orelse c.on) |l| try m.constrain(v, path, c, l) else if (@abs(c.pose.origin[2] - c.lift()) > eps or f.norm(f.sub(c.pose.z, f.Z)) > eps) return m.diag.fail(v, path, "move a roof-trimmed wall in plan only", .{});
-        const section = if (space) layers.Section{ .thickness = 0 } else try m.catalog.resolve(m.a, try arg(v, if (is(v, "wall")) "2" else "1"), field(v, "material"));
+        const section = if (space) layers.Section{ .thickness = 0 } else blk: {
+            const dimension = try arg(v, if (is(v, "wall")) "2" else "1");
+            break :blk m.catalog.resolve(m.a, dimension, field(v, "material")) catch |err| return m.clash(err, dimension);
+        };
         const p = try m.add(v, path, c, if (wall) "IfcWall" else if (slab) "IfcSlab" else "IfcSpace");
         if (level) |l| p.level = l.name;
         const b = try m.a.create(Host);
@@ -431,7 +470,7 @@ pub const Assembly = struct {
             p.pose = .{ .origin = a, .x = .{ axis[0], axis[1], 0 } };
             local = c.pose.inverse().compose(p.pose);
         } else {
-            b.ring = try g.outline(m.a, try arg(v, "0"));
+            b.ring = try g.hostOutline(m.diag, try arg(v, "0"), path);
             p.pose = c.pose;
             if (space) _ = try g.label(v, "1");
         }
@@ -462,6 +501,7 @@ pub const Assembly = struct {
         var corners: List(Join) = .empty;
         for (list[start..], start..) |p, i| {
             const a = if ((p.host orelse continue).wall) |*wall| wall else continue;
+            p.host.?.join_group = true;
             for (list[i + 1 ..], i + 1..) |q, j| {
                 const b = if ((q.host orelse continue).wall) |*wall| wall else continue;
                 const contact = plan.contact(a.*, b.*);
@@ -697,6 +737,10 @@ pub const Assembly = struct {
                 }
             }
             try m.connect(v, path, start);
+        } else if (v == .record and v.record.schema == null and val.known(v.record.name, val.constraint_calls)) {
+            if (c.fill != null) return m.diag.fail(v, path, "Apply constraints to the opening on its wall, outside the fill.", .{});
+            try m.visit(try arg(v, "0"), path, c);
+            try m.rules.append(m.a, try constraints.Rule.read(m.diag, v, path));
         } else if (is(v, "feed")) {
             try m.visit(try arg(v, "0"), path, c);
             try m.feed(v, path, start);
@@ -714,7 +758,7 @@ pub const Assembly = struct {
         } else if (is(v, "wall")) try m.host(v, path, c, .{ try g.point(try arg(v, "0")), try g.point(try arg(v, "1")) }) else if (is(v, "walls")) {
             const around = try arg(v, "0");
             if (!val.isOutline(around)) return m.diag.fail(v, path, "walls: give a rect or a ring, or join individual walls", .{});
-            const pts = try g.outline(m.a, around);
+            const pts = try g.hostOutline(m.diag, around, path);
             for (pts, 0..) |p, i| try m.host(v, try m.keyed(v, path, .{ .name = try val.sideKey(m.a, around, i), .value = v }), c, .{ p, pts[(i + 1) % pts.len] });
             try m.connect(v, path, start);
         } else if (is(v, "slab") or is(v, "space")) try m.host(v, path, c, null) else if (is(v, "host")) {
@@ -896,7 +940,7 @@ pub const Assembly = struct {
             const light = entry.field;
             const offset = m.products.items.len;
             const path = try m.openingPath(light.value, p.path, light);
-            m.openLight(p, light.value, path, start) catch |err| return m.diag.explain(light.value, path, err);
+            m.openLight(p, light.value, path, start, entry.shift) catch |err| return m.diag.explain(light.value, path, err);
             for (entry.cuts.items) |request| try request.include(m.a, m.products.items[offset..]);
         }
     }
@@ -919,12 +963,10 @@ pub const Assembly = struct {
         for (shifted, outline) |*q, pt| q.* = plan.along(pt, delta, 1);
         return plan.overlaps(a, if (first.kind == .profile) first.outer else &other, shifted);
     }
-    fn openLight(m: *Assembly, p: *Product, v: Value, path: Path, start: usize) !void {
-        const h = p.host.?;
-        const w = h.wall.?;
+    pub const LightShape = struct { section: ?g.Section, width: f64, height: f64, x: f64, sill: f64 };
+    pub fn lightShape(m: *Assembly, v: Value, path: Path) !LightShape {
         if (!is(v, "at") or !is(try arg(v, "0"), "opening")) return m.diag.fail(v, path, "use opening(width, height) |> at(centre)", .{});
         const win = try arg(v, "0");
-        const z = h.from.level orelse return m.diag.fail(win, path, "an opening needs a wall that starts on a level", .{});
         // A section stands in for width and height by its box, wherever it is drawn.
         var section: ?g.Section = null;
         if ((try arg(win, "0")) == .record) {
@@ -940,6 +982,19 @@ pub const Assembly = struct {
         const height = size[1][1];
         const x = try f.length(try arg(v, "1")) - width / 2;
         const sill = if (field(win, "sill")) |s| try f.length(s) else 0;
+        return .{ .section = section, .width = width, .height = height, .x = x, .sill = sill };
+    }
+    fn openLight(m: *Assembly, p: *Product, v: Value, path: Path, start: usize, shift: Point) !void {
+        const h = p.host.?;
+        const w = h.wall.?;
+        const shape = try m.lightShape(v, path);
+        const win = try arg(v, "0");
+        const z = h.from.level orelse return m.diag.fail(win, path, "an opening needs a wall that starts on a level", .{});
+        const section = shape.section;
+        const width = shape.width;
+        const height = shape.height;
+        const x = shape.x + shift[0];
+        const sill = shape.sill + shift[1];
         const head = z + sill + height;
         const lift = (Context{ .building = p.building }).lift();
         if (sill < -eps) return m.diag.fail(win, path, "sill is {d} mm below the wall base", .{g.mm(-sill)});
@@ -948,7 +1003,7 @@ pub const Assembly = struct {
             const depth = if (i == 0) std.mem.max(f64, &stops) - x else x + width - std.mem.min(f64, &stops);
             if (depth > eps) {
                 if (end.neighbour) |n| return m.diag.fail(v, path, "the opening {s} {d} mm inside the corner with {s}", .{ if (i == 0) "starts" else "ends", g.mm(depth), try m.products.items[n].name(m.a) });
-                return m.diag.fail(v, path, "the opening extends {d} mm beyond the wall", .{g.mm(depth)});
+                return m.diag.fail(v, path, "the opening extends {d} mm beyond the wall at its {s}. The opening is {d} mm wide and the wall is {d} mm long. {s}", .{ g.mm(depth), if (i == 0) @as(Text, "start") else "end", g.mm(width), g.mm(w.length), if (width > w.length + eps) @as(Text, "Make the wall longer or the opening narrower.") else "Move the centre inward or make the opening narrower." });
             }
         }
         const limits = try roof.bounds(m.diag, win, path, &plan.rect(x, w.right, width, w.width), h.from, h.to);
@@ -1028,6 +1083,7 @@ pub fn resolveWith(a: Alloc, raw: Value, diag: ?*diagnostic.Diagnostic, sources:
         };
     };
     try m.visit(root, &.{}, .{});
+    if (m.rules.items.len != 0) try constraints.solve(&m);
     if (m.buildings.items.len > 0 and coords.is(raw, "project")) if (field(raw, "levels")) |levels| if (levels.list.len > 0)
         return d.fail(raw, &.{}, "project: each building has its own storeys, from the levels used in it. Leave levels: out", .{});
     if (m.products.items.len == 0) {

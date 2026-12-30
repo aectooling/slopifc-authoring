@@ -4,6 +4,7 @@ const std = @import("std");
 const analysis = @import("analysis.zig");
 const kinds = @import("kinds.zig");
 const catalog = @import("catalog.zig");
+const values = @import("value.zig");
 const units = @import("units.zig");
 const editor = @import("editor.zig");
 const Allocator = std.mem.Allocator;
@@ -167,6 +168,29 @@ const Query = struct {
         return null;
     }
 
+    // An incomplete trailing dot prevents inference. Also recognise the
+    // common direct and bound ref("path") forms from the token stream.
+    fn reference(self: Query, end: usize) !bool {
+        if (end < 2 or !self.tokens[end - 1].is(".")) return false;
+        const key = self.member(end);
+        if (key) |name| {
+            const t = self.doc.inferred.get(name);
+            if (t.name.len != 0) return t.schema == null and eq(t.name, "reference");
+        }
+        for (self.doc.index.symbols) |sym| {
+            if (eq(sym.name, "ref") and sym.scope_start <= self.offset and self.offset < sym.scope_end) return false;
+        }
+        if (key) |name| {
+            const bound = try self.lookup(null, name, self.offset) orelse return false;
+            if (!eq(bound.kind, "binding")) return false;
+            const rhs = trim(bound.signature[(std.mem.findScalar(u8, bound.signature, '=') orelse return false) + 1 ..]);
+            const ts = try analysis.tokenize(self.a, rhs);
+            return ts.len == 5 and ts[0].is("ref") and ts[1].is("(") and ts[3].is(")");
+        }
+        return end >= 5 and self.tokens[end - 5].is("ref") and self.tokens[end - 4].is("(") and
+            self.tokens[end - 2].is(")") and (end == 5 or !self.tokens[end - 6].is("."));
+    }
+
     // Prefer resolved schemas, falling back to lexical constructor hints
     // when only the current line is available.
     fn record(self: Query, key: Text) !?Info {
@@ -264,6 +288,14 @@ const Query = struct {
                 prefix = self.doc.source[last.start..self.offset];
                 end -= 1;
             }
+        }
+        if (try self.reference(end)) {
+            for (values.reference_features) |group| {
+                var names = std.mem.tokenizeScalar(u8, group.names, ' ');
+                while (names.next()) |name| if (starts(name, prefix))
+                    try list.append(a, .{ .label = name, .kind = 5, .detail = "feature", .documentation = group.help, .insertText = name });
+            }
+            return json(a, list.items);
         }
         if (self.member(end)) |key| {
             if (self.module(key)) |path| {
@@ -406,7 +438,10 @@ const Query = struct {
                 return null;
             }
             const key = self.member(i);
-            if (key != null and self.module(key.?) == null) {
+            if (try self.reference(i)) {
+                const help = values.referenceHelp(t.value) orelse return null;
+                info = .{ .name = t.value, .kind = "field", .signature = try fmt(self.a, "ref.{s}: feature", .{t.value}), .documentation = help };
+            } else if (key != null and self.module(key.?) == null) {
                 const schema = try self.record(key.?) orelse return null;
                 for (schema.parameters, 0..) |name, j| {
                     if (!eq(name, t.value)) continue;
@@ -522,6 +557,25 @@ fn queryAtEnd(a: Allocator, method: Text, source: Text) !Text {
         .index = try analysis.analyze(a, source),
     };
     return try respond(a, method, &.{doc}, 0, source.len) orelse error.MissingResponse;
+}
+
+test "reference completion, hover and distance help work before the model is complete" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "door = ref(\"front/door\")\n";
+    const fields = try queryAtEnd(a, "textDocument/completion", src ++ "door.right_");
+    try std.testing.expect(std.mem.find(u8, fields, "\"label\":\"right_jamb\"") != null);
+    const inline_ref = try queryAtEnd(a, "textDocument/completion", "ref(\"wall\").en");
+    try std.testing.expect(std.mem.find(u8, inline_ref, "\"label\":\"end\"") != null);
+    const help = try queryAtEnd(a, "textDocument/hover", src ++ "door.right_jamb");
+    try std.testing.expect(std.mem.find(u8, help, "nearer the end") != null);
+    const units_list = try queryAtEnd(a, "textDocument/completion", src ++ "model |> constrain(door.right, win.left, distance: 30m");
+    try std.testing.expect(std.mem.find(u8, units_list, "\"label\":\"30mm\"") != null);
+    const nested = "last = w -> do\n  p = w.end\n  p\nend\nlast(ref(\"wall\"))";
+    const index = try analysis.analyze(a, nested);
+    try std.testing.expectEqual(0, index.diagnostics.len);
+    try std.testing.expect(std.mem.find(u8, try @import("format.zig").format(a, nested), "w.end") != null);
 }
 
 test "assist: incomplete imports and named record arguments" {

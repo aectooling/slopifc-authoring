@@ -6,7 +6,7 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Transaction } from "@codemirror/state";
 import { bracketMatching } from "@codemirror/language";
 import {
   defaultKeymap,
@@ -25,9 +25,25 @@ import {
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
 import { alternatives } from "./alternatives.js";
+import { constraints } from "./constraints.js";
+import {
+  editedParameter,
+  nearby,
+  shortfall,
+  keepClearance,
+} from "./recovery.js";
 import { element } from "./dom.js";
 import { dropDraft, keepDraft, merge } from "./drafts.js";
 import { handling } from "./handles.js";
+import { followHistory, linkedEdit, linkedHistory } from "./linked-edits.js";
+import { solvedCentres } from "./measured.js";
+import {
+  distanceRange,
+  forFile,
+  resultButton,
+  showHints,
+  solvedHints,
+} from "./solved.js";
 import { withImports } from "./imports.js";
 import {
   change,
@@ -58,7 +74,7 @@ import { fields } from "./fields.js";
 import { wasm } from "./wasm.js";
 import { letGo } from "../vscode/src/gesture.mts";
 import { mount } from "../vscode/src/Model";
-import { decode, madeAt, placeOf } from "../vscode/src/scene";
+import { decode, header, madeAt, placeOf } from "../vscode/src/scene";
 
 const $ = (selector) => document.querySelector(selector);
 const short = (file) => file.replace(/^.*\/|\.slopifc$/g, "");
@@ -264,8 +280,10 @@ const does = (command) => () => {
   return true;
 };
 const writing = [
+  linkedHistory,
   closeBrackets(),
   numbers,
+  solvedHints,
   autocompletion({ override: [complete], activateOnTypingDelay: 300 }),
 ];
 const stateOf = (doc) =>
@@ -285,19 +303,28 @@ function edited(update) {
   const drag = (tr) => tr.isUserEvent("drag") || tr.annotation(dragged);
   if (!update.transactions.some(drag)) p.typedAt = Date.now();
   p.sources[p.active] = update.state.doc.toString();
+  panel.solved([]);
   keep(p);
   heading();
   look();
   buildSoon();
   handles.edited();
 }
-function openFile(file, line, column = 1) {
+function openFile(file, line, column = 1, distance, focus = true) {
   const p = current;
   p.active = file;
   if (line) coding = true;
   p.states[file] ??=
     file in library ? fixedStateOf(library[file]) : stateOf(p.sources[file]);
-  if (!editor) editor = new EditorView({ parent: $("#editor") });
+  if (!editor)
+    editor = new EditorView({
+      parent: $("#editor"),
+      dispatchTransactions(transactions, view) {
+        const blocked = followHistory(current, transactions, note);
+        if (blocked) return note(blocked);
+        view.update(transactions);
+      },
+    });
   editor.setState(p.states[file]);
   if (line) {
     const l = editor.state.doc.line(Math.min(line, editor.state.doc.lines));
@@ -306,19 +333,22 @@ function openFile(file, line, column = 1) {
       .slice(0, column - 1)
       .join("");
     const anchor = l.from + before.length;
+    const range = distanceRange(editor.state.doc, distance);
     editor.dispatch({
-      selection: { anchor },
-      effects: EditorView.scrollIntoView(anchor, { y: "center" }),
+      selection: range ? { anchor: range.from, head: range.to } : { anchor },
+      effects: EditorView.scrollIntoView(range?.end ?? anchor, { y: "center" }),
     });
   } else editor.scrollDOM.scrollTo(0, 0);
   heading();
   look();
+  showResults();
   showError();
   showFindings();
   highlight();
   askSignature();
   askNames(0);
-  if (!nav.keeps()) editor.focus();
+  // Applying a dimension in an imported file leaves the keyboard in the model.
+  if (focus && !nav.keeps()) editor.focus();
   const at = linkTo(keyOf(p), file === p.file ? undefined : file);
   if (at !== location.hash)
     window.history[arriving ? "replaceState" : "pushState"](null, "", at);
@@ -331,6 +361,29 @@ const panel = fields(
   () => editor,
   () => handles.light(),
 );
+let solution;
+function showResults(preview, checked) {
+  const p = current;
+  if (!p || !editor || p.active in library) return;
+  const fresh =
+    solution?.project === p &&
+    Object.keys(p.sources).every(
+      (file) => p.sources[file] === solution.sources[file],
+    );
+  const rows = fresh
+    ? forFile(editor.state.doc, p.active, solution.rows, preview, checked)
+    : [];
+  showHints(editor, rows, goTo);
+  panel.solved(rows, (calc) =>
+    resultButton(calc, () => {
+      choose(true);
+      showHints(editor, rows, goTo, calc);
+      editor.dispatch({
+        effects: EditorView.scrollIntoView(calc.at, { y: "center" }),
+      });
+    }),
+  );
+}
 let coding = localStorage.getItem("slopifc view") === "code",
   typing = false; // the numbers are in view
 function look() {
@@ -435,6 +488,7 @@ function goTo(...place) {
 function edit(p) {
   if (current !== p) p.failure = null;
   current = p;
+  rules.update(p);
   refreshOptions(true);
   note();
   $("#about").textContent = p.about ?? "";
@@ -462,7 +516,7 @@ function sourcesOf(p) {
     },
   );
 }
-async function build() {
+async function build(checked) {
   clearTimeout(buildTimer);
   buildTimer = null;
   revision++;
@@ -475,17 +529,33 @@ async function build() {
     const sources = await sourcesOf(p);
     built = sources;
     try {
-      const bytes = await compile("preview", { entry: p.file, sources });
+      // A checked dimension already has a complete preview. Reuse it only
+      // if the editor still contains every file exactly as it was checked.
+      const exact =
+        checked?.project?.entry === p.file &&
+        Object.keys(sources).length ===
+          Object.keys(checked.project.sources).length &&
+        Object.entries(sources).every(
+          ([file, text]) => text === checked.project.sources[file],
+        );
+      const accepted = exact ? checked : undefined;
+      const bytes = accepted
+        ? accepted.bytes
+        : await compile("redraw", { entry: p.file, sources });
+      checked = undefined;
       p.good = sources;
       p.failure = null;
-      if (p === current) draw(p, bytes);
+      if (p === current) draw(p, bytes, accepted);
     } catch (e) {
       if (p === current && p !== drawn) clearView();
       p.failure = {
         ...located(e.message),
         since: p.failure?.since ?? Date.now(),
+        input: editedParameter(p.good, sources),
+        sources,
       };
       if (p === current) {
+        rules.update(p);
         showError();
         refreshOptions();
       }
@@ -510,6 +580,92 @@ addEventListener("pointermove", (e) => buildTimer && e.buttons && buildSoon());
 // Letting go is the end of a drag, so there is nothing to wait for.
 addEventListener("pointerup", () => buildTimer && buildEdited());
 let errorTimer;
+function suggest(p, failure) {
+  const { input, sources } = failure;
+  if (!input || "on" in input || failure.tried) return;
+  failure.tried = true;
+  const live = () =>
+    p === current &&
+    p.failure === failure &&
+    Object.keys(p.sources).every((f) => sources[f] === p.sources[f]);
+  const replace = (value) =>
+    sources[input.file].slice(0, input.from) +
+    value +
+    sources[input.file].slice(input.to);
+  const valid = async (value) => {
+    try {
+      await compile("preview", {
+        entry: p.file,
+        sources: { ...sources, [input.file]: replace(value) },
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  // Let the first message appear immediately. Stop probing if typing resumes.
+  setTimeout(async () => {
+    const need = shortfall(failure.message);
+    if (need) {
+      const proposal = await keepClearance(
+        {
+          source: sources[input.file],
+          input,
+          need,
+          previous: p.minimums,
+        },
+        async (text) =>
+          header(
+            await compile("preview", {
+              entry: p.file,
+              sources: { ...sources, [input.file]: text },
+            }),
+          ),
+        live,
+      );
+      if (!live()) return;
+      if (proposal) {
+        failure.suggestion = {
+          label:
+            "Keep " +
+            input.name +
+            " · " +
+            proposal.name +
+            " " +
+            proposal.before +
+            " → " +
+            proposal.after +
+            " · tested",
+          use() {
+            if (live()) applySource(p, input.file, proposal.text);
+          },
+        };
+        showError();
+        return;
+      }
+      // Avoid offering a lower minimum as the way to meet that minimum.
+      if (
+        p.minimums?.some(
+          (r) =>
+            r.first === need.first &&
+            r.second === need.second &&
+            r.axis === need.axis &&
+            r.distance < need.minimum - 1e-8,
+        )
+      )
+        return;
+    }
+    const value = await nearby(input, valid, live);
+    if (!value || !live()) return;
+    failure.suggestion = {
+      label: "Try " + value + input.unit + " · tested",
+      use() {
+        if (live()) applySource(p, input.file, replace(value));
+      },
+    };
+    showError();
+  }, 250);
+}
 // Wait for a pause, so that a half-typed number is not an error.
 function showError() {
   clearTimeout(errorTimer);
@@ -518,13 +674,21 @@ function showError() {
     const wait = Math.max(p.typedAt ?? 0, p.failure.since) + 500 - Date.now();
     if (wait > 0) return (errorTimer = setTimeout(showError, wait));
     if (p === drawn) show({ stale: true });
+    suggest(p, p.failure);
   }
   const error = p.failure ? errorHere(p) : null;
   editor.dispatch({ effects: setError.of(error) });
   panel.error(error && errorBox(error), error?.at);
 }
 function errorHere({ failure, active, sources, good, edited }) {
-  const { message, place, library: behind } = failure;
+  const {
+    message,
+    place,
+    caller,
+    library: behind,
+    input,
+    suggestion,
+  } = failure;
   const { doc } = editor.state;
   const known = (at) => at && textOf(current, at.file) !== undefined && at;
   const edit = edited && {
@@ -532,7 +696,9 @@ function errorHere({ failure, active, sources, good, edited }) {
     line: sources[edited.file].slice(0, edited.at).split("\n").length,
   };
   // Under the edit, or else at the first of these places that is in view.
-  let places = [known(place) || edit, known(behind)].filter(Boolean);
+  let places = [known(caller), known(place) || edit, known(behind)].filter(
+    Boolean,
+  );
   let at = 0,
     above = false;
   const here = places.find((p) => p.file === active);
@@ -544,16 +710,37 @@ function errorHere({ failure, active, sources, good, edited }) {
     places = places.filter((p) => p !== here);
     if (!places.length && edit) places = [edit];
   } else above = true;
+  const location = known(caller) || known(place);
+  const snippet =
+    location &&
+    textOf(current, location.file).split("\n")[location.line - 1]?.trim();
   return {
     at,
     above,
     message,
+    edit:
+      input &&
+      input.name +
+        " · " +
+        input.was +
+        input.unit +
+        " → " +
+        input.is +
+        input.unit,
+    suggestion,
+    excerpt:
+      snippet &&
+      snippet.length <= 160 &&
+      !snippet.startsWith(input?.name + " =")
+        ? snippet
+        : undefined,
     places: places.map(({ file, line, column }) => ({
       text: `${short(file)}, line ${line}`,
       go: () => goTo(file, line, column),
     })),
     seen: drawn === current,
     shown:
+      !input &&
       good?.[edited?.file] !== undefined &&
       numberBefore(good[edited.file], sources[edited.file]),
     back: good && goBack,
@@ -684,20 +871,40 @@ async function rename() {
     warning,
   );
 }
-// Text that does not parse stays as it is.
-function format(p, files = [p.active]) {
+// Text that does not parse stays as it is. Automatic whitespace on Save
+// maps the existing history instead of adding a new edit above a linked pair.
+function format(p, onSave = false) {
+  const files = onSave
+    ? Object.keys(p.sources).filter((f) => p.sources[f] !== p.was[f])
+    : [p.active];
+  let changedOther = false;
   for (const file of files) {
     const old = p.sources[file];
     const next = old && text.format(old);
     if (!next || next === old) continue;
+    rules.formatted(p, file, old, next, text.format);
     letGo();
-    if (p === current && file === p.active)
-      editor.dispatch({
-        changes: respaced(old, next),
-        annotations: isolateHistory.of("full"),
-        userEvent: "format",
-      });
-    else rewrite(p, file, next);
+    const spec = {
+      changes: respaced(old, next),
+      annotations: onSave
+        ? Transaction.addToHistory.of(false)
+        : isolateHistory.of("full"),
+      userEvent: "format",
+    };
+    if (p === current && file === p.active) editor.dispatch(spec);
+    else {
+      p.states[file] = (p.states[file] ?? stateOf(old)).update(spec).state;
+      p.sources[file] = next;
+      changedOther = true;
+    }
+  }
+  if (changedOther) {
+    keep(p);
+    if (p === current) {
+      showResults();
+      handles.edited();
+      buildSoon();
+    }
   }
 }
 function showFindings() {
@@ -781,10 +988,7 @@ let saving = Promise.resolve();
 const save = (p = current) => (saving = saving.then(() => saveNow(p)));
 async function saveNow(p) {
   note();
-  format(
-    p,
-    Object.keys(p.sources).filter((f) => p.sources[f] !== p.was[f]),
-  );
+  format(p, true);
   if (p.from !== "folder")
     return folder
       ? askName(p)
@@ -958,12 +1162,62 @@ const show = mount($("#model"), {
   stale: false,
   selected: [],
   pick(product) {
+    if (rules.pick(product)) return;
     show({ selected: product ? [product.guid] : [] });
     if (product && !typing) goToProduct(product, placeOf(product));
     if (product && !menu) $("#model .viewer").focus();
     handles.pick(menu ? undefined : product);
   },
   library: (product) => goToProduct(product, product.source),
+});
+function applySource(p, file, text, reveal = false) {
+  letGo();
+  if (file === p.active)
+    editor.dispatch({
+      changes: change(p.sources[file], text),
+      effects:
+        reveal && !typing
+          ? EditorView.scrollIntoView(
+              typeof reveal === "number"
+                ? text.split(/\r?\n/).slice(0, reveal).join("\n").length
+                : text.trimEnd().replaceAll("\r\n", "\n").length,
+              { y: "center" },
+            )
+          : [],
+      annotations: isolateHistory.of("full"),
+    });
+  else rewrite(p, file, text);
+  keep(p);
+  heading();
+  build();
+}
+const rules = constraints({
+  $,
+  current: () => current,
+  show,
+  goTo,
+  apply(p, source, reveal, extra) {
+    const files = Object.fromEntries(
+      Object.entries({ ...extra, [p.file]: source }).filter(
+        ([file, text]) => p.sources[file] !== text,
+      ),
+    );
+    const changed = Object.keys(files);
+    if (!changed.length) return;
+    if (!changed.includes(p.active)) goTo(changed[0]);
+    if (changed.length === 1)
+      return applySource(p, p.active, files[p.active], reveal);
+    letGo();
+    linkedEdit(p, editor, files, stateOf);
+    build();
+  },
+  trial: async (p, source, extra) =>
+    header(
+      await compile("preview", {
+        entry: p.file,
+        sources: { ...p.good, ...extra, [p.file]: source },
+      }),
+    ),
 });
 const refreshOptions = alternatives({
   button: $("#options"),
@@ -992,6 +1246,18 @@ const refreshOptions = alternatives({
 // The dimensions of the clicked object, see handles.js.
 const handles = handling({
   show,
+  async trial(project) {
+    try {
+      const bytes = await compile("redraw", project);
+      const scene = header(bytes);
+      return { bytes, products: scene.products, scene };
+    } catch (e) {
+      const { message, place } = located(e.message);
+      throw Error(message + (place ? " · Line " + place.line : ""));
+    }
+  },
+  describe: showResults,
+  lock: (pair) => rules.measured(pair),
   where: () =>
     current && !menu
       ? {
@@ -1011,7 +1277,7 @@ const handles = handling({
       });
   },
   goTo: swapTo, // also for the number that a drag begins to change
-  build: () => build(),
+  build,
   rest: () => highlight(),
 });
 addEventListener("keydown", (e) => {
@@ -1125,13 +1391,24 @@ $("#editor").addEventListener("pointerleave", () => {
   over = false;
   foot();
 });
-function draw(p, bytes) {
-  const scene = decode(bytes);
+let prepareDimensions;
+function draw(p, bytes, accepted) {
+  const frame = accepted?.scene ?? header(bytes);
+  const scene = decode(bytes, frame);
+  solution = { project: p, sources: p.good, rows: solvedCentres(scene) };
+  showResults();
   p.products = scene.products;
+  p.minimums = scene.constraints?.filter((r) => r.minimum);
   drawn = p;
   show({ scene, model: keyOf(p), stale: false, impact: undefined });
+  rules.update(p, scene);
   refreshOptions();
-  handles.drawn(p, bytes);
+  handles.drawn(p, bytes, frame, accepted?.base);
+  clearTimeout(prepareDimensions);
+  if (p.products.length >= 1000)
+    prepareDimensions = setTimeout(() => {
+      if (!document.hidden && drawn === p && current === p) handles.prepare();
+    }, 1000);
   if (menu) show({ selected: [] });
   highlight();
   showError();

@@ -26,6 +26,13 @@ import {
   respaced,
 } from "./language.js";
 import { alternatives } from "./alternatives.js";
+import {
+  appendRule,
+  expression,
+  relationship,
+  withoutRule,
+} from "./constraints.js";
+import { editedParameter, nearby } from "./recovery.js";
 import { snapshot, applyOption } from "./options.js";
 import { importsOf, withImports } from "./imports.js";
 import { useCopy } from "./library.js";
@@ -36,6 +43,12 @@ import { nudged, typed } from "./typed.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
 import "./dimensions.test.mjs";
+import "./measure-cache.test.mjs";
+import "./probes.test.mjs";
+import "./redraw.test.mjs";
+import "./unlock.test.mjs";
+import "./linked-edits.test.mjs";
+import "./mobility.test.mjs";
 
 const work = fileURLToPath(new URL("../../.build/", import.meta.url));
 let server, origin, folder, outside;
@@ -79,7 +92,14 @@ after(async () => {
 const post = (action, body, headers = {}, to = origin) =>
   fetch(to + "/" + action, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Origin: to, ...headers },
+    // These tests compile in this thread. A large synchronous WASM build
+    // can outlast the test server's idle socket timeout between requests.
+    headers: {
+      "Content-Type": "application/json",
+      Origin: to,
+      Connection: "close",
+      ...headers,
+    },
     body: JSON.stringify({ folder, ...body }),
   });
 async function ok(action, body) {
@@ -383,6 +403,95 @@ test("a box takes a number as it is typed, another unit and a sum", () => {
   assert.deepEqual(parameters("x = 8m/3"), []);
   reads("2.0", { 3: "3.0", "/2": "1.0" });
   reads("20", { 7: "7", "+1": "21" });
+});
+test("+100 and -200 on a card in metres are millimetres, as 900 is", () => {
+  const reads = (now, cases) => {
+    const [p] = parameters("x = " + now);
+    for (const [text, digits] of Object.entries(cases))
+      assert.equal(typed(text, p), digits, `${text} over ${now}`);
+  };
+  reads("1.5m", {
+    900: "0.9",
+    "+100": "1.6",
+    "-200": "1.3",
+    "+ 100": "1.6",
+    "- 200": "1.3",
+    "+1200": "2.7",
+    // Fewer digits, a decimal or a unit say what they are.
+    "+1": "2.5",
+    "+10": "11.5",
+    "+0.1": "1.6",
+    "+100.0": "101.5",
+    "+100m": "101.5",
+    "-200mm": "1.3",
+    "+20cm": "1.7",
+    // A factor is no length, and a sum is read as it is written.
+    "*100": "150",
+    "/100": "0.015",
+    "+100mm*2": "1.7",
+    "+(1m + 200mm)/2": "2.1",
+  });
+  reads("80m", { "+100": "180", "-200": "-120" });
+  // Where a number may be negative, a minus writes a new one.
+  reads("-2m", { "-200": "-0.2", "+100": "-1.9" });
+  reads("1m in -4m .. 4m", { "-200": "-0.2", "+100": "1.1" });
+  reads("1m in 0m .. 4m", { "-200": "0.8" });
+  // Only metres have a shorthand.
+  reads("300mm", { "+100": "400", "-200": "100" });
+  reads("2m2", { "+100": "102" });
+  reads("210GPa", { "+100": "310", "-200": "10" });
+  reads("20", { "+100": "120" });
+});
+test("a box takes every unit of the same dimension that the language has", async () => {
+  const read = (now, text) => typed(text, parameters("x = " + now)[0]);
+  const source = await readFile(
+    new URL("../../zig/units.zig", import.meta.url),
+    "utf8",
+  );
+  const units = Array.from(
+    source.matchAll(
+      /\.suffix = "([^"]+)", \.dimension = \.(\w+)(?:, \.scale = ([\d.e-]+))?/g,
+    ),
+    ([, suffix, dimension, scale = "1"]) => ({
+      suffix,
+      dimension,
+      scale: Number(scale),
+    }),
+  );
+  assert(units.length >= 16);
+  for (const card of units)
+    for (const own of units) {
+      const digits = read("3" + card.suffix, "2" + own.suffix);
+      const name = `${own.suffix} over ${card.suffix}`;
+      if (own.dimension !== card.dimension) assert.equal(digits, null, name);
+      else {
+        const wanted = (2 * own.scale) / card.scale;
+        assert(Math.abs(digits / wanted - 1) < 1e-9, `${name}: ${digits}`);
+      }
+    }
+  for (const [now, text, digits] of [
+    ["210GPa", "500MPa", "0.5"],
+    ["210GPa", "+500MPa", "210.5"],
+    ["210GPa", "-500 MPa", "209.5"],
+    ["210GPa", "(1GPa + 500MPa) * 2", "3"],
+    ["210GPa", "1000MPa / 3", "0.333"],
+    ["210GPa", "200/3", "66.667"],
+    ["210GPa", "355.5Pa", "0.0000003555"],
+    ["355MPa", "1.1GPa", "1100"],
+    ["2kPa", "1000Pa", "1"],
+    ["7.85g/cm3", "2500kg/m3", "2.5"],
+    ["7850kg/m3", "2.5g/cm3", "2500"],
+    ["470J/kgK", "+0.5kJ/kgK", "970"],
+    ["210GPa", "500kg/m3", null],
+    ["210GPa", "500mm", null],
+    ["210GPa", "2GPa * 3GPa", null],
+    ["210GPa", "2GPa / 500MPa", null],
+    ["2.7m", "5Pa", null],
+    ["50W/mK", "470J/kgK", null],
+    ["20", "500MPa", null],
+    ["210GPa", "5constructor", null],
+  ])
+    assert.equal(read(now, text), digits, `${text} over ${now}`);
 });
 test("an arrow key moves the last decimal that is written", () => {
   const up = (digits, count) => nudged({ digits, value: +digits }, count);
@@ -1315,4 +1424,342 @@ test("switching options keeps a return path, persists named edits and ignores st
   await stale;
   assert.equal(state.impact, undefined);
   assert.equal(state.options, undefined);
+});
+
+test("linked windows follow a door in the preview and keep a clear pier", async () => {
+  const { entry, files } = await open({
+    from: "examples",
+    entry: "components/constraints.slopifc",
+  });
+  const project = (x) => ({
+    entry,
+    sources: {
+      [entry]: files[entry].replace(
+        "door_centre = 1.5m",
+        "door_centre = " + x + "m",
+      ),
+    },
+  });
+  const meta = ({ entry, sources }) => {
+    const b = Buffer.from(make.preview({ entry, sources }));
+    return JSON.parse(b.subarray(4, b.readUInt32LE(0) + 4));
+  };
+  const a = meta(project(1.5)),
+    b = meta(project(2));
+  assert.equal(a.constraints.length, 3);
+  for (const rule of a.constraints) {
+    const edited = withoutRule(files[entry], rule);
+    assert.ok(edited, rule.first);
+    assert.equal(
+      meta({ entry, sources: { [entry]: edited } }).constraints.length,
+      2,
+    );
+  }
+  assert.deepEqual(
+    b.products.map((p) => p.guid),
+    a.products.map((p) => p.guid),
+  );
+  const before = make.measure(project(1.5)),
+    after = make.measure(project(2));
+  // Moving a cut changes the host's triangulation, including its first vertex.
+  const span = ({ points }) => {
+    const xs = points.filter((_, i) => i % 3 === 0);
+    return [Math.min(...xs), Math.max(...xs)];
+  };
+  const hits = new Set();
+  for (const p of a.products) {
+    if (!before.has(p.guid)) continue;
+    const start = span(before.get(p.guid));
+    const end = span(after.get(p.guid));
+    const moved = ["upper/above", "front/near", "front/door"].includes(
+      p.anchor,
+    );
+    for (const i of [0, 1])
+      assert.ok(Math.abs(end[i] - start[i] - (moved ? 0.5 : 0)) < 1e-5, p.name);
+    hits.add(p.anchor);
+  }
+  for (const expected of [
+    "front/near",
+    "front/far",
+    "front/door",
+    "upper/above",
+  ])
+    assert.ok(hits.has(expected));
+  assert.equal(
+    Buffer.compare(
+      Buffer.from(make.orders(project(1.5))),
+      Buffer.from(make.orders(project(2))),
+    ),
+    0,
+  );
+  assert.match(
+    wrong(project(2.5)),
+    /front\/near to front\/far.*400 mm.*600 mm.*200 mm/,
+  );
+});
+test("a picked frame uses its opening and the generated constraint is reversible", async () => {
+  const { entry, files } = await open(alder);
+  for (const relation of ["centre", "min", "max", "gap", "minimum"]) {
+    const rule = expression("lower", "upper", "x", relation, 75);
+    const source = appendRule(
+      'p = part(kind: :column, body: box(1m,1m,1m))\r\nassemble(lower:p,upper:p |> move(2m,0m)) |> project(identity: "keep")\r\n',
+      rule,
+    );
+    const bytes = Buffer.from(
+      make.preview({ entry, sources: { [entry]: source } }),
+    );
+    const {
+      constraints: [applied],
+    } = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0)));
+    assert.equal(applied.line, 3);
+    assert.equal(withoutRule(source, applied), source.split("  |>")[0]);
+    assert.equal(
+      withoutRule(source.trimEnd() + " # an edit", applied),
+      undefined,
+    );
+  }
+  const rule = expression(
+    "ground/outside/south/W01",
+    "first/outside/south/W05",
+    "x",
+    "centre",
+    150,
+  );
+  const root = appendRule(files[entry], rule);
+  const bytes = Buffer.from(
+    make.preview({ entry, sources: { ...files, [entry]: root } }),
+  );
+  const h = JSON.parse(bytes.subarray(4, 4 + bytes.readUInt32LE(0)));
+  assert.equal(
+    h.products.find((p) => p.name.endsWith("W05/fill/frame")).anchor,
+    "first/outside/south/W05",
+  );
+  assert.equal(withoutRule(root, h.constraints[0]), files[entry]);
+  assert.throws(() => expression("same", "same", "x", "gap", 100), /different/);
+});
+
+test("a failed single edit names the helper and caller, and suggests only a value that builds", async () => {
+  const { entry, files: good } = await open(alder);
+  const file = "lib/datums.slopifc";
+  const sources = {
+    ...good,
+    [file]: good[file].replace("depth = 9m", "depth = 6m"),
+  };
+  const failure = located(wrong({ entry, sources }));
+  assert.match(failure.message, /depth is -365 mm/);
+  assert.equal(failure.caller.file, "lib/spaces.slopifc");
+  assert.equal(failure.place.file, file);
+  const input = editedParameter(good, sources);
+  assert.equal(input.name, "depth");
+  const proposed = (value) => ({
+    entry,
+    sources: {
+      ...sources,
+      [file]:
+        sources[file].slice(0, input.from) +
+        value +
+        sources[file].slice(input.to),
+    },
+  });
+  const suggestion = await nearby(
+    input,
+    (v) => {
+      try {
+        make.preview(proposed(v));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    () => true,
+  );
+  assert.ok(+suggestion > 6 && +suggestion < 9);
+  assert.ok(make.preview(proposed(suggestion)).byteLength > 0);
+  assert.equal(
+    editedParameter(good, { ...sources, [entry]: good[entry] + "\n" }),
+    undefined,
+  );
+  assert.equal(
+    await nearby(
+      input,
+      () => true,
+      () => false,
+    ),
+    undefined,
+  );
+  assert.equal(
+    await nearby(
+      input,
+      () => false,
+      () => true,
+    ),
+    undefined,
+  );
+  assert.match(
+    wrong({
+      entry,
+      sources: {
+        ...good,
+        [file]: good[file].replace("outer = 315mm", "outer = 200mm"),
+      },
+    }),
+    /Mineral wool.*-15 mm/,
+  );
+  assert.match(
+    wrong({
+      entry,
+      sources: {
+        ...good,
+        [file]: good[file].replace("going = 250mm", "going = 400mm"),
+      },
+    }),
+    /rooms\/F01.*edges .*cross or touch/,
+  );
+});
+
+function featureOf(frame, name, feature) {
+  const edge = frame.references.find(
+    (r) => r.name === name && r.feature === feature,
+  );
+  assert.ok(edge, name + "." + feature);
+  return edge;
+}
+function samePoint(actual, expected) {
+  for (let i = 0; i < 3; i++)
+    assert.ok(
+      Math.abs(actual[i] - expected[i]) < 1e-7,
+      `${actual} vs ${expected}`,
+    );
+}
+
+test("jamb picks use wall coordinates and pinning the other jamb reverses the move", async () => {
+  const example = { from: "examples", entry: "components/jambs.slopifc" };
+  const { entry, files } = await open(example);
+  const original = files[entry];
+  const ids = (await scene(example)).products.map((p) => p.guid);
+  for (const degrees of [0, 30, 90, 150, 180]) {
+    const radians = (degrees * Math.PI) / 180;
+    const along = (x, z) => [x * Math.cos(radians), x * Math.sin(radians), z];
+    for (const pin of [false, true]) {
+      const source = original
+        .replace("angle = 30deg", "angle = " + degrees + "deg")
+        .replace("pin_window = false", "pin_window = " + pin);
+      const frame = await scene(example, () => ({ [entry]: source }));
+      const door = featureOf(frame, "front/entry", "end_jamb");
+      const window = featureOf(frame, "front/view", "start_jamb");
+      const first = featureOf(frame, "front/entry", "end_head");
+      const second = featureOf(frame, "front/view", "start_head");
+      assert.deepEqual(
+        frame.products.map((p) => p.guid),
+        ids,
+      );
+      samePoint(first.a, along(pin ? 3.8 : 2, 2.1));
+      samePoint(second.a, along(pin ? 4.1 : 2.3, 2.1));
+      samePoint(
+        window.b.map((n, i) => n - door.b[i]),
+        along(0.3, 0),
+      );
+      assert.equal(
+        frame.references.filter(
+          (r) => r.name === door.name && r.feature === door.feature,
+        ).length,
+        2,
+      );
+      assert.ok(!frame.products.find((p) => p.name === window.name).dimensions);
+      assert.ok(
+        make.ifc({ entry, sources: { [entry]: source } }).byteLength > 0,
+      );
+    }
+  }
+  const contradiction = appendRule(
+    original,
+    'fix(ref("front/view").start_jamb)',
+  );
+  assert.match(
+    wrong({ entry, sources: { [entry]: contradiction } }),
+    /front\/entry.*front\/view.*1800 mm/,
+  );
+});
+
+test("wall returns solve angles, endpoints and opening dimensions before creating the frame", async () => {
+  const example = { from: "examples", entry: "components/returns.slopifc" };
+  const frame = await scene(example, (files) =>
+    Object.fromEntries(
+      Object.entries(files).map(([name, src]) => [
+        name,
+        src
+          .replace("frontage = 6m", "frontage = 7m")
+          .replace("width = 1.5m", "width = 1.7m"),
+      ]),
+    ),
+  );
+  samePoint(featureOf(frame, "west", "start").a, [0, 0, 0]);
+  samePoint(featureOf(frame, "west", "end").a, [0, 3.5, 0]);
+  samePoint(featureOf(frame, "east", "end").a, [7, 3.5, 0]);
+  for (const opening of ["front/first", "front/second"]) {
+    const a = featureOf(frame, opening, "start_sill").a;
+    const b = featureOf(frame, opening, "end_head").a;
+    samePoint(
+      b.map((n, i) => n - a[i]),
+      [1.7, 0, 1.2],
+    );
+    assert.deepEqual(
+      frame.products.find((p) => p.name === opening).dimensions,
+      ["width", "height"],
+    );
+  }
+});
+
+test("the editor writes semantic names, preserves project identity and can remove every generated relation", () => {
+  const entry = "test.slopifc";
+  const base =
+    'a = part(kind: :column, body: box(1m, 1m, 2m))\nassemble(west:a,east:a |> move(2m,0m)) |> project(identity: "edges")\n';
+  const build = (source) => {
+    const b = Buffer.from(
+      make.preview({ entry, sources: { [entry]: source } }),
+    );
+    return JSON.parse(b.subarray(4, 4 + b.readUInt32LE(0)));
+  };
+  const original = build(base);
+  for (const [kind, a, b, value] of [
+    ["fix", undefined, undefined, 0],
+    ["fix", "min_x", undefined, 0],
+    ["constrain", "max_x", "min_x", 250],
+    ["align", "top", "top", -50],
+    ["coincident", "centre", "centre", 0],
+    ["parallel", "axis", "axis", 0],
+    ["perpendicular", "axis", "axis", 0],
+    ["equal", "width", "height", 0],
+  ]) {
+    const rule = relationship(
+      { name: "west", feature: a },
+      { name: "east", feature: b },
+      kind,
+      value,
+    );
+    const source = appendRule(base, rule);
+    const frame = build(source);
+    const [r] = frame.constraints;
+    assert.equal(r.kind, kind);
+    assert.equal(r.first_feature, a ?? null);
+    assert.equal(r.second_feature, b ?? null);
+    assert.equal(withoutRule(source, r), base);
+    assert.equal(
+      withoutRule(source.trimEnd() + " # keep this note", r),
+      undefined,
+    );
+    assert.deepEqual(
+      frame.products.map((p) => p.guid),
+      original.products.map((p) => p.guid),
+    );
+  }
+  assert.throws(
+    () =>
+      relationship(
+        { name: "west", feature: "top)" },
+        { name: "east", feature: "top" },
+        "align",
+      ),
+    /feature/,
+  );
 });

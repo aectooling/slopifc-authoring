@@ -1,0 +1,14 @@
+# Pick two edges. Open Constraints and pick the door's right jamb and the window's left jamb.
+import "std:windows" as win
+
+door_centre = 1.5m
+window_centre = 4.5m
+ground = level("Ground", 0m)
+front = wall((0m, 0m), (7m, 0m), 250mm, from: ground, to: ground + 3m)
+assemble(
+  front: front
+    |> host({
+      entry: win.door(1m, 2.1m) |> at(door_centre),
+      view: win.at_centre(win.W12, window_centre, 900mm)
+    })
+)

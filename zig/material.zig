@@ -87,6 +87,7 @@ fn sameFields(left: []const Field, right: []const Field) bool {
 }
 
 const positive_fields = .{ "density_kg_m3", "conductivity_w_mk", "specific_heat_j_kgk", "young_modulus_pa", "yield_strength_pa" };
+const positive_labels = .{ "density", "conductivity", "specific heat", "Young's modulus", "yield strength" };
 
 pub const Material = struct {
     name: Text,
@@ -158,22 +159,32 @@ pub const Material = struct {
     }
 
     pub fn same(self: Material, other: Material) bool {
-        if (!values.eq(self.name, other.name)) return false;
-        if (!values.eq(self.category orelse "", other.category orelse "")) return false;
-        inline for (positive_fields) |key| if (@field(self, key) != @field(other, key)) return false;
-        return self.poisson_ratio == other.poisson_ratio and std.meta.eql(self.appearance, other.appearance) and
-            sameFields(self.properties, other.properties);
+        return values.eq(self.name, other.name) and self.difference(other) == null;
+    }
+
+    /// The first thing two definitions of one name disagree about.
+    fn difference(self: Material, other: Material) ?Text {
+        if (!values.eq(self.category orelse "", other.category orelse "")) return "category";
+        inline for (positive_fields, positive_labels) |key, label| if (@field(self, key) != @field(other, key)) return label;
+        if (self.poisson_ratio != other.poisson_ratio) return "Poisson's ratio";
+        if (!std.meta.eql(self.appearance, other.appearance)) return "appearance";
+        return if (sameFields(self.properties, other.properties)) null else "set of properties";
     }
 };
 
 /// Validate conflicts during check, before an IFC transaction is opened.
 pub const Catalog = struct {
     by_name: std.StringHashMapUnmanaged(Material) = .empty,
+    /// Set with error.ConflictingMaterialDefinition.
+    conflict: struct { name: Text = "", difference: Text = "" } = .{},
 
     pub fn register(self: *Catalog, a: Alloc, spec: Material) !void {
         const entry = try self.by_name.getOrPut(a, spec.name);
         if (entry.found_existing) {
-            if (!entry.value_ptr.same(spec)) return error.ConflictingMaterialDefinition;
+            if (entry.value_ptr.difference(spec)) |difference| {
+                self.conflict = .{ .name = spec.name, .difference = difference };
+                return error.ConflictingMaterialDefinition;
+            }
         } else entry.value_ptr.* = spec;
     }
 };

@@ -27,6 +27,8 @@ pub const Diagnostic = struct {
     line: usize = 1,
     column: usize = 1,
     message: Text = "",
+    // For a failure inside a helper, keep the call which supplied its inputs.
+    caller: ?values.Span = null,
     /// What is worth a second look, though it builds.
     warnings: std.ArrayList(Warning) = .empty,
 

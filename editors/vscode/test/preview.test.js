@@ -14,7 +14,7 @@ const exe =
       (process.platform === "win32" ? ".exe" : ""),
   );
 const file = (name) => path.resolve(root, "examples", name + ".slopifc");
-function load(name, extension = ".ts") {
+function load(name, extension = ".ts", globals = {}) {
   const code = buildSync({
     entryPoints: [path.join(__dirname, "../src/" + name + extension)],
     write: false,
@@ -23,17 +23,264 @@ function load(name, extension = ".ts") {
     external: ["three", "react", "react/jsx-runtime"],
   }).outputFiles[0].text;
   const mod = { exports: {} };
-  new Function("module", "require", code)(mod, require);
+  new Function("module", "require", ...Object.keys(globals), code)(
+    mod,
+    require,
+    ...Object.values(globals),
+  );
   return mod.exports;
 }
 const { decode, madeAt, placeOf, stands } = load("scene"),
   { arrowsOf, chainOf, linkedOf, withParts } = load("flow"),
+  { referencesIn, projectReferences, closestReference, visibility } =
+    load("references"),
   { Refresh, run } = load("worker");
 const worker = (entry, files = [], dest) =>
   run(exe, entry, files, new AbortController().signal, dest);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const close = (actual, expected) =>
   assert.ok(Math.abs(actual - expected) < 1e-5, actual + " != " + expected);
+
+test("reference picking respects the stage, room layer and unfilled openings", () => {
+  const door = { name: "wall/a", feature: "start_jamb" },
+    window = { name: "wall/b", feature: "head" },
+    space = { name: "room", feature: "centre" };
+  const scene = {
+    products: [
+      { anchor: door.name, kind: "IfcOpeningElement", guid: "door" },
+      { anchor: window.name, kind: "IfcMember", guid: "frame" },
+      { anchor: space.name, kind: "IfcSpace", guid: "room" },
+    ],
+    references: [door, window, space],
+  };
+  assert.deepEqual(referencesIn(scene, new Set(["frame"]), false), [door]);
+  assert.deepEqual(referencesIn(scene, new Set(), true), [space]);
+  assert.deepEqual(referencesIn(scene, new Set(), false, [undefined, window]), [
+    window,
+  ]);
+  assert.deepEqual(
+    referencesIn(scene, new Set(), false, undefined, ["axis"]),
+    [],
+  );
+});
+
+test("a visible frame corner selects the opening's point on the wall baseline", () => {
+  const camera = new (require("three").PerspectiveCamera)(90, 1, 0.1, 100);
+  const name = "wall/W1";
+  const jamb = { name, feature: "start_jamb", a: [1, 0, -4], b: [1, 1, -4] };
+  const baseline = {
+    name,
+    feature: "start_sill",
+    a: [1, 0, -6],
+    b: [1, 0, -6],
+  };
+  const scene = {
+    products: [{ anchor: name, kind: "IfcMember", guid: "frame" }],
+    references: [baseline, jamb],
+  };
+  const refs = referencesIn(scene, new Set(), false);
+  refs.push({
+    name: "wall",
+    feature: "centre",
+    a: [1, 0.5, -4],
+    b: [1, 0.5, -4],
+  });
+  const parts = projectReferences(refs, camera, 200, 200);
+  // Only the outer rim can be seen, with the baseline hidden behind it.
+  const hit = closestReference(parts, 125, 100, (at) => at.x > 120);
+  assert.equal(hit.ref.feature, "start_sill");
+  assert.deepEqual(hit.ref.a, baseline.a);
+  close(hit.a.x, 125);
+  assert.equal(
+    closestReference(parts, 125, 87.5, () => true).ref.feature,
+    "start_jamb",
+  );
+});
+
+test("a moving dimension leaves the editing field and its lock clear, even on resize", () => {
+  // Real camera and layout. Only the strokes and fixed-size HTML labels
+  // need stand-ins. The left span moves exactly onto the clicked number.
+  const { PerspectiveCamera } = require("three");
+  const camera = new PerspectiveCamera(45, 1, 0.1, 100);
+  camera.up.set(0, 0, 1);
+  camera.position.set(0, -6, 0);
+  camera.lookAt(0, 0, 0);
+  const { drawDimensions } = load("dimensions", ".tsx", {
+    getComputedStyle: () => ({ getPropertyValue: () => "#000" }),
+    Path2D: class {
+      moveTo() {}
+      lineTo() {}
+      closePath() {}
+      rect() {}
+    },
+  });
+  const context = {
+    setLineDash() {},
+    stroke() {},
+    save() {},
+    clip() {},
+    restore() {},
+  };
+  const label = () => ({
+    style: {},
+    offsetWidth: 30,
+    offsetHeight: 18,
+    querySelector() {},
+    removeAttribute() {},
+    toggleAttribute() {},
+    classList: { toggle() {} },
+  });
+  const other = label(),
+    field = label();
+  const placed = {
+    elements: new Map([
+      ["other", other],
+      ["field", field],
+    ]),
+    tracks: new Map(),
+    places: new Map(),
+    centres: new WeakMap(),
+  };
+  const matrix = (el) => el.style.transform.slice(7, -1).split(",").map(Number);
+  const draw = (width, height, marks) => {
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    const canvas = {
+      clientWidth: width,
+      clientHeight: height,
+      getContext: () => context,
+    };
+    const string = {
+      key: "wall",
+      along: [1, 0, 0],
+      lines: [[0, 0, 0]],
+      row: 0,
+      centre: [0, 0, 0],
+      half: [2, 0, 0],
+      marks: marks.map((at, id) => ({ id, at })),
+      parts: [{ key: "other" }, { key: "field" }],
+    };
+    drawDimensions(
+      canvas,
+      camera,
+      {
+        axes: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+        ],
+        strings: [string],
+      },
+      placed,
+      0,
+      () => false,
+    );
+    return matrix(field).slice(4);
+  };
+  const [x, y] = draw(430, 425, [-1.5, -0.5, 0.5]);
+  field.querySelector = (selector) =>
+    selector === "input"
+      ? { offsetWidth: 60, offsetHeight: 22 }
+      : { offsetWidth: 24, offsetHeight: 18, offsetTop: 21 };
+  for (const [w, h] of [
+    [430, 425],
+    [360, 390],
+    [430, 425],
+  ]) {
+    const [cx, cy] = draw(w, h, [-0.5, 0.5, 2]);
+    assert.deepEqual(matrix(field).slice(0, 4), [1, 0, 0, 1]);
+    assert.ok(Math.abs(cx - (x * w) / 430) < 0.001);
+    assert.ok(Math.abs(cy - (y * h) / 425) < 0.001);
+    const [left, top] = matrix(other).slice(4);
+    assert.ok(Math.abs(left - cx) >= 45 || Math.abs(top - cy) >= 20);
+    assert.ok(Math.abs(left - cx) >= 27 || Math.abs(top - cy - 21) >= 18);
+  }
+  field.querySelector = () => undefined;
+  assert.ok(draw(430, 425, [-0.5, 0.5, 2])[0] > x + 30);
+});
+
+test("edge picks snap in screen pixels and preserve authored names under clipping", () => {
+  const camera = new (require("three").PerspectiveCamera)(90, 1, 0.1, 100);
+  camera.position.set(0, -10, 0);
+  camera.up.set(0, 0, 1);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const jamb = {
+    name: "wall/W1",
+    feature: "end_jamb",
+    a: [0, 0, -3],
+    b: [0, 0, 3],
+  };
+  const corner = { ...jamb, feature: "end_sill", b: jamb.a };
+  const head = { ...jamb, feature: "head", a: [-3, 0, 3] };
+  const behind = { ...jamb, a: [0, -12, -2], b: [0, -12, 2] };
+  const axis = { ...jamb, feature: "axis", a: [-100, 0, 0], b: [100, 0, 0] };
+  const parts = projectReferences(
+    [jamb, corner, head, behind, axis],
+    camera,
+    200,
+    200,
+    2,
+  );
+  assert.deepEqual(
+    parts.map((p) => p.ref),
+    [jamb, corner, axis],
+  );
+  close(parts[0].a.y, 130);
+  close(parts[0].b.y, 80);
+  close(parts[2].a.x, 0);
+  close(parts[2].b.x, 200);
+  const pick = (x, y) => closestReference(parts, x, y, () => true)?.ref;
+  assert.equal(pick(104, 84), jamb);
+  assert.equal(pick(99, 128), corner);
+  assert.equal(pick(160, 94), axis);
+  assert.equal(pick(120, 120), undefined);
+  assert.equal(pick(100, 69), undefined);
+});
+
+test("an opaque product blocks references behind it but keeps its own axis pickable", () => {
+  const {
+    PerspectiveCamera,
+    Scene,
+    InstancedMesh,
+    BoxGeometry,
+    MeshBasicMaterial,
+    Matrix4,
+  } = require("three");
+  const camera = new PerspectiveCamera(90, 1, 0.1, 100);
+  const world = new Scene();
+  const wall = new InstancedMesh(
+    new BoxGeometry(2, 2, 1),
+    new MeshBasicMaterial(),
+    1,
+  );
+  wall.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, -5));
+  wall.userData.others = 1;
+  wall.userData.parts = [{ product: { anchor: "front" } }];
+  world.add(wall);
+  const point = (name, z) => ({
+    name,
+    feature: "centre",
+    a: [0, 0, z],
+    b: [0, 0, z],
+  });
+  const back = point("back", -10),
+    front = point("front", -5),
+    visible = point("post", -2);
+  const pick = (refs, cut) =>
+    closestReference(
+      projectReferences(refs, camera, 200, 200, cut),
+      100,
+      100,
+      visibility(world, camera, 200, 200, cut),
+    )?.ref;
+  assert.equal(pick([back]), undefined);
+  assert.equal(pick([back, front]), front);
+  assert.equal(pick([back, front, visible]), visible);
+  assert.equal(pick([back, front], -6), back);
+  wall.material.dispose();
+  wall.geometry.dispose();
+});
 
 test("the impact panel follows unsaved changes in an imported module", async () => {
   const { createElement } = require("react");

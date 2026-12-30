@@ -154,7 +154,9 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             'a'...'z', 'A'...'Z', '_' => {
                 while (i < src.len and (ident(src[i]) or std.ascii.isDigit(src[i]))) i += 1;
                 t.value = src[start..i];
-                if (!oneOf(t.value, &.{ "import", "as", "true", "false", "if", "do", "end", "and", "or", "not" })) t.tag = .id;
+                // A wall's .end is a member name even inside a do block.
+                const member_end = eq(t.value, "end") and tokens.items.len > 0 and tokens.items[tokens.items.len - 1].is(".");
+                if (member_end or !oneOf(t.value, &.{ "import", "as", "true", "false", "if", "do", "end", "and", "or", "not" })) t.tag = .id;
             },
             '0'...'9' => {
                 const unit = @import("units.zig").suffixStart(src, start);
@@ -196,8 +198,7 @@ fn lex(a: Allocator, src: Text, diagnostic: *Diagnostic) ![]const Token {
             nesting = 0;
         } else if (t.is("end")) {
             const rest = std.mem.trimStart(u8, src[i..], " \t");
-            if (nesting != 0 or (rest.len != 0 and (rest[0] == ':' or rest[0] == '=')) or
-                (tokens.items.len > 0 and tokens.items[tokens.items.len - 1].is(".")))
+            if (nesting != 0 or (rest.len != 0 and (rest[0] == ':' or rest[0] == '=')))
                 return diagnostic.fail(t, "'end' is reserved for closing a do block. Choose another name.");
             nesting = regions.pop() orelse return diagnostic.fail(t, "Unexpected 'end', reserved for closing a do block");
         } else if (t.is("(") or t.is("[") or t.is("{")) {

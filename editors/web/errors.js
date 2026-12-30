@@ -9,9 +9,20 @@ class Block extends WidgetType {
     this.error = error;
   }
   eq({ error }) {
-    const key = ({ message, shown, seen, places }) =>
-      [message, shown, seen, ...places.map((p) => p.text)].join("\n");
-    return key(error) === key(this.error);
+    const key = ({ message, shown, seen, places, edit, suggestion, excerpt }) =>
+      [
+        message,
+        shown,
+        seen,
+        edit,
+        suggestion?.label,
+        excerpt,
+        ...places.map((p) => p.text),
+      ].join("\n");
+    return (
+      error.suggestion === this.error.suggestion &&
+      key(error) === key(this.error)
+    );
   }
   toDOM() {
     // The editor does not count a margin, so the box stands in a block with room.
@@ -24,11 +35,30 @@ class Block extends WidgetType {
     return true;
   }
 }
-export function errorBox({ message, shown, seen, places, back }) {
+export function errorBox({
+  message,
+  shown,
+  seen,
+  places,
+  back,
+  edit,
+  suggestion,
+  excerpt,
+}) {
   const dom = document.createElement("div");
   dom.className = "err";
   dom.setAttribute("role", "alert");
+  if (edit) {
+    const title = document.createElement("strong");
+    title.textContent = edit;
+    dom.append(title);
+  }
   dom.append(message);
+  if (excerpt) {
+    const code = document.createElement("code");
+    code.textContent = excerpt;
+    dom.append(code);
+  }
   const button = (text, action) => {
     const b = document.createElement("button");
     b.textContent = text;
@@ -36,6 +66,11 @@ export function errorBox({ message, shown, seen, places, back }) {
     return b;
   };
   for (const { text, go } of places) dom.append("  ", button(text, go));
+  if (suggestion) {
+    const action = button(suggestion.label, suggestion.use);
+    action.className = "try-value";
+    dom.append(action);
+  }
   if (back) {
     const more = document.createElement("div");
     more.append(
@@ -75,6 +110,8 @@ export const errorBlock = StateField.define({
 // place in a library, "(in std:name:line:column)", if that is where it arose.
 // The compiler reports 1:1 when it does not know the place.
 export function located(text) {
+  const called = text.match(/\nCalled from (.+?\.slopifc):(\d+):(\d+)$/);
+  if (called) text = text.slice(0, called.index);
   const place = (file, line, column) =>
     file && (line > 1 || column > 1)
       ? { file: file.replaceAll("\\", "/"), line: +line, column: +column }
@@ -84,6 +121,13 @@ export function located(text) {
   );
   const m = message.match(/^(std:\w+|.+?\.slopifc):(\d+):(\d+):? ([^]*)$/);
   return {
+    ...(called && {
+      caller: {
+        file: called[1].replaceAll("\\", "/"),
+        line: +called[2],
+        column: +called[3],
+      },
+    }),
     message: m ? m[4] : message,
     place: m ? place(...m.slice(1, 4)) : undefined,
     library: place(...library),

@@ -112,8 +112,11 @@ fn angle(v: V, msg: *Text) !f64 {
     return v.angle;
 }
 /// In millimetres, without a tail of zeros.
-fn mm(metres: f64) f64 {
-    return @round(@abs(metres) * 1e5) / 100;
+fn mm(x: f64) f64 {
+    return @round(@abs(x) * 1e5) / 100;
+}
+fn metres(x: f64) f64 {
+    return @round(x * 1000) / 1000;
 }
 fn strayed(a: Alloc, name: Text, d: XYZ, off: f64, tol: f64) !Text {
     var out: std.ArrayList(u8) = .empty;
@@ -194,8 +197,12 @@ pub fn parse(a: Alloc, v: V, msg: *Text) !Data {
     if (levels != .list or levels.list.len > 512) return bad(msg, "Expected a list of named levels (up to 512)");
     const ls = try a.alloc(val.Level, levels.list.len);
     for (levels.list, 0..) |l, i| {
-        if (l != .level or l.level.name.len == 0 or l.level.base != null) return bad(msg, "Project levels need names and elevations");
-        for (ls[0..i]) |other| if (eq(other.name, l.level.name)) return bad(msg, "Duplicate project level name");
+        if (l != .level) return bad(msg, try std.fmt.allocPrint(a, "project: levels entry {d} is not a level. Give it a name and an elevation, such as level(\"First\", {d}m).", .{ i + 1, if (l == .length) metres(l.length) else 3 }));
+        if (l.level.base) |base| {
+            const up = l.level.elevation - base;
+            return bad(msg, try std.fmt.allocPrint(a, "project: levels entry {d} is {s} {s} {d} m, an offset without a name of its own. Write level(\"Name\", {d}m), or leave it out if it is not a storey.", .{ i + 1, l.level.name, if (up < 0) @as(Text, "-") else "+", metres(@abs(up)), metres(l.level.elevation) }));
+        }
+        for (ls[0..i], 1..) |other, j| if (eq(other.name, l.level.name)) return bad(msg, try std.fmt.allocPrint(a, "project: levels entries {d} and {d} are both named \"{s}\". Give each storey its own name.", .{ j, i + 1, other.name }));
         ls[i] = l.level;
     }
     const gs = field(v, "grids") orelse V{ .list = &.{} };

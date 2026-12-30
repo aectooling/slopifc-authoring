@@ -1,0 +1,29 @@
+# Wall returns. Change the frontage or window size to rebuild the two returns.
+frontage = 6m
+depth = 3.5m
+width = 1.5m
+height = 1.2m
+ground = level("Ground", 0m)
+make = (a, b, side) ->
+  wall(a, b, 200mm, from: ground, to: ground + 3m, line: side)
+front = ref("front")
+west = ref("west")
+east = ref("east")
+first = ref("front/first")
+second = ref("front/second")
+assemble(
+  front: make((0m, 0m), (frontage, 0m), :inside)
+    |> host({
+      first: opening(width, height, sill: 900mm) |> at(frontage / 4),
+      second: opening(1m, 1m, sill: 900mm) |> at(3 * frontage / 4)
+    }),
+  west: make((0m, depth), (depth, depth), :inside),
+  east: make((frontage, 0m), (frontage + depth, 0m), :outside)
+)
+  |> fix(front)
+  |> perpendicular(front.axis, west.axis)
+  |> parallel(west.axis, east.axis)
+  |> coincident(front.start, west.start)
+  |> coincident(front.end, east.start)
+  |> equal(first.width, second.width)
+  |> equal(first.height, second.height)

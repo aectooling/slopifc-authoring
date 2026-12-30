@@ -53,6 +53,20 @@ Import a module with `import "std:windows" as win`, then use its alias, for exam
   - `thickness` — Positive length or a layers(...) definition.
   - `material` — Assign a single material only when thickness is a length.
 - `join(group)` — Join wall ends at corners and T junctions.
+- `ref(path)` — Name a product or opening relative to the group. Select a feature as in ref("front/door").right_jamb.
+  - `path` — A nonempty path such as "front/door" relative to the group receiving the rule.
+- `constrain(group, first, second, distance:?)` — Keep the second reference a signed distance from the first. The default distance is zero. Use fix to hold either element in place.
+  - `distance` — Signed length from the first feature to the second, for example 300mm.
+- `align(group, first, second, offset:?)` — Align two references, optionally moving the second relative to the first by a signed offset.
+  - `offset` — Signed length between references. The default is zero.
+- `coincident(group, first, second)` — Bring two reference points together.
+- `equal(group, first, second)` — Keep two supported dimensions equal, for example two widths.
+- `parallel(group, first, second)` — Keep two axes parallel in plan.
+- `perpendicular(group, first, second)` — Keep two axes at right angles in plan.
+- `fix(group, element)` — Hold an element or a selected feature at its authored value while solving constraints.
+  - `element` — An entire reference or a feature on it.
+- `lock(group, follower, face, reference, target, offset:?)` — Keep one element aligned to another. Use :min_x, :centre_x or :max_x (also y and z). A signed offset shifts the follower along that model axis.
+- `clearance(group, first, second, axis:, min:)` — Require a minimum gap from the high side of the first element to the low side of the second along :x, :y or :z. Neither element moves.
 - `slab(plan, thickness, top:, material:?)` — Build a slab below the top level, with layers bottom to top.
 - `space(plan, name, from:, to:, allow_overlap:?)` — Bound a room by a plan and two levels or roofs. Set allow_overlap: true to omit this space from room overlap warnings.
 - `host(wall, openings?, walls:...)` — Attach a map of openings to a wall, a list of maps to a group in the order of its walls, or maps by wall key.

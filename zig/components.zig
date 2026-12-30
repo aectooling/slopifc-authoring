@@ -13,6 +13,7 @@ const plan = @import("plan.zig");
 const eq = values.eq;
 const kinds = @import("kinds.zig");
 const Definition = model_api.Definition;
+const Snapshot = @import("rebuild.zig").Snapshot;
 pub const check = model_api.check;
 
 const materials_api = @import("material.zig");
@@ -51,9 +52,23 @@ pub const Batch = struct {
     tx: ifc.Transaction,
     rows: ifc.Rows,
     next: Id,
+    snapshot: ?*Snapshot = null,
 
     fn flush(b: *Batch) !void {
         if (b.rows.list.items.len == 0) return;
+        if (b.snapshot) |snapshot| {
+            if (snapshot.record(b.next, b.rows.list.items)) {
+                b.next += b.rows.list.items.len;
+                b.rows.clear();
+                return;
+            } else |_| {
+                // The snapshot is optional. Flush already encoded blocks in
+                // order, then stream the rest of this build normally.
+                try snapshot.send(b.tx);
+                snapshot.deinit();
+                b.snapshot = null;
+            }
+        }
         const ids = try b.rows.send(b.tx);
         for (ids, 0..) |id, i| if (id != b.next + i) return error.UnexpectedEntityId;
         b.next += ids.len;
@@ -571,15 +586,19 @@ pub fn author(a: Alloc, root: Value, project: Text, identity: Text) !ifc.Model {
     return emit(a, try model_api.resolve(a, root), project, identity);
 }
 pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc.Model {
+    return emitWith(a, m, project, identity, null);
+}
+pub fn emitWith(a: Alloc, m: model_api.Assembly, project: Text, identity: Text, snapshot: ?*Snapshot) !ifc.Model {
     const model = try ifc.Model.create(a, .IFC4, Writer.created);
     errdefer model.close();
     const bytes = seed(identity, "project", &.{});
     const ids = try model.bootstrap(.{ .project_name = project, .flags = ifc.c.SLOPIFC_EDIT_CREATE_RANDOM_BYTES, .random_bytes = &bytes });
     const transaction = try model.begin();
     const zero = try transaction.create("IfcCartesianPoint", .{.{ 0.0, 0.0, 0.0 }});
-    var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1 };
+    var batch = Batch{ .tx = transaction, .rows = .init(a), .next = zero + 1, .snapshot = snapshot };
     const tx = &batch;
     var w = Writer{ .axis_context = ids.axis_context, .materials = .{ .a = a, .tx = tx, .context = ids.model_context }, .a = a, .tx = tx, .ns = identity, .context = ids.body_context, .origin = try tx.create("IfcAxis2Placement3D", .{ zero, null, null }), .up = try tx.create("IfcDirection", .{.{ 0.0, 0.0, 1.0 }}), .transform = try tx.create("IfcCartesianTransformationOperator3D", .{ null, null, zero, 1.0, null }) };
+    try w.emitted.ensureTotalCapacity(a, @intCast(m.products.items.len));
     w.project = ids.project;
     w.title = project;
     w.staged = m.stages.len > 0;
@@ -630,6 +649,13 @@ pub fn emit(a: Alloc, m: model_api.Assembly, project: Text, identity: Text) !ifc
     }
     try w.writeModel(m);
     try tx.flush();
+    if (tx.snapshot) |s| {
+        if (s.patch(a, project, identity)) |updated| {
+            model.close();
+            return updated;
+        } else |_| {}
+        try s.send(transaction);
+    }
     try transaction.publish();
     return model;
 }

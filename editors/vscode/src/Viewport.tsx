@@ -20,13 +20,22 @@ import {
   type Placed,
 } from "./dimensions";
 import { depthMaterial, depthOf, hiding } from "./depth";
+import {
+  closestReference,
+  drawReferences,
+  projectReferences,
+  referencesIn,
+  visibility,
+  type ReferenceProps,
+} from "./references";
 import { gesture } from "./gesture.mjs";
-type Props = {
+export type Framing = { direction?: XYZ; selection?: string[] };
+type Props = ReferenceProps & {
   colours?: Map<string, string>;
   guides: Guides;
   scene: Scene;
   model: string;
-  fit: number;
+  fit: Framing;
   cut?: number;
   hidden: Set<string>; // products that do not stand at the chosen stage
   rooms?: Room[]; // visible labels in the isolated room view
@@ -189,9 +198,10 @@ function Copies({
   );
 }
 
-function* corners(scene: Scene) {
+function* corners(scene: Scene, selected?: Set<string>) {
   const point = new THREE.Vector3();
-  for (const { geometry, matrix } of scene.parts) {
+  for (const { geometry, matrix, product } of scene.parts) {
+    if (selected && !selected.has(product.guid)) continue;
     const { min, max } = geometry.boundingBox!;
     for (let i = 0; i < 8; i++)
       yield point
@@ -237,6 +247,9 @@ function View({
   chain,
   arrows,
   pick,
+  pickReference,
+  referenceFeatures,
+  selectedReferences,
   rendered,
   guides,
   rooms,
@@ -252,12 +265,116 @@ function View({
   tags: React.RefObject<Map<string, HTMLButtonElement>>;
   labels: React.RefObject<Placed>;
   gripped: React.RefObject<Gripped | undefined>;
-  placed: React.RefObject<() => void>;
+  placed: React.RefObject<(dimensions: Handles) => void>;
   also?: Set<string>;
 }) {
   const { camera, gl, invalidate, scene: world } = useThree();
+  const isolated = !!rooms;
+  const references = useMemo(() => {
+    if (!pickReference && !selectedReferences?.some(Boolean)) return;
+    const refs = referencesIn(
+      scene,
+      hidden,
+      isolated,
+      pickReference ? undefined : selectedReferences,
+      pickReference ? referenceFeatures : undefined,
+    );
+    if (!refs.length) return;
+    const canvas = gl.domElement;
+    let width = 0,
+      height = 0;
+    const last = new THREE.Matrix4(),
+      current = new THREE.Matrix4();
+    let segments: ReturnType<typeof projectReferences>;
+    // The pointer moves more often than the camera. Only reproject the model
+    // when a view, cut or scene change invalidates its screen coordinates.
+    const at = (e?: MouseEvent) => {
+      camera.updateMatrixWorld();
+      current.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      );
+      if (
+        !segments ||
+        !last.equals(current) ||
+        width !== canvas.clientWidth ||
+        height !== canvas.clientHeight
+      ) {
+        width = canvas.clientWidth;
+        height = canvas.clientHeight;
+        last.copy(current);
+        segments = projectReferences(
+          refs,
+          camera as THREE.PerspectiveCamera,
+          width,
+          height,
+          cut,
+        );
+      }
+      const visible = visibility(world, camera, width, height, cut);
+      const box = canvas.getBoundingClientRect();
+      const hover =
+        e &&
+        closestReference(
+          segments,
+          e.clientX - box.left,
+          e.clientY - box.top,
+          visible,
+        );
+      return { segments, visible, hover };
+    };
+    return at;
+  }, [
+    camera,
+    gl,
+    world,
+    scene,
+    cut,
+    hidden,
+    isolated,
+    pickReference,
+    referenceFeatures,
+    selectedReferences,
+  ]);
+  const pointer = useRef<PointerEvent>(undefined);
+  useLayoutEffect(() => {
+    if (!references || !pickReference) return;
+    const canvas = gl.domElement;
+    let down: PointerEvent | undefined;
+    const start = (e: PointerEvent) => {
+      down = e;
+    };
+    const move = (e: PointerEvent) => {
+      pointer.current = e.buttons || e.type === "pointerleave" ? undefined : e;
+      invalidate();
+    };
+    const click = (e: MouseEvent) => {
+      if (
+        !down ||
+        e.button !== 0 ||
+        Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) >= 4
+      )
+        return;
+      const { hover } = references(e);
+      if (!hover) return; // ordinary product pick or click in empty space
+      e.stopPropagation();
+      pickReference(hover.ref);
+    };
+    canvas.addEventListener("pointerdown", start);
+    canvas.addEventListener("pointermove", move);
+    canvas.addEventListener("pointerleave", move);
+    canvas.addEventListener("click", click, true);
+    return () => {
+      canvas.removeEventListener("pointerdown", start);
+      canvas.removeEventListener("pointermove", move);
+      canvas.removeEventListener("pointerleave", move);
+      canvas.removeEventListener("click", click, true);
+      canvas.style.cursor = "";
+      pointer.current = undefined;
+    };
+  }, [gl, references, pickReference, invalidate]);
   // What is drawn over the model, with the camera as it is.
-  const drawOver = () => {
+  const drawOver = (dimensions = handles) => {
     if (!overlay.current) return;
     drawGuides(overlay.current, camera, scene, guides);
     if (rooms)
@@ -268,25 +385,36 @@ function View({
         rooms,
         selected[0],
         cut,
-        handles?.shift,
+        dimensions?.shift,
       );
     drawFlow(overlay.current, camera, arrows);
-    if (handles)
+    if (dimensions)
       drawDimensions(
         overlay.current,
         camera,
-        handles,
+        dimensions,
         labels.current,
         scene.bounds.min.z,
         depthOf(gl, world, camera),
         gripped.current,
       );
+    if (references) {
+      const { segments, visible, hover } = references(pointer.current);
+      if (pickReference) gl.domElement.style.cursor = hover ? "crosshair" : "";
+      drawReferences(
+        overlay.current,
+        segments,
+        selectedReferences,
+        hover,
+        visible,
+      );
+    }
   };
   placed.current = drawOver;
   const which = selected.join();
   useLayoutEffect(() => labels.current.places.clear(), [which, labels]);
   const orbit = useRef<OrbitControls | null>(null);
-  const fitted = useRef<{ model: string; fit: number; scene: Scene }>(
+  const fitted = useRef<{ model: string; fit: Framing; scene: Scene }>(
     undefined,
   );
   const report = useRef(false);
@@ -305,7 +433,10 @@ function View({
       control.dispose();
     };
   }, [camera, gl, invalidate]);
+  const previewing = !!handles?.preview;
   useLayoutEffect(() => {
+    // Previewing an edit must not move the camera or replace its last fit.
+    if (previewing) return invalidate();
     const lens = camera as THREE.PerspectiveCamera;
     const control = orbit.current!;
     const last = fitted.current;
@@ -313,29 +444,46 @@ function View({
     if (!known || last.fit !== fit || hasLeft(last.scene, scene, lens)) {
       // Fit the transformed mesh bounds in both screen directions. Retain
       // the current viewing angle when the user asks to reframe.
-      const back = known
-        ? lens.position.clone().sub(control.target).normalize()
-        : new THREE.Vector3(0.8, -1.35, 0.85).normalize();
+      const request = known && last.fit !== fit ? fit : undefined;
+      const back = request?.direction
+        ? new THREE.Vector3(...request.direction).normalize()
+        : known
+          ? lens.position.clone().sub(control.target).normalize()
+          : new THREE.Vector3(0.8, -1.35, 0.85).normalize();
+      let target = center,
+        selected: Set<string> | undefined;
+      if (request?.selection?.length) {
+        const ids = new Set(request.selection);
+        const bounds = new THREE.Box3();
+        for (const point of corners(scene, ids)) bounds.expandByPoint(point);
+        if (!bounds.isEmpty()) {
+          selected = ids;
+          target = bounds.getCenter(new THREE.Vector3());
+        }
+      }
       const right = new THREE.Vector3().crossVectors(lens.up, back).normalize();
       const up = new THREE.Vector3().crossVectors(back, right);
       const tan = Math.tan(THREE.MathUtils.degToRad(lens.fov / 2));
       let distance = 0;
-      for (const point of corners(scene)) {
-        point.sub(center);
+      for (const point of corners(scene, selected)) {
+        point.sub(target);
         const extent = Math.max(
           Math.abs(right.dot(point)) / lens.aspect,
           Math.abs(up.dot(point)),
         );
-        distance = Math.max(distance, back.dot(point) + (extent * 1.12) / tan);
+        distance = Math.max(
+          distance,
+          back.dot(point) + (extent * (selected ? 1.45 : 1.12)) / tan,
+        );
       }
-      control.target.copy(center);
-      lens.position.copy(center).addScaledVector(back, distance);
+      control.target.copy(target);
+      lens.position.copy(target).addScaledVector(back, distance);
       control.update();
     }
     fitted.current = { model, fit, scene };
     report.current = true;
     invalidate();
-  }, [scene, center, model, fit, camera, invalidate]);
+  }, [scene, center, model, fit, camera, invalidate, previewing]);
   useLayoutEffect(() => {
     invalidate();
   }, [
@@ -347,6 +495,7 @@ function View({
     also,
     rooms,
     selected,
+    references,
     chain,
     invalidate,
   ]);
@@ -533,9 +682,10 @@ export function Viewport(props: Props) {
     elements: new Map(),
     tracks: new Map(),
     places: new Map(),
+    centres: new WeakMap(),
   });
   const gripped = useRef<Gripped>(undefined);
-  const placed = useRef(() => {});
+  const placed = useRef<(dimensions: Handles) => void>(() => {});
   // The products that change with the dimension under the mouse or in the hand.
   const [hovered, hover] = useState<string[]>();
   const { handles } = props;

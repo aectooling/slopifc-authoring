@@ -65,6 +65,8 @@ pub const Record = struct {
     positional: usize = 0,
     schema: ?[]const Field = null,
     at: ?Span = null,
+    // Direct binding supplied to at(centre), for the editor's solved value.
+    centre_binding: ?*const Span = null,
 
     // Source coordinates belong to diagnostics and preview, never the plan.
     pub fn jsonStringify(r: Record, w: *std.json.Stringify) std.json.Stringify.Error!void {
@@ -167,6 +169,29 @@ fn matches(v: Value, t: Text) bool {
 }
 pub const numeric_helpers = "count ceil_count floor_count text round_to sin cos tan atan2 sqrt abs direction lerp min max mod";
 pub const collection_helpers = "map merge lookup to_map repeat filter runs scan";
+pub const constraint_calls = "lock clearance constrain align coincident equal parallel perpendicular fix";
+
+// Resolving a path or a feature needs the particular assembly. Until then
+// a reference is an ordinary immutable value, including in library functions.
+pub const reference_features = [_]struct { names: Text, help: Text }{
+    .{ .names = "min_x centre_x max_x min_y centre_y max_y min_z centre_z max_z", .help = "Low, centre or high plane of the element's bounds along a model axis." },
+    .{ .names = "left right", .help = "The low or high X side. For an opening follow the wall from start to end." },
+    .{ .names = "front back", .help = "The low or high Y side in the model." },
+    .{ .names = "bottom base top", .help = "Lower or upper face along the model Z axis." },
+    .{ .names = "centre", .help = "The centre point of the element." },
+    .{ .names = "axis", .help = "The element's direction in plan, for instance the line of a wall." },
+    .{ .names = "start end", .help = "The first or last point of the authored wall line." },
+    .{ .names = "interior exterior", .help = "The inside or outside face of the wall, following its direction." },
+    .{ .names = "left_jamb start_jamb", .help = "The jamb nearer the start of the opening's wall." },
+    .{ .names = "right_jamb end_jamb", .help = "The jamb nearer the end of the opening's wall." },
+    .{ .names = "sill head", .help = "The bottom or top of the opening." },
+    .{ .names = "start_sill end_sill start_head end_head", .help = "Corner of the opening at its sill or head, along the authored wall direction." },
+    .{ .names = "width depth height", .help = "A dimension for equal or fix." },
+};
+pub fn referenceHelp(key: Text) ?Text {
+    for (reference_features) |group| if (known(key, group.names)) return group.help;
+    return null;
+}
 pub fn known(t: Text, options: Text) bool {
     var it = std.mem.tokenizeScalar(u8, options, ' ');
     while (it.next()) |k| if (eq(t, k)) return true;
@@ -185,6 +210,16 @@ pub const geometry_calls = [_]Primitive{
     .{ "walls", "footprint thickness from: to: material:? line:?", "Make one joined wall for each edge of a rect or ring, counterclockwise. line: is the part of the wall on the outline: :outside, :middle (default), :inside or a distance from the outside." },
     .{ "wall", "start end thickness from: to: material:? line:?", "Draw a wall through two points between levels or roofs. Layers run right to left and the right side is the outside. line: is the part of the wall on the points: :outside, :middle (default), :inside or a distance from the outside." },
     .{ "join", "group", "Join wall ends at corners and T junctions." },
+    .{ "ref", "path", "Name a product or opening relative to the group. Select a feature as in ref(\"front/door\").right_jamb." },
+    .{ "constrain", "group first second distance:?", "Keep the second reference a signed distance from the first. The default distance is zero. Use fix to hold either element in place." },
+    .{ "align", "group first second offset:?", "Align two references, optionally moving the second relative to the first by a signed offset." },
+    .{ "coincident", "group first second", "Bring two reference points together." },
+    .{ "equal", "group first second", "Keep two supported dimensions equal, for example two widths." },
+    .{ "parallel", "group first second", "Keep two axes parallel in plan." },
+    .{ "perpendicular", "group first second", "Keep two axes at right angles in plan." },
+    .{ "fix", "group element", "Hold an element or a selected feature at its authored value while solving constraints." },
+    .{ "lock", "group follower face reference target offset:?", "Keep one element aligned to another. Use :min_x, :centre_x or :max_x (also y and z). A signed offset shifts the follower along that model axis." },
+    .{ "clearance", "group first second axis: min:", "Require a minimum gap from the high side of the first element to the low side of the second along :x, :y or :z. Neither element moves." },
     .{ "slab", "plan thickness top: material:?", "Build a slab below the top level, with layers bottom to top." },
     .{ "space", "plan name from: to: allow_overlap:?", "Bound a room by a plan and two levels or roofs. Set allow_overlap: true to omit this space from room overlap warnings." },
     .{ "host", "wall openings? walls:...", "Attach a map of openings to a wall, a list of maps to a group in the order of its walls, or maps by wall key." },
@@ -457,6 +492,8 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
         return result;
     }
     try checkGeometry(a, msg, name, args.len, kwargs);
+    if (eq(name, "ref") and (args[0] != .text or std.mem.trim(u8, args[0].text, " \r\n\t").len == 0))
+        return fail(a, msg, "ref: give a nonempty element path as text, for example ref(\"front/door\")", .{});
     if (eq(name, "place") and get(kwargs, "about") != null and get(kwargs, "turn") == null)
         return fail(a, msg, "place: about: needs turn: with an angle", .{});
     if (known(name, "building feed system stage stages revision")) try checkInformation(a, msg, name, args, kwargs);
@@ -485,7 +522,8 @@ pub fn call(a: Allocator, fn_value: Value, args: []const Value, kwargs: []const 
             rect[0].value.length += args[1].length;
             rect[1].value.length += args[2].length;
         } else {
-            if (args[0].length <= 0 or args[1].length <= 0) return fail(a, msg, "rect: use positive dimensions", .{});
+            for (args, 0..) |dim, i| if (dim.length <= 0)
+                return fail(a, msg, "rect: {s} is {d} mm. It must be greater than zero. The other dimension is {d} mm.", .{ if (i == 0) @as(Text, "width") else "depth", @import("geometry.zig").mm(dim.length), @import("geometry.zig").mm(args[1 - i].length) });
             rect[0] = .{ .name = "x", .value = .{ .length = 0 } };
             rect[1] = .{ .name = "y", .value = .{ .length = 0 } };
             rect[2] = .{ .name = "width", .value = args[0] };

@@ -1,0 +1,63 @@
+# Garden office. Move the door to 2 m. The window follows, keeping the 1100 mm gap.
+import "std:windows" as win
+
+door_centre = 1.5m in 1m .. 2.5m
+gap = 1100mm in 0mm .. 1800mm
+window_centre = 3.7m
+door_width = 1m in 0.9m .. 1.2m
+window_width = 1.2m in 0.8m .. 1.6m
+
+ground = level("Office", 0m)
+plan = rect(7m, 4m)
+render = material("Limewash", appearance: rgb(222, 216, 195))
+frame = material("Deep teal", appearance: rgb(41, 79, 81))
+oak = material("Oiled oak", appearance: rgb(179, 127, 77))
+stone = material("Sandstone", appearance: rgb(190, 178, 154))
+walls_out = walls(
+  plan,
+  220mm,
+  line: :outside,
+  from: ground,
+  to: ground + 3m,
+  material: render
+)
+  |> host(
+    south: {
+      door: win.door(door_width, 2.1m, material: oak) |> at(door_centre),
+      window: win.window(
+        window_width,
+        1.2m,
+        sill: 900mm,
+        panes: 2,
+        material: frame
+      ) |> at(window_centre)
+    },
+    east: {
+      desk: win.window(2.4m, 1.2m, sill: 900mm, panes: 3, material: frame)
+        |> at(2m)
+    }
+  )
+door = ref("walls/south/door")
+window = ref("walls/south/window")
+
+# Centre the canopy and step on the entrance, whatever the door width.
+porch = rect(door_width + 700mm, 1m)
+  |> move(door_centre - door_width / 2 - 350mm, -1m)
+assemble(
+  walls: walls_out,
+  floor: slab(plan, 160mm, top: ground, material: stone),
+  roof: slab(
+    plan |> offset(160mm),
+    180mm,
+    top: ground + 3.18m,
+    material: frame
+  ),
+  canopy: slab(porch, 100mm, top: ground + 2.5m, material: frame),
+  step: slab(porch, 140mm, top: ground - 20mm, material: stone),
+  office: space(
+    plan |> offset(-220mm),
+    "Office",
+    from: ground,
+    to: ground + 3m
+  )
+) |> constrain(door.end_jamb, window.start_jamb, distance: gap)

@@ -1,0 +1,22 @@
+# Jambs on a rotated wall. Change the angle or gap, then pin the window instead.
+import "std:windows" as win
+
+angle = 30deg
+gap = 300mm
+pin_window = false
+door_centre = 1.5m
+window_centre = 4.7m
+ground = level("Ground", 0m)
+door = ref("front/entry")
+window = ref("front/view")
+front = wall((0m, 0m), (7m, 0m), 250mm, from: ground, to: ground + 3m)
+  |> host({
+    entry: win.door(1m, 2.1m) |> at(door_centre),
+    view: win.at_centre(win.W12, window_centre, 700mm)
+  })
+assemble(front: front)
+  |> place(turn: angle)
+  |> fix(door.sill)
+  |> fix(if(pin_window, window.start_jamb, door.end_jamb))
+  |> constrain(door.end_jamb, window.start_jamb, distance: gap)
+  |> align(door.head, window.head)

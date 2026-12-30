@@ -1,0 +1,68 @@
+# Corner bakery. Move the entrance or change one pier to move both shop windows.
+import "std:windows" as win
+
+entry_centre = 1.6m in 1.1m .. 2.3m
+pier = 600mm in 350mm .. 850mm
+shop_width = 2.2m in 1.8m .. 2.4m
+display_centre = 3.9m
+counter_centre = 6.7m
+
+# Removing a rule in Constraints restores its base position.
+street = level("Bakery", 0m)
+upstairs = level("Studio", 3.6m)
+parapet = upstairs + 3.3m
+plan = rect(10m, 6.4m)
+brick = material("Fired clay", appearance: rgb(170, 91, 65))
+cream = material("Lime render", appearance: rgb(232, 221, 197))
+green = material("Painted timber", appearance: rgb(47, 85, 76))
+stone = material("Limestone", appearance: rgb(184, 179, 165))
+
+display = centre ->
+  win.window(shop_width, 2.15m, sill: 350mm, panes: 2, material: green)
+    |> at(centre)
+light = centre ->
+  win.window(1.35m, 1.65m, sill: 800mm, panes: 2, material: green) |> at(centre)
+shop = walls(plan, 260mm, from: street, to: upstairs, material: cream)
+  |> host(
+    south: {
+      entry: win.door(1.2m, 2.5m, material: green) |> at(entry_centre),
+      display: display(display_centre),
+      counter: display(counter_centre)
+    },
+    east: {side: display(2m), service: win.door(1m, 2.1m) |> at(5.2m)}
+  )
+studio = walls(plan, 260mm, from: upstairs, to: parapet, material: brick)
+  |> host(
+    south: {west: light(1.6m), middle: light(5m), east: light(8.4m)},
+    east: {front: light(1.6m), back: light(4.8m)}
+  )
+
+entry = ref("shop/south/entry")
+first = ref("shop/south/display")
+second = ref("shop/south/counter")
+assemble(
+  shop: shop,
+  studio: studio,
+  floor: slab(plan, 200mm, top: street, material: stone),
+  loft: slab(plan |> offset(-130mm), 200mm, top: upstairs, material: "Timber"),
+  roof: slab(
+    plan |> offset(210mm),
+    180mm,
+    top: parapet + 180mm,
+    material: stone
+  ),
+  canopy: slab(
+    rect(10.2m, 1.2m) |> move(-100mm, -1.36m),
+    130mm,
+    top: street + 3m,
+    material: green
+  ),
+  apron: slab(
+    rect(11.4m, 1.7m) |> move(-200mm, -1.86m),
+    100mm,
+    top: street - 30mm,
+    material: stone
+  )
+)
+  |> constrain(entry.end_jamb, first.start_jamb, distance: pier)
+  |> constrain(first.end_jamb, second.start_jamb, distance: pier)

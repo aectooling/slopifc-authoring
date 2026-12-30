@@ -47,9 +47,20 @@ pub const Design = struct {
 
     /// The caller closes the model.
     pub fn author(d: Design, a: Allocator, project: Text, identity: Text) !ifc.Model {
-        const model = try @import("components.zig").emit(a, d.assembly, project, identity);
+        return d.authorWith(a, project, identity, null);
+    }
+
+    pub fn authorWith(d: Design, a: Allocator, project: Text, identity: Text, snapshot: ?*@import("rebuild.zig").Snapshot) !ifc.Model {
+        const model = try @import("components.zig").emitWith(a, d.assembly, project, identity, snapshot);
         errdefer model.close();
-        if (d.datums) |datums| try exchange.attach(a, model, identity, datums, d.assembly.buildings.items.len > 0);
+        if (d.datums) |datums| {
+            // Grids, survey data and extra levels belong to a separate
+            // transaction. Always attach them to the new assembly.
+            if (snapshot) |s| if (s.blocks.items.len != 0) {
+                s.file = try model.bytes();
+            };
+            try exchange.attach(a, model, identity, datums, d.assembly.buildings.items.len > 0);
+        }
         return model;
     }
 };

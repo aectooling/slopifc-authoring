@@ -253,6 +253,58 @@ test "material and wall composition errors describe the fix before export" {
     }
 }
 
+test "a name with two meanings is quoted with the difference and the earlier use" {
+    var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer storage.deinit();
+    const a = storage.allocator();
+    const io = std.testing.io;
+    const path = try editor.canonical(a, io, "names.slopifc");
+    const base =
+        \\g = level("G", 0m)
+        \\w = (y, size, from, stuff) -> wall((0m, y), (4m, y), size, from: from, to: from + 3m, material: stuff)
+        \\skin = (y, items) -> wall((0m, y), (4m, y), layers("Skin", items), from: g, to: g + 3m)
+        \\oak = material("Oak", density: 700kg/m3, appearance: rgb(150, 110, 70))
+        \\dark = material("Oak", density: 700kg/m3, appearance: rgb(90, 60, 40))
+        \\light = material("Oak", density: 600kg/m3, appearance: rgb(150, 110, 70))
+        \\
+    ;
+    const share = "Share one definition or give this one its own name";
+    for ([_][2]Text{
+        .{ "assemble(front: w(0m, 200mm, g, oak), back: w(3m, 200mm, g, dark))", "back: wall: material \"Oak\" already has a different appearance on front. " ++ share },
+        .{ "assemble(front: w(0m, 200mm, g, oak), post: part(kind: :column, material: light, body: box(1m, 1m, 1m)))", "post: part: material \"Oak\" already has a different density on front. " ++ share },
+        .{ "assemble(inner: {front: skin(0m, [layer(oak, 20mm)])}, back: w(3m, 200mm, g, dark))", "back: wall: material \"Oak\" already has a different appearance on inner/front. " ++ share },
+        .{ "assemble(front: skin(0m, [layer(oak, 20mm), layer(dark, 20mm)]))", "front: wall: material \"Oak\" already has a different appearance earlier in this product. " ++ share },
+        .{ "assemble(front: skin(0m, [layer(oak, 20mm)]), back: skin(3m, [layer(oak, 30mm)]))", "back: wall: layers \"Skin\" already has different materials or thicknesses on front. " ++ share },
+        .{ "assemble(front: w(0m, 200mm, g, oak), back: w(3m, 200mm, level(\"G\", 100mm), oak))", "back: wall: level \"G\" is at 0.1 m here but 0 m earlier, and each level name needs one consistent elevation" },
+    }) |case| {
+        const docs = [_]Document{try sample(a, path, try std.mem.concat(a, u8, &.{ base, case[0] }), true)};
+        const findings = (try check(a, io, &docs))[0];
+        try std.testing.expectEqualStrings(case[1], findings[0].message);
+    }
+}
+
+test "project levels identify the entry to change and the level to write" {
+    var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer storage.deinit();
+    const a = storage.allocator();
+    const io = std.testing.io;
+    const path = try editor.canonical(a, io, "storeys.slopifc");
+    for ([_][2]Text{
+        .{ "[floor, floor + slab_height]", "project: levels entry 2 is Ground + 3.2 m, an offset without a name of its own. Write level(\"Name\", 3.3m), or leave it out if it is not a storey." },
+        .{ "[floor - 500mm, floor]", "project: levels entry 1 is Ground - 0.5 m, an offset without a name of its own. Write level(\"Name\", -0.4m), or leave it out if it is not a storey." },
+        .{ "[floor, slab_height]", "project: levels entry 2 is not a level. Give it a name and an elevation, such as level(\"First\", 3.2m)." },
+        .{ "[floor, \"First\"]", "project: levels entry 2 is not a level. Give it a name and an elevation, such as level(\"First\", 3m)." },
+        .{ "[floor, level(\"First\", 3m), level(\"Ground\", 6m)]", "project: levels entries 1 and 3 are both named \"Ground\". Give each storey its own name." },
+    }) |case| {
+        const src = try std.fmt.allocPrint(a, "floor = level(\"Ground\", 100mm)\nslab_height = 3.2m\nproject(assemble(w: wall((0m, 0m), (4m, 0m), 200mm, from: floor, to: floor + slab_height)), levels: {s})", .{case[0]});
+        const docs = [_]Document{try sample(a, path, src, true)};
+        const findings = (try check(a, io, &docs))[0];
+        try std.testing.expectEqual(1, findings.len);
+        try std.testing.expectEqualStrings(case[1], findings[0].message);
+        try std.testing.expectEqual(2, findings[0].range.start.line);
+    }
+}
+
 test "an embedded catalogue error points at the schedule call and names the bad key" {
     var storage = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer storage.deinit();

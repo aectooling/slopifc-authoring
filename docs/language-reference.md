@@ -473,6 +473,60 @@ assemble(
 
 [A street up a hill](../examples/street.slopifc) puts six houses and a hall on one site.
 
+## Element constraints
+
+A reference names an element relative to the assembly that receives the rule. Select a feature with a dot. For example, `ref("front/door").end_jamb` means the edge of the door opening toward the end of its wall. The name survives changes to the triangles in the preview.
+
+This complete example keeps a 300 mm pier between the door and window, even when the wall turns. The door sill stays at ground level. Change `fix(door.end_jamb)` to `fix(window.start_jamb)` to hold the opposite side of the pier.
+
+~~~slopifc
+ground = level("Ground", 0m)
+door = ref("front/door")
+window = ref("front/window")
+front = wall((0m, 0m), (7m, 0m), 250mm, from: ground, to: ground + 3m)
+  |> host({
+    door: opening(1m, 2.1m) |> at(1.5m),
+    window: opening(1.2m, 1.2m, sill: 700mm) |> at(4.7m)
+  })
+assemble(front: front)
+  |> place(turn: 30deg)
+  |> fix(door.sill)
+  |> fix(door.end_jamb)
+  |> constrain(door.end_jamb, window.start_jamb, distance: 300mm)
+  |> align(door.head, window.head)
+~~~
+
+### Choosing a feature
+
+| Subject | References | What they measure |
+| --- | --- | --- |
+| Opening | `.start_jamb`, `.end_jamb`, `.sill`, `.head` | The side planes follow the authored start-to-end direction of the wall. The sill and head give the bottom and top heights. `.left_jamb` and `.right_jamb` are aliases for the start and end jambs. |
+| Opening corners | `.start_sill`, `.end_sill`, `.start_head`, `.end_head` | Points on the wall's reference line at the given height. The viewer can pick the corresponding edge from either face. |
+| Wall | `.start`, `.end`, `.axis`, `.exterior`, `.interior` | The two base points, the authored line in plan and the outside and inside planes. The positive transverse direction runs from exterior to interior. |
+| Upright part | `.axis` | The local X axis through its placement, viewed in plan. |
+| Element | `.centre`, `.base`, `.top` | A centre point and the bottom and top planes. Wall and opening centres use the wall's reference line. |
+| Model bounds | `.min_x`, `.centre_x`, `.max_x`, likewise for Y and Z | Planes perpendicular to a model axis. A curved or rotated section can give conservative bounds. Cutouts do not reduce them. |
+| Dimension | `.width`, `.depth`, `.height` | Local box sizes, or the width and height of an opening. |
+
+### Relationships and pins
+
+Pipe an assembly or project into each rule. A rule prefers to move the second reference. A pin or another constraint can make the first reference move instead. Unconstrained directions retain their authored placement. The solver first resolves sizes and orientations, then positions, then checks clearance and the usual opening fit and overlap rules.
+
+- `constrain(a, b, distance: 300mm)` and `align(a, b, offset: 300mm)` set the signed gap from the first plane to the second along the first plane's positive axis. Omit the length for zero. For a point and a plane, use the plane's direction. Two planes must be parallel.
+- `coincident(a, b)` puts two points together, a point on a plane, or two parallel planes together. To specify a nonzero distance, choose a plane to give it a direction.
+- `fix(a)` holds an entire element. `fix(a.sill)` holds only the sill height, so the opening can still slide. Use the **pin_window** switch in [Jambs on a rotated wall](../examples/components/jambs.slopifc) to try both directions.
+- `parallel(a.axis, b.axis)` and `perpendicular(a.axis, b.axis)` turn free straight walls about their starts and upright parts about their placements in plan. Use `coincident(a.end, b.start)` to bring two wall ends together. Joining their solids is a separate operation.
+- `equal(a.width, b.width)` matches dimensions on single uncoded boxes or unfilled rectangular openings. A prescribed profile, catalogue code or supplied fill can provide a fixed size. The compiler will not distort that geometry. [Wall returns](../examples/components/returns.slopifc) combines angles, end points and equal openings.
+
+A level still controls height. Joined walls, roof-trimmed products, cut groups and connected parts can restrict motion. A hosted opening moves along its wall and vertically. Its frame, glass and other fill parts follow. A contradictory set of rules reports the conflict. The IFC and reports use the solved geometry. The editable rules stay in the `.slopifc` source.
+
+### Directional locks and minimum clearance
+
+The original model-axis rules remain available. In [Linked windows](../examples/components/constraints.slopifc) the upstairs window stays above the front door, and the window beside it stays 300 mm away.
+
+- `lock("upper/above", :centre_x, "front/door", :centre_x)` moves the **first** element. Each axis allows one such driver. A signed `offset` shifts the follower. The two selections must use the same model axis. For a jamb on an angled wall, use `constrain` with a named jamb.
+- `clearance("front/near", "front/far", axis: :x, min: 600mm)` checks the gap from the first element's high edge to the second element's low edge along positive X. This checks one axis and leaves both positions alone. A door centre of 2.5 m leaves 400 mm of wall, or 200 mm too little. At 2.3 m the gap is exactly 600 mm.
+
 ## Walls, floors, rooms
 
 `rect(w, d)` has its south-west corner on the origin and fields `x y width depth`. `ring([points])` is any counterclockwise outline.
