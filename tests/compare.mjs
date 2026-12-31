@@ -15,12 +15,25 @@ function write(name, source) {
   writeFileSync(file, source);
   return file;
 }
-function compare(a, b, failure) {
-  const run = spawnSync(compiler, ["compare", a, b], { encoding: "utf8", windowsHide: true });
+function compare(a, b, failure, json = false) {
+  const args = ["compare", a, b];
+  if (json) args.push("--json");
+  const run = spawnSync(compiler, args, { encoding: "utf8", windowsHide: true });
   if (run.error) throw run.error;
   assert.equal(run.status, failure ? 1 : 0, run.stderr);
+  assert.doesNotMatch(run.stdout, /warning:/);
+  assert.doesNotMatch(run.stderr, /no shared product GlobalIds/);
+  if (a.endsWith(".ifc") && b.endsWith(".ifc")) assert.doesNotMatch(run.stderr, /warning:/);
+  if (failure) assert.match(run.stderr, failure);
+  if (json) {
+    const result = JSON.parse(run.stdout);
+    if (failure) {
+      assert.match(result.incomplete, failure);
+      assert.equal(result.evidence.unchanged, null);
+    } else assert.equal(result.incomplete, null);
+    return result.evidence;
+  }
   if (failure) {
-    assert.match(run.stderr, failure);
     assert.doesNotMatch(run.stdout, /unchanged|comparison complete/);
   } else {
     assert.match(run.stdout, /comparison complete/);
@@ -93,18 +106,31 @@ END-ISO-10303-21;
   const old = write("old.ifc", minimal.replace("IFC4", "IFC2X3").replace(",$,.NOTDEFINED.", ",$"));
   compare(a, old, /schema_mismatch.*IFC4.*IFC2X3/);
   compare(old, a, /schema_mismatch.*IFC2X3.*IFC4/);
+  compare(a, old, /schema_mismatch.*IFC4.*IFC2X3/, true);
   const renamed = write("renamed.ifc", minimal.replace("Sample", "Revised"));
   assert.match(compare(a, renamed), /detail\tattribute_changed\tIFCPROJECT.*Sample.*Revised/);
   const invalid = write("invalid.ifc", minimal.replace("0000000000000000000010", "invalid"));
   const partial = compare(invalid, a, /partial comparison/);
+  assert.ok(compare(invalid, a, /partial comparison/, true).products.some(p => p.status === "unresolved"));
   assert.match(partial, /^unresolved\t.*invalid_guid/m);
   assert.match(partial, /0 changed, \d+ unresolved products/);
 
   // The direct material on C2 takes precedence over the material of its type.
   const extend = rows => minimal.replace("\nENDSEC;\nEND-ISO", rows + "\nENDSEC;\nEND-ISO");
   const two = extend("\n#17=IFCCOLUMN('0000000000000000000017',$,'C2',$,$,$,$,$,.NOTDEFINED.);");
+  // Pure additions/removals, and replacements that retain a product, are quiet.
+  const empty = write("empty.ifc", minimal.replace(/#10=IFCCOLUMN.*;/, ""));
+  const pair = write("two.ifc", two);
+  for (const [from, to] of [[empty, a], [a, pair]]) {
+    assert.match(compare(from, to), /1 added, 0 removed/);
+    assert.match(compare(to, from), /0 added, 1 removed/);
+  }
+  const replace = write("replace.ifc", two.replace("0000000000000000000017", "0000000000000000000018"));
+  assert.match(compare(pair, replace), /1 added, 1 removed, 0 changed, 1 unchanged/);
+  const edit = write("edit.ifc", readFileSync(replace, "utf8").replace("C1", "Edited"));
+  assert.match(compare(pair, edit), /1 added, 1 removed, 1 changed, 0 unchanged/);
   const group = two.replace(/#10=IFCCOLUMN.*;/, "#10=IFCGROUP('0000000000000000000010',$,'C1',$,$);");
-  const retyped = compare(write("two.ifc", two), write("group.ifc", group));
+  const retyped = compare(pair, write("group.ifc", group));
   assert.match(retyped, /type_changed IFCCOLUMN -> IFCGROUP/);
   assert.match(retyped, /1 changed, 1 unchanged/);
 

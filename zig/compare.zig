@@ -91,23 +91,29 @@ const Changes = struct {
     }
 };
 
-/// Write the usable evidence even on a partial result, then give the CLI the
-/// failure message for stderr and a non-zero process exit.
-pub fn write(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model) !?Text {
-    return collect(a, w, from, to, null);
-}
 pub const Evidence = struct {
     products: []const Change = &.{},
     unchanged: ?usize = null,
     details: Text = "",
 };
 pub fn collect(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model, evidence: ?*Evidence) !?Text {
+    return (try compare(a, w, from, to, evidence)).incomplete;
+}
+
+pub const Outcome = struct {
+    incomplete: ?Text,
+    disjoint_products: bool = false,
+};
+
+/// Write usable evidence even on a partial result. Only complete comparisons
+/// can establish that both product sets are nonempty and share no GlobalIds.
+pub fn compare(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model, evidence: ?*Evidence) !Outcome {
     const report = try ifc.compare(from, to);
     defer report.release();
     const summary = try parse(Summary, a, report.summary);
     const old = summary.endpoints.from.schema;
     const new = summary.endpoints.to.schema;
-    if (eq(summary.status, "schema_mismatch")) return try std.fmt.allocPrint(a, "schema_mismatch: cannot compare {s} with {s}", .{ old, new });
+    if (eq(summary.status, "schema_mismatch")) return .{ .incomplete = try std.fmt.allocPrint(a, "schema_mismatch: cannot compare {s} with {s}", .{ old, new }) };
 
     var complete = eq(summary.status, "complete");
     inline for (comptime std.meta.fieldNames(@TypeOf(summary.coverage))) |name| {
@@ -223,24 +229,26 @@ pub fn collect(a: Alloc, w: *Writer, from: ifc.Model, to: ifc.Model, evidence: ?
         unchanged += 1;
     };
     std.mem.sort(Change, changes.items.items, {}, Change.less);
-    if (evidence) |out| {
-        out.products = changes.items.items;
-        if (complete) out.unchanged = unchanged;
-        return if (complete) null else "partial comparison: some changes could not be determined";
-    }
     var counts: std.enums.EnumArray(@FieldType(Product, "status"), usize) = .initFill(0);
     for (changes.items.items) |row| {
         counts.getPtr(row.status).* += 1;
-        try w.print("{s}\t{s}\t{s}\t{s}\t{s}\n", .{ @tagName(row.status), row.guid, row.class, row.name, row.reasons });
+        if (evidence == null) try w.print("{s}\t{s}\t{s}\t{s}\t{s}\n", .{ @tagName(row.status), row.guid, row.class, row.name, row.reasons });
+    }
+    const outcome = Outcome{
+        .incomplete = if (complete) null else "partial comparison: some changes could not be determined",
+        .disjoint_products = complete and unchanged == 0 and counts.get(.changed) == 0 and counts.get(.added) > 0 and counts.get(.removed) > 0,
+    };
+    if (evidence) |out| {
+        out.products = changes.items.items;
+        if (complete) out.unchanged = unchanged;
+        return outcome;
     }
     try w.print("comparison {s} ({s} -> {s})\n", .{ if (complete) "complete" else "partial", old, new });
     try w.print("{d} added, {d} removed, {d} changed, ", .{ counts.get(.added), counts.get(.removed), counts.get(.changed) });
     if (!complete) {
         try w.print("{d} unresolved products\n", .{counts.get(.unresolved)});
-        return "partial comparison: some changes could not be determined";
-    }
-    try w.print("{d} unchanged\n", .{unchanged});
-    return null;
+    } else try w.print("{d} unchanged\n", .{unchanged});
+    return outcome;
 }
 
 const Ids = std.AutoHashMapUnmanaged(u64, void);
