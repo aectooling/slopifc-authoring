@@ -27,7 +27,7 @@ export function sourceZip(sources) {
 
 // web_compiler.zig prefixes the raw files with a directory like the preview
 // header. Compress in the compiler worker so even a large IFC leaves typing free.
-export function bundleZip(buffer) {
+export function bundleZip(buffer, draft) {
   const start = 4 + new DataView(buffer).getUint32(0, true);
   const directory = JSON.parse(
     new TextDecoder().decode(new Uint8Array(buffer, 4, start - 4)),
@@ -37,6 +37,14 @@ export function bundleZip(buffer) {
   for (const { file, length } of directory) {
     files[file] = new Uint8Array(buffer, at, length);
     at += length;
+  }
+  if (draft) {
+    const manifest = JSON.parse(
+      new TextDecoder().decode(files["manifest.json"]),
+    );
+    files["manifest.json"] = strToU8(
+      JSON.stringify({ ...manifest, draft: true }, null, 2),
+    );
   }
   return zipSync(files, { level: 1 }).buffer;
 }

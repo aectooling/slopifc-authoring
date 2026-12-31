@@ -116,7 +116,7 @@ export function compiler(module) {
         );
       const result = make(format)(project);
       return {
-        data: format === "bundle" ? bundleZip(result) : result,
+        data: format === "bundle" ? bundleZip(result, project.draft) : result,
         usesFilename: !!exports.uses_filename(),
         overlaps: exports.room_overlaps(),
       };

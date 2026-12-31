@@ -122,6 +122,7 @@ const isDirty = (p) =>
 const draftKey = (p) =>
   "slopifc " + (p.from === "folder" ? folder + "/" + p.entry : keyOf(p));
 function keep(p) {
+  if (p === current) downloadStatus();
   try {
     keepDraft(localStorage, draftKey(p), p);
   } catch {
@@ -308,7 +309,6 @@ const fixedStateOf = (doc) =>
 
 function edited(update) {
   const p = current;
-  downloadStatus();
   if (!update.transactions.some((tr) => tr.isUserEvent("format")))
     update.changes.iterChanges((a, b, from, to) => {
       p.edited = { file: p.active, at: to };
@@ -1146,7 +1146,9 @@ addEventListener("keydown", (e) => {
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
+let downloadTicket = 0;
 function downloadStatus(message = "") {
+  downloadTicket++;
   $("#download-status").hidden = !message;
   $("#download-status output").textContent = message;
 }
@@ -1155,12 +1157,14 @@ $("#download-status button").onclick = () => {
   $("#export").focus();
 };
 async function download(format, p = current) {
-  if (!p || (p === current && typing && !panel.commit("Not exported. "))) return;
+  if (!p || (p === current && typing && !panel.commit("Not exported. ")))
+    return;
+  const { file: entry } = p;
+  const draft = p.from !== "folder" || isDirty(p);
+  const { name, type } = fileFor(entry, format, draft);
+  if (p === current) downloadStatus("Preparing " + name + "…");
+  const ticket = downloadTicket;
   try {
-    const { file: entry } = p;
-    const draft = p.from !== "folder" || isDirty(p);
-    const { name, type } = fileFor(entry, format, draft);
-    if (p === current) downloadStatus("Preparing " + name + "…");
     const sources = await sourcesOf(p);
     // A conflict blocks issue, but must never block rescuing the draft.
     if (format !== "source") await preflight(p, sources, request);
@@ -1168,19 +1172,20 @@ async function download(format, p = current) {
       entry,
       sources,
       format,
+      draft,
     });
     const href = URL.createObjectURL(new Blob([data], { type }));
     element("a", { href, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
-    if (p !== current) return;
+    if (p !== current || ticket !== downloadTicket) return;
     const details = ["Download started for " + name + "."];
     if (format === "source") details.push("Your project files are unchanged.");
     else if (draft) details.push("Draft from the editor.");
     if (usesFilename)
       details.push(
-        "IFC IDs depend on the filename. Before renaming, keep the current project identity " +
+        "IFC IDs depend on the filename. For revisions keep project(identity: " +
           JSON.stringify(short(entry)) +
-          " in the source.",
+          "). Use a different key for a new building.",
       );
     if (overlaps)
       details.push(
@@ -1191,7 +1196,13 @@ async function download(format, p = current) {
       );
     downloadStatus(details.join(" "));
   } catch (e) {
-    if (p === current) downloadStatus(located(e.message).message);
+    if (p === current && ticket === downloadTicket) {
+      const fallback =
+        format === "bundle" && e.message.includes("compiler has stopped")
+          ? " Try Export IFC or download each schedule separately."
+          : "";
+      downloadStatus(located(e.message).message + fallback);
+    }
   }
 }
 $("#export").onclick = () => download("ifc");

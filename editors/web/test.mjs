@@ -638,6 +638,18 @@ test("the page writes the same IFC as the command line", async () => {
   const hash = (file) => createHash("sha256").update(files[file]).digest("hex");
   assert.equal(manifest.ifc_sha256, hash("model.ifc"));
   assert.equal(manifest.plan_sha256, hash("plan.json"));
+  assert(!manifest.draft);
+  const draft = make.download({
+    entry,
+    sources,
+    format: "bundle",
+    draft: true,
+  });
+  const marked = unzipSync(new Uint8Array(draft.data));
+  assert.deepEqual(
+    JSON.parse(new TextDecoder().decode(marked["manifest.json"])),
+    { ...manifest, draft: true },
+  );
   for (const report of ["schedule", "orders", "takeoff"]) {
     const csv = await readFile(join(target, report + ".csv"));
     assert(csv.equals(Buffer.from(make[report]({ entry, sources }))), report);

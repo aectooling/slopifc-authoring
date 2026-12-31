@@ -14,7 +14,7 @@ The first three commands are needed once. Open the address that the last one pri
 ### Hand off a revision
 
 1. Choose **New model** or open a project. New models get an editable project identity. Keep that key through revisions. When starting a different building from a copy, give it a different key. Older files and examples can use the filename for IFC IDs. Before renaming one, preserve its original key as shown in [Identity](../../examples/fundamentals/identity.slopifc).
-2. Review **Rooms** for overlaps and save your changes to the project folder. Downloads from examples, new models and unsaved edits have `.draft` in their name. Each download uses the text in the editor when you requested it.
+2. Review **Rooms** for overlaps and save your changes to the project folder. Downloads from examples, new models and unsaved edits have `.draft` in their name. Their package manifest also records `"draft": true`. Each download uses the text in the editor when you requested it.
 3. Use **Export IFC** for just the model. For a single package, open the arrow beside it and choose **IFC, plan & schedules**. The ZIP includes the verified IFC4 model, resolved plan, manifest with product IDs and SHA-256 hashes of the model and plan, and the three [CSV reports](../../docs/schedules.md). All six files come from one build.
 4. Choose **Project source** separately to back up the editable `.slopifc` files, even while the model has errors. This includes all files loaded in this project, including any you stopped importing. Unzip them together and open their folder with the playground. Standard libraries come with the compiler. Download saved design options separately from **Options**.
 
@@ -112,4 +112,4 @@ A project is any `.slopifc` file that ends in an expression, such as `assemble(.
 
 The server listens on 127.0.0.1 only, answers only its own page, and reads and writes `.slopifc` files only inside the opened folder. Set `SLOPIFC_PORT` for a port other than 42741. It uses the compiler in `zig-out/bin`. The language server runs in the page itself, as `slopifc-lsp.wasm` from the same folder. See [the editor guide](../../docs/editor-tooling.md#the-language-server-in-the-browser). The viewer is the one of the VS Code extension. Host Grotesk and Fragment Mono are included under the [SIL Open Font License](fonts/).
 
-Run the tests with `npm test --prefix editors/web`.
+Run the tests with `npm test --prefix editors/web`. Run `node editors/web/bundles.mjs` to check the IFC, schedules and manifest hashes for every example. To fit large assemblies in browser memory, the playground writes compact JSON above 16 MiB. Whitespace and the corresponding hash can differ from a native build.

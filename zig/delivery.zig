@@ -7,6 +7,15 @@ const Text = []const u8;
 const Allocator = std.mem.Allocator;
 
 fn json(a: Allocator, x: anytype) !Text {
+    // A repeated assembly can spend hundreds of MiB on indentation alone.
+    // Measure without retaining it before growing the 32-bit WASM arena.
+    if (@import("builtin").cpu.arch == .wasm32) {
+        var scratch: [8192]u8 = undefined;
+        var size: std.Io.Writer.Discarding = .init(&scratch);
+        try std.json.Stringify.value(x, .{ .whitespace = .indent_2 }, &size.writer);
+        if (size.fullCount() > 16 * 1024 * 1024)
+            return std.json.Stringify.valueAlloc(a, x, .{});
+    }
     return std.json.Stringify.valueAlloc(a, x, .{ .whitespace = .indent_2 });
 }
 
