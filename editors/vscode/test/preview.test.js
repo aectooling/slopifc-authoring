@@ -14,18 +14,18 @@ const exe =
       (process.platform === "win32" ? ".exe" : ""),
   );
 const file = (name) => path.resolve(root, "examples", name + ".slopifc");
-function load(name, extension = ".ts", globals = {}) {
+function load(name, extension = ".ts", globals = {}, modules = {}) {
   const code = buildSync({
     entryPoints: [path.join(__dirname, "../src/" + name + extension)],
     write: false,
     platform: "node",
     bundle: true,
-    external: ["three", "react", "react/jsx-runtime"],
+    external: ["three", "react", "react/jsx-runtime", ...Object.keys(modules)],
   }).outputFiles[0].text;
   const mod = { exports: {} };
   new Function("module", "require", ...Object.keys(globals), code)(
     mod,
-    require,
+    (id) => modules[id] ?? require(id),
     ...Object.values(globals),
   );
   return mod.exports;
@@ -35,8 +35,8 @@ const { decode, madeAt, placeOf, stands } = load("scene"),
   { referencesIn, projectReferences, closestReference, visibility } =
     load("references"),
   { Refresh, run } = load("worker");
-const worker = (entry, files = [], dest) =>
-  run(exe, entry, files, new AbortController().signal, dest);
+const worker = async (entry, files = [], dest) =>
+  (await run(exe, entry, files, new AbortController().signal, dest)).data;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const close = (actual, expected) =>
   assert.ok(Math.abs(actual - expected) < 1e-5, actual + " != " + expected);
@@ -350,7 +350,7 @@ test("the impact panel follows unsaved changes in an imported module", async () 
   const datums = file("alder/lib/datums");
   const option = path.join(path.dirname(entry), "compact.option.json");
   const compare = async (files) => {
-    const data = await run(
+    const { data } = await run(
       exe,
       entry,
       files,
@@ -400,6 +400,128 @@ test("new edits supersede in-flight success and failure before the next debounce
   refresh.stop();
   await wait(20);
   assert.equal(jobs.length, 3);
+});
+
+test("only export returns warnings, even when UTF-8 crosses pipe chunks", async () => {
+  const { EventEmitter } = require("node:events");
+  const { PassThrough } = require("node:stream");
+  const warning = "warning: 書房 🏠 overlaps by 3 m²";
+  function spawn() {
+    const child = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stderr.on("end", () => child.emit("close", 0));
+    child.stdin.on("finish", () => {
+      child.stdout.end(Buffer.of(0, 255));
+      for (const byte of Buffer.from(warning))
+        child.stderr.write(Buffer.of(byte));
+      child.stderr.end();
+    });
+    return child;
+  }
+  const { run } = load(
+    "worker",
+    ".ts",
+    {},
+    { "node:child_process": { spawn } },
+  );
+  for (const dest of [undefined, "export"]) {
+    const { data, warnings } = await run(
+      exe,
+      "entry",
+      [],
+      new AbortController().signal,
+      dest,
+    );
+    assert.equal(warnings, dest ? warning : "");
+    assert.deepEqual(Buffer.from(data), Buffer.of(0, 255));
+  }
+});
+
+test("export reports one warning for many overlaps and keeps the final identity or error", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "slopifc-export-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entry = file("house");
+  const room =
+    'ground = level("Ground", 2m)\nroom = space(rect(4m, 3m), "書房 Café", from: ground, to: ground + 3m)\n';
+  const rooms = Array.from({ length: 18 }, (_, i) => "r" + i + ": room");
+  let source = room + "assemble(" + rooms.join(", ") + ")";
+  let dest = path.join(dir, "overlaps");
+  const document = {
+    languageId: "slopifc",
+    uri: { scheme: "file", fsPath: entry },
+    getText: () => source,
+  };
+  const commands = {},
+    messages = [],
+    details = [];
+  const vscode = {
+    Uri: {
+      joinPath: () => ({ fsPath: exe }),
+      file: (fsPath) => ({ scheme: "file", fsPath }),
+    },
+    EventEmitter: class {},
+    ProgressLocation: {},
+    commands: { registerCommand: (id, action) => (commands[id] = action) },
+    languages: { registerDocumentLinkProvider() {} },
+    workspace: {
+      textDocuments: [document],
+      registerTextDocumentContentProvider() {},
+    },
+    window: {
+      activeTextEditor: { document },
+      showSaveDialog: () => vscode.Uri.file(dest),
+      withProgress: (_, task) => task(),
+      createOutputChannel: () => ({
+        appendLine: (text) => details.push(text),
+        show: () => messages.push("show"),
+      }),
+      showWarningMessage: async (message, action) => {
+        messages.push(message, action);
+        return action;
+      },
+      showErrorMessage: (message) => messages.push("error " + message),
+      showInformationMessage: (message) => messages.push("info " + message),
+    },
+  };
+  const { registerPreview } = load("preview", ".ts", {}, { vscode });
+  registerPreview({ subscriptions: [] }, async () => ({ entry }), {});
+  const exportIfc = commands["slopifc.exportIfc"];
+  await exportIfc();
+  const model = path.join(dest, "model.ifc");
+  assert.ok(fs.existsSync(model));
+  assert.deepEqual(messages, [
+    "Exported with warnings · " + model,
+    "Show Warnings",
+    "show",
+  ]);
+  assert.equal(details.length, 1);
+  assert.match(details[0], /omitted/);
+  assert.match(
+    details[0],
+    /house\.slopifc:2:\d+: warning: rooms 書房 Café .*12 m²/,
+  );
+  assert.match(
+    details[0],
+    /filename stem "house".*GlobalIds.*project\(identity:/,
+  );
+  assert.doesNotMatch(details[0], /\uFFFD/);
+
+  messages.length = 0;
+  await exportIfc();
+  assert.equal(messages.length, 1);
+  assert.match(
+    messages[0],
+    /^error .*house\.slopifc:\d+:\d+: DestinationExists$/,
+  );
+
+  messages.length = 0;
+  dest = path.join(dir, "clean");
+  source = room + 'assemble(a: room) |> project(identity: "stable")';
+  await exportIfc();
+  assert.deepEqual(messages, ["info Exported " + path.join(dest, "model.ifc")]);
+  assert.equal(details.length, 1);
 });
 
 test("Alder unsaved edit reaches real native geometry and matches explicit export", async (t) => {

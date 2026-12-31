@@ -32,6 +32,7 @@ function box(view, getParameter, tried) {
   };
   const value = inputOf(""),
     ends = { low: inputOf("least"), high: inputOf("most") };
+  const inputs = [value, ends.low, ends.high];
   ends.low.placeholder = "+min";
   ends.high.placeholder = "+max";
 
@@ -46,7 +47,7 @@ function box(view, getParameter, tried) {
     input.style.width = `calc(${Math.max(length, 1)}ch + 2px)`;
   };
   function show(p) {
-    for (const input of [value, ends.low, ends.high]) {
+    for (const input of inputs) {
       if (input.value !== textOf(input, p)) {
         input.value = textOf(input, p);
         if (input === document.activeElement) input.select();
@@ -142,7 +143,8 @@ function box(view, getParameter, tried) {
   function take(input) {
     const p = getParameter();
     const was = textOf(input, p);
-    if (input.value.trim() === was) return say();
+    // Tabbing through unchanged limits must leave "Allow it" in the tab order.
+    if (input.value.trim() === was) return;
     if (input !== value && !input.value.trim()) return put(p.digits, "");
     const base =
       input === value
@@ -162,7 +164,13 @@ function box(view, getParameter, tried) {
     if (digits === was) return show(p);
     return input === value ? setValue(digits) : setEnd(input, digits);
   }
-  for (const input of [value, ends.low, ends.high]) {
+  function pending() {
+    const p = getParameter();
+    return inputs
+      .filter((input) => input.value.trim() !== textOf(input, p))
+      .map((input) => ({ input, take, message }));
+  }
+  for (const input of inputs) {
     input.onfocus = () => input.select();
     // A click selects all of it, also when the keyboard is there already.
     input.onmousedown = (e) => {
@@ -221,6 +229,7 @@ function box(view, getParameter, tried) {
   }
   return {
     show,
+    pending,
     hold,
     input: value,
     beside: before,
@@ -314,7 +323,12 @@ export function fields(parent, view, used) {
           control.input.focus();
         };
         dom.append(...control.parts);
-        return { key: keyOf(p), show: control.show, dom };
+        return {
+          key: keyOf(p),
+          show: control.show,
+          pending: control.pending,
+          dom,
+        };
       });
       parent.replaceChildren(...cards.map((card) => card.dom));
       parent.scrollTop = 0;
@@ -360,5 +374,18 @@ export function fields(parent, view, used) {
       card.append(button(result));
     }
   }
-  return { update, error, at, light, solved };
+  // A box still changed after blur failed validation. Check it before a
+  // successful edit elsewhere redraws the cards and hides the rejected text.
+  function commit(rejection = "Not saved. ") {
+    const edits = cards.flatMap((card) => card.pending?.() ?? []);
+    if (!edits.length) return true;
+    const { input, take, message } =
+      edits.find((edit) => edit.input !== document.activeElement) ?? edits[0];
+    if (take(input) !== false) return true;
+    // Moving focus would apply a second unfinished edit on blur.
+    if (edits.length === 1) input.focus();
+    message.prepend(rejection);
+    return false;
+  }
+  return { update, error, at, light, solved, commit };
 }
