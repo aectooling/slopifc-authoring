@@ -17,14 +17,15 @@ const Delta = struct {
     status: enum { added, removed, changed },
     fields: []const Field,
 };
+const Basis = enum { measured, declared };
 const Metric = struct {
     label: Text,
     unit: Text,
-    before: f64 = 0,
-    after: f64 = 0,
+    basis: ?Basis = null,
+    before: ?f64,
+    after: ?f64,
     partial: bool = false,
 };
-const Metrics = std.StringArrayHashMapUnmanaged(Metric);
 pub const Impact = struct {
     from: Text,
     to: Text,
@@ -35,11 +36,22 @@ pub const Impact = struct {
     orders: []const Delta,
     takeoff: []const Delta,
     totals: []const Metric,
-    unavailable: [2]usize,
+    unavailable: [2]usize = .{ 0, 0 },
+    without_net_volume: [2]usize = .{ 0, 0 },
 
     pub fn text(self: Impact, w: *std.Io.Writer) !void {
-        try w.print("{s} -> {s}\n{s} comparison · {d} affected IFC products\n", .{ self.from, self.to, if (self.incomplete == null) "complete" else "partial", self.evidence.products.len });
-        for (self.totals) |m| try w.print("{s}\t{d} -> {d} {s}{s}\n", .{ m.label, m.before, m.after, m.unit, if (m.partial) " (partial)" else "" });
+        try w.print("{s} -> {s}\n{s} IFC comparison · {d} affected IFC products\n", .{ self.from, self.to, if (self.incomplete == null) "complete" else "partial", self.evidence.products.len });
+        for (self.totals) |m| {
+            try w.writeAll(m.label);
+            if (m.basis) |basis| try w.print(" ({s})", .{@tagName(basis)});
+            try w.writeByte('\t');
+            if (m.before) |x| try w.print("{d}", .{x}) else try w.writeAll("unknown");
+            try w.writeAll(" -> ");
+            if (m.after) |x| try w.print("{d}", .{x}) else try w.writeAll("unknown");
+            try w.print(" {s}{s}\n", .{ m.unit, if (m.partial) " (partial)" else "" });
+        }
+        if (self.without_net_volume[0] + self.without_net_volume[1] > 0)
+            try w.print("scheduled products with material but no recognized net volume\t{d} -> {d} items\n", .{ self.without_net_volume[0], self.without_net_volume[1] });
         if (self.unavailable[0] + self.unavailable[1] > 0)
             try w.print("unavailable measurements\t{d} -> {d} · check takeoff notes\n", .{ self.unavailable[0], self.unavailable[1] });
         inline for (comptime std.meta.tags(Report)) |report| {
@@ -101,10 +113,113 @@ fn difference(a: Alloc, comptime report: Report, tables: [2]Table) ![]const Delt
     return changes.items;
 }
 
-fn total(a: Alloc, metrics: *Metrics, label: Text, unit: Text, value: f64, side: usize) !void {
-    const entry = try metrics.getOrPut(a, label);
-    if (!entry.found_existing) entry.value_ptr.* = .{ .label = label, .unit = unit };
-    if (side == 0) entry.value_ptr.before += value else entry.value_ptr.after += value;
+fn tablesFor(a: Alloc, comptime report: Report, old: Design, new: Design, identity: Text) ![2]Table {
+    var tables = [2]Table{ .empty, .empty };
+    for ([_]Design{ old, new }, 0..) |d, i| {
+        const rows = try reports.table(a, report, d.assembly, identity);
+        for (rows) |row| {
+            const entry = try tables[i].getOrPut(a, try key(a, report, row));
+            if (entry.found_existing) return error.AmbiguousReportRow;
+            entry.value_ptr.* = row;
+        }
+    }
+    return tables;
+}
+
+const Volume = struct {
+    count: usize = 0,
+    sum: f64 = 0,
+
+    fn subtotal(self: Volume, products: usize) ?f64 {
+        // Zero is valid for an absent group or an actual zero quantity.
+        if (self.count == 0 and products != 0) return null;
+        return reports.roundedNumber(self.sum);
+    }
+};
+const Group = struct {
+    products: usize = 0,
+    measured: Volume = .{},
+    declared: Volume = .{},
+};
+
+fn summarize(a: Alloc, result: *Impact, schedule: [2]Table, orders: [2]Table, takeoff: [2]Table) !void {
+    var groups: std.StringArrayHashMapUnmanaged([2]Group) = .empty;
+    var scheduled = [2]f64{ 0, 0 };
+    var area = [2]f64{ 0, 0 };
+    var order = [2]f64{ 0, 0 };
+    var existing = [2]f64{ 0, 0 };
+    for (0..2) |i| {
+        for (orders[i].values()) |row| {
+            order[i] += try std.fmt.parseFloat(f64, row[index(.orders, "OrderCount")]);
+            existing[i] += try std.fmt.parseFloat(f64, row[index(.orders, "Existing")]);
+        }
+
+        // Index only recognized net volumes and explicit warnings. A null
+        // entry means a warning without a volume. A warning about another
+        // measurement must never overwrite an available volume.
+        var by_id: std.StringHashMapUnmanaged(?Row) = .empty;
+        for (takeoff[i].values()) |row| {
+            if (row[index(.takeoff, "Removed")].len != 0) continue;
+            if (eq(row[index(.takeoff, "Basis")], "unavailable")) {
+                result.unavailable[i] += 1;
+                const entry = try by_id.getOrPut(a, row[0]);
+                if (!entry.found_existing) entry.value_ptr.* = null;
+                continue;
+            }
+            if (!eq(row[index(.takeoff, "Quantity")], "NetVolume") or !eq(row[index(.takeoff, "Unit")], "m3")) continue;
+            const class = row[index(.takeoff, "Class")];
+            const set = if (eq(class, "IfcBuildingElementProxy"))
+                "Qto_BuildingElementProxyQuantities"
+            else
+                try std.fmt.allocPrint(a, "Qto_{s}BaseQuantities", .{class["Ifc".len..]});
+            if (eq(row[index(.takeoff, "Set")], set)) try by_id.put(a, row[0], row);
+        }
+        for (schedule[i].values()) |row| {
+            if (row[index(.schedule, "Removed")].len != 0) continue;
+            scheduled[i] += 1;
+            const footprint = row[index(.schedule, "Footprint_m2")];
+            if (footprint.len != 0) area[i] += try std.fmt.parseFloat(f64, footprint);
+            const material = row[index(.schedule, "Material")];
+            const class = row[index(.schedule, "Class")];
+            if (material.len == 0 or eq(class, "IfcSpace")) continue;
+            const label = try std.fmt.allocPrint(a, "{s} · {s} net", .{ material, class });
+            const entry = try groups.getOrPut(a, label);
+            if (!entry.found_existing) entry.value_ptr.* = .{ .{}, .{} };
+            const group = &entry.value_ptr[i];
+            group.products += 1;
+            const quantity = by_id.get(row[0]) orelse {
+                result.without_net_volume[i] += 1;
+                continue;
+            };
+            const net = quantity orelse continue;
+            const volume = if (eq(net[index(.takeoff, "Basis")], "declared")) &group.declared else &group.measured;
+            volume.count += 1;
+            volume.sum += try std.fmt.parseFloat(f64, net[index(.takeoff, "Value")]);
+        }
+    }
+    var totals: std.ArrayList(Metric) = .empty;
+    try totals.append(a, .{ .label = "Scheduled products", .unit = "items", .before = scheduled[0], .after = scheduled[1] });
+    if (area[0] + area[1] > 0)
+        try totals.append(a, .{ .label = "Drawn room area", .unit = "m2", .before = reports.roundedNumber(area[0]), .after = reports.roundedNumber(area[1]) });
+    if (orders[0].count() + orders[1].count() > 0)
+        try totals.append(a, .{ .label = "Doors and windows to order", .unit = "units", .before = order[0], .after = order[1] });
+    if (existing[0] + existing[1] > 0)
+        try totals.append(a, .{ .label = "Existing doors and windows", .unit = "units", .before = existing[0], .after = existing[1] });
+    for (groups.keys(), groups.values()) |label, sides| {
+        inline for (comptime std.meta.tags(Basis)) |basis| {
+            const left = @field(sides[0], @tagName(basis));
+            const right = @field(sides[1], @tagName(basis));
+            if (left.count + right.count > 0) try totals.append(a, .{
+                .label = label,
+                .basis = basis,
+                .unit = "m3",
+                .before = left.subtotal(sides[0].products),
+                .after = right.subtotal(sides[1].products),
+                .partial = left.count < sides[0].products or right.count < sides[1].products,
+            });
+        }
+    }
+    result.totals = totals.items;
 }
 
 pub fn evaluate(a: Alloc, old: Design, new: Design, title: Text, identity: Text, from: Text, to: Text) !Impact {
@@ -116,58 +231,20 @@ pub fn evaluate(a: Alloc, old: Design, new: Design, title: Text, identity: Text,
     var evidence: comparison.Evidence = .{};
     const incomplete = try comparison.collect(a, &detail.writer, before, after, &evidence);
     evidence.details = detail.written();
-    var metrics: Metrics = .empty;
-    var gaps = [2]std.StringHashMapUnmanaged(void){ .empty, .empty };
-    var result: Impact = .{ .from = from, .to = to, .identity = identity, .incomplete = incomplete, .evidence = evidence, .schedule = &.{}, .orders = &.{}, .takeoff = &.{}, .totals = &.{}, .unavailable = .{ 0, 0 } };
-    inline for (comptime std.meta.tags(Report)) |report| {
-        var tables = [2]Table{ .empty, .empty };
-        for ([_]Design{ old, new }, 0..) |d, i| {
-            const rows = try reports.table(a, report, d.assembly, identity);
-            for (rows) |row| {
-                const entry = try tables[i].getOrPut(a, try key(a, report, row));
-                if (entry.found_existing) return error.AmbiguousReportRow;
-                entry.value_ptr.* = row;
-                if (report == .orders) {
-                    try total(a, &metrics, "Doors and windows to order", "units", try std.fmt.parseFloat(f64, row[index(.orders, "OrderCount")]), i);
-                    continue;
-                }
-                if (row[index(report, "Removed")].len != 0) continue;
-                if (report == .schedule) {
-                    try total(a, &metrics, "Scheduled products", "items", 1, i);
-                    const area = row[index(.schedule, "Footprint_m2")];
-                    if (area.len != 0) try total(a, &metrics, "Drawn room area", "m2", try std.fmt.parseFloat(f64, area), i);
-                } else {
-                    const basis = row[index(.takeoff, "Basis")];
-                    const missing = eq(basis, "unavailable");
-                    if (missing) result.unavailable[i] += 1;
-                    if (eq(row[1], "IfcSpace")) continue;
-                    if (!missing and (!eq(basis, "measured") or !eq(row[index(.takeoff, "Quantity")], "NetVolume") or !eq(row[index(.takeoff, "Unit")], "m3"))) continue;
-                    const material = row[index(.takeoff, "Material")];
-                    if (material.len == 0) continue;
-                    const label = try std.fmt.allocPrint(a, "{s} · {s} net", .{ material, row[1] });
-                    if (missing) {
-                        try gaps[i].put(a, label, {});
-                        continue;
-                    }
-                    try total(a, &metrics, label, "m3", try std.fmt.parseFloat(f64, row[index(.takeoff, "Value")]), i);
-                }
-            }
-        }
-        @field(result, @tagName(report)) = try difference(a, report, tables);
-    }
-    var totals: std.ArrayList(Metric) = .empty;
-    for (metrics.values()) |m| {
-        // A group with only unmeasurable products on one side has no
-        // defensible zero. Keep the per-product notes and omit that total.
-        if ((m.before == 0 and gaps[0].contains(m.label)) or (m.after == 0 and gaps[1].contains(m.label))) continue;
-        try totals.append(a, .{
-            .label = m.label,
-            .unit = m.unit,
-            .before = reports.roundedNumber(m.before),
-            .after = reports.roundedNumber(m.after),
-            .partial = gaps[0].contains(m.label) or gaps[1].contains(m.label),
-        });
-    }
-    result.totals = totals.items;
+    const schedule = try tablesFor(a, .schedule, old, new, identity);
+    const orders = try tablesFor(a, .orders, old, new, identity);
+    const takeoff = try tablesFor(a, .takeoff, old, new, identity);
+    var result: Impact = .{
+        .from = from,
+        .to = to,
+        .identity = identity,
+        .incomplete = incomplete,
+        .evidence = evidence,
+        .schedule = try difference(a, .schedule, schedule),
+        .orders = try difference(a, .orders, orders),
+        .takeoff = try difference(a, .takeoff, takeoff),
+        .totals = &.{},
+    };
+    try summarize(a, &result, schedule, orders, takeoff);
     return result;
 }

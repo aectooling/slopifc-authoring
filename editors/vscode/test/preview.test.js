@@ -282,10 +282,76 @@ test("an opaque product blocks references behind it but keeps its own axis picka
   wall.geometry.dispose();
 });
 
-test("the impact panel follows unsaved changes in an imported module", async () => {
+function renderImpact(impact) {
   const { createElement } = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const { ImpactPanel } = load("Impact", ".tsx");
+  return renderToStaticMarkup(
+    createElement(ImpactPanel, { impact, products: [], pick() {} }),
+  );
+}
+
+test("older compiler data keeps the panel usable without unqualified volumes", () => {
+  const html = renderImpact({
+    from: "Old", to: "New", evidence: { products: [] },
+    schedule: [], orders: [], takeoff: [], unavailable: [0, 0],
+    totals: [
+      {
+        label: "Concrete · IfcWall net",
+        unit: "m3",
+        before: 6,
+        after: 3,
+        partial: true,
+      },
+      { label: "Scheduled products", unit: "items", before: 2, after: 2 },
+    ],
+  });
+  assert.match(html, /Update the compiler/);
+  assert.match(html, /Scheduled products/);
+  assert.doesNotMatch(html, /IfcWall net|Partial volumes/);
+});
+
+test("partial volumes show their basis and coverage without a misleading change", () => {
+  const wall = { label: "Concrete · IfcWall net", unit: "m3", partial: true };
+  const html = renderImpact({
+    from: "Before",
+    to: "After",
+    evidence: { products: [] },
+    schedule: [],
+    orders: [],
+    takeoff: [],
+    without_net_volume: [1, 2],
+    unavailable: [0, 1],
+    totals: [
+      { ...wall, basis: "measured", before: 6, after: 3 },
+      { ...wall, basis: "declared", before: null, after: 0 },
+      {
+        label: "Existing doors and windows",
+        unit: "units",
+        before: 0,
+        after: 3,
+      },
+      { label: "Doors and windows to order", unit: "units", before: 3, after: 3 },
+    ],
+  });
+  assert.match(
+    html,
+    /measured · m³ · partial<\/span><\/th><td>6<\/td><td>3<\/td><td>—<\/td>/,
+  );
+  assert.match(
+    html,
+    /declared · m³ · partial<\/span><\/th><td>unknown<\/td><td>0<\/td><td>—<\/td>/,
+  );
+  assert.match(html, /Existing doors and windows .*units.*<td>\+3<\/td>/);
+  assert.match(html, /Doors and windows to order .*units.*<td>0<\/td>/);
+  assert.match(
+    html,
+    /Scheduled products with material but no recognized net volume · 1 → 2/,
+  );
+  assert.match(html, /Unavailable measurements · 0 → 1/);
+});
+
+test("the impact panel follows unsaved changes in an imported module", async () => {
   const entry = file("alder/house");
   const datums = file("alder/lib/datums");
   const option = path.join(path.dirname(entry), "compact.option.json");
@@ -298,14 +364,7 @@ test("the impact panel follows unsaved changes in an imported module", async () 
       undefined,
       option,
     );
-    const impact = JSON.parse(new TextDecoder().decode(data));
-    return renderToStaticMarkup(
-      createElement(ImpactPanel, {
-        impact,
-        products: [],
-        pick() {},
-      }),
-    );
+    return renderImpact(JSON.parse(new TextDecoder().decode(data)));
   };
   const html = await compare([]);
   assert.match(html, /No garage → Current/);

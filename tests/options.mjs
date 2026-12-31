@@ -37,7 +37,8 @@ function run(args, { input, failure } = {}) {
   return result.stdout;
 }
 const impact = (...args) => JSON.parse(run(["impact", ...args, "--json"]));
-const metric = (result, label) => result.totals.find((t) => t.label === label);
+const metric = (result, label, basis = null) =>
+  result.totals.find((t) => t.label === label && t.basis === basis);
 const option = (name, ...parameters) =>
   write("test.option.json", JSON.stringify({ name, parameters }));
 try {
@@ -53,7 +54,7 @@ try {
   assert.equal(wide.orders.length, 0);
   assert.equal(metric(wide, "Doors and windows to order").after, 28);
   assert.equal(metric(wide, "Drawn room area").after, 317.66565);
-  assert.equal(metric(wide, "Cavity · IfcWall net").partial, true);
+  assert.equal(metric(wide, "Cavity · IfcWall net", "measured").partial, true);
   assert.ok(wide.unavailable[0] > 0);
   const small = impact(entry, "--option", compact);
   assert.equal(small.schedule.length, 10);
@@ -109,6 +110,35 @@ try {
   ]);
   assert.deepEqual(raised.orders, []);
   assert.deepEqual(raised.takeoff, []);
+  assert.equal(metric(raised, "Existing doors and windows"), undefined);
+  const retained = write(
+    "retained.slopifc",
+    read(orders).replace(
+      "front: front,",
+      "front: front, old: front |> move(0m, 6m),",
+    ),
+  );
+  const extended = impact(orders, retained);
+  assert.deepEqual(metric(extended, "Existing doors and windows"), {
+    label: "Existing doors and windows",
+    basis: null,
+    unit: "units",
+    before: 0,
+    after: 3,
+    partial: false,
+  });
+  assert.equal(metric(extended, "Doors and windows to order").after, 3);
+  assert.match(
+    run(["impact", retained, orders]),
+    /Existing doors and windows\t3 -> 0 units/,
+  );
+  const cleared = write(
+    "cleared.slopifc",
+    read(retained).replace('built: "front"', 'built: "front", removed: "old"'),
+  );
+  const demolished = impact(retained, cleared);
+  assert.equal(metric(demolished, "Existing doors and windows").after, 0);
+  assert.equal(metric(demolished, "Doors and windows to order").after, 3);
   const newer = read(orders).replace("sill = 900mm", "sill = 950mm");
   assert.deepEqual(
     impact(orders, write("new.slopifc", newer)).schedule,
@@ -135,8 +165,10 @@ try {
     value: "350mm",
   });
   const walls = impact(quantities, "--option", thicker);
-  assert.deepEqual(metric(walls, "Concrete · IfcWall net"), {
-    label: "Concrete · IfcWall net",
+  const wall = "Concrete · IfcWall net";
+  assert.deepEqual(metric(walls, wall, "measured"), {
+    label: wall,
+    basis: "measured",
     unit: "m3",
     before: 4.8,
     after: 5.6,
@@ -153,6 +185,149 @@ try {
     run(["impact", quantities, "--option", thicker]),
     /4\.8 -> 5\.6 m3/,
   );
+  assert.equal(metric(walls, wall, "declared"), undefined);
+
+  const model = (name, members, stages = "") =>
+    write(
+      name + ".slopifc",
+      `g = level("Ground", 0m)
+w = y -> wall((0m,y), (5m,y), 200mm, from:g, to:g+3m, material:"Concrete")
+c = part(kind: :column, material:"Concrete", body:box(0.2m,0.2m,3m))
+s = slab(rect(6m,4m), 200mm, top:g, material:"Concrete")
+assemble(${members}) ${stages} |> project(identity:"takeoff")`,
+    );
+  const declare = ' |> quantities("Qto_WallBaseQuantities", {NetVolume:3m3})';
+  const pair = model("pair", "a:w(0m), b:w(5m)");
+  const mixed = model("mixed", `a:w(0m)${declare}, b:w(5m)`);
+  const split = impact(pair, mixed);
+  assert.deepEqual(split.takeoff[0].fields, [
+    { name: "Basis", before: "measured", after: "declared" },
+  ]);
+  assert.deepEqual(metric(split, wall, "measured"), {
+    label: wall,
+    basis: "measured",
+    unit: "m3",
+    before: 6,
+    after: 3,
+    partial: true,
+  });
+  assert.deepEqual(metric(split, wall, "declared"), {
+    label: wall,
+    basis: "declared",
+    unit: "m3",
+    before: null,
+    after: 3,
+    partial: true,
+  });
+  const splitText = run(["impact", pair, mixed]);
+  assert.match(splitText, /IfcWall net \(measured\)\t6 -> 3 m3 \(partial\)/);
+  assert.match(
+    splitText,
+    /IfcWall net \(declared\)\tunknown -> 3 m3 \(partial\)/,
+  );
+  const zero = model("zero", `a:w(0m)${declare.replace("3m3", "0m3")}`);
+  const allDeclared = impact(pair, zero);
+  assert.equal(metric(allDeclared, wall, "measured").after, null);
+  assert.equal(metric(allDeclared, wall, "declared").after, 0);
+  const allowances = model(
+    "allowances",
+    'a:w(0m) |> quantities("Order", {NetVolume:90m3}) |> quantities("Qto_SlabBaseQuantities", {NetVolume:20m3}), b:w(5m)',
+  );
+  assert.deepEqual(impact(pair, allowances).totals, impact(pair, pair).totals);
+
+  const post = model("post", "a:w(0m), post:c");
+  const bigger = write("bigger.slopifc", read(post).replaceAll("0.2m", "0.4m"));
+  const uncovered = impact(post, bigger);
+  assert.deepEqual(uncovered.without_net_volume, [1, 1]);
+  assert.deepEqual(uncovered.unavailable, [0, 0]);
+  assert.equal(metric(uncovered, wall, "measured").partial, false);
+  assert.match(
+    run(["impact", post, bigger]),
+    /scheduled products with material but no recognized net volume\t1 -> 1 items/,
+  );
+  const cubes = model(
+    "cubes",
+    'a:w(0m), post:c |> quantities("Order", {TestCubes:3})',
+  );
+  const resized = write(
+    "resized.slopifc",
+    read(cubes).replaceAll("0.2m", "0.4m"),
+  );
+  const counted = impact(cubes, resized);
+  assert.deepEqual(counted.without_net_volume, [1, 1]);
+  assert.deepEqual(counted.unavailable, [0, 0]);
+  assert.deepEqual(counted.totals, uncovered.totals);
+  assert.match(
+    run(["impact", cubes, resized]),
+    /no recognized net volume\t1 -> 1 items/,
+  );
+  const custom = model(
+    "custom",
+    'post:c |> quantities("Order", {NetVolume:9m3})',
+  );
+  assert.deepEqual(impact(post, custom).without_net_volume, [1, 1]);
+
+  const proxy = (height) =>
+    model(
+      "proxy" + height,
+      `p:part(kind: :building_element_proxy, material:"Concrete", body:box(1m,1m,${height}m))
+        |> quantities("Qto_BuildingElementProxyQuantities", {NetVolume:${height}m3})`,
+    );
+  const proxies = impact(proxy(1), proxy(5));
+  assert.deepEqual(proxies.without_net_volume, [0, 0]);
+  const proxyLabel = "Concrete · IfcBuildingElementProxy net";
+  assert.deepEqual(metric(proxies, proxyLabel, "declared"), {
+    label: proxyLabel,
+    basis: "declared",
+    unit: "m3",
+    before: 1,
+    after: 5,
+    partial: false,
+  });
+  const supplied = model(
+    "supplied",
+    'post:c |> quantities("Qto_ColumnBaseQuantities", {NetVolume:0.12m3})',
+  );
+  const column = impact(post, supplied);
+  assert.deepEqual(column.without_net_volume, [1, 0]);
+  assert.deepEqual(metric(column, "Concrete · IfcColumn net", "declared"), {
+    label: "Concrete · IfcColumn net",
+    basis: "declared",
+    unit: "m3",
+    before: null,
+    after: 0.12,
+    partial: true,
+  });
+
+  const cut = model("cut", "deck:s |> cut({notch:rect(1m,1m)}), post:c");
+  const uncut = model("uncut", "deck:s");
+  const missing = impact(uncut, cut);
+  assert.deepEqual(missing.without_net_volume, [0, 1]);
+  assert.deepEqual(missing.unavailable, [0, 1]);
+  const slab = "Concrete · IfcSlab net";
+  assert.equal(metric(missing, slab, "measured").after, null);
+  assert.equal(metric(missing, slab, "measured").partial, true);
+  const known = model(
+    "known",
+    'deck:s |> cut({notch:rect(1m,1m)}) |> quantities("Qto_SlabBaseQuantities", {NetVolume:4.6m3})',
+  );
+  const warned = impact(uncut, known);
+  assert.deepEqual(warned.unavailable, [0, 1]);
+  assert.deepEqual(warned.without_net_volume, [0, 0]);
+  assert.equal(metric(warned, slab, "declared").after, 4.6);
+  const removed = model(
+    "removed",
+    `a:w(0m)${declare}, deck:s |> cut({notch:rect(1m,1m)}), post:c, b:w(5m)`,
+    '|> stages([stage("Clear", removed:["a","deck","post"])])',
+  );
+  const final = impact(uncut, removed);
+  assert.deepEqual(final.without_net_volume, [0, 0]);
+  assert.deepEqual(final.unavailable, [0, 0]);
+  assert.equal(metric(final, slab, "measured").after, 0);
+  assert.equal(metric(final, slab, "measured").partial, false);
+  assert.equal(metric(final, wall, "declared"), undefined);
+  assert.equal(metric(final, wall, "measured").partial, false);
+
   const phases = sample("fundamentals/stages.slopifc");
   const swap = write(
     "swap.slopifc",
