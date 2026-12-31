@@ -2,6 +2,12 @@
 
 Edit a `.slopifc` model in the browser and see it change. Everything runs on this machine and works offline.
 
+### Start a portable copy
+
+With a packaged playground, you only need Node.js 22 or later and a browser. Unpack the whole folder. On Windows, double-click **Start playground.cmd**. On any platform, you can run `node server.mjs` in that folder. Open the address it prints. To save to an existing project folder outside the package, run `node server.mjs "C:/work/My Models"` instead. See the included [README.txt](portable.txt).
+
+### Run from source
+
 ```powershell
 zig build playground -Dsdk=out/zig-sdk
 npm ci --prefix editors/vscode
@@ -11,12 +17,26 @@ npm start --prefix editors/web -- C:/work/models
 
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one, **Ctrl+S** downloads your source files in a ZIP. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
+### Make a portable copy
+
+After the three setup commands above, run this from the repository root. Choose a new destination folder.
+
+```sh
+node editors/web/package.mjs out/playground
+```
+
+Copy or zip the entire folder for the recipient. It includes both WebAssembly modules, the local server, editor, examples, standard libraries, fonts and licenses. It needs no npm install, Zig, SDK or internet connection. Run `node --test editors/web/package.test.mjs` to package and test a temporary copy outside the checkout.
+
+Rebuild the WebAssembly modules after compiler changes. Packaging uses the binaries already in `zig-out/bin`. Keep `BUILD.txt` with the copy you distribute. Its first line identifies the package by content and the following checksums identify the individual files.
+
 ### Hand off a revision
 
 1. Choose **New model** or open a project. New models get an editable project identity. Keep that key through revisions. When starting a different building from a copy, give it a different key. Older files and examples can use the filename for IFC IDs. Before renaming one, preserve its original key as shown in [Identity](../../examples/fundamentals/identity.slopifc).
 2. Review **Rooms** for overlaps and save your changes to the project folder. Downloads from examples, new models and unsaved edits have `.draft` in their name. Their package manifest also records `"draft": true`. Each download uses the text in the editor when you requested it.
 3. Use **Export IFC** for just the model. For a single package, open the arrow beside it and choose **IFC, plan & schedules**. The ZIP includes the verified IFC4 model, resolved plan, manifest with product IDs and SHA-256 hashes of the model and plan, and the three [CSV reports](../../docs/schedules.md). All six files come from one build.
 4. Choose **Project source** separately to back up the editable `.slopifc` files, even while the model has errors. This includes all files loaded in this project, including any you stopped importing. Unzip them together and open their folder with the playground. Standard libraries come with the compiler. Download saved design options separately from **Options**.
+
+For large models, the playground can omit indentation from `plan.json` to fit the browser's memory limit. The plan then has a different byte count and SHA-256 hash from the indented CLI file. Check each file against the manifest in its own package.
 
 Open **Linked windows** and set `door_centre` to `2m`. One window stays above the door and another stays 300 mm beside it. Try `2.5m` to see which two windows are too close and by how much. The last working model stays visible. After a single number changes, **Try … · tested** offers a nearby value if the whole model builds with it. The change is yours to accept. **Go back to it** restores the last working text.
 
