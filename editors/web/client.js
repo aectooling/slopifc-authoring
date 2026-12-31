@@ -1116,7 +1116,7 @@ function adopt(p, { entry, title, stamps }, saved) {
 addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
   e.preventDefault();
-  if (current && !menu) save();
+  if (current && !menu && (!typing || panel.commit())) save();
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
