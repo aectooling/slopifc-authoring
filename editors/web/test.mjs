@@ -100,11 +100,6 @@ async function stop(server) {
   server.disconnect();
   await end;
 }
-after(async () => {
-  await stop(server);
-  await rm(outside, { recursive: true, force: true });
-});
-
 const post = (action, body, headers = {}, to = origin) =>
   fetch(to + "/" + action, {
     method: "POST",
@@ -2184,4 +2179,11 @@ test("the editor writes semantic names, preserves project identity and can remov
       ),
     /feature/,
   );
+});
+
+// Register cleanup after the tests. If a name filter skips all the imported
+// tests, Node 22 can run an earlier after hook before setup has even started.
+after(async () => {
+  await stop(server);
+  if (outside) await rm(outside, { recursive: true, force: true });
 });
