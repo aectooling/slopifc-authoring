@@ -110,7 +110,7 @@ const actions = {
     projects: folder ? await list(folder, examples) : [],
     examples: await list(examples),
   }),
-  "/open": async ({ project, also }) =>
+  "/open": async ({ project, also, recover }) =>
     isNew(project)
       ? {
           title: "Untitled",
@@ -122,6 +122,7 @@ const actions = {
           project.entry,
           skipOf(project),
           Array.isArray(also) ? also : [],
+          project.from === "folder" && recover === true,
         ),
   "/save": async ({ project, files, name }) => {
     if (!folder)

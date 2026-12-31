@@ -140,7 +140,7 @@ export function startOf(files, entry) {
 
 // The entry and every local file it imports, by path from the entry's folder.
 // `also` names files that the editor still has text for.
-export async function open(root, entry, skip, also = []) {
+export async function open(root, entry, skip, also = [], recover = false) {
   const full = await locate(root, entry, skip),
     base = dirname(full);
   const files = {},
@@ -153,14 +153,21 @@ export async function open(root, entry, skip, also = []) {
     // A missing or outside import is the compiler's error to report.
     for (const next of importsOf(text, file)) await visit(next).catch(() => {});
   };
-  await visit(basename(full));
+  const file = basename(full);
+  try {
+    await visit(file);
+  } catch (e) {
+    // Only a missing entry can be supplied by the editor's own draft.
+    if (!recover || e.code !== "ENOENT") throw e;
+  }
   for (const file of also) await visit(file).catch(() => {});
+  if (!(file in files)) return { entry: file, title: file, files, stamps };
   return {
-    entry: basename(full),
+    entry: file,
     files,
     stamps,
-    start: startOf(files, basename(full)),
-    ...describe(files[basename(full)], full),
+    start: startOf(files, file),
+    ...describe(files[file], full),
   };
 }
 

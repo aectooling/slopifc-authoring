@@ -29,20 +29,37 @@ export function acceptDisk(p, { file, disk, stamp }) {
   p.stamps[file] = stamp;
 }
 
-export function keepDraft(storage, key, p) {
+// A conflicting edit stays in this tab across reloads. The shared draft is
+// still the one a fresh tab will open.
+export function readDraft(storage, key, tab) {
+  return tab?.getItem(key) ?? storage.getItem(key);
+}
+
+export function keepDraft(storage, key, p, tab, expected = p.draft) {
   const files = {};
   for (const [file, text] of Object.entries(p.sources))
     if (text !== p.was[file])
       files[file] = { text, was: p.was[file], stamp: expectedStamp(p, file) };
-  if (!Object.keys(files).length) return dropDraft(storage, key, p);
-  const draft = JSON.stringify(files);
-  storage.setItem(key, draft);
-  p.draft = draft;
+  if (!Object.keys(files).length) return dropDraft(storage, key, p, tab);
+  return writeDraft(storage, key, p, tab, expected, JSON.stringify(files));
 }
-// Another tab can have its own draft of the same project. Leave that alone.
-export function dropDraft(storage, key, p) {
-  if (storage.getItem(key) === p.draft) storage.removeItem(key);
-  p.draft = null;
+export function dropDraft(storage, key, p, tab) {
+  return writeDraft(storage, key, p, tab, p.draft, null);
+}
+
+// Compare the whole snapshot, including stamps, immediately before either
+// mutation. Even a confirmed replacement only applies to the version shown.
+function writeDraft(storage, key, p, tab, expected, draft) {
+  const shared = storage.getItem(key);
+  const matches = shared === expected || shared === draft;
+  if (matches && shared !== draft) {
+    if (draft === null) storage.removeItem(key);
+    else storage.setItem(key, draft);
+  }
+  if (!matches && draft !== null) tab?.setItem(key, draft);
+  else tab?.removeItem(key);
+  p.draft = draft;
+  return matches;
 }
 
 // Refresh the disk baseline for Options and Undo, keeping drafts (including

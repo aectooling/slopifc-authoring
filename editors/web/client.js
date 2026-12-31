@@ -28,6 +28,7 @@ import { fileFor, starterWithIdentity } from "./delivery.js";
 import { alternatives } from "./alternatives.js";
 import { constraints } from "./constraints.js";
 import {
+  draftRecovery,
   editedParameter,
   nearby,
   shortfall,
@@ -40,6 +41,7 @@ import {
   keepDraft,
   merge,
   recordEdit,
+  readDraft,
 } from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { handling } from "./handles.js";
@@ -121,22 +123,85 @@ const isDirty = (p) =>
 
 const draftKey = (p) =>
   "slopifc " + (p.from === "folder" ? folder + "/" + p.entry : keyOf(p));
-function keep(p) {
+function keep(p, expected = p.draft) {
   if (p === current) downloadStatus();
   try {
-    keepDraft(localStorage, draftKey(p), p);
+    keepDraft(localStorage, draftKey(p), p, sessionStorage, expected);
   } catch {
     note("The browser has no room left for unsaved text. Save your work.");
   }
+  if (p === current) draftWarning(p);
 }
+// Independent of transient messages about builds and saves.
+function draftWarning(p) {
+  const box = $("#draft-warning");
+  const key = draftKey(p);
+  const other = localStorage.getItem(key);
+  box.hidden = other === p.draft;
+  if (box.hidden) return;
+  const reload = other ? "Open other draft" : "Reload saved text";
+  box.replaceChildren(
+    other
+      ? "Another tab has a different draft. "
+      : "Another tab cleared the shared draft. ",
+    ...(isDirty(p)
+      ? [
+          "Save or choose a draft before closing this tab. ",
+          link("Keep this draft", () => {
+            if (p !== current) return;
+            if (
+              other &&
+              !confirm("Replace the other tab’s draft in this browser?")
+            )
+              return;
+            keep(p, other);
+          }),
+          " ",
+        ]
+      : []),
+    link(reload, () => {
+      if (p !== current) return;
+      if (
+        isDirty(p) &&
+        !confirm(reload + " and discard this tab’s edits to " + p.title + "?")
+      )
+        return;
+      if (localStorage.getItem(key) !== other) return draftWarning(p);
+      sessionStorage.removeItem(key);
+      location.reload();
+    }),
+  );
+}
+addEventListener("storage", ({ storageArea, key }) => {
+  if (storageArea !== localStorage) return;
+  for (const p of projects.values()) {
+    const name = draftKey(p);
+    if (key !== null && key !== name) continue;
+    if (p === current) draftWarning(p);
+    // Two first edits can race, even when both tabs checked before writing.
+    if (p.draft && localStorage.getItem(name) !== p.draft) {
+      try {
+        sessionStorage.setItem(name, p.draft);
+      } catch {
+        note("The browser has no room left for unsaved text. Save your work.");
+      }
+    }
+  }
+});
 async function load(id) {
   const key = keyOf(id);
   let p = projects.get(key);
-  const draft = p ? null : localStorage.getItem(draftKey(id));
+  const draft = p
+    ? null
+    : readDraft(localStorage, draftKey(id), sessionStorage);
   const drafts = JSON.parse(draft ?? "{}");
+  const file = id.entry.split("/").at(-1);
   const found = await request("open", {
     project: idOf(id),
     also: Object.keys(p?.sources ?? drafts),
+    recover: p
+      ? p.sources[p.file] !== p.was[p.file]
+      : typeof drafts[file]?.text === "string",
   });
   const { entry, start = entry, title, about } = found;
   if (id.from === "new") {
@@ -504,9 +569,14 @@ function edit(p) {
   if (current !== p) p.failure = null;
   downloadStatus();
   current = p;
+  draftWarning(p);
   rules.update(p);
   refreshOptions(true);
   note();
+  if (p.from === "folder" && p.was[p.file] === null)
+    note(
+      p.file + " is missing on disk. Opened the draft. Save to recreate it.",
+    );
   $("#about").textContent = p.about ?? "";
   handles.pick();
   openFile(p.active);
@@ -524,7 +594,8 @@ let revision = 0,
 function sourcesOf(p) {
   return withImports(
     p,
-    (project, also) => request("open", { project, also }),
+    (project, also) =>
+      request("open", { project, also, recover: p.was[p.file] === null }),
     () => {
       if (p !== current) return;
       heading();
@@ -596,14 +667,55 @@ addEventListener("pointermove", (e) => buildTimer && e.buttons && buildSoon());
 // Letting go is the end of a drag, so there is nothing to wait for.
 addEventListener("pointerup", () => buildTimer && buildEdited());
 let errorTimer;
-function suggest(p, failure) {
+async function suggest(p, failure) {
   const { input, sources } = failure;
-  if (!input || "on" in input || failure.tried) return;
+  if (failure.tried) return;
   failure.tried = true;
   const live = () =>
     p === current &&
     p.failure === failure &&
+    Object.keys(p.sources).length === Object.keys(sources).length &&
     Object.keys(p.sources).every((f) => sources[f] === p.sources[f]);
+  if (!p.good) {
+    const project = idOf(p);
+    const read = (also) =>
+      request("open", { project, also, recover: p.was[p.file] === null });
+    const recovery = await draftRecovery(p, read, (trial) =>
+      compile("preview", trial),
+    ).catch(() => null);
+    if (!recovery || !live()) return;
+    const { label, edits, stamps } = recovery;
+    const files = Object.keys(edits);
+    failure.suggestion = {
+      label,
+      async use() {
+        // A save or another editor can change the baseline while the error
+        // is on screen. Never mark an old preview as the current disk text.
+        const disk = await read(files).catch(() => null);
+        if (!live() || keyOf(project) !== keyOf(p)) return;
+        if (!disk || files.some((f) => disk.stamps[f] !== stamps[f])) {
+          failure.suggestion = undefined;
+          failure.tried = false;
+          showError();
+          return note("Could not verify the original files. Kept your edits.");
+        }
+        letGo();
+        if (!(p.active in edits)) goTo(files[0]);
+        if (!live()) return;
+        for (const file of files) {
+          // Undo may bring back a draft based on an older disk version.
+          if (p.stamps[file] !== stamps[file]) p.conflicts.add(file);
+          p.was[file] = edits[file];
+          p.stamps[file] = stamps[file];
+        }
+        linkedEdit(p, editor, edits, stateOf);
+        build();
+      },
+    };
+    showError();
+    return;
+  }
+  if (!input || "on" in input) return;
   const replace = (value) =>
     sources[input.file].slice(0, input.from) +
     value +
@@ -1111,7 +1223,7 @@ function adopt(p, { entry, title, stamps }, saved) {
     leaveFile();
   }
   projects.delete(keyOf(p));
-  dropDraft(localStorage, draftKey(p), p);
+  dropDraft(localStorage, draftKey(p), p, sessionStorage);
   p.missing = undefined;
   if (p.from === "new") {
     p.title = title;

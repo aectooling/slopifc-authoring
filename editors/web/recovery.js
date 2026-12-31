@@ -1,5 +1,29 @@
 import { decimal, parameters } from "./parameters.js";
 
+// After a reload there may be no successful build to go back to. Check the
+// actual files again: a draft's original text may no longer be on disk.
+export async function draftRecovery(p, open, preview) {
+  if (p.good || p.from === "new") return;
+  const sources = { ...p.sources };
+  const changed = Object.keys(sources).filter(
+    (f) => typeof p.was[f] === "string" && sources[f] !== p.was[f],
+  );
+  if (!changed.length) return;
+  const { files, stamps } = await open(changed);
+  const edits = {};
+  for (const file of changed)
+    if (typeof files[file] === "string" && files[file] !== sources[file])
+      edits[file] = files[file];
+  if (!Object.keys(edits).length) return;
+  // Keep new and missing files in the trial exactly as they are in the editor.
+  await preview({ entry: p.file, sources: { ...sources, ...edits } });
+  return {
+    label: p.from === "folder" ? "Restore from disk" : "Restore example",
+    edits,
+    stamps,
+  };
+}
+
 // When an author increases a clearance, prefer a change to the layout
 // which meets it. Never offer to solve a shortfall by lowering a requirement.
 export function shortfall(message) {

@@ -1126,6 +1126,7 @@ button:focus-visible {
   width: calc(100cqw - 88px);
   margin: 0;
 }
+#draft-warning,
 #note {
   margin: 0 16px 16px;
 }
