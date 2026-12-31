@@ -15,8 +15,11 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { EditorState } from "@codemirror/state";
+import { history, undo, redo } from "@codemirror/commands";
 import { describe, isEntry, startOf } from "./projects.js";
-import { dropDraft, keepDraft, merge } from "./drafts.js";
+import { acceptDisk, dropDraft, keepDraft, merge } from "./drafts.js";
+import { preflight, saveFiles } from "./folder.js";
 import { change, located, numberBefore } from "./errors.js";
 import {
   applied,
@@ -969,7 +972,10 @@ test("saving writes the edited files and keeps their line endings", async () => 
   const text = was.replace("Two posts", "One post");
   await ok("save", {
     project: mine,
-    files: { "frame.slopifc": { text, stamp: stamps["frame.slopifc"] } },
+    files: {
+      "frame.slopifc": { text, stamp: stamps["frame.slopifc"] },
+      [sizes]: { stamp: stamps[sizes] },
+    },
   });
   assert.equal(await onDisk("frame.slopifc"), text.replaceAll("\n", "\r\n"));
   assert.equal((await open(mine)).files["frame.slopifc"], text);
@@ -992,13 +998,165 @@ test("a file that changed on disk is not overwritten, nor is any other", async (
   await ok("save", { project: mine, files: both });
   assert.match(await onDisk(sizes), /# mine/);
 });
+
+const checkExport = (p) =>
+  preflight(p, { ...p.sources }, async (action, body) =>
+    (await ok(action, body)).json(),
+  );
+async function shared(t) {
+  const dir = join(folder, "shared");
+  await mkdir(join(dir, "lib"), { recursive: true });
+  t.after(() => rm(dir, { recursive: true }));
+  const project = { ...mine, entry: "shared/" + mine.entry };
+  const frame = await onDisk(mine.entry);
+  await writeFile(join(dir, mine.entry), frame);
+  await writeFile(join(dir, sizes), "height = 3m\n");
+  async function load(drafts = {}) {
+    const p = {
+      ...project,
+      file: mine.entry,
+      was: {},
+      sources: {},
+      stamps: {},
+      states: {},
+    };
+    merge(p, drafts, await open(project), (doc) =>
+      EditorState.create({ doc, extensions: [history()] }),
+    );
+    return p;
+  }
+  return { dir, project, frame, load };
+}
+
+test("a restored shared draft undoes to today's disk and still needs an explicit overwrite", async (t) => {
+  const { dir, project, frame, load } = await shared(t);
+  const initial = await load();
+  const draft = "height = 4m\n",
+    disk = "height = 5m\n";
+  initial.sources[sizes] = draft;
+  let stored;
+  const storage = { setItem: (_, value) => (stored = JSON.parse(value)) };
+  keepDraft(storage, "k", initial);
+  const other = { from: "folder", entry: "shared/other.slopifc" };
+  await writeFile(join(dir, "other.slopifc"), frame);
+  const { stamps } = await open(other);
+  await ok("save", {
+    project: other,
+    files: {
+      "other.slopifc": { stamp: stamps["other.slopifc"] },
+      [sizes]: { text: disk, stamp: stamps[sizes] },
+    },
+  });
+  const p = await load(stored);
+  assert.equal(p.sources[sizes], draft);
+  assert.equal(
+    snapshot("On disk", p.file, p.was).parameters.find((s) => s.file === sizes)
+      .value,
+    "5m",
+  );
+  await assert.rejects(
+    checkExport(p),
+    /sizes\.slopifc changed.*Save to choose/,
+  );
+  const editor = {
+    get state() {
+      return p.states[sizes];
+    },
+    dispatch({ state }) {
+      p.states[sizes] = state;
+      p.sources[sizes] = state.doc.toString();
+    },
+  };
+  assert(undo(editor));
+  assert.equal(p.sources[sizes], disk);
+  assert.deepEqual(saveFiles(p), {});
+  await checkExport(p);
+  assert(redo(editor));
+  assert.equal(p.sources[sizes], draft);
+  p.sources[p.file] += "# still editing\n";
+  keepDraft(storage, "k", p);
+  const reopened = await load(stored);
+  const files = saveFiles(reopened);
+  const conflict = await refused(409, "save", { project, files });
+  assert.equal(conflict.disk, disk);
+  assert.equal(await onDisk(project.entry), frame);
+  assert.equal(await onDisk("shared/" + sizes), disk);
+  acceptDisk(reopened, conflict);
+  await ok("save", { project, files: saveFiles(reopened) });
+  assert.equal(await onDisk("shared/" + sizes), draft);
+});
+
+test("a stale or missing unedited import blocks the entire save and export without replacing drafts", async (t) => {
+  const { dir, project, frame, load } = await shared(t);
+  const p = await load();
+  p.sources[p.file] += "# entry draft\n";
+  const files = saveFiles(p);
+  assert.deepEqual(files[sizes], { stamp: p.stamps[sizes] });
+  const before = structuredClone(p);
+  await checkExport(p);
+  const disk = "height = 5m\n";
+  await writeFile(join(dir, sizes), disk);
+  const conflict = await refused(409, "save", { project, files });
+  assert.equal(conflict.file, sizes);
+  assert.equal(conflict.disk, disk);
+  assert.equal(await onDisk(project.entry), frame);
+  assert.equal(await onDisk("shared/" + sizes), disk);
+  await assert.rejects(checkExport(p), /sizes\.slopifc changed.*Reload/);
+  await rm(join(dir, sizes));
+  assert.equal((await refused(409, "save", { project, files })).disk, null);
+  await assert.rejects(checkExport(p), /sizes\.slopifc is missing.*Restore/);
+  assert.equal(await onDisk(project.entry), frame);
+  await assert.rejects(onDisk("shared/" + sizes), { code: "ENOENT" });
+  assert.deepEqual(p, before);
+  await writeFile(join(dir, sizes), disk);
+  merge(p, {}, await open(project));
+  assert.equal(p.sources[p.file], before.sources[p.file]);
+  assert.equal(p.sources[sizes], disk);
+  await checkExport(p);
+  const saved = await (
+    await ok("save", { project, files: saveFiles(p) })
+  ).json();
+  assert.deepEqual(Object.keys(saved.stamps), [p.file]);
+  assert.match(await onDisk(project.entry), /entry draft/);
+  assert.equal(await onDisk("shared/" + sizes), disk);
+});
+
+test("even an omitted or byte-only change in a transitive dependency prevents writes", async (t) => {
+  const { dir, project, frame, load } = await shared(t);
+  const nested = "lib/levels.slopifc";
+  const lib = 'import "./levels.slopifc" as l\nheight = l.height\n';
+  await writeFile(join(dir, sizes), lib);
+  await writeFile(join(dir, nested), "height = 3m\n");
+  const p = await load();
+  p.sources[p.file] += "# edited\n";
+  p.sources["new.slopifc"] = "width = 1m\n";
+  p.was["new.slopifc"] = p.stamps["new.slopifc"] = null;
+  const files = saveFiles(p);
+  assert.deepEqual(files[nested], { stamp: p.stamps[nested] });
+  await writeFile(join(dir, nested), "height = 3m\r\n");
+  await assert.rejects(checkExport(p), /levels\.slopifc changed/);
+  assert.equal((await refused(409, "save", { project, files })).file, nested);
+  delete files[nested];
+  assert.match(
+    (await refused(409, "save", { project, files })).message,
+    /levels\.slopifc.*reload/,
+  );
+  assert.equal(await onDisk(project.entry), frame);
+  assert.equal(await onDisk("shared/" + sizes), lib);
+  assert.equal(await onDisk("shared/" + nested), "height = 3m\r\n");
+  assert.deepEqual((await readdir(dir)).sort(), [p.file, "lib"]);
+});
+
 test("of two saves at the same time from the same text, one is refused", async () => {
   const { files, stamps } = await open(mine);
   const saves = await Promise.all(
     ["# one\n", "# two\n", "# three\n"].map((more) =>
       post("save", {
         project: mine,
-        files: { [sizes]: { text: files[sizes] + more, stamp: stamps[sizes] } },
+        files: {
+          [mine.entry]: { stamp: stamps[mine.entry] },
+          [sizes]: { text: files[sizes] + more, stamp: stamps[sizes] },
+        },
       }),
     ),
   );
@@ -1022,6 +1180,7 @@ test("a save that fails leaves every file as it was", async () => {
   const { files, stamps } = await open(mine);
   const before = [await onDisk("frame.slopifc"), await onDisk(sizes)];
   const good = {
+    [sizes]: { stamp: stamps[sizes] },
     "frame.slopifc": {
       text: files["frame.slopifc"] + "# more\n",
       stamp: stamps["frame.slopifc"],
@@ -1163,7 +1322,10 @@ test("the draft of a deleted library stays, builds and can be saved again", asyn
   assert.equal(p.stamps[sizes], null);
   assert.equal(p.was[sizes], null);
   make.preview({ entry: mine.entry, sources: p.sources });
-  const files = { [sizes]: { text, stamp: p.stamps[sizes] } };
+  const files = {
+    [mine.entry]: { stamp: p.stamps[mine.entry] },
+    [sizes]: { text, stamp: p.stamps[sizes] },
+  };
   await ok("save", { project: mine, files });
   assert.equal(await onDisk(sizes), text);
 });

@@ -319,7 +319,7 @@ The cuts stand in the frame the solid has where `subtract` is written, so the be
 
 ## Products
 
-An occurrence GlobalId depends on its namespace, key path and IFC class. Set `project(identity: "quay-structure")` on the entry to keep IDs stable through file renames and title edits. Give independent models different keys. An explicit `--identity` takes precedence. Without either, a build uses the project name, which defaults to the entry filename without its extension. See the [identity example](../examples/fundamentals/identity.slopifc).
+An occurrence GlobalId depends on its namespace, key path and IFC class. Set `project(identity: "quay-structure")` on the entry to keep IDs stable through file renames and title edits. Give independent models different keys. An explicit `--identity` takes precedence. Without either, `build` warns and uses the `--project` title or, by default, the entry filename without its extension. If you have already issued a model, copy the `identity` from its `manifest.json` into the project declaration to preserve those IDs. See the [identity example](../examples/fundamentals/identity.slopifc).
 
 `part(code?, kind:, role:?, material:?, body:, nominal_diameter:?, nominal_length:?)`. `body` is a solid or a list of solids. `kind` picks a class from the [IFC4 table of kinds and roles](api-reference.md#ifc4-product-classes). `role` is matched, ignoring case and underscores, against the class's PredefinedType (`:roof`, `:base_slab`, `:curtain_panel`). No match gives USERDEFINED with the role as ObjectType; no role gives NOTDEFINED. IfcCivilElement has only ObjectType for a role.
 
@@ -438,9 +438,13 @@ comparison complete (IFC4 -> IFC4)
 0 added, 0 removed, 1 changed, 2 unchanged
 ~~~
 
-Each side can be a program or an issued `.ifc` file. Two unnamed programs share the newer file’s stem as a fallback. When comparing an unnamed program to an IFC or a program with a declared identity, it uses its own filename stem, just as in a build. `--identity` overrides both source namespaces. Issued files always keep their recorded IDs.
+Each side can be a program or an issued `.ifc` file. When neither program declares an identity, `compare` uses the second filename’s stem for both. It warns if the stems differ. For example, identical copies named `issue-a.slopifc` and `issue-b.slopifc` compare as unchanged, but building them separately with default settings gives every product a different GlobalId. For revisions of one model, declare the same stable identity in both programs or pass the same `--identity KEY` to both builds.
+
+When comparing an unnamed program to an IFC or a program with a declared identity, the unnamed program uses its own filename stem. `--identity` overrides source identities only. Issued files always keep their recorded IDs. If a complete comparison finds products on both sides and no shared product GlobalIds, it warns that every product appears added or removed. Check the export identities before treating this as a design change.
 
 `compare` reports changes to placement, representation, properties, attributes and relationships, including task assignments and affected occurrences of a changed type material. `detail` rows cover material values and changes without product attribution. `survey` rows identify changes to map alignment. The unchanged total includes spatial products. A schema mismatch or incomplete comparison exits with a nonzero status and omits that total. Unresolved products and gaps in coverage are reported separately. Multiple source contexts, multiple map operations or an unsupported operation leave the survey unchecked.
+
+`compare OLD NEW --json` writes one JSON object to stdout. `revisions` holds the two issue labels in order, with an empty string for a missing label. `evidence` includes the product changes, unchanged count and detail text. On a partial result or schema mismatch, `incomplete` gives the reason and `evidence.unchanged` is null. Identity warnings go to stderr in both formats and do not change the exit status.
 
 ## Levels and storeys
 

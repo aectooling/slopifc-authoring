@@ -14,7 +14,7 @@ const cwd = std.Io.Dir.cwd;
 const usage = "slopifc-authoring check|compile|build FILE.slopifc [--project NAME] [--identity KEY] [-o NEW_DIRECTORY]\n" ++
     "slopifc-authoring schedule|orders|takeoff FILE.slopifc [--identity KEY] (CSV on stdout)\n" ++
     "slopifc-authoring preview FILE.slopifc | build-buffers FILE.slopifc -o NEW_DIRECTORY (JSON buffers on stdin)\n" ++
-    "slopifc-authoring compare OLD NEW [--identity KEY] (each a .slopifc program or an .ifc file)\n" ++
+    "slopifc-authoring compare OLD NEW [--identity KEY] [--json] (each a .slopifc program or an .ifc file)\n" ++
     "slopifc-authoring impact FILE.slopifc [--from OLD.option.json] [--option NEW.option.json] [--json]\n" ++
     "slopifc-authoring impact OLD.slopifc NEW.slopifc [--identity KEY] [--json]\n" ++
     "slopifc-authoring fmt|lint|reference [OPTIONS] [PATH...]\n" ++
@@ -63,17 +63,34 @@ fn revisionOf(model: ifc.Model) Text {
     const docs = model.ofType("IfcDocumentInformation") catch return "";
     return if (docs.len == 1) model.get(.text, docs[0], "Revision") catch "" else "";
 }
+fn warn(init: std.process.Init, comptime fmt: Text, args: anytype) !void {
+    try std.Io.File.stderr().writeStreamingAll(init.io, try std.fmt.allocPrint(init.arena.allocator(), "warning: " ++ fmt ++ "\n", args));
+}
 /// What differs between two issues, product by product, by GlobalId.
 fn compare(init: std.process.Init, args: []const []const u8, diag: *eval.Diagnostic) !void {
+    const comparison = @import("compare.zig");
     const a = init.arena.allocator();
-    if (args.len != 4 and !(args.len == 6 and eq(args[4], "--identity"))) return error.Usage;
-    const override = if (args.len == 6) args[5] else null;
+    if (args.len < 4) return error.Usage;
+    var override: ?Text = null;
+    var structured = false;
+    var i: usize = 4;
+    while (i < args.len) : (i += 1) {
+        if (eq(args[i], "--json") and !structured) {
+            structured = true;
+        } else if (eq(args[i], "--identity") and override == null and i + 1 < args.len) {
+            i += 1;
+            override = args[i];
+        } else return error.Usage;
+    }
     const left = try sourceIssue(init, args[2], diag);
     const right = try sourceIssue(init, args[3], diag);
     // Two unnamed programs share a fallback across renames. If either side
     // already has an identity, the other must reproduce its own build IDs.
-    const use_left = right == null or (left != null and left.?.declaredIdentity() == null and right.?.declaredIdentity() != null);
-    const title = std.fs.path.stem(if (use_left) args[2] else args[3]);
+    const unnamed_left = left != null and left.?.declaredIdentity() == null;
+    const unnamed_right = right != null and right.?.declaredIdentity() == null;
+    const old = std.fs.path.stem(args[2]);
+    const new = std.fs.path.stem(args[3]);
+    const title = if (right == null or (unnamed_left and !unnamed_right)) old else new;
     const from = try issue(a, args[2], left, title, override, diag);
     defer from.close();
     const to = try issue(a, args[3], right, title, override, diag);
@@ -81,10 +98,22 @@ fn compare(init: std.process.Init, args: []const []const u8, diag: *eval.Diagnos
     var out = std.Io.Writer.Allocating.init(a);
     const w = &out.writer;
     const labels = [_]Text{ revisionOf(from), revisionOf(to) };
-    if (labels[0].len != 0 or labels[1].len != 0) try w.print("revision {s} -> {s}\n", .{ if (labels[0].len != 0) labels[0] else "?", if (labels[1].len != 0) labels[1] else "?" });
-    const incomplete = try @import("compare.zig").write(a, w, from, to);
-    try std.Io.File.stdout().writeStreamingAll(init.io, out.written());
-    if (incomplete) |message| {
+    if (!structured and (labels[0].len != 0 or labels[1].len != 0)) try w.print("revision {s} -> {s}\n", .{ if (labels[0].len != 0) labels[0] else "?", if (labels[1].len != 0) labels[1] else "?" });
+    var evidence: comparison.Evidence = .{};
+    const result = try comparison.compare(a, w, from, to, if (structured) &evidence else null);
+    if (override == null and unnamed_left and unnamed_right and !eq(old, new)) {
+        try warn(init, "compare uses the shared identity {f}. Separate builds default to {f} and {f}, producing different GlobalIds. For revisions of one project, set project(identity: ...) or build both with the same --identity KEY.", .{
+            std.json.fmt(title, .{}), std.json.fmt(old, .{}), std.json.fmt(new, .{}),
+        });
+    } else if (result.disjoint_products) {
+        try warn(init, "no shared product GlobalIds. Every product appears added or removed. For revisions of one project, reuse the identity in the previous manifest.json and rebuild with --identity KEY. Comparing issued IFCs keeps their recorded IDs.", .{});
+    }
+    const output = if (structured) blk: {
+        evidence.details = out.written();
+        break :blk try json(a, .{ .revisions = labels, .incomplete = result.incomplete, .evidence = evidence });
+    } else out.written();
+    try std.Io.File.stdout().writeStreamingAll(init.io, output);
+    if (result.incomplete) |message| {
         diag.message = message;
         return error.IncompleteComparison;
     }
@@ -163,7 +192,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (eq(command, "compare")) return compare(init, args, diag);
     const entry = args[2];
     diag.file = entry;
-    var project: Text = std.fs.path.stem(entry);
+    var title: ?Text = null;
     var namespace: ?Text = null;
     var dest: ?Text = null;
     var option: ?Option = null;
@@ -176,7 +205,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
         if (i + 1 >= args.len or args[i + 1].len == 0) return error.Usage;
         if (eq(args[i], "--option") and option == null) {
             option = try Option.read(a, io, args[i + 1], diag);
-        } else if (eq(args[i], "--project")) project = args[i + 1] else if (eq(args[i], "--identity")) namespace = args[i + 1] else if (eq(args[i], "-o")) dest = args[i + 1] else return error.Usage;
+        } else if (eq(args[i], "--project")) title = args[i + 1] else if (eq(args[i], "--identity")) namespace = args[i + 1] else if (eq(args[i], "-o")) dest = args[i + 1] else return error.Usage;
     }
     if (build != (dest != null) or !(eq(command, "check") or eq(command, "compile") or build or preview or report != null)) return error.Usage;
     var sources: eval.Sources = .{};
@@ -184,6 +213,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     const d = try design.Design.readOption(a, io, entry, overlays, if (preview) &sources else null, option, diag);
     const root = coords.unwrap(d.raw);
     const datums = d.datums;
+    const project = title orelse std.fs.path.stem(entry);
     const identity = namespace orelse d.declaredIdentity() orelse project;
     if (preview) {
         var buf: [1 << 16]u8 = undefined;
@@ -203,6 +233,11 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (eq(command, "compile")) return stdout.writeStreamingAll(io, plan);
     const output = dest.?;
     if (cwd().access(io, output, .{})) |_| return error.DestinationExists else |err| if (err != error.FileNotFound) return err;
+    if (namespace == null and d.declaredIdentity() == null) {
+        try warn(init, "build uses the {s} {f} as the project identity. Changing it changes GlobalIds. Set project(identity: ...) or pass --identity KEY to keep IDs stable.", .{
+            if (title != null) @as(Text, "--project title") else "filename stem", std.json.fmt(identity, .{}),
+        });
+    }
     const parent = std.fs.path.dirname(output) orelse ".";
     try cwd().createDirPath(io, parent);
     var token: [12]u8 = undefined;
