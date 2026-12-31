@@ -256,17 +256,24 @@ function withEndings(raw, text) {
     .join("\n");
 }
 
-// `files` maps a path from the entry's folder to { text, stamp }, where `stamp`
-// is that of the file the editor started from, or null for one that is gone.
-// Nothing is written if any file has changed since.
+// Edited files carry { text, stamp }. Dependencies carry just { stamp }.
+// Follow the proposed text so an omitted import can't bypass the check.
 export async function save(root, entry, files, skip) {
-  const base = dirname(await locate(root, entry, skip));
+  const full = await locate(root, entry, skip),
+    base = dirname(full);
   const ready = [],
     stamps = {};
-  for (const [file, { text, stamp }] of Object.entries(files)) {
+  const needed = new Set([...Object.keys(files), basename(full)]);
+  for (const file of needed) {
+    if (!Object.hasOwn(files, file))
+      throw new Refused(
+        `${file} wasn't loaded. Check the import and reload the page. Nothing was saved.`,
+        409,
+      );
+    const { text, stamp } = files[file];
     if (
-      typeof text !== "string" ||
-      (typeof stamp !== "string" && stamp !== null)
+      (text !== undefined && typeof text !== "string") ||
+      (typeof stamp !== "string" && !(stamp === null && text !== undefined))
     )
       throw new Refused("Invalid document");
     const path = await locate(base, file, skip);
@@ -276,10 +283,12 @@ export async function save(root, entry, files, skip) {
     });
     if ((disk?.stamp ?? null) !== stamp)
       throw new Refused(
-        `${basename(file, ".slopifc")} ${!disk ? "was deleted on disk since you opened it" : stamp === null ? "already exists on disk" : "has changed on disk since you opened it"}, so nothing was saved.`,
+        `${file} ${!disk ? "was deleted on disk since you opened it" : stamp === null ? "already exists on disk" : "has changed on disk since you opened it"}, so nothing was saved.`,
         409,
         { file, disk: disk?.text ?? null, stamp: disk?.stamp ?? null },
       );
+    for (const next of importsOf(text ?? disk.text, file)) needed.add(next);
+    if (text === undefined) continue;
     if (disk) await access(path, constants.W_OK);
     const mark = disk?.raw.startsWith(bom) ? bom : "";
     const data = Buffer.from(

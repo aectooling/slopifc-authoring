@@ -93,8 +93,9 @@ Choose **Options** beside **Export IFC**. Save the current numbers and switches 
 - **Stages**, shown when a model has them, opens a slider over what stands after each construction stage, from before the works to the end. An opening in a wall shows from the start, since each product has one shape.
 - **Flow** appears when you click something that is connected with `feed`. It darkens everything that feeds it and everything it feeds, with arrows for the direction, and names its neighbours.
 - **Libraries** such as `std:roofs` can be read. Ctrl+click their name in an import line, or pick one in the navigation. _Save copy_ puts the library in your project, where you can change it.
-- **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. A file that changed on disk since you opened it is not overwritten unless you say so. Files keep their line endings. If one file of a project cannot be saved, none is.
-- Unsaved text is kept in the browser. Ctrl+Z leads back to the text on disk, also after a reload. A file that was deleted meanwhile is listed as _not on disk_, and saving makes it again.
+- **Ctrl+S** saves to your folder. Examples are read-only, so saving one makes a copy. Files keep their line endings. Save checks the entry and its imports before writing anything. If a shared file changed elsewhere, choose **Use the one on disk**, review the model and save again. **Overwrite it** is available only for a file you edited.
+- The browser keeps unsaved text. After a reload, **Ctrl+Z** and **Options → On disk** use the latest disk version. Saving a conflicting draft still asks which version to keep. A deleted file with a draft is listed as _not on disk_, and saving makes it again.
+- **Export IFC** and the CSV reports include unsaved edits. If a folder file changed, reload to review it or use **Save** to resolve conflicting edits, then export again. Restore a missing import or correct its path first.
 
 ## Add an example
 
