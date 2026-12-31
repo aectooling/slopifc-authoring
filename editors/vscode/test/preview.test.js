@@ -291,6 +291,20 @@ function renderImpact(impact) {
   );
 }
 
+test("older compiler data keeps the panel usable without unqualified volumes", () => {
+  const html = renderImpact({
+    from: "Old", to: "New", evidence: { products: [] },
+    schedule: [], orders: [], takeoff: [], unavailable: [0, 0],
+    totals: [
+      { label: "Concrete · IfcWall net", unit: "m3", before: 6, after: 3 },
+      { label: "Scheduled products", unit: "items", before: 2, after: 2 },
+    ],
+  });
+  assert.match(html, /Update the compiler/);
+  assert.match(html, /Scheduled products/);
+  assert.doesNotMatch(html, /IfcWall net/);
+});
+
 test("partial volumes show their basis and coverage without a misleading change", () => {
   const wall = { label: "Concrete · IfcWall net", unit: "m3", partial: true };
   const html = renderImpact({

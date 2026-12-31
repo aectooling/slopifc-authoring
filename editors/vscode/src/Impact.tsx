@@ -27,13 +27,13 @@ export type Impact = {
   totals: {
     label: string;
     unit: string;
-    basis: "measured" | "declared" | null;
+    basis?: "measured" | "declared" | null;
     before: number | null;
     after: number | null;
     partial: boolean;
   }[];
   unavailable: [number, number];
-  without_takeoff: [number, number];
+  without_takeoff?: [number, number];
   schedule: Row[];
   orders: Row[];
   takeoff: Row[];
@@ -153,6 +153,11 @@ export function ImpactPanel({
               {impact.incomplete && (
                 <p>Partial IFC comparison · {impact.incomplete}</p>
               )}
+              {!impact.without_takeoff && (
+                <p role="status">
+                  Update the compiler to see net volumes and takeoff coverage.
+                </p>
+              )}
               <table>
                 <thead>
                   <tr>
@@ -165,6 +170,7 @@ export function ImpactPanel({
                 <tbody>
                   {impact.totals.map(
                     ({ label, unit, basis, before, after, partial }) => {
+                      if (unit === "m3" && !impact.without_takeoff) return null;
                       const delta =
                         partial || before === null || after === null
                           ? null
@@ -198,7 +204,7 @@ export function ImpactPanel({
                   Changes are hidden for these rows.
                 </p>
               )}
-              {impact.without_takeoff.some(Boolean) && (
+              {impact.without_takeoff?.some(Boolean) && (
                 <p>
                   Scheduled products with material but no takeoff rows ·{" "}
                   {impact.without_takeoff.join(" → ")}
