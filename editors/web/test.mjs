@@ -21,7 +21,13 @@ import { fileURLToPath } from "node:url";
 import { EditorState } from "@codemirror/state";
 import { history, undo, redo } from "@codemirror/commands";
 import { describe, isEntry, startOf } from "./projects.js";
-import { acceptDisk, dropDraft, keepDraft, merge } from "./drafts.js";
+import {
+  acceptDisk,
+  dropDraft,
+  keepDraft,
+  merge,
+  recordEdit,
+} from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { change, located, numberBefore } from "./errors.js";
 import {
@@ -1123,19 +1129,27 @@ test("a restored shared draft undoes to today's disk and still needs an explicit
     get state() {
       return p.states[sizes];
     },
-    dispatch({ state }) {
-      p.states[sizes] = state;
-      p.sources[sizes] = state.doc.toString();
+    dispatch(tr) {
+      p.states[sizes] = tr.state;
+      recordEdit(p, sizes, { state: tr.state, transactions: [tr] });
     },
   };
   assert(undo(editor));
   assert.equal(p.sources[sizes], disk);
   assert.deepEqual(saveFiles(p), {});
   await checkExport(p);
+  merge(p, {}, await open(project));
   assert(redo(editor));
   assert.equal(p.sources[sizes], draft);
+  await assert.rejects(checkExport(p), /Save to choose/);
   p.sources[p.file] += "# still editing\n";
   keepDraft(storage, "k", p);
+  assert(undo(editor));
+  editor.dispatch(
+    editor.state.update({ changes: change(disk, "height = 9m\n") }),
+  );
+  assert.equal(saveFiles(p)[sizes].stamp, p.stamps[sizes]);
+  await checkExport(p);
   const reopened = await load(stored);
   const files = saveFiles(reopened);
   const conflict = await refused(409, "save", { project, files });

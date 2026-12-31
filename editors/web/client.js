@@ -34,7 +34,13 @@ import {
   keepClearance,
 } from "./recovery.js";
 import { element } from "./dom.js";
-import { acceptDisk, dropDraft, keepDraft, merge } from "./drafts.js";
+import {
+  acceptDisk,
+  dropDraft,
+  keepDraft,
+  merge,
+  recordEdit,
+} from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { handling } from "./handles.js";
 import { followHistory, linkedEdit, linkedHistory } from "./linked-edits.js";
@@ -309,7 +315,7 @@ function edited(update) {
     });
   const drag = (tr) => tr.isUserEvent("drag") || tr.annotation(dragged);
   if (!update.transactions.some(drag)) p.typedAt = Date.now();
-  p.sources[p.active] = update.state.doc.toString();
+  recordEdit(p, p.active, update);
   panel.solved([]);
   keep(p);
   heading();

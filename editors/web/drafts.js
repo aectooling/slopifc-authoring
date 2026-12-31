@@ -8,6 +8,19 @@ import { change } from "./errors.js";
 export const expectedStamp = (p, file, text = p.sources[file]) =>
   p.conflicts?.has(file) && text !== p.was[file] ? "" : p.stamps[file];
 
+// After undo to disk, typing starts a new branch. Redo still brings back
+// the old draft and its obligation to ask before overwriting.
+export function recordEdit(p, file, update) {
+  if (
+    p.sources[file] === p.was[file] &&
+    !update.transactions.some(
+      (tr) => tr.isUserEvent("redo") || tr.isUserEvent("undo"),
+    )
+  )
+    p.conflicts.delete(file);
+  p.sources[file] = update.state.doc.toString();
+}
+
 // Both explicit choices are relative to the version in the conflict prompt.
 // A further disk change will still fail the next check.
 export function acceptDisk(p, { file, disk, stamp }) {
@@ -44,7 +57,8 @@ export function merge(p, drafts, { files, stamps = {} }, stateOf) {
     const stamp = draft ? draft.stamp : expectedStamp(p, file);
     if (disk !== null && text !== disk && stamp !== stamps[file])
       p.conflicts.add(file);
-    else p.conflicts.delete(file);
+    else if (draft || disk !== p.was[file] || disk === null)
+      p.conflicts.delete(file);
     if (text === null) {
       for (const part of [p.sources, p.was, p.stamps, p.states])
         delete part[file];
