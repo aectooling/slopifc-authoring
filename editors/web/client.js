@@ -985,7 +985,10 @@ function copyLibrary() {
   save(p);
 }
 let saving = Promise.resolve();
-const save = (p = current) => (saving = saving.then(() => saveNow(p)));
+function save(p = current) {
+  if (p === current && typing && !panel.commit()) return;
+  return (saving = saving.then(() => saveNow(p)));
+}
 async function saveNow(p) {
   note();
   format(p, true);
@@ -1116,13 +1119,13 @@ function adopt(p, { entry, title, stamps }, saved) {
 addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "s") return;
   e.preventDefault();
-  if (current && !menu && (!typing || panel.commit())) save();
+  if (current && !menu) save();
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
 async function download(format) {
   const p = current;
-  if (!p) return;
+  if (!p || (typing && !panel.commit("Not exported. "))) return;
   try {
     const { file: entry } = p;
     const csv = format !== "ifc";

@@ -60,11 +60,25 @@ function card(t, doc) {
       input.oninput();
       return input;
     },
-    save() {
-      if (panel.commit()) return editor.state.doc.toString();
+    save(rejection) {
+      if (panel.commit(rejection)) return editor.state.doc.toString();
     },
   };
 }
+
+test("clicking Save or exporting after an invalid blur preserves the rejected value", (t) => {
+  const { message, type, save, page } = card(t, "width = 6m in 3m .. 12m");
+  for (const value of ["20", "4/"]) {
+    const input = type("width", value);
+    for (const reason of ["Not saved. ", "Not exported. "]) {
+      page.createElement("button").focus();
+      assert.equal(save(reason), undefined);
+      assert.equal(page.activeElement, input);
+      assert.equal(input.value, value);
+      assert.equal(message.children[0], reason);
+    }
+  }
+});
 
 test("save commits the visible number before blur, once", (t) => {
   const { editor, type, save } = card(t, "height = 3m");

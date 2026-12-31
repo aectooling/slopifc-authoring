@@ -376,7 +376,7 @@ export function fields(parent, view, used) {
   }
   // A box still changed after blur failed validation. Check it before a
   // successful edit elsewhere redraws the cards and hides the rejected text.
-  function commit() {
+  function commit(rejection = "Not saved. ") {
     const edits = cards.flatMap((card) => card.pending?.() ?? []);
     if (!edits.length) return true;
     const { input, take, message } =
@@ -384,7 +384,7 @@ export function fields(parent, view, used) {
     if (take(input) !== false) return true;
     // Moving focus would apply a second unfinished edit on blur.
     if (edits.length === 1) input.focus();
-    message.prepend("Not saved. ");
+    message.prepend(rejection);
     return false;
   }
   return { update, error, at, light, solved, commit };
