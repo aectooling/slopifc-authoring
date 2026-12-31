@@ -29,6 +29,8 @@ For the playground, add `slopifc_native.wasm.a` to the SDK (`zig build native-wa
 ~~~powershell
 zig build
 zig build test
+node tests/identity.mjs
+node tests/compare.mjs
 node tests/options.mjs
 node tests/alder.mjs
 .\zig-out\bin\slopifc-authoring.exe check examples/alder/house.slopifc
@@ -38,7 +40,9 @@ node tests/alder.mjs
 .\zig-out\bin\slopifc-authoring.exe takeoff examples/components/quantities.slopifc
 ~~~
 
-`compare OLD NEW` compares two programs or issued IFC files by GlobalId. It reports product changes, task assignments and survey changes. A partial result or schema mismatch returns a nonzero exit code. Give each model a stable key with `project(identity: "quay-structure")` to keep IDs across renames.
+[`compare OLD NEW`](docs/language-reference.md#which-issue-this-is) compares two programs or issued IFC files by GlobalId. It reports product changes, task assignments and survey changes. Add `--json` for machine-readable output. A partial result or schema mismatch returns a nonzero exit code. Identity warnings go to stderr.
+
+Give each model a stable key with `project(identity: "quay-structure")` before issuing revisions. Otherwise a rename can change every exported ID even when the two programs compare as unchanged.
 
 `compile FILE` writes the resolved plan to stdout. `build` reopens the IFC, verifies product IDs, then publishes the model, plan, manifest and CSVs in a new directory. Use `schedule`, `orders` or `takeoff` to get one report on stdout. Try the [window order](examples/components/orders.slopifc) and [quantity takeoff](examples/components/quantities.slopifc).
 

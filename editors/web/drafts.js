@@ -1,12 +1,26 @@
 // Unsaved text, kept in the browser until it is saved or undone. A project `p`
 // has, by file, `sources` (the text now), `was` (the text on disk, null if the
 // file is gone) and `stamps` (the server's mark for that text).
+import { change } from "./errors.js";
+
+// A draft based on an older disk version must still get a conflict on Save,
+// even after another edit or reload. No disk stamp matches the empty string.
+export const expectedStamp = (p, file, text = p.sources[file]) =>
+  p.conflicts?.has(file) && text !== p.was[file] ? "" : p.stamps[file];
+
+// Both explicit choices are relative to the version in the conflict prompt.
+// A further disk change will still fail the next check.
+export function acceptDisk(p, { file, disk, stamp }) {
+  p.conflicts.delete(file);
+  p.was[file] = disk;
+  p.stamps[file] = stamp;
+}
 
 export function keepDraft(storage, key, p) {
   const files = {};
   for (const [file, text] of Object.entries(p.sources))
     if (text !== p.was[file])
-      files[file] = { text, was: p.was[file], stamp: p.stamps[file] };
+      files[file] = { text, was: p.was[file], stamp: expectedStamp(p, file) };
   if (!Object.keys(files).length) return dropDraft(storage, key, p);
   const draft = JSON.stringify(files);
   storage.setItem(key, draft);
@@ -18,27 +32,33 @@ export function dropDraft(storage, key, p) {
   p.draft = null;
 }
 
-// Take what is on disk now, except where there is unsaved text.
-export function merge(p, drafts, { files, stamps = {} }) {
-  for (const [file, text] of Object.entries(files)) {
-    if (p.sources[file] !== p.was[file]) continue;
-    p.stamps[file] = stamps[file];
-    if (p.sources[file] === text) continue;
-    p.was[file] = p.sources[file] = text;
-    delete p.states[file];
-  }
-  // A draft from before there were stamps has none, and "" matches no file.
-  for (const [file, { text, was, stamp = "" }] of Object.entries(drafts)) {
-    p.was[file] = was;
-    p.stamps[file] = stamp;
-    p.sources[file] = text;
-  }
-  // Unsaved text of a file that is gone is all there is left of it.
-  for (const file of Object.keys(p.sources)) {
-    if (file in files) continue;
-    if (p.sources[file] !== p.was[file]) p.was[file] = p.stamps[file] = null;
-    else
+// Refresh the disk baseline for Options and Undo, keeping drafts (including
+// edits in a project we left open) separate from permission to overwrite.
+export function merge(p, drafts, { files, stamps = {} }, stateOf) {
+  p.conflicts ??= new Set();
+  for (const file of Object.keys({ ...p.sources, ...files, ...drafts })) {
+    const draft = drafts[file];
+    const disk = files[file] ?? null;
+    const edited = p.sources[file] !== p.was[file];
+    const text = draft?.text ?? (edited ? p.sources[file] : disk);
+    const stamp = draft ? draft.stamp : expectedStamp(p, file);
+    if (disk !== null && text !== disk && stamp !== stamps[file])
+      p.conflicts.add(file);
+    else p.conflicts.delete(file);
+    if (text === null) {
       for (const part of [p.sources, p.was, p.stamps, p.states])
         delete part[file];
+      continue;
+    }
+    if (disk !== null && (draft || disk !== p.was[file])) {
+      delete p.states[file];
+      if (stateOf && text !== disk)
+        p.states[file] = stateOf(disk).update({
+          changes: change(disk, text),
+        }).state;
+    }
+    p.sources[file] = text;
+    p.was[file] = disk;
+    p.stamps[file] = disk === null ? null : stamps[file];
   }
 }
