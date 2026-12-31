@@ -981,7 +981,10 @@ function copyLibrary() {
   save(p);
 }
 let saving = Promise.resolve();
-const save = (p = current) => (saving = saving.then(() => saveNow(p)));
+function save(p = current) {
+  if (p === current && typing && !panel.commit()) return;
+  return (saving = saving.then(() => saveNow(p)));
+}
 async function saveNow(p) {
   note();
   format(p, true);
@@ -1131,7 +1134,7 @@ $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
 async function download(format) {
   const p = current;
-  if (!p) return;
+  if (!p || (typing && !panel.commit("Not exported. "))) return;
   try {
     const { file: entry } = p;
     const csv = format !== "ifc";

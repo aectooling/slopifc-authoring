@@ -46,6 +46,7 @@ import { nudged, typed } from "./typed.js";
 import { compiling } from "./compile.js";
 import { compiler, wasm } from "./wasm.js";
 import "./dimensions.test.mjs";
+import "./fields.test.mjs";
 import "./measure-cache.test.mjs";
 import "./probes.test.mjs";
 import "./redraw.test.mjs";
