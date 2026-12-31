@@ -999,7 +999,10 @@ function copyLibrary() {
   save(p);
 }
 let saving = Promise.resolve();
-const save = (p = current) => (saving = saving.then(() => saveNow(p)));
+function save(p = current) {
+  if (p === current && typing && !panel.commit()) return;
+  return (saving = saving.then(() => saveNow(p)));
+}
 async function saveNow(p) {
   note();
   if (!folder) return download("source", p);
@@ -1152,7 +1155,7 @@ $("#download-status button").onclick = () => {
   $("#export").focus();
 };
 async function download(format, p = current) {
-  if (!p) return;
+  if (!p || (p === current && typing && !panel.commit("Not exported. "))) return;
   try {
     const { file: entry } = p;
     const draft = p.from !== "folder" || isDirty(p);
