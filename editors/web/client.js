@@ -33,7 +33,8 @@ import {
   keepClearance,
 } from "./recovery.js";
 import { element } from "./dom.js";
-import { dropDraft, keepDraft, merge } from "./drafts.js";
+import { acceptDisk, dropDraft, keepDraft, merge } from "./drafts.js";
+import { preflight, saveFiles } from "./folder.js";
 import { handling } from "./handles.js";
 import { followHistory, linkedEdit, linkedHistory } from "./linked-edits.js";
 import { solvedCentres } from "./measured.js";
@@ -141,19 +142,14 @@ async function load(id) {
     sources: {},
     states: {},
   };
-  merge(p, drafts, found);
+  merge(p, drafts, found, stateOf);
+  // The same edit may already have reached disk from another project.
+  if (Object.keys(drafts).some((f) => p.sources[f] === p.was[f])) keep(p);
   p.missing = undefined;
   // The model that worked is no way back if it needs a file that is gone.
   const gone = (file) => !(file in p.sources);
   if (Object.keys(p.good ?? {}).some(gone)) p.good = null;
   if (p.edited && gone(p.edited.file)) p.edited = null;
-  // Undo leads from the draft back to the text it started from.
-  for (const [file, { text, was }] of Object.entries(drafts)) {
-    const start = was ?? text;
-    p.states[file] = stateOf(start).update({
-      changes: change(start, text),
-    }).state;
-  }
   p.file = entry;
   p.title = title;
   p.about = about;
@@ -998,37 +994,49 @@ async function saveNow(p) {
             textContent: "npm start --prefix editors/web -- C:/work/models",
           }),
         );
-  const files = {};
-  for (const [file, text] of Object.entries(p.sources))
-    if (text !== p.was[file]) files[file] = { text, stamp: p.stamps[file] };
-  if (!Object.keys(files).length) return;
+  if (!isDirty(p)) return;
   try {
+    await sourcesOf(p);
+    const files = saveFiles(p);
+    if (!Object.keys(files).length) return;
     const { stamps } = await request("save", { project: idOf(p), files });
-    for (const file of Object.keys(files)) p.was[file] = files[file].text;
+    for (const file of Object.keys(stamps)) p.was[file] = files[file].text;
     Object.assign(p.stamps, stamps);
     if (p === current) refreshOptions();
     keep(p);
     heading();
   } catch (e) {
     if (!("disk" in e)) return note(e.message);
+    const edited = p.sources[e.file] !== p.was[e.file];
+    if (!edited && e.disk === null)
+      return note(
+        e.message +
+          " Restore the file or fix the import, then reload and try again.",
+      );
     const mine = link("Overwrite it", () => {
-      p.was[e.file] = e.disk;
-      p.stamps[e.file] = e.stamp;
+      acceptDisk(p, e);
       keep(p);
       save(p);
     });
     const theirs = link("Use the one on disk", () => {
       if (p !== current) return note();
       note();
-      p.was[e.file] = e.disk;
-      p.stamps[e.file] = e.stamp;
-      keep(p);
+      acceptDisk(p, e);
       goTo(e.file);
-      editor.dispatch({ changes: change(p.sources[e.file], e.disk) });
+      editor.dispatch({
+        changes: change(p.sources[e.file], e.disk),
+        annotations: isolateHistory.of("full"),
+      });
+      keep(p);
     });
+    const actions = element("div");
+    if (edited) actions.append(mine, " ");
+    if (e.disk !== null) actions.append(theirs);
     note(
-      e.message,
-      element("div", {}, mine, ...(e.disk === null ? [] : [" ", theirs])),
+      edited
+        ? e.message
+        : e.message + " Review the new version, then save again.",
+      actions,
     );
   }
 }
@@ -1094,6 +1102,7 @@ function adopt(p, { entry, title, stamps }, saved) {
   p.entry = entry;
   p.was = saved;
   p.stamps = stamps;
+  p.conflicts.clear();
   const file = entry.split("/").at(-1),
     old = p.file;
   if (file !== old) {
@@ -1128,6 +1137,7 @@ async function download(format) {
     const csv = format !== "ifc";
     const name = short(p.entry) + (csv ? "." + format + ".csv" : ".ifc");
     const sources = await sourcesOf(p);
+    await preflight(p, sources, request);
     const bytes = await compile(format, { entry, sources });
     const type = csv ? "text/csv;charset=utf-8" : "application/octet-stream";
     const href = URL.createObjectURL(new Blob([bytes], { type }));
