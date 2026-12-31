@@ -8,7 +8,6 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildSync } from "esbuild";
 import {
   inside,
   list,
@@ -20,8 +19,11 @@ import {
 } from "./projects.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const root = realpathSync.native(resolve(here, "../.."));
-const tools = join(root, "zig-out/bin");
+// package.mjs sets import.meta.portable when bundling this server.
+const root = import.meta.portable
+  ? here
+  : realpathSync.native(resolve(here, "../.."));
+const tools = join(root, import.meta.portable ? "wasm" : "zig-out/bin");
 const chosen =
   process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
 function stopWith(message) {
@@ -33,7 +35,11 @@ if (
     existsSync(join(tools, file)),
   )
 )
-  stopWith("Build the compiler first: zig build playground -Dsdk=PATH");
+  stopWith(
+    import.meta.portable
+      ? "Missing WebAssembly files. Unpack the whole playground folder."
+      : "Build the compiler first: zig build playground -Dsdk=PATH",
+  );
 if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
 
@@ -146,20 +152,14 @@ const mime = {
 const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
 const page = (name, data, path = "/" + name) =>
   pages.set(path, [mime[name.split(".").at(-1)], data]);
-for (const { path, contents } of buildSync({
-  entryPoints: {
-    app: join(here, "client.js"),
-    worker: join(here, "worker.js"),
-  },
-  outdir: here,
-  bundle: true,
-  write: false,
-  minify: true,
-  jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
-  legalComments: "inline",
-}).outputFiles)
-  page(basename(path), contents);
+if (import.meta.portable) {
+  for (const name of ["app.js", "app.css", "worker.js"])
+    page(name, readFileSync(join(here, name)));
+} else {
+  const { buildClient } = await import("./build.mjs");
+  for (const { path, contents } of buildClient().outputFiles)
+    page(basename(path), contents);
+}
 for (const font of [
   "host-grotesk-latin-wght-normal.woff2",
   "fragment-mono-latin-400-normal.woff2",

@@ -2,6 +2,12 @@
 
 Edit a `.slopifc` model in the browser and see it change. Everything runs on this machine and works offline.
 
+### Start a portable copy
+
+With a packaged playground, you only need Node.js 22 or later and a browser. Unpack the whole folder, open a terminal there and run `node server.mjs`. Open the address it prints. To save to an existing project folder, run `node server.mjs "C:/work/My Models"` instead. See the included [README.txt](portable.txt).
+
+### Run from source
+
 ```powershell
 zig build playground -Dsdk=out/zig-sdk
 npm ci --prefix editors/vscode
@@ -10,6 +16,16 @@ npm start --prefix editors/web -- C:/work/models
 ```
 
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one, **Ctrl+S** downloads your source files in a ZIP. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
+
+### Make a portable copy
+
+After the three setup commands above, run this from the repository root. Choose a new destination folder.
+
+```sh
+node editors/web/package.mjs out/playground
+```
+
+Copy or zip the entire folder for the recipient. It includes both WebAssembly modules, the local server, editor, examples, standard libraries, fonts and licenses. It needs no npm install, Zig, SDK or internet connection. Run `node --test editors/web/package.test.mjs` to package and test a temporary copy outside the checkout.
 
 ### Hand off a revision
 
