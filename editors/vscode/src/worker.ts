@@ -11,7 +11,7 @@ export function run(
   signal: AbortSignal,
   output?: string,
   baseline?: string,
-): Promise<ArrayBuffer> {
+): Promise<{ data: ArrayBuffer; warnings: string }> {
   return new Promise((resolve, reject) => {
     const args = output
       ? ["build-buffers", entry, "-o", output]
@@ -25,14 +25,20 @@ export function run(
     });
     const chunks: Buffer[] = [];
     let size = 0,
-      error = "";
+      stderr = "",
+      truncated = false;
     child.on("error", reject);
     // A missing binary, a cancelled edit or a rejected request can close stdin early.
     child.stdin.on("error", (e) => {
       if ((e as NodeJS.ErrnoException).code !== "EPIPE") reject(e);
     });
-    child.stderr.on("data", (b) => {
-      if (error.length < 8192) error += b.toString();
+    child.stderr.setEncoding("utf8").on("data", (text: string) => {
+      // The identity warning or a fatal error follows all room overlaps.
+      stderr += text;
+      if (stderr.length > 8192) {
+        stderr = stderr.slice(-8192);
+        truncated = true;
+      }
     });
     child.stdout.on("data", (b: Buffer) => {
       size += b.length;
@@ -42,17 +48,31 @@ export function run(
       } else chunks.push(b);
     });
     child.on("close", (code) => {
-      if (code !== 0)
+      stderr = stderr.trim();
+      if (truncated) {
+        // Drop a partial first line, or a split surrogate in a very long line.
+        stderr = stderr
+          .slice(stderr.indexOf("\n") + 1)
+          .replace(/^[\uDC00-\uDFFF]/, "");
+      }
+      if (code !== 0) {
+        // Keep the failure visible in the notification even after many warnings.
+        const reason = output
+          ? stderr.replace(/^(?:.*:\d+:\d+: )?warning: .*\r?\n/gm, "")
+          : stderr;
         return reject(
-          Error(error.trim() || "IFC worker stopped (" + code + ")"),
+          Error(reason || stderr || "IFC worker stopped (" + code + ")"),
         );
+      }
+      if (truncated) stderr = "… earlier diagnostics omitted …\n" + stderr;
       const b = Buffer.concat(chunks);
-      resolve(
-        b.buffer.slice(
+      resolve({
+        data: b.buffer.slice(
           b.byteOffset,
           b.byteOffset + b.byteLength,
         ) as ArrayBuffer,
-      );
+        warnings: output ? stderr : "",
+      });
     });
     child.stdin.end(JSON.stringify(files));
   });
