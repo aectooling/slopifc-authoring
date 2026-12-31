@@ -71,7 +71,8 @@ export function registerPreview(
       }
     | undefined;
   const status = new vscode.EventEmitter<unknown>();
-  context.subscriptions.push(status, {
+  const exportLog = window.createOutputChannel("slopifc Export");
+  context.subscriptions.push(status, exportLog, {
     dispose: () => current?.panel.dispose(),
   });
   function command(
@@ -90,31 +91,37 @@ export function registerPreview(
   }
   async function exportIfc(entry: string) {
     const uri = await window.showSaveDialog({
-      title: "Export IFC, plan and manifest to a new directory",
+      title: "Export IFC, plan, schedules and manifest to a new directory",
       saveLabel: "Create export folder",
       defaultUri: Uri.file(
         path.join(path.dirname(entry), path.parse(entry).name + "-export"),
       ),
     });
     if (!uri || uri.scheme !== "file") return;
-    await window.withProgress(
+    const { warnings } = await window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
         title: "Exporting IFC",
       },
-      async () => {
-        await run(
+      () =>
+        run(
           exe,
           entry,
           snapshot(entry),
           new AbortController().signal,
           uri.fsPath,
-        );
-      },
+        ),
     );
-    void window.showInformationMessage(
-      "Exported " + path.join(uri.fsPath, "model.ifc"),
-    );
+    const model = path.join(uri.fsPath, "model.ifc");
+    if (!warnings) {
+      void window.showInformationMessage("Exported " + model);
+      return;
+    }
+    const message = "Exported with warnings · " + model;
+    exportLog.appendLine(message + "\n" + warnings);
+    void window.showWarningMessage(message, "Show Warnings").then((action) => {
+      if (action) exportLog.show(true);
+    });
   }
   command("exportIfc", async () => {
     const entry = await choose(ask);
@@ -173,10 +180,10 @@ export function registerPreview(
     const refresh = new Refresh(
       async (signal) => {
         const files = snapshot(entry);
-        const data = await run(exe, entry, files, signal);
+        const { data } = await run(exe, entry, files, signal);
         if (baseline && !signal.aborted) {
           try {
-            const bytes = await run(
+            const { data: bytes } = await run(
               exe,
               entry,
               files,

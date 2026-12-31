@@ -76,12 +76,14 @@ Click the closed padlock to release the window **where it is**. When needed, the
 
 The app tests each change against the model before writing it to the entry file. Click a rule to open it in Code. **Remove** and **Unpin** work on simple rules even when Format wraps them across lines. Edit calculations, commented rules and ambiguous references directly in Code.
 
+Press **Esc** while picking to stop and return to **Pick first** or **Pick second**. Press it again to close **Constraints**. In **Options**, **Esc** closes that panel. Closing either panel with **Esc** returns focus to its button. When the model sits above the editor, scroll inside **Constraints** to reach the rest of the form.
+
 Try [Jambs on a rotated wall](../../examples/components/jambs.slopifc) to switch which jamb stays fixed. [Wall returns](../../examples/components/returns.slopifc) uses perpendicular and parallel axes, coincident endpoints and equal openings. [Element constraints](../../docs/language-reference.md#element-constraints) explains the available features, directions, pins and movement limits.
 
 Choose **Options** beside **Export IFC**. Save the current numbers and switches by name, select a baseline and compare against the current edits. **Try option** switches the draft and keeps the previous values available. Try **Wider house** and **No garage** on Alder Lane. [Design options](../../docs/options.md) explains the report and the portable JSON files.
 
 - **Navigation** on the left lists New model, the models in your folder, the examples by what they are, the standard library and, at its foot, the files of the open model. A dot marks unsaved text. The button beside the title or Ctrl+B hides it, and it stays as you left it. On a narrow page it opens over the text.
-- **Search** with Ctrl+K, also while the navigation is hidden. It looks in titles, descriptions, groups and file names. Enter opens the best match. The arrow keys go through the list, and right and left open and close a group. After Enter in the list the keyboard stays there, so you can go from one model to the next. Esc leads back to the text.
+- **Search** with Ctrl+K, also while the navigation is hidden. It looks in titles, descriptions, groups and file names. Enter in the search box opens the best match and focuses the first card in **Numbers** or the text in **Code**. The arrow keys go through the list, and right and left open and close a group. After Enter in the pinned list the keyboard stays there, so you can go from one model to the next. Esc leads back to the editor.
 - **Disciplines**, at the top right of the list, narrows the examples to architecture, structure, services, civil, landscape or interior.
 - **Fundamentals** are the language in small steps, one idea in each. Go through them from top to bottom.
 - **Rooms** shows drawn room areas. Click a label or a room in the overlap list to follow it to the source. Room-only models open in this view.
@@ -113,3 +115,11 @@ A project is any `.slopifc` file that ends in an expression, such as `assemble(.
 The server listens on 127.0.0.1 only, answers only its own page, and reads and writes `.slopifc` files only inside the opened folder. Set `SLOPIFC_PORT` for a port other than 42741. It uses the compiler in `zig-out/bin`. The language server runs in the page itself, as `slopifc-lsp.wasm` from the same folder. See [the editor guide](../../docs/editor-tooling.md#the-language-server-in-the-browser). The viewer is the one of the VS Code extension. Host Grotesk and Fragment Mono are included under the [SIL Open Font License](fonts/).
 
 Run the tests with `npm test --prefix editors/web`. Run `node editors/web/bundles.mjs` to check the IFC, schedules and manifest hashes for every example. To fit large assemblies in browser memory, the playground writes compact JSON above 16 MiB. Whitespace and the corresponding hash can differ from a native build.
+
+To check the split panes and keyboard controls in headless Chromium, run these commands from `editors/web` after the setup above.
+
+```powershell
+npm install --no-save playwright
+npx playwright install chromium
+node --test layout.browser.mjs
+```

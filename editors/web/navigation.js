@@ -331,7 +331,11 @@ export function navigation({ unsaved, leave }) {
     } else if (at === search) {
       if (e.key !== "Enter" || !best) return;
       keys = false;
-      best.link.click();
+      // Following the current address won't fire hashchange.
+      if (best.link.hash === location.hash) {
+        close();
+        leave();
+      } else best.link.click();
     } else if (e.key === "Home") all[0].focus();
     else if (e.key === "End") all.at(-1).focus();
     else if (fold && at.getAttribute("aria-expanded") === fold) at.click();

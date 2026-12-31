@@ -952,7 +952,7 @@ export function constraints({ $, current, show, apply, trial, goTo }) {
       if (p.dimensions?.length) sizes.set(p.name, p.dimensions);
     populate();
     list();
-    choose(choosing ?? endpoints().find((side) => !side.field.value));
+    choose(choosing);
     explain();
     if (!fresh(p))
       say("Fix the current edit before adding a constraint.", true);
@@ -962,8 +962,11 @@ export function constraints({ $, current, show, apply, trial, goTo }) {
     form.hidden = open();
     toggle.setAttribute("aria-pressed", String(open()));
     sequence++;
-    if (open()) update(current());
-    else {
+    if (open()) {
+      // Start picking on open, but do not restart a cancelled pick on redraw.
+      choosing ??= endpoints().find((side) => !side.field.value);
+      update(current());
+    } else {
       say();
       show({
         selected: [],
@@ -1019,6 +1022,18 @@ export function constraints({ $, current, show, apply, trial, goTo }) {
   };
   return {
     update,
+    escape() {
+      if (!open()) return false;
+      if (choosing) {
+        const { button } = choosing;
+        choose(null);
+        button.focus();
+      } else {
+        toggle.click();
+        toggle.focus();
+      }
+      return true;
+    },
     // Formatting (including on Save) is the only source rewrite we can
     // replay on the original step without discarding a user's later edits.
     formatted(p, file, previous, next, format) {
