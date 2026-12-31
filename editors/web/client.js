@@ -24,6 +24,7 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
+import { fileFor, starterWithIdentity } from "./delivery.js";
 import { alternatives } from "./alternatives.js";
 import { constraints } from "./constraints.js";
 import {
@@ -130,6 +131,15 @@ async function load(id) {
     also: Object.keys(p?.sources ?? drafts),
   });
   const { entry, start = entry, title, about } = found;
+  if (id.from === "new") {
+    found.files[entry] = starterWithIdentity(
+      found.files[entry],
+      p?.was[entry] ??
+        drafts[entry]?.was ??
+        sessionStorage.getItem("slopifc starter"),
+    );
+    sessionStorage.setItem("slopifc starter", found.files[entry]);
+  }
   p ??= {
     ...idOf(id),
     id: projects.size + 1,
@@ -296,6 +306,7 @@ const fixedStateOf = (doc) =>
 
 function edited(update) {
   const p = current;
+  downloadStatus();
   if (!update.transactions.some((tr) => tr.isUserEvent("format")))
     update.changes.iterChanges((a, b, from, to) => {
       p.edited = { file: p.active, at: to };
@@ -487,6 +498,7 @@ function goTo(...place) {
 }
 function edit(p) {
   if (current !== p) p.failure = null;
+  downloadStatus();
   current = p;
   rules.update(p);
   refreshOptions(true);
@@ -954,13 +966,13 @@ function heading() {
   $("#save").textContent =
     p.active in library
       ? "Save copy"
-      : p.from === "new"
-        ? "Save"
-        : !isDirty(p)
-          ? ""
-          : p.from === "folder"
-            ? "Save"
-            : "Save copy";
+      : p.from !== "new" && !isDirty(p)
+        ? ""
+        : !folder
+          ? "Download"
+          : p.from === "examples"
+            ? "Save copy"
+            : "Save";
 }
 const librariesOf = (p) =>
   Object.keys(library).filter((name) =>
@@ -988,16 +1000,9 @@ let saving = Promise.resolve();
 const save = (p = current) => (saving = saving.then(() => saveNow(p)));
 async function saveNow(p) {
   note();
+  if (!folder) return download("source", p);
   format(p, true);
-  if (p.from !== "folder")
-    return folder
-      ? askName(p)
-      : note(
-          "Start the playground with your folder to save in it.",
-          element("div", {
-            textContent: "npm start --prefix editors/web -- C:/work/models",
-          }),
-        );
+  if (p.from !== "folder") return askName(p);
   const files = {};
   for (const [file, text] of Object.entries(p.sources))
     if (text !== p.was[file]) files[file] = { text, stamp: p.stamps[file] };
@@ -1088,7 +1093,10 @@ function adopt(p, { entry, title, stamps }, saved) {
   projects.delete(keyOf(p));
   dropDraft(localStorage, draftKey(p), p);
   p.missing = undefined;
-  if (p.from === "new") p.title = title;
+  if (p.from === "new") {
+    p.title = title;
+    sessionStorage.removeItem("slopifc starter");
+  }
   request("list").then(list, () => {});
   p.from = "folder";
   p.entry = entry;
@@ -1120,21 +1128,50 @@ addEventListener("keydown", (e) => {
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
-async function download(format) {
-  const p = current;
+function downloadStatus(message = "") {
+  $("#download-status").hidden = !message;
+  $("#download-status output").textContent = message;
+}
+$("#download-status button").onclick = () => {
+  downloadStatus();
+  $("#export").focus();
+};
+async function download(format, p = current) {
   if (!p) return;
   try {
     const { file: entry } = p;
-    const csv = format !== "ifc";
-    const name = short(p.entry) + (csv ? "." + format + ".csv" : ".ifc");
+    const draft = p.from !== "folder" || isDirty(p);
+    const { name, type } = fileFor(entry, format, draft);
+    if (p === current) downloadStatus("Preparing " + name + "…");
     const sources = await sourcesOf(p);
-    const bytes = await compile(format, { entry, sources });
-    const type = csv ? "text/csv;charset=utf-8" : "application/octet-stream";
-    const href = URL.createObjectURL(new Blob([bytes], { type }));
+    const { data, usesFilename, overlaps } = await compile("download", {
+      entry,
+      sources,
+      format,
+    });
+    const href = URL.createObjectURL(new Blob([data], { type }));
     element("a", { href, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
+    if (p !== current) return;
+    const details = ["Download started for " + name + "."];
+    if (format === "source") details.push("Your project files are unchanged.");
+    else if (draft) details.push("Draft from the editor.");
+    if (usesFilename)
+      details.push(
+        "IFC IDs depend on the filename. Before renaming, keep the current project identity " +
+          JSON.stringify(short(entry)) +
+          " in the source.",
+      );
+    if (overlaps)
+      details.push(
+        "Check " +
+          overlaps +
+          (overlaps === 1 ? " overlap" : " overlaps") +
+          " in Rooms.",
+      );
+    downloadStatus(details.join(" "));
   } catch (e) {
-    if (p === current) note(located(e.message).message);
+    if (p === current) downloadStatus(located(e.message).message);
   }
 }
 $("#export").onclick = () => download("ifc");

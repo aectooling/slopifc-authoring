@@ -1,5 +1,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { unzipSync } from "fflate";
+import { fileFor, starterWithIdentity } from "./delivery.js";
 import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -165,6 +168,12 @@ assemble(a: r("Study"), b: r("Office") |> move(3m, 0m))`;
   assert.equal(frame.products[first].name, "a");
   assert.equal(frame.products[second].name, "b");
   assert.equal(frame.products[first].source.path, fresh.entry);
+  const { overlaps } = make.download({
+    format: "schedule",
+    entry: fresh.entry,
+    sources: { [fresh.entry]: source },
+  });
+  assert.equal(overlaps, 1);
 });
 test("examples/library.json gives every example one place", async () => {
   const { examples, catalogue } = await (await ok("list", {})).json();
@@ -605,10 +614,42 @@ test("the page writes the same IFC as the command line", async () => {
   );
   const native = await readFile(join(target, "model.ifc"));
   assert(native.equals(Buffer.from(make.ifc({ entry, sources }))));
+  const { data, usesFilename } = make.download({
+    entry,
+    sources,
+    format: "bundle",
+  });
+  const files = unzipSync(new Uint8Array(data));
+  assert(usesFilename);
+  assert.deepEqual(Object.keys(files).sort(), (await readdir(target)).sort());
+  for (const [path, bytes] of Object.entries(files))
+    assert((await readFile(join(target, path))).equals(bytes), path);
+  const manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"]));
+  const hash = (file) => createHash("sha256").update(files[file]).digest("hex");
+  assert.equal(manifest.ifc_sha256, hash("model.ifc"));
+  assert.equal(manifest.plan_sha256, hash("plan.json"));
   for (const report of ["schedule", "orders", "takeoff"]) {
     const csv = await readFile(join(target, report + ".csv"));
     assert(csv.equals(Buffer.from(make[report]({ entry, sources }))), report);
   }
+});
+test("source backups keep broken drafts and imports out of the IFC package", async () => {
+  const { entry, files: sources } = await open(alder);
+  sources["lib/datums.slopifc"] += "\nbroken = (";
+  assert.throws(() => make.download({ entry, sources, format: "bundle" }));
+  const { data } = make.download({ entry, sources, format: "source" });
+  const files = unzipSync(new Uint8Array(data));
+  assert.deepEqual(Object.keys(files).sort(), Object.keys(sources).sort());
+  for (const [name, bytes] of Object.entries(files))
+    assert.equal(new TextDecoder().decode(bytes), sources[name]);
+  for (const path of ["../s.slopifc", "/s.slopifc", "x\\s.slopifc", "x.txt"])
+    assert.throws(() =>
+      make.download({ entry, sources: { [path]: "x" }, format: "source" }),
+    );
+  assert.equal(fileFor(entry, "bundle", true).name, "house.draft.bundle.zip");
+  assert.equal(fileFor(entry, "ifc", true).name, "house.draft.ifc");
+  assert.equal(fileFor(entry, "ifc", false).name, "house.ifc");
+  assert.equal(fileFor(entry, "orders", true).name, "house.draft.orders.csv");
 });
 // The server of the page, with a stand-in for its worker.
 const module = await moduleOf("slopifc-lsp.wasm");
@@ -847,6 +888,27 @@ test("a new model builds before it has a file", async () => {
   const kinds = new Set(products.map((p) => p.kind));
   for (const kind of ["IfcWall", "IfcSlab", "IfcRoof", "IfcWindow"])
     assert(kinds.has(kind), kind);
+});
+test("new drafts have independent identities that survive save as and reload", async () => {
+  const { entry, files } = await open(fresh);
+  const starter = files[entry];
+  const source = starterWithIdentity(starter);
+  const id = (name, text) => {
+    const { data, usesFilename, overlaps } = make.download({
+      entry: name,
+      sources: { [name]: text },
+      format: "ifc",
+    });
+    assert(!usesFilename);
+    assert.equal(overlaps, 0);
+    return new TextDecoder().decode(data).match(/=IFCPROJECT\('([^']+)'/)[1];
+  };
+  const first = id(entry, source);
+  assert.equal(
+    id("project.slopifc", starterWithIdentity(starter, source)),
+    first,
+  );
+  assert.notEqual(id(entry, starterWithIdentity(starter)), first);
 });
 test("the new model stays valid while its numbers are dragged", async () => {
   const drags = {

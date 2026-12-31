@@ -514,6 +514,16 @@ body:not(.choosing) :is(#title, #close, #list),
   color: var(--mid);
   font: 11px/28px var(--mono);
 }
+#reports button:is([data-report="bundle"], [data-report="source"])::after {
+  content: "ZIP";
+}
+#reports button[data-report="source"] {
+  margin-bottom: 5px;
+}
+#reports button[data-report="schedule"] {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
 #reports button:hover {
   background: #f3f3f3;
 }
@@ -1091,6 +1101,25 @@ button:focus-visible {
 }
 #note {
   margin: 0 16px 16px;
+}
+#download-status {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--mid);
+  font-size: 13px;
+  max-height: 30%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  flex: none;
+}
+#download-status button {
+  margin-left: auto;
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
 }
 .err div,
 #note div {

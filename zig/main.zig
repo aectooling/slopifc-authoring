@@ -5,6 +5,7 @@ const coords = @import("coordinates.zig");
 const eval = @import("eval.zig");
 const val = @import("value.zig");
 const design = @import("design.zig");
+const delivery = @import("delivery.zig");
 const schedules = @import("schedules.zig");
 const Option = @import("options.zig").Option;
 const Text = []const u8;
@@ -23,31 +24,14 @@ const usage = "slopifc-authoring check|compile|build FILE.slopifc [--project NAM
 fn json(a: Allocator, x: anytype) !Text {
     return std.json.Stringify.valueAlloc(a, x, .{ .whitespace = .indent_2 });
 }
-fn digest(bytes: Text) [64]u8 {
-    var hash: [32]u8 = undefined;
-    std.crypto.hash.sha2.Sha256.hash(bytes, &hash, .{});
-    return std.fmt.bytesToHex(hash, .lower);
-}
 fn publish(init: std.process.Init, file: Text, plan: Text, identity: Text, datums: ?coords.Data) !usize {
     const a = init.arena.allocator();
     const data = try cwd().readFileAlloc(init.io, file, a, .unlimited);
-    var model = try ifc.Model.openBytes(a, data);
-    defer model.close();
-    try design.verify(a, model, datums);
-    const products = try model.ofType("IfcProduct");
-    const Row = struct { GlobalId: Text, class: Text, name: Text };
-    const rows = try a.alloc(Row, products.len);
-    for (products, rows) |id, *row| {
-        const guid = try model.get(.text, id, "GlobalId");
-        row.* = .{ .GlobalId = guid, .class = try model.typeName(id), .name = model.get(.text, id, "Name") catch "" };
-    }
-    const hash = digest(data);
-    const p_hash = digest(plan);
-    const manifest = try json(a, .{ .format = "slopifc-native-export/1", .schema = "IFC4", .identity = identity, .ifc_sha256 = @as(Text, &hash), .plan_sha256 = @as(Text, &p_hash), .identities = rows, .coordinates = datums });
+    const manifest = try delivery.manifest(a, data, plan, identity, datums);
     const dir = std.fs.path.dirname(file).?;
     try cwd().writeFile(init.io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, "plan.json" }), .data = plan });
-    try cwd().writeFile(init.io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, "manifest.json" }), .data = manifest });
-    return products.len;
+    try cwd().writeFile(init.io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, "manifest.json" }), .data = manifest.bytes });
+    return manifest.count;
 }
 fn sourceIssue(init: std.process.Init, path: Text, diag: *eval.Diagnostic) !?design.Design {
     diag.file = path;
@@ -182,7 +166,6 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     var sources: eval.Sources = .{};
     const overlays = if (stdin) try @import("preview.zig").buffers(a, io) else &.{};
     const d = try design.Design.readOption(a, io, entry, overlays, if (preview) &sources else null, option, diag);
-    const root = coords.unwrap(d.raw);
     const datums = d.datums;
     const identity = namespace orelse d.declaredIdentity() orelse project;
     if (preview) {
@@ -194,12 +177,7 @@ fn run(init: std.process.Init, diag: *eval.Diagnostic) !void {
     if (eq(command, "check") or build or report != null) try roomWarnings(a, io, d);
     if (eq(command, "check")) return stdout.writeStreamingAll(io, "OK\n");
     if (report) |kind| return stdout.writeStreamingAll(io, try schedules.csv(a, kind, d.assembly, identity));
-    const plan = if (d.declaredIdentity() != null)
-        try json(a, .{ .format = "slopifc-native/1", .units = "m", .identity = identity, .assembly = root, .coordinates = datums })
-    else if (datums) |data|
-        try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root, .coordinates = data })
-    else
-        try json(a, .{ .format = "slopifc-native/1", .units = "m", .assembly = root });
+    const plan = try delivery.plan(a, d, identity);
     if (eq(command, "compile")) return stdout.writeStreamingAll(io, plan);
     const output = dest.?;
     if (cwd().access(io, output, .{})) |_| return error.DestinationExists else |err| if (err != error.FileNotFound) return err;

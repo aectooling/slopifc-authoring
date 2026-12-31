@@ -1,6 +1,7 @@
 // The modules of zig/web.zig and zig/web_compiler.zig. Each copy keeps its own
 // state.
 import { measure, measuredChanges } from "./measure.js";
+import { bundleZip, sourceZip } from "./delivery.js";
 
 export const kinds = [
   "comment",
@@ -106,6 +107,20 @@ export function compiler(module) {
   }
   return {
     preview,
+    download(project) {
+      const { format, sources } = project;
+      if (format === "source") return { data: sourceZip(sources) };
+      if (!exports.bundle)
+        throw Error(
+          "Rebuild the playground with zig build playground and reload.",
+        );
+      const result = make(format)(project);
+      return {
+        data: format === "bundle" ? bundleZip(result) : result,
+        usesFilename: !!exports.uses_filename(),
+        overlaps: exports.room_overlaps(),
+      };
+    },
     redraw: exports.redraw ? make("redraw") : preview,
     impact: make("impact"),
     ifc: make("ifc"),
