@@ -16,7 +16,8 @@ onmessage = ({ data }) => {
         if (e.constructor !== Error) throw e;
         return postMessage({ id, error: e.message });
       }
-      postMessage({ id, bytes }, bytes instanceof ArrayBuffer ? [bytes] : []);
+      const buffer = what === "download" ? bytes.data : bytes;
+      postMessage({ id, bytes }, buffer instanceof ArrayBuffer ? [buffer] : []);
     };
   } else {
     const server = wasm(data.server);

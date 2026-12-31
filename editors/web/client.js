@@ -24,6 +24,7 @@ import {
   completionKeymap,
 } from "@codemirror/autocomplete";
 import { compiling } from "./compile.js";
+import { fileFor, starterWithIdentity } from "./delivery.js";
 import { alternatives } from "./alternatives.js";
 import { constraints } from "./constraints.js";
 import {
@@ -33,7 +34,13 @@ import {
   keepClearance,
 } from "./recovery.js";
 import { element } from "./dom.js";
-import { acceptDisk, dropDraft, keepDraft, merge } from "./drafts.js";
+import {
+  acceptDisk,
+  dropDraft,
+  keepDraft,
+  merge,
+  recordEdit,
+} from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { handling } from "./handles.js";
 import { followHistory, linkedEdit, linkedHistory } from "./linked-edits.js";
@@ -115,6 +122,7 @@ const isDirty = (p) =>
 const draftKey = (p) =>
   "slopifc " + (p.from === "folder" ? folder + "/" + p.entry : keyOf(p));
 function keep(p) {
+  if (p === current) downloadStatus();
   try {
     keepDraft(localStorage, draftKey(p), p);
   } catch {
@@ -131,6 +139,15 @@ async function load(id) {
     also: Object.keys(p?.sources ?? drafts),
   });
   const { entry, start = entry, title, about } = found;
+  if (id.from === "new") {
+    found.files[entry] = starterWithIdentity(
+      found.files[entry],
+      p?.was[entry] ??
+        drafts[entry]?.was ??
+        sessionStorage.getItem("slopifc starter"),
+    );
+    sessionStorage.setItem("slopifc starter", found.files[entry]);
+  }
   p ??= {
     ...idOf(id),
     id: projects.size + 1,
@@ -298,7 +315,7 @@ function edited(update) {
     });
   const drag = (tr) => tr.isUserEvent("drag") || tr.annotation(dragged);
   if (!update.transactions.some(drag)) p.typedAt = Date.now();
-  p.sources[p.active] = update.state.doc.toString();
+  recordEdit(p, p.active, update);
   panel.solved([]);
   keep(p);
   heading();
@@ -485,6 +502,7 @@ function goTo(...place) {
 }
 function edit(p) {
   if (current !== p) p.failure = null;
+  downloadStatus();
   current = p;
   rules.update(p);
   refreshOptions(true);
@@ -953,13 +971,13 @@ function heading() {
   $("#save").textContent =
     p.active in library
       ? "Save copy"
-      : p.from === "new"
-        ? "Save"
-        : !isDirty(p)
-          ? ""
-          : p.from === "folder"
-            ? "Save"
-            : "Save copy";
+      : p.from !== "new" && !isDirty(p)
+        ? ""
+        : !folder
+          ? "Download"
+          : p.from === "examples"
+            ? "Save copy"
+            : "Save";
 }
 const librariesOf = (p) =>
   Object.keys(library).filter((name) =>
@@ -990,16 +1008,9 @@ function save(p = current) {
 }
 async function saveNow(p) {
   note();
+  if (!folder) return download("source", p);
   format(p, true);
-  if (p.from !== "folder")
-    return folder
-      ? askName(p)
-      : note(
-          "Start the playground with your folder to save in it.",
-          element("div", {
-            textContent: "npm start --prefix editors/web -- C:/work/models",
-          }),
-        );
+  if (p.from !== "folder") return askName(p);
   if (!isDirty(p)) return;
   try {
     await sourcesOf(p);
@@ -1102,7 +1113,10 @@ function adopt(p, { entry, title, stamps }, saved) {
   projects.delete(keyOf(p));
   dropDraft(localStorage, draftKey(p), p);
   p.missing = undefined;
-  if (p.from === "new") p.title = title;
+  if (p.from === "new") {
+    p.title = title;
+    sessionStorage.removeItem("slopifc starter");
+  }
   request("list").then(list, () => {});
   p.from = "folder";
   p.entry = entry;
@@ -1135,22 +1149,63 @@ addEventListener("keydown", (e) => {
 });
 $("#save").onclick = () => (current.active in library ? copyLibrary() : save());
 
-async function download(format) {
-  const p = current;
-  if (!p || (typing && !panel.commit("Not exported. "))) return;
+let downloadTicket = 0;
+function downloadStatus(message = "") {
+  downloadTicket++;
+  $("#download-status").hidden = !message;
+  $("#download-status output").textContent = message;
+}
+$("#download-status button").onclick = () => {
+  downloadStatus();
+  $("#export").focus();
+};
+async function download(format, p = current) {
+  if (!p || (p === current && typing && !panel.commit("Not exported. ")))
+    return;
+  const { file: entry } = p;
+  const draft = p.from !== "folder" || isDirty(p);
+  const { name, type } = fileFor(entry, format, draft);
+  if (p === current) downloadStatus("Preparing " + name + "…");
+  const ticket = downloadTicket;
   try {
-    const { file: entry } = p;
-    const csv = format !== "ifc";
-    const name = short(p.entry) + (csv ? "." + format + ".csv" : ".ifc");
     const sources = await sourcesOf(p);
-    await preflight(p, sources, request);
-    const bytes = await compile(format, { entry, sources });
-    const type = csv ? "text/csv;charset=utf-8" : "application/octet-stream";
-    const href = URL.createObjectURL(new Blob([bytes], { type }));
+    // A conflict blocks issue, but must never block rescuing the draft.
+    if (format !== "source") await preflight(p, sources, request);
+    const { data, usesFilename, overlaps } = await compile("download", {
+      entry,
+      sources,
+      format,
+      draft,
+    });
+    const href = URL.createObjectURL(new Blob([data], { type }));
     element("a", { href, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(href), 30000);
+    if (p !== current || ticket !== downloadTicket) return;
+    const details = ["Download started for " + name + "."];
+    if (format === "source") details.push("Your project files are unchanged.");
+    else if (draft) details.push("Draft from the editor.");
+    if (usesFilename)
+      details.push(
+        "IFC IDs depend on the filename. For revisions keep project(identity: " +
+          JSON.stringify(short(entry)) +
+          "). Use a different key for a new building.",
+      );
+    if (overlaps)
+      details.push(
+        "Check " +
+          overlaps +
+          (overlaps === 1 ? " overlap" : " overlaps") +
+          " in Rooms.",
+      );
+    downloadStatus(details.join(" "));
   } catch (e) {
-    if (p === current) note(located(e.message).message);
+    if (p === current && ticket === downloadTicket) {
+      const fallback =
+        format === "bundle" && e.message.includes("compiler has stopped")
+          ? " Try Export IFC or download each schedule separately."
+          : "";
+      downloadStatus(located(e.message).message + fallback);
+    }
   }
 }
 $("#export").onclick = () => download("ifc");

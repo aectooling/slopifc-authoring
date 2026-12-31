@@ -45,6 +45,18 @@ export fn measure_delta(len: usize) usize {
 export fn ifc(len: usize) usize {
     return answer(len, .ifc);
 }
+export fn bundle(len: usize) usize {
+    return answer(len, .bundle);
+}
+// Read immediately after a successful download, even when the preview lags.
+var named_by_file = false;
+var overlaps: usize = 0;
+export fn uses_filename() bool {
+    return named_by_file;
+}
+export fn room_overlaps() usize {
+    return overlaps;
+}
 export fn schedule(len: usize) usize {
     return answer(len, .{ .csv = .schedule });
 }
@@ -57,7 +69,7 @@ export fn takeoff(len: usize) usize {
 export fn impact(len: usize) usize {
     return answer(len, .impact);
 }
-const Output = union(enum) { preview, redraw, measure, base, delta, ifc, impact, csv: reports.Report };
+const Output = union(enum) { preview, redraw, measure, base, delta, ifc, bundle, impact, csv: reports.Report };
 fn answer(len: usize, output: Output) usize {
     const a = page.fresh();
     var diag: eval.Diagnostic = .{};
@@ -99,6 +111,10 @@ fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.D
     const probing = output == .measure or output == .delta;
     const d = try design.Design.read(a, page.io, entry, files, if (output == .preview or output == .redraw or probing) &sources else null, diag);
     const identity = d.declaredIdentity() orelse name;
+    if (output == .csv or output == .ifc or output == .bundle) {
+        named_by_file = d.declaredIdentity() == null;
+        overlaps = (try @import("rooms.zig").analyze(a, d.assembly)).overlaps.len;
+    }
     if (output == .csv) return reports.csv(a, output.csv, d.assembly, identity);
     if (output == .base) {
         try @import("measure.zig").baseline(a, identity, d.assembly);
@@ -108,6 +124,27 @@ fn compile(a: std.mem.Allocator, body: []const u8, output: Output, diag: *eval.D
         var out: std.Io.Writer.Allocating = .init(a);
         // Without a measurement the preview says what is wrong.
         if (@import("measure.zig").emit(a, &out.writer, name, identity, d, sources, output == .delta)) return out.written() else |_| {}
+    }
+    if (output == .bundle) {
+        const delivery = @import("delivery.zig");
+        const bytes = try d.bytes(a, name, identity);
+        const plan = try delivery.plan(a, d, identity);
+        const manifest = try delivery.manifest(a, bytes, plan, identity, d.datums);
+        // One evaluation for all six files. Only lengths go through JSON.
+        const parts = [_]struct { file: []const u8, data: []const u8 }{
+            .{ .file = "model.ifc", .data = bytes },
+            .{ .file = "plan.json", .data = plan },
+            .{ .file = "manifest.json", .data = manifest.bytes },
+            .{ .file = "schedule.csv", .data = try reports.csv(a, .schedule, d.assembly, identity) },
+            .{ .file = "orders.csv", .data = try reports.csv(a, .orders, d.assembly, identity) },
+            .{ .file = "takeoff.csv", .data = try reports.csv(a, .takeoff, d.assembly, identity) },
+        };
+        var directory: [parts.len]struct { file: []const u8, length: usize } = undefined;
+        for (parts, &directory) |part, *row| row.* = .{ .file = part.file, .length = part.data.len };
+        var out: std.Io.Writer.Allocating = .init(a);
+        try view.head(&out.writer, try std.json.Stringify.valueAlloc(a, directory, .{}));
+        for (parts) |part| try out.writer.writeAll(part.data);
+        return out.written();
     }
     if (output == .ifc) {
         const bytes = try d.bytes(a, name, identity);

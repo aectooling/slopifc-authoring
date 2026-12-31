@@ -144,6 +144,10 @@
           aria-labelledby="title"
         ></div>
         <div id="note" hidden></div>
+        <div id="download-status" hidden>
+          <output></output>
+          <button aria-label="Dismiss download message">×</button>
+        </div>
         <div id="foot">
           <span id="hint"></span
           ><span
@@ -166,12 +170,17 @@
           <button id="options" aria-pressed="false">Options</button>
           <button id="export">Export IFC</button>
           <details id="reports">
-            <summary aria-label="Export schedules" title="Export schedules">
+            <summary
+              aria-label="More exports"
+              title="Export package, source or schedules"
+            >
               <svg viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M3 6l5 5 5-5" />
               </svg>
             </summary>
             <div>
+              <button data-report="bundle">IFC, plan &amp; schedules</button>
+              <button data-report="source">Project source</button>
               <button data-report="schedule">Product schedule</button>
               <button data-report="orders">Door and window orders</button>
               <button data-report="takeoff">Quantity takeoff</button>
