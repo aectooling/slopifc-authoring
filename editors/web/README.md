@@ -34,6 +34,8 @@ Copy or zip the entire folder for the recipient. It includes both WebAssembly mo
 3. Use **Export IFC** for just the model. For a single package, open the arrow beside it and choose **IFC, plan & schedules**. The ZIP includes the verified IFC4 model, resolved plan, manifest with product IDs and SHA-256 hashes of the model and plan, and the three [CSV reports](../../docs/schedules.md). All six files come from one build.
 4. Choose **Project source** separately to back up the editable `.slopifc` files, even while the model has errors. This includes all files loaded in this project, including any you stopped importing. Unzip them together and open their folder with the playground. Standard libraries come with the compiler. Download saved design options separately from **Options**.
 
+For large models, the playground can omit indentation from `plan.json` to fit the browser's memory limit. The plan then has a different byte count and SHA-256 hash from the indented CLI file. Check each file against the manifest in its own package.
+
 Open **Linked windows** and set `door_centre` to `2m`. One window stays above the door and another stays 300 mm beside it. Try `2.5m` to see which two windows are too close and by how much. The last working model stays visible. After a single number changes, **Try … · tested** offers a nearby value if the whole model builds with it. The change is yours to accept. **Go back to it** restores the last working text.
 
 ### Recover a draft

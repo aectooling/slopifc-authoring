@@ -7,14 +7,16 @@ The playground works offline without npm, Zig or the IFC SDK.
 
    node server.mjs
 
-2. Open the local address printed in the terminal. Try opening Alder Lane
-   and changing a number. Keep the terminal open while you work.
+2. Open the local address printed in the terminal. Keep the terminal open
+   while you work. Press Ctrl+K, find Alder Lane and press Enter. In Numbers,
+   change width from 11 to 12.5 and watch the house widen.
 
 3. Press Ctrl+C in the terminal to stop the server.
 
 Saving your work
 
 Without a project folder, Ctrl+S downloads your source files as a ZIP.
+Unzip them together in a separate folder to work on the model again.
 To work directly on disk, start the server with an existing folder, for example
 
    node server.mjs "C:/work/My Models"
@@ -23,3 +25,14 @@ To work directly on disk, start the server with an existing folder, for example
 The server listens only on 127.0.0.1. Choose a folder for your projects
 separate from this package. The examples are read-only. Saving an example
 creates a copy in your project folder.
+
+Sharing a revision
+
+Save to your project folder first. Check Rooms for overlaps and review any
+missing quantities in Options. Open the arrow next to Export IFC and choose
+IFC, plan & schedules. This ZIP contains the IFC4 model, plan, manifest and
+three CSV reports. Keep your editable source separately.
+
+A .draft download comes from an example, new model or unsaved changes.
+Keep the project identity stable across revisions. If the app says IDs
+depend on the filename, follow its guidance before renaming the file.
