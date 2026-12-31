@@ -67,6 +67,11 @@ export function errorBox({
   };
   for (const { text, go } of places) dom.append("  ", button(text, go));
   if (suggestion) {
+    if (suggestion.hint) {
+      const hint = document.createElement("div");
+      hint.textContent = suggestion.hint;
+      dom.append(hint);
+    }
     const action = button(suggestion.label, suggestion.use);
     action.className = "try-value";
     dom.append(action);

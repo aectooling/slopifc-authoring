@@ -38,10 +38,12 @@ import { element } from "./dom.js";
 import {
   acceptDisk,
   dropDraft,
+  isRecoveryCopy,
   keepDraft,
   merge,
   recordEdit,
   readDraft,
+  recoverEntry,
 } from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { handling } from "./handles.js";
@@ -195,13 +197,10 @@ async function load(id) {
     ? null
     : readDraft(localStorage, draftKey(id), sessionStorage);
   const drafts = JSON.parse(draft ?? "{}");
-  const file = id.entry.split("/").at(-1);
   const found = await request("open", {
     project: idOf(id),
     also: Object.keys(p?.sources ?? drafts),
-    recover: p
-      ? p.sources[p.file] !== p.was[p.file]
-      : typeof drafts[file]?.text === "string",
+    recover: p ? isDirty(p) : Object.keys(drafts).length > 0,
   });
   const { entry, start = entry, title, about } = found;
   if (id.from === "new") {
@@ -224,6 +223,9 @@ async function load(id) {
     sources: {},
     states: {},
   };
+  if (p.from === "folder" && !recoverEntry(p, drafts, found))
+    return { orphaned: drafts };
+  p.file = entry;
   merge(p, drafts, found, stateOf);
   // The same edit may already have reached disk from another project.
   if (Object.keys(drafts).some((f) => p.sources[f] === p.was[f])) keep(p);
@@ -232,7 +234,6 @@ async function load(id) {
   const gone = (file) => !(file in p.sources);
   if (Object.keys(p.good ?? {}).some(gone)) p.good = null;
   if (p.edited && gone(p.edited.file)) p.edited = null;
-  p.file = entry;
   p.title = title;
   p.about = about;
   projects.set(key, p);
@@ -684,14 +685,18 @@ async function suggest(p, failure) {
       compile("preview", trial),
     ).catch(() => null);
     if (!recovery || !live()) return;
-    const { label, edits, stamps } = recovery;
+    const { label, hint, edits, stamps } = recovery;
     const files = Object.keys(edits);
     failure.suggestion = {
       label,
+      hint,
       async use() {
         // A save or another editor can change the baseline while the error
         // is on screen. Never mark an old preview as the current disk text.
-        const disk = await read(files).catch(() => null);
+        const disk =
+          project.from === "new"
+            ? { stamps: p.stamps }
+            : await read(files).catch(() => null);
         if (!live() || keyOf(project) !== keyOf(p)) return;
         if (!disk || files.some((f) => disk.stamps[f] !== stamps[f])) {
           failure.suggestion = undefined;
@@ -1007,6 +1012,8 @@ function format(p, onSave = false) {
     : [p.active];
   let changedOther = false;
   for (const file of files) {
+    // A failed Save must not turn an untouched snapshot into an entry edit.
+    if (onSave && isRecoveryCopy(p, file)) continue;
     const old = p.sources[file];
     const next = old && text.format(old);
     if (!next || next === old) continue;
@@ -1683,6 +1690,45 @@ const nav = navigation({
 $("#project").onclick = () => nav.reveal();
 $("#file").onclick = () => nav.reveal(true);
 
+// Old import-only drafts have no entry to rebuild. Keep the original URL and
+// browser draft available while the user downloads their individual edits.
+function orphaned(entry, drafts) {
+  const dialog = element(
+    "dialog",
+    { className: "err", ariaLabel: "Recover unsaved files" },
+    element("strong", { textContent: entry + " is missing on disk." }),
+    "Download your unsaved files below, or restore the entry and reload this page.",
+    ...Object.entries(drafts).map(([file, { text }]) =>
+      element(
+        "div",
+        {},
+        link("Download " + file, () => {
+          const href = URL.createObjectURL(
+            new Blob([text], { type: "text/plain" }),
+          );
+          element("a", { href, download: file.split("/").at(-1) }).click();
+          setTimeout(() => URL.revokeObjectURL(href), 30000);
+        }),
+      ),
+    ),
+    link(current ? "Back to " + current.title : "Open an example", () =>
+      dialog.close(),
+    ),
+  );
+  dialog.onclose = () => {
+    dialog.remove();
+    if (current)
+      window.history.replaceState(
+        null,
+        "",
+        linkTo(keyOf(current), current.active),
+      );
+    else follow("#examples/house.slopifc").catch((e) => note(e.message));
+  };
+  $("#left").append(dialog);
+  dialog.showModal();
+}
+
 let asked, // the address that is on its way
   arriving = false; // the address is there before the text
 async function follow(address) {
@@ -1692,6 +1738,10 @@ async function follow(address) {
   const here = current && keyOf(to) === keyOf(current);
   const p = here && to.file ? current : await load(to);
   if (asked !== address) return true;
+  if (p.orphaned) {
+    orphaned(to.entry, p.orphaned);
+    return true;
+  }
   // What was typed until now, unless the file has changed on disk.
   letGo();
   leaveFile();

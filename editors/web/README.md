@@ -22,7 +22,9 @@ Open **Linked windows** and set `door_centre` to `2m`. One window stays above th
 
 ### Recover a draft
 
-If a draft fails to build after a reload, the error offers **Restore from disk** or **Restore example** when the restored model builds. This replaces unsaved edits in existing files, including imports. New and missing files keep their text. Press **Ctrl+Z** to undo the whole restore. If the entry file was deleted, reopen the same address to recover its draft. Saving recreates it.
+If a draft fails to build after a reload, the error offers **Restore from disk**, **Restore example** or **Restore starter** when the restored model builds. This replaces unsaved edits in existing files, including imports. New and missing files keep their text. Press **Ctrl+Z** to undo the whole restore.
+
+If the entry file was deleted, reopen the same address. Even when you edited only an import, the browser keeps a copy of the entry for this case. Saving recreates the file. If an older draft has no entry copy, you can download each unsaved file or put the entry back on disk and reload.
 
 When another tab changes the same draft, a warning stays visible. This tab keeps its own edits across reloads until you close it. **Keep this draft** replaces the shared draft after confirmation. **Open other draft** reloads the page with the shared version. Save any work you want to keep before closing the tab.
 
