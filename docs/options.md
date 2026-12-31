@@ -54,8 +54,11 @@ The JSON result contains IFC evidence, changes to individual report fields, sele
 | Takeoff | Rows match by GlobalId, quantity set and quantity name. Check the basis even when the value stays the same. |
 | Totals | Totals and coverage counts exclude scheduled removals. Individual rows retain their stages. Drawn room area includes overlaps. |
 
-Net volumes use the product class’s own base quantity set, such as `Qto_WallBaseQuantities.NetVolume`, in m³. Custom allowances stay in the takeoff. Look up a volume by both `label` (material or layer assembly and class) and `basis` (`measured` or `declared`). For example, if one of two 3 m³ walls switches to a declaration, the proposal shows 3 m³ measured and 3 m³ declared.
+Net volumes use `NetVolume` in m³ from the product class’s own quantity set, such as `Qto_WallBaseQuantities` for a wall or `Qto_BuildingElementProxyQuantities` for a proxy. Custom allowances stay in the takeoff. In JSON, look up a volume in `totals` by both `label` (material or layer assembly and class) and `basis` (`measured` or `declared`). For example, if one of two 3 m³ walls switches to a declaration, the proposal shows 3 m³ measured and 3 m³ declared.
 
 A subtotal is `partial` if either side has products in that group without a value on that basis. The viewer hides the change for partial rows. **Unknown** (`null`) means the group exists but has no value on that basis. Zero means the group is absent or the reported values sum to zero. A basis with no values on either side has no row.
 
-Both coverage counts use `[before, after]`. `without_takeoff` counts scheduled products with a material and no takeoff rows, such as a column with no declared quantities. `unavailable` counts explicit measurement warnings. Check the takeoff notes for which measurements are missing.
+The JSON report gives two coverage counts as `[before, after]`.
+
+- `without_net_volume` counts scheduled products with a material that have neither a recognized net volume nor an explicit measurement warning. A concrete column with only a test-cube count still appears here.
+- `unavailable` counts explicit measurement warnings. Check the takeoff notes to see which measurements are missing. A warning about area or depth can coexist with a valid net volume.

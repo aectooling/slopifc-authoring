@@ -296,13 +296,19 @@ test("older compiler data keeps the panel usable without unqualified volumes", (
     from: "Old", to: "New", evidence: { products: [] },
     schedule: [], orders: [], takeoff: [], unavailable: [0, 0],
     totals: [
-      { label: "Concrete · IfcWall net", unit: "m3", before: 6, after: 3 },
+      {
+        label: "Concrete · IfcWall net",
+        unit: "m3",
+        before: 6,
+        after: 3,
+        partial: true,
+      },
       { label: "Scheduled products", unit: "items", before: 2, after: 2 },
     ],
   });
   assert.match(html, /Update the compiler/);
   assert.match(html, /Scheduled products/);
-  assert.doesNotMatch(html, /IfcWall net/);
+  assert.doesNotMatch(html, /IfcWall net|Partial volumes/);
 });
 
 test("partial volumes show their basis and coverage without a misleading change", () => {
@@ -314,7 +320,7 @@ test("partial volumes show their basis and coverage without a misleading change"
     schedule: [],
     orders: [],
     takeoff: [],
-    without_takeoff: [1, 2],
+    without_net_volume: [1, 2],
     unavailable: [0, 1],
     totals: [
       { ...wall, basis: "measured", before: 6, after: 3 },
@@ -340,7 +346,7 @@ test("partial volumes show their basis and coverage without a misleading change"
   assert.match(html, /Doors and windows to order .*units.*<td>0<\/td>/);
   assert.match(
     html,
-    /Scheduled products with material but no takeoff rows · 1 → 2/,
+    /Scheduled products with material but no recognized net volume · 1 → 2/,
   );
   assert.match(html, /Unavailable measurements · 0 → 1/);
 });

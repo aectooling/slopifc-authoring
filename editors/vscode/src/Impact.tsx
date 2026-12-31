@@ -33,7 +33,7 @@ export type Impact = {
     partial: boolean;
   }[];
   unavailable: [number, number];
-  without_takeoff?: [number, number];
+  without_net_volume?: [number, number];
   schedule: Row[];
   orders: Row[];
   takeoff: Row[];
@@ -96,6 +96,7 @@ export function ImpactPanel({
     );
   }
   const changes = impact?.evidence.products;
+  const withoutNetVolume = impact?.without_net_volume;
   return (
     <aside className="impact" aria-label="Design options and impact">
       <header>
@@ -153,7 +154,7 @@ export function ImpactPanel({
               {impact.incomplete && (
                 <p>Partial IFC comparison · {impact.incomplete}</p>
               )}
-              {!impact.without_takeoff && (
+              {!withoutNetVolume && (
                 <p role="status">
                   Update the compiler to see net volumes and takeoff coverage.
                 </p>
@@ -170,7 +171,7 @@ export function ImpactPanel({
                 <tbody>
                   {impact.totals.map(
                     ({ label, unit, basis, before, after, partial }) => {
-                      if (unit === "m3" && !impact.without_takeoff) return null;
+                      if (unit === "m3" && !withoutNetVolume) return null;
                       const delta =
                         partial || before === null || after === null
                           ? null
@@ -198,16 +199,16 @@ export function ImpactPanel({
                   )}
                 </tbody>
               </table>
-              {impact.totals.some((m) => m.partial) && (
+              {withoutNetVolume && impact.totals.some((m) => m.partial) && (
                 <p>
                   Partial volumes cover only products with a value on that basis.
                   Changes are hidden for these rows.
                 </p>
               )}
-              {impact.without_takeoff?.some(Boolean) && (
+              {withoutNetVolume?.some(Boolean) && (
                 <p>
-                  Scheduled products with material but no takeoff rows ·{" "}
-                  {impact.without_takeoff.join(" → ")}
+                  Scheduled products with material but no recognized net volume ·{" "}
+                  {withoutNetVolume.join(" → ")}
                 </p>
               )}
               {impact.unavailable.some(Boolean) && (

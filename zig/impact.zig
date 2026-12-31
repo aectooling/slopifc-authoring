@@ -37,7 +37,7 @@ pub const Impact = struct {
     takeoff: []const Delta,
     totals: []const Metric,
     unavailable: [2]usize = .{ 0, 0 },
-    without_takeoff: [2]usize = .{ 0, 0 },
+    without_net_volume: [2]usize = .{ 0, 0 },
 
     pub fn text(self: Impact, w: *std.Io.Writer) !void {
         try w.print("{s} -> {s}\n{s} IFC comparison · {d} affected IFC products\n", .{ self.from, self.to, if (self.incomplete == null) "complete" else "partial", self.evidence.products.len });
@@ -50,8 +50,8 @@ pub const Impact = struct {
             if (m.after) |x| try w.print("{d}", .{x}) else try w.writeAll("unknown");
             try w.print(" {s}{s}\n", .{ m.unit, if (m.partial) " (partial)" else "" });
         }
-        if (self.without_takeoff[0] + self.without_takeoff[1] > 0)
-            try w.print("scheduled products with material but no takeoff rows\t{d} -> {d} items\n", .{ self.without_takeoff[0], self.without_takeoff[1] });
+        if (self.without_net_volume[0] + self.without_net_volume[1] > 0)
+            try w.print("scheduled products with material but no recognized net volume\t{d} -> {d} items\n", .{ self.without_net_volume[0], self.without_net_volume[1] });
         if (self.unavailable[0] + self.unavailable[1] > 0)
             try w.print("unavailable measurements\t{d} -> {d} · check takeoff notes\n", .{ self.unavailable[0], self.unavailable[1] });
         inline for (comptime std.meta.tags(Report)) |report| {
@@ -154,18 +154,25 @@ fn summarize(a: Alloc, result: *Impact, schedule: [2]Table, orders: [2]Table, ta
             existing[i] += try std.fmt.parseFloat(f64, row[index(.orders, "Existing")]);
         }
 
-        // A warning or custom allowance is a takeoff row, but only the
-        // product class's own base set can supply its net volume.
+        // Index only recognized net volumes and explicit warnings. A null
+        // entry means a warning without a volume. A warning about another
+        // measurement must never overwrite an available volume.
         var by_id: std.StringHashMapUnmanaged(?Row) = .empty;
         for (takeoff[i].values()) |row| {
             if (row[index(.takeoff, "Removed")].len != 0) continue;
-            const entry = try by_id.getOrPut(a, row[0]);
-            if (!entry.found_existing) entry.value_ptr.* = null;
-            if (eq(row[index(.takeoff, "Basis")], "unavailable")) result.unavailable[i] += 1;
+            if (eq(row[index(.takeoff, "Basis")], "unavailable")) {
+                result.unavailable[i] += 1;
+                const entry = try by_id.getOrPut(a, row[0]);
+                if (!entry.found_existing) entry.value_ptr.* = null;
+                continue;
+            }
             if (!eq(row[index(.takeoff, "Quantity")], "NetVolume") or !eq(row[index(.takeoff, "Unit")], "m3")) continue;
             const class = row[index(.takeoff, "Class")];
-            const base = try std.fmt.allocPrint(a, "Qto_{s}BaseQuantities", .{class["Ifc".len..]});
-            if (eq(row[index(.takeoff, "Set")], base)) entry.value_ptr.* = row;
+            const set = if (eq(class, "IfcBuildingElementProxy"))
+                "Qto_BuildingElementProxyQuantities"
+            else
+                try std.fmt.allocPrint(a, "Qto_{s}BaseQuantities", .{class["Ifc".len..]});
+            if (eq(row[index(.takeoff, "Set")], set)) try by_id.put(a, row[0], row);
         }
         for (schedule[i].values()) |row| {
             if (row[index(.schedule, "Removed")].len != 0) continue;
@@ -181,7 +188,7 @@ fn summarize(a: Alloc, result: *Impact, schedule: [2]Table, orders: [2]Table, ta
             const group = &entry.value_ptr[i];
             group.products += 1;
             const quantity = by_id.get(row[0]) orelse {
-                result.without_takeoff[i] += 1;
+                result.without_net_volume[i] += 1;
                 continue;
             };
             const net = quantity orelse continue;
