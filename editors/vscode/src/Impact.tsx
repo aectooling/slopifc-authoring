@@ -27,11 +27,13 @@ export type Impact = {
   totals: {
     label: string;
     unit: string;
-    before: number;
-    after: number;
+    basis: "measured" | "declared" | null;
+    before: number | null;
+    after: number | null;
     partial: boolean;
   }[];
-  unavailable: number[];
+  unavailable: [number, number];
+  without_takeoff: [number, number];
   schedule: Row[];
   orders: Row[];
   takeoff: Row[];
@@ -53,6 +55,8 @@ export type Options = {
 };
 
 const fmt = new Intl.NumberFormat("en", { maximumSignificantDigits: 9 });
+const display = (value: number | null) =>
+  value === null ? "unknown" : fmt.format(value);
 const units: Record<string, string> = { m2: "m²", m3: "m³" };
 export const tint = {
   added: "#008964",
@@ -147,7 +151,7 @@ export function ImpactPanel({
           {impact && changes && (
             <>
               {impact.incomplete && (
-                <p>Partial comparison · {impact.incomplete}</p>
+                <p>Partial IFC comparison · {impact.incomplete}</p>
               )}
               <table>
                 <thead>
@@ -160,23 +164,27 @@ export function ImpactPanel({
                 </thead>
                 <tbody>
                   {impact.totals.map(
-                    ({ label, unit, before, after, partial }) => {
-                      const delta = after - before;
+                    ({ label, unit, basis, before, after, partial }) => {
+                      const delta =
+                        partial || before === null || after === null
+                          ? null
+                          : after - before;
                       return (
-                        <tr key={label}>
+                        <tr key={label + (basis ?? "")}>
                           <th>
                             {label}{" "}
                             <span>
+                              {basis && basis + " · "}
                               {units[unit] ?? unit}
                               {partial && " · partial"}
                             </span>
                           </th>
-                          <td>{fmt.format(before)}</td>
-                          <td>{fmt.format(after)}</td>
+                          <td>{display(before)}</td>
+                          <td>{display(after)}</td>
                           <td>
-                            {delta
-                              ? (delta > 0 ? "+" : "") + fmt.format(delta)
-                              : "—"}
+                            {delta === null
+                              ? "—"
+                              : (delta > 0 ? "+" : "") + fmt.format(delta)}
                           </td>
                         </tr>
                       );
@@ -184,10 +192,22 @@ export function ImpactPanel({
                   )}
                 </tbody>
               </table>
+              {impact.totals.some((m) => m.partial) && (
+                <p>
+                  Partial volumes cover only products with a value on that basis.
+                  Changes are hidden for these rows.
+                </p>
+              )}
+              {impact.without_takeoff.some(Boolean) && (
+                <p>
+                  Scheduled products with material but no takeoff rows ·{" "}
+                  {impact.without_takeoff.join(" → ")}
+                </p>
+              )}
               {impact.unavailable.some(Boolean) && (
                 <p>
                   Unavailable measurements · {impact.unavailable.join(" → ")}.
-                  Totals include measured quantities only.
+                  Check the takeoff notes.
                 </p>
               )}
               <div className="key">

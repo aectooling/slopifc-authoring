@@ -44,14 +44,18 @@ The commands `check`, `compile`, `preview`, `schedule`, `orders`, `takeoff` and 
 
 ## Reading the result
 
-The JSON result contains the IFC evidence, changes to individual report fields, selected totals and counts of unavailable measurements. A partial IFC comparison has an `incomplete` message and the CLI exits unsuccessfully. Treat unresolved evidence as unknown.
+The JSON result contains IFC evidence, changes to individual report fields, selected totals and takeoff coverage. A partial IFC comparison has an `incomplete` message and the CLI exits unsuccessfully. A complete IFC comparison can still have gaps in the takeoff.
 
 | Result | What to look for |
 | --- | --- |
 | IFC products | Stable GlobalIds tie changes in placement, geometry, components, material or work stages to the model. Changing a product's identity can appear as removal and addition. |
 | Schedule | One row per scheduled product. A sill edit can move several IFC parts and affect a single installation. |
-| Orders | Rows match by class and type. A size change can matter even when the number of units stays constant. |
-| Takeoff | Rows match by GlobalId, quantity set and quantity name. Declared allowances stay separate from measured quantities. |
-| Totals | Counts and areas exclude scheduled removals. Drawn room area includes overlaps. Order totals use new door and window units. Volumes sum measured net cubic metres for named materials by product class. A layer assembly is grouped under its assembly name. |
+| Orders | Rows match by class and type. In staged projects, only doors and windows built and kept count toward the order. Existing units appear separately when present on either side. |
+| Takeoff | Rows match by GlobalId, quantity set and quantity name. Check the basis even when the value stays the same. |
+| Totals | Totals and coverage counts exclude scheduled removals. Individual rows retain their stages. Drawn room area includes overlaps. |
 
-The totals describe the final design. Individual rows retain construction and removal stages. A partial material total includes only measurable items. Where a whole side has unavailable measurements and no measurable volume, the comparison omits the total. Check the takeoff notes before purchasing.
+Net volumes use the product class’s own base quantity set, such as `Qto_WallBaseQuantities.NetVolume`, in m³. Custom allowances stay in the takeoff. Look up a volume by both `label` (material or layer assembly and class) and `basis` (`measured` or `declared`). For example, if one of two 3 m³ walls switches to a declaration, the proposal shows 3 m³ measured and 3 m³ declared.
+
+A subtotal is `partial` if either side has products in that group without a value on that basis. The viewer hides the change for partial rows. **Unknown** (`null`) means the group exists but has no value on that basis. Zero means the group is absent or the reported values sum to zero. A basis with no values on either side has no row.
+
+Both coverage counts use `[before, after]`. `without_takeoff` counts scheduled products with a material and no takeoff rows, such as a column with no declared quantities. `unavailable` counts explicit measurement warnings. Check the takeoff notes for which measurements are missing.

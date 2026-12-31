@@ -1340,6 +1340,7 @@ test("Alder impact agrees with the native CLI and follows current edits", async 
     "takeoff",
     "totals",
     "unavailable",
+    "without_takeoff",
   ])
     assert.deepEqual(report[k], native[k], k);
   assert.deepEqual(report.evidence.products, native.evidence.products);
