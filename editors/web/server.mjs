@@ -20,9 +20,9 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 // package.mjs sets import.meta.portable when bundling this server.
-const root = import.meta.portable
-  ? here
-  : realpathSync.native(resolve(here, "../.."));
+const root = realpathSync.native(
+  import.meta.portable ? here : resolve(here, "../.."),
+);
 const tools = join(root, import.meta.portable ? "wasm" : "zig-out/bin");
 const chosen =
   process.argv[2] && resolve(process.env.INIT_CWD ?? "", process.argv[2]);
@@ -30,6 +30,8 @@ function stopWith(message) {
   console.error(message);
   process.exit(1);
 }
+if (import.meta.portable && parseInt(process.versions.node, 10) < 22)
+  stopWith("This playground needs Node.js 22 or later. Found " + process.version);
 if (
   !["slopifc-compiler.wasm", "slopifc-lsp.wasm"].every((file) =>
     existsSync(join(tools, file)),
@@ -44,9 +46,14 @@ if (chosen && !statSync(chosen, { throwIfNoEntry: false })?.isDirectory())
   stopWith("There is no folder " + chosen);
 
 const examples = realpathSync.native(join(root, "examples"));
+const readOnly = import.meta.portable ? root : examples;
 let folder = chosen ? realpathSync.native(chosen) : null;
-if (folder && (folder === examples || inside(examples, folder))) {
-  console.log("The examples are read-only. Start with another folder to save.");
+if (folder && (folder === readOnly || inside(readOnly, folder))) {
+  console.log(
+    import.meta.portable
+      ? "The playground package is read-only. Choose a project folder outside it to save."
+      : "The examples are read-only. Start with another folder to save.",
+  );
   folder = null;
 }
 const starter = `import "std:roofs" as roofs
@@ -90,8 +97,8 @@ const place = ({ from }) => {
   if (from === "folder" && folder) return folder;
   throw new Refused("Unknown project");
 };
-// A folder that contains the examples does not own them.
-const skipOf = ({ from }) => (from === "examples" ? undefined : examples);
+// Opening a parent folder must still leave the packaged files alone.
+const skipOf = ({ from }) => (from === "examples" ? undefined : readOnly);
 // A new model has no file yet.
 const isNew = ({ from }) => from === "new";
 const entryOf = (project) =>
@@ -113,7 +120,7 @@ const actions = {
     folder,
     library,
     catalogue,
-    projects: folder ? await list(folder, examples) : [],
+    projects: folder ? await list(folder, readOnly) : [],
     examples: await list(examples),
   }),
   "/open": async ({ project, also, recover }) =>
@@ -137,9 +144,9 @@ const actions = {
         409,
       );
     if (project.from === "folder")
-      return inTurn(() => save(folder, project.entry, files, examples));
+      return inTurn(() => save(folder, project.entry, files, readOnly));
     const entry = basename(await entryOf(project));
-    return inTurn(() => saveCopy(folder, name, entry, files, examples));
+    return inTurn(() => saveCopy(folder, name, entry, files, readOnly));
   },
 };
 const mime = {
@@ -230,6 +237,13 @@ const server = createServer(async (req, res) => {
   } finally {
     running--;
   }
+});
+server.on("error", (error) => {
+  if (error.code === "EADDRINUSE")
+    stopWith(
+      "The local port is already in use. Close the other playground window or set SLOPIFC_PORT to another port and try again.",
+    );
+  throw error;
 });
 server.listen(Number(process.env.SLOPIFC_PORT || 42741), "127.0.0.1", () => {
   address = "127.0.0.1:" + server.address().port;

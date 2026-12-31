@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, fork } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdir,
@@ -45,11 +46,28 @@ test("a portable playground opens offline and saves a copy outside the examples"
   ])
     assert(notices.includes(name), name);
   assert.equal(paths.filter((path) => path.endsWith("-OFL.txt")).length, 2);
+  const launch = await readFile(join(cwd, "Start playground.cmd"), "utf8");
+  assert.match(launch, /node\.exe "%~dp0server\.mjs"\r\n/);
+  const info = await readFile(join(cwd, "BUILD.txt"), "utf8");
+  const [id, checksums] = info.split("\n\nSHA-256\n");
+  const digest = (value) => createHash("sha256").update(value).digest("hex");
+  assert.equal(id, "Playground build " + digest(checksums).slice(0, 16));
+  const names = new Set();
+  for (const line of checksums.trimEnd().split("\n")) {
+    const [hash, path] = line.split("  ");
+    assert.equal(digest(await readFile(join(cwd, path))), hash, path);
+    names.add(path);
+  }
+  for (const file of ["wasm/slopifc-compiler.wasm", "app.js", "Start playground.cmd"])
+    assert(names.has(file), file);
 
   const project = { from: "examples", entry: "alder/house.slopifc" };
   for (const [args, expected] of [
     [[], null],
+    [["."], null],
+    [["lib/std"], null],
     [["examples/alder"], null],
+    [[".."], await realpath(temp)],
     [["../My Models"], await realpath(models)],
   ]) {
     const server = fork("server.mjs", args, {
@@ -71,10 +89,17 @@ test("a portable playground opens offline and saves a copy outside the examples"
         assert.equal(response.status, status, path);
         return response.json();
       };
-      const { folder, examples, library } = await post("/list", {});
+      const { folder, examples, library, projects } = await post("/list", {});
       assert.equal(folder, expected);
       if (!folder) {
         await post("/save", { folder, project }, 409);
+        continue;
+      }
+      if (args[0] === "..") {
+        assert.deepEqual(projects, []);
+        await post("/open", {
+          project: { from: "folder", entry: "playground/lib/std/roofs.slopifc" },
+        }, 403);
         continue;
       }
       assert(library["std:roofs"]);

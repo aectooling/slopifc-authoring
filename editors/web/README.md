@@ -4,7 +4,7 @@ Edit a `.slopifc` model in the browser and see it change. Everything runs on thi
 
 ### Start a portable copy
 
-With a packaged playground, you only need Node.js 22 or later and a browser. Unpack the whole folder, open a terminal there and run `node server.mjs`. Open the address it prints. To save to an existing project folder, run `node server.mjs "C:/work/My Models"` instead. See the included [README.txt](portable.txt).
+With a packaged playground, you only need Node.js 22 or later and a browser. Unpack the whole folder. On Windows, double-click **Start playground.cmd**. On any platform, you can run `node server.mjs` in that folder. Open the address it prints. To save to an existing project folder outside the package, run `node server.mjs "C:/work/My Models"` instead. See the included [README.txt](portable.txt).
 
 ### Run from source
 
@@ -26,6 +26,8 @@ node editors/web/package.mjs out/playground
 ```
 
 Copy or zip the entire folder for the recipient. It includes both WebAssembly modules, the local server, editor, examples, standard libraries, fonts and licenses. It needs no npm install, Zig, SDK or internet connection. Run `node --test editors/web/package.test.mjs` to package and test a temporary copy outside the checkout.
+
+Rebuild the WebAssembly modules after compiler changes. Packaging uses the binaries already in `zig-out/bin`. Keep `BUILD.txt` with the copy you distribute. Its first line identifies the package by content and the following checksums identify the individual files.
 
 ### Hand off a revision
 

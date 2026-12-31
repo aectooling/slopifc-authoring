@@ -3,7 +3,8 @@ slopifc playground
 Keep this folder together. You need Node.js 22 or later and a modern browser.
 The playground works offline without npm, Zig or the IFC SDK.
 
-1. Open a terminal in this folder and run
+1. On Windows, double-click Start playground.cmd. On any platform,
+   you can open a terminal in this folder and run
 
    node server.mjs
 
@@ -36,3 +37,6 @@ three CSV reports. Keep your editable source separately.
 A .draft download comes from an example, new model or unsaved changes.
 Keep the project identity stable across revisions. If the app says IDs
 depend on the filename, follow its guidance before renaming the file.
+
+If you report a problem, include the first line of BUILD.txt so the
+recipient can identify your copy without needing your project files.

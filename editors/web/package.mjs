@@ -1,4 +1,5 @@
 import { buildSync } from "esbuild";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -58,6 +59,20 @@ for (const { path, contents } of client.outputFiles)
 files.set("server.mjs", server.outputFiles[0].contents);
 files.set("ThirdPartyNotices.txt", await notices(web, client, server));
 include("README.txt", join(web, "portable.txt"));
+files.set(
+  "Start playground.cmd",
+  readFileSync(join(web, "start.cmd"), "utf8").replace(/\r?\n/g, "\r\n"),
+);
+
+// Identify the files actually sent, including the two locally built modules.
+// Packaging also works from a source archive without a Git checkout.
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const checksums = [...files]
+  .map(([name, bytes]) => sha256(bytes) + "  " + name.replaceAll("\\", "/") + "\n")
+  .sort()
+  .join("");
+const build = "Playground build " + sha256(checksums).slice(0, 16);
+files.set("BUILD.txt", build + "\n\nSHA-256\n" + checksums);
 
 // Collect everything first. Never merge with or replace an existing folder.
 mkdirSync(dirname(destination), { recursive: true });
@@ -68,5 +83,5 @@ for (const [name, contents] of files) {
   writeFileSync(path, contents, { flag: "wx" });
 }
 console.log(
-  "Playground ready in " + destination + ". See README.txt to start.",
+  build + " ready in " + destination + ". See README.txt to start.",
 );
