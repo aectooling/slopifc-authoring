@@ -312,7 +312,8 @@ function openFile(file, line, column = 1, distance, focus = true) {
   if (line) coding = true;
   p.states[file] ??=
     file in library ? fixedStateOf(library[file]) : stateOf(p.sources[file]);
-  if (!editor)
+  const firstOpen = !editor;
+  if (firstOpen)
     editor = new EditorView({
       parent: $("#editor"),
       dispatchTransactions(transactions, view) {
@@ -343,8 +344,9 @@ function openFile(file, line, column = 1, distance, focus = true) {
   highlight();
   askSignature();
   askNames(0);
-  // Applying a dimension in an imported file leaves the keyboard in the model.
-  if (focus && !nav.keeps()) editor.focus();
+  // Leave the keyboard in the model after a dimension edit, and avoid
+  // selecting a number for replacement on initial page load.
+  if (focus && !nav.keeps() && !(firstOpen && typing)) backTo();
   const at = linkTo(keyOf(p), file === p.file ? undefined : file);
   if (at !== location.hash)
     window.history[arriving ? "replaceState" : "pushState"](null, "", at);
@@ -943,7 +945,8 @@ function heading() {
     ...librariesOf(p).map((file) => ({ file, title: file })),
   ];
   nav.show({ key: keyOf(p), file: p.active, files });
-  $("#project").textContent = p.title;
+  $("#project").textContent = $("#project").title = p.title;
+  $("#file").title = p.active;
   $("#file").textContent = short(p.active);
   $("#file").hidden = $("#slash").hidden =
     p.active === p.file && Object.keys(p.sources).length < 2;
@@ -1291,8 +1294,20 @@ const handles = handling({
   rest: () => highlight(),
 });
 addEventListener("keydown", (e) => {
-  const busy = menu || e.defaultPrevented || e.target.closest("form");
-  if (e.key === "Escape" && !busy && handles.leave()) e.preventDefault();
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || menu) return;
+  if (e.target.closest("form:not(#rules), #nav")) return;
+  // Close the focused panel first. In the model, deselect before closing a panel.
+  const inOptions = e.target.closest("#options, .impact");
+  const inRules = e.target.closest("#constraints, #rules");
+  if (!inOptions && !inRules && handles.leave()) return e.preventDefault();
+  // CodeMirror uses Escape followed by Tab to leave the editor.
+  if (e.target.closest("#editor")) return;
+  const options = $("#options[aria-pressed=true]");
+  if (options && (inOptions || $("#rules").hidden)) {
+    options.click();
+    options.focus();
+  } else if (!rules.escape()) return;
+  e.preventDefault();
 });
 function goToProduct({ guid }, place) {
   if (menu || !place || !isBuilt(current, place.path)) return;
@@ -1308,7 +1323,8 @@ const isBuilt = (p, file) =>
 // highlighted stays.
 function highlight(first) {
   const p = current;
-  if (!p || menu || typing || !isBuilt(p, p.active)) return;
+  // A build that finished after switching models has no products on screen.
+  if (!p || p !== drawn || menu || typing || !isBuilt(p, p.active)) return;
   const { head } = editor.state.selection.main;
   const line = editor.state.doc.lineAt(head);
   const column = Array.from(line.text.slice(0, head - line.from)).length + 1;
@@ -1522,7 +1538,7 @@ async function follow(address) {
   } else if (file !== p.active || !p.states[file]) {
     openFile(file);
     build();
-  } else if (!nav.keeps()) editor.focus();
+  } else if (!nav.keeps()) backTo();
   arriving = false;
   return true;
 }
