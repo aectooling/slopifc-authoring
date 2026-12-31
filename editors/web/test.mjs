@@ -24,9 +24,12 @@ import { describe, isEntry, startOf } from "./projects.js";
 import {
   acceptDisk,
   dropDraft,
+  isRecoveryCopy,
   keepDraft,
   merge,
   recordEdit,
+  readDraft,
+  recoverEntry,
 } from "./drafts.js";
 import { preflight, saveFiles } from "./folder.js";
 import { change, located, numberBefore } from "./errors.js";
@@ -44,7 +47,7 @@ import {
   relationship,
   withoutRule,
 } from "./constraints.js";
-import { editedParameter, nearby } from "./recovery.js";
+import { draftRecovery, editedParameter, nearby } from "./recovery.js";
 import { snapshot, applyOption } from "./options.js";
 import { importsOf, withImports } from "./imports.js";
 import { useCopy } from "./library.js";
@@ -1095,12 +1098,21 @@ async function shared(t) {
     const p = {
       ...project,
       file: mine.entry,
+      draft: Object.keys(drafts).length ? JSON.stringify(drafts) : null,
       was: {},
       sources: {},
       stamps: {},
       states: {},
     };
-    merge(p, drafts, await open(project), (doc) =>
+    const found = await (
+      await ok("open", {
+        project,
+        also: Object.keys(drafts),
+        recover: !!p.draft,
+      })
+    ).json();
+    if (!recoverEntry(p, drafts, found)) return { orphaned: drafts };
+    merge(p, drafts, found, (doc) =>
       EditorState.create({ doc, extensions: [history()] }),
     );
     return p;
@@ -1108,15 +1120,55 @@ async function shared(t) {
   return { dir, project, frame, load };
 }
 
+test("an import-only draft survives a missing entry without replacing a newer one", async (t) => {
+  const { dir, project, load } = await shared(t);
+  const storage = browserStorage(),
+    session = browserStorage();
+  const one = await load(),
+    two = await load();
+  const entry = one.file,
+    path = join(dir, entry);
+  one.sources[sizes] = "height = 4m\n";
+  assert(keepDraft(storage, "k", one));
+  two.sources[sizes] = "height = 5m\n";
+  assert(!keepDraft(storage, "k", two, session));
+  await rm(path);
+  const reopen = (tab) => load(JSON.parse(readDraft(storage, "k", tab)));
+  const recovered = await reopen();
+  assert.equal(recovered.sources[entry], one.sources[entry]);
+  assert.equal(recovered.sources[sizes], "height = 4m\n");
+  assert.equal((await reopen(session)).sources[sizes], "height = 5m\n");
+  assert.equal(recovered.stamps[entry], null);
+  assert(isRecoveryCopy(recovered, entry));
+  assert(!isRecoveryCopy(recovered, sizes));
+  make.preview({ entry, sources: recovered.sources });
+  await assert.rejects(checkExport(recovered), /Export stopped/);
+  await assert.rejects(readFile(path), { code: "ENOENT" });
+  const old = { [sizes]: JSON.parse(one.draft)[sizes] };
+  assert.deepEqual((await load(old)).orphaned, old);
+
+  recovered.sources[sizes] = "height = 6m\n";
+  assert(keepDraft(storage, "k", recovered));
+  const newer = "# Newer entry\n" + one.sources[entry];
+  await writeFile(path, newer);
+  await refused(409, "save", { project, files: saveFiles(recovered) });
+  assert.equal(await readFile(path, "utf8"), newer);
+  assert.equal(await readFile(join(dir, sizes), "utf8"), "height = 3m\n");
+  const latest = await reopen();
+  assert.equal(latest.sources[entry], newer);
+  assert(!isRecoveryCopy(latest, entry));
+  assert.equal(latest.sources[sizes], "height = 6m\n");
+  assert.deepEqual(saveFiles(latest)[entry], { stamp: latest.stamps[entry] });
+});
+
 test("a restored shared draft undoes to today's disk and still needs an explicit overwrite", async (t) => {
   const { dir, project, frame, load } = await shared(t);
   const initial = await load();
   const draft = "height = 4m\n",
     disk = "height = 5m\n";
   initial.sources[sizes] = draft;
-  let stored;
-  const storage = { setItem: (_, value) => (stored = JSON.parse(value)) };
-  keepDraft(storage, "k", initial);
+  const storage = browserStorage();
+  assert(keepDraft(storage, "k", initial));
   const other = { from: "folder", entry: "shared/other.slopifc" };
   await writeFile(join(dir, "other.slopifc"), frame);
   const { stamps } = await open(other);
@@ -1127,7 +1179,7 @@ test("a restored shared draft undoes to today's disk and still needs an explicit
       [sizes]: { text: disk, stamp: stamps[sizes] },
     },
   });
-  const p = await load(stored);
+  const p = await load(JSON.parse(storage.getItem("k")));
   assert.equal(p.sources[sizes], draft);
   assert.equal(
     snapshot("On disk", p.file, p.was).parameters.find((s) => s.file === sizes)
@@ -1156,14 +1208,14 @@ test("a restored shared draft undoes to today's disk and still needs an explicit
   assert.equal(p.sources[sizes], draft);
   await assert.rejects(checkExport(p), /Save to choose/);
   p.sources[p.file] += "# still editing\n";
-  keepDraft(storage, "k", p);
+  assert(keepDraft(storage, "k", p));
   assert(undo(editor));
   editor.dispatch(
     editor.state.update({ changes: change(disk, "height = 9m\n") }),
   );
   assert.equal(saveFiles(p)[sizes].stamp, p.stamps[sizes]);
   await checkExport(p);
-  const reopened = await load(stored);
+  const reopened = await load(JSON.parse(storage.getItem("k")));
   const files = saveFiles(reopened);
   const conflict = await refused(409, "save", { project, files });
   assert.equal(conflict.disk, disk);
@@ -1369,32 +1421,150 @@ test("the examples stay read-only when the opened folder overlaps them", async (
     await Promise.all([stop(within[0]), stop(around[0])]);
   }
 });
-test("a tab removes only a draft that it wrote or loaded", () => {
+function browserStorage() {
   const drafts = new Map();
-  const storage = {
+  return {
     getItem: (k) => drafts.get(k) ?? null,
     setItem: (k, v) => drafts.set(k, v),
     removeItem: (k) => drafts.delete(k),
   };
-  const tab = (text, draft = null) => ({
-    sources: { a: text },
-    was: { a: "disk" },
-    stamps: { a: "1" },
-    draft,
-  });
+}
+const tab = (text, draft = null) => ({
+  sources: { a: text },
+  was: { a: "disk" },
+  stamps: { a: "1" },
+  draft,
+});
+test("a tab removes only a draft that it wrote or loaded", () => {
+  const storage = browserStorage();
   const one = tab("one"),
     two = tab("two");
   keepDraft(storage, "k", one);
   two.sources.a = "disk";
   keepDraft(storage, "k", two);
-  assert.equal(JSON.parse(drafts.get("k")).a.text, "one");
+  assert.equal(JSON.parse(storage.getItem("k")).a.text, "one");
   // A tab that shows that draft can undo it.
-  dropDraft(storage, "k", tab("disk", drafts.get("k")));
-  assert.equal(drafts.size, 0);
+  dropDraft(storage, "k", tab("disk", storage.getItem("k")));
+  assert.equal(storage.getItem("k"), null);
   keepDraft(storage, "k", one);
   one.sources.a = "disk";
   keepDraft(storage, "k", one);
-  assert.equal(drafts.size, 0);
+  assert.equal(storage.getItem("k"), null);
+});
+test("two tabs keep both drafts across edits, a reload and a stale confirmation", () => {
+  const shared = browserStorage(),
+    session = browserStorage();
+  const one = tab("one"),
+    two = tab("two");
+  assert(keepDraft(shared, "k", one));
+  const seen = one.draft;
+  assert(!keepDraft(shared, "k", two, session));
+  two.sources.a = "two again";
+  assert(!keepDraft(shared, "k", two, session));
+  assert.equal(readDraft(shared, "k"), seen);
+  const mine = readDraft(shared, "k", session);
+  assert.equal(JSON.parse(mine).a.text, "two again");
+  const reopened = tab("two again", mine);
+  one.sources.a = "one again";
+  assert(keepDraft(shared, "k", one));
+  assert(!keepDraft(shared, "k", reopened, session, seen));
+  assert.equal(shared.getItem("k"), one.draft);
+  assert(keepDraft(shared, "k", reopened, session, one.draft));
+  assert.equal(shared.getItem("k"), mine);
+  assert.equal(session.getItem("k"), null);
+  assert(!dropDraft(shared, "k", one));
+  assert.equal(shared.getItem("k"), mine);
+});
+test("a tab cannot silently reinstate a draft cleared by another tab", () => {
+  const shared = browserStorage(),
+    session = browserStorage();
+  const one = tab("one");
+  keepDraft(shared, "k", one);
+  const two = tab("two", one.draft);
+  dropDraft(shared, "k", one);
+  assert(!keepDraft(shared, "k", two, session));
+  assert.equal(shared.getItem("k"), null);
+  assert.equal(JSON.parse(session.getItem("k")).a.text, "two");
+  two.sources.a = "disk";
+  assert(keepDraft(shared, "k", two, session));
+  assert.equal(session.getItem("k"), null);
+});
+test("recovery tests the entry and imports together and keeps new files", async () => {
+  const disk = await open(mine);
+  const file = disk.entry;
+  const extra = "new.slopifc";
+  const p = {
+    file,
+    from: "folder",
+    was: { ...disk.files, [sizes]: "old = 1m", [extra]: null },
+    sources: { [file]: "broken(", [sizes]: "height =", [extra]: "a = 1m" },
+  };
+  const read = async (also) => {
+    assert.deepEqual(also, [file, sizes]);
+    return disk;
+  };
+  const recovery = await draftRecovery(p, read, (project) => {
+    assert.deepEqual(project.sources, { ...disk.files, [extra]: "a = 1m" });
+    return make.preview(project);
+  });
+  assert.equal(recovery.label, "Restore from disk");
+  assert.match(
+    recovery.hint,
+    /frame\.slopifc, lib\/sizes\.slopifc.*Ctrl\+Z.*2 files/,
+  );
+  assert.deepEqual(recovery.edits, disk.files);
+  assert.deepEqual(recovery.stamps, disk.stamps);
+  assert.equal(p.sources[file], "broken(");
+  p.from = "examples";
+  p.sources[file] = p.was[file];
+  const example = await draftRecovery(p, () => disk, make.preview);
+  assert.equal(example.label, "Restore example");
+  assert.deepEqual(example.edits, { [sizes]: disk.files[sizes] });
+  disk.files[sizes] = "height = invalid(";
+  await assert.rejects(draftRecovery(p, () => disk, make.preview));
+  p.was[sizes] = null;
+  assert.equal(await draftRecovery(p, assert.fail, assert.fail), undefined);
+});
+test("Restore starter uses the new model's own identity", async () => {
+  const { entry, files } = await open(fresh);
+  const starter = starterWithIdentity(files[entry]);
+  const p = {
+    from: "new",
+    file: entry,
+    sources: { [entry]: "broken(" },
+    was: { [entry]: starter },
+    stamps: {},
+  };
+  const result = await draftRecovery(p, assert.fail, make.preview);
+  assert.equal(result.label, "Restore starter");
+  assert.equal(result.edits[entry], starter);
+});
+test("a missing entry reopens with its draft and imports, without writing", async () => {
+  const entry = "lost.slopifc",
+    project = { from: "folder", entry };
+  const text = (await open(mine)).files[mine.entry];
+  await refused(400, "open", { project });
+  const found = await (
+    await ok("open", { project, also: [entry, sizes], recover: true })
+  ).json();
+  const p = { was: {}, stamps: {}, sources: {}, states: {} };
+  merge(p, { [entry]: { text, was: "", stamp: "old" } }, found);
+  assert.equal(found.entry, entry);
+  assert.equal(p.was[entry], null);
+  assert.equal(p.stamps[entry], null);
+  make.preview({ entry, sources: p.sources });
+  await assert.rejects(onDisk(entry), { code: "ENOENT" });
+  await writeFile(join(folder, entry), "# someone else");
+  await refused(409, "save", {
+    project,
+    files: { [entry]: { text, stamp: p.stamps[entry] } },
+  });
+  assert.equal(await onDisk(entry), "# someone else");
+  await rm(join(folder, entry));
+  await refused(403, "open", {
+    project: { from: "folder", entry: "up/lost.slopifc" },
+    recover: true,
+  });
 });
 test("the draft of a deleted library stays, builds and can be saved again", async () => {
   const first = await open(mine);

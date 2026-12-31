@@ -1,5 +1,44 @@
 import { decimal, parameters } from "./parameters.js";
 
+// After a reload there may be no successful build to go back to. Check the
+// actual files again: a draft's original text may no longer be on disk.
+export async function draftRecovery(p, open, preview) {
+  if (p.good) return;
+  const sources = { ...p.sources };
+  const changed = Object.keys(sources).filter(
+    (f) => typeof p.was[f] === "string" && sources[f] !== p.was[f],
+  );
+  if (!changed.length) return;
+  // The starter belongs to this model, including its generated identity.
+  const { files, stamps } =
+    p.from === "new" ? { files: p.was, stamps: p.stamps } : await open(changed);
+  const edits = {};
+  for (const file of changed)
+    if (typeof files[file] === "string" && files[file] !== sources[file])
+      edits[file] = files[file];
+  const names = Object.keys(edits);
+  if (!names.length) return;
+  // Keep new and missing files in the trial exactly as they are in the editor.
+  await preview({ entry: p.file, sources: { ...sources, ...edits } });
+  return {
+    label: {
+      folder: "Restore from disk",
+      examples: "Restore example",
+      new: "Restore starter",
+    }[p.from],
+    hint:
+      names.length > 1
+        ? "Replaces edits in " +
+          (names.length <= 3 ? names.join(", ") : names.length + " files") +
+          ". Ctrl+Z undoes all " +
+          names.length +
+          " files together."
+        : undefined,
+    edits,
+    stamps,
+  };
+}
+
 // When an author increases a clearance, prefer a change to the layout
 // which meets it. Never offer to solve a shortfall by lowering a requirement.
 export function shortfall(message) {

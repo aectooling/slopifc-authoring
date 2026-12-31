@@ -20,6 +20,14 @@ The first three commands are needed once. Open the address that the last one pri
 
 Open **Linked windows** and set `door_centre` to `2m`. One window stays above the door and another stays 300 mm beside it. Try `2.5m` to see which two windows are too close and by how much. The last working model stays visible. After a single number changes, **Try … · tested** offers a nearby value if the whole model builds with it. The change is yours to accept. **Go back to it** restores the last working text.
 
+### Recover a draft
+
+If a draft fails to build after a reload, the error offers **Restore from disk**, **Restore example** or **Restore starter** when the restored model builds. This replaces unsaved edits in existing files, including imports. New and missing files keep their text. Press **Ctrl+Z** to undo the whole restore.
+
+If the entry file was deleted, reopen the same address. Even when you edited only an import, the browser keeps a copy of the entry for this case. Saving recreates the file. If an older draft has no entry copy, you can download each unsaved file or put the entry back on disk and reload.
+
+When another tab changes the same draft, a warning stays visible. This tab keeps its own edits across reloads until you close it. **Keep this draft** replaces the shared draft after confirmation. **Open other draft** reloads the page with the shared version. Save any work you want to keep before closing the tab.
+
 ### Lock a measured gap
 
 Open [Pick two edges](../../examples/components/pick.slopifc), click the window glass and hover over **1900** between the door and window. Click the number and type **1100**. The calculation updates as you type.

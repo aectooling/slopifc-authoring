@@ -1098,6 +1098,15 @@ button:focus-visible {
   border-color: var(--red);
   margin: 4px 0 8px;
 }
+dialog.err {
+  max-width: min(440px, 90vw);
+  margin: auto;
+  padding: 20px;
+  border-width: 0 0 0 2px;
+}
+dialog.err button {
+  margin-top: 12px;
+}
 .err strong,
 .err code {
   display: block;
@@ -1126,6 +1135,7 @@ button:focus-visible {
   width: calc(100cqw - 88px);
   margin: 0;
 }
+#draft-warning,
 #note {
   margin: 0 16px 16px;
 }
