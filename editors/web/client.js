@@ -1143,7 +1143,10 @@ async function saveNow(p) {
     heading();
   } catch (e) {
     if (!("disk" in e)) return note(e.message);
-    const edited = p.sources[e.file] !== p.was[e.file];
+    // A snapshot restored for an edited import is not a user edit. If the
+    // entry reappears, only offer to use the newer version from disk.
+    const edited =
+      !isRecoveryCopy(p, e.file) && p.sources[e.file] !== p.was[e.file];
     if (!edited && e.disk === null)
       return note(
         e.message +
