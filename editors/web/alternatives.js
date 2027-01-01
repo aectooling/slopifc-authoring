@@ -6,11 +6,6 @@ import opening from "../../examples/reedbank/opening.option.json" with { type: "
 import expanded from "../../examples/reedbank/expanded.option.json" with { type: "json" };
 import cutaway from "../../examples/reedbank/cutaway.option.json" with { type: "json" };
 
-const presets = new Map([
-  ["alder/house.slopifc", [wider, compact]],
-  ["reedbank/centre.slopifc", [opening, expanded, cutaway]],
-]);
-
 // Only run the second compilation when a comparison is visible. A pending
 // answer is valid only for the same project, revision and baseline.
 export function alternatives({
@@ -30,12 +25,16 @@ export function alternatives({
   const saved = (p) => JSON.parse(storageArea.getItem(storage(p)) ?? "[]");
   function choices(p) {
     const variants = [snapshot("On disk", p.file, p.was)];
-    if (p.from === "examples") {
-      for (const example of presets.get(p.entry) ?? [])
+    if (p.from === "examples" && p.entry === "alder/house.slopifc") {
+      for (const example of [wider, compact])
         variants.push(
           snapshot(example.name, p.file, applyOption(p.was, example)),
         );
     }
+    // Fit-out and cutaway choices compose. Apply only the settings in the
+    // option files, just as the native CLI does, to preserve the user's brief.
+    if (p.from === "examples" && p.entry === "reedbank/centre.slopifc")
+      variants.push(opening, expanded, cutaway);
     if (p.previous) variants.push(p.previous);
     return variants;
   }
