@@ -1,4 +1,4 @@
-"""Test plotted annotations on synthetic A1 sheets."""
+"""Test plotted annotations on synthetic drawing sheets."""
 from pathlib import Path
 import sys
 import unittest
@@ -41,6 +41,27 @@ class LabelsTest(unittest.TestCase):
         flags = list(check(self.page, source=True))
         self.assertEqual(sum("outside field" in f for f in flags), 2)
         self.assertIn("small type", " ".join(flags))
+
+    def test_portrait_and_large_landscape_fields(self):
+        for width, height in [(210, 297), (1189, 841), (914.4, 609.6)]:
+            self.page = self.page.parent.new_page(width=width*MM, height=height*MM)
+            self.label(width - 42, height - 67, "In field")
+            self.label(width - 42, height - 40, "Title")
+            self.label(width - 16, 50, "X")
+            self.assertEqual(list(check(self.page)), [])
+            issues = list(check(self.page, source=True))
+            self.assertEqual(len(issues), 2)
+            self.assertIn("Title", issues[0])
+            self.assertIn("'X'", issues[1])
+
+    def test_reject_rotated_cropped_or_nonstandard_media(self):
+        self.page.set_rotation(90)
+        self.assertIn("unrotated", next(check(self.page)))
+        self.page.set_rotation(0)
+        self.page.set_cropbox(pdf.Rect(0, 0, 297*MM, 210*MM))
+        self.assertIn("uncropped", next(check(self.page)))
+        self.page = self.page.parent.new_page(width=330*MM, height=220*MM)
+        self.assertIn("standard sheet", next(check(self.page)))
 
 
 if __name__ == "__main__":

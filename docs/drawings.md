@@ -1,4 +1,4 @@
-# IFC sections and A1 drawing sets
+# IFC sections and drawing sets
 
 These optional Python tools work with the native compiler's saved build. Use the [Reed Bank example](../examples/reedbank/README.md) or a project with a stable identity. Commands below run from the repository root. Use a virtual environment and install only the packages you need.
 
@@ -31,7 +31,9 @@ For a component aggregated into an IFC element, the DXF layer uses the immediate
 
 ## Prepare the drawing inputs
 
-For this example create `out/drawing/architecture/pages.pdf` in your drafting program. Supply unrotated, uncropped A1 landscape pages measuring 841 by 594 mm. Flatten the visible CAD layers on export and remove review markups and form fields. Use an origin at the lower left. Keep all drawing content inside x = 18 to 823 mm and y = 66 to 575 mm. Leave the border and bottom title block to the publisher.
+For this example create `out/drawing/architecture/pages.pdf` in your drafting program. The default is A1 landscape, 841 by 594 mm. Export each page at its actual paper size with a lower-left origin, no cropping and no PDF rotation. For portrait drawings, use a portrait page in the drafting program. Flatten visible CAD layers and remove review markups and form fields.
+
+Leave 18 mm clear on the left and right, 19 mm at the top and 66 mm at the bottom. On A1 landscape the drawing field runs from (18, 66) to (823, 575) mm. On A4 portrait it runs from (18, 66) to (192, 278) mm. The border sits 12 mm inside each edge. The title block reaches 57 mm above the bottom edge and uses two rows on narrow sheets.
 
 Beside this PDF, save `sheets.json` with one entry per page, in order.
 
@@ -64,7 +66,38 @@ Save `out/drawing/issue.json` with the issue details and a list of packs. Copy t
 }
 ~~~
 
-For a linked register, add a `cover_image` path or a list of image paths to cycle through on successive register pages. The publisher reserves G-001 onwards for these pages. Add up to five short strings in `notes`. A register row opens its drawing and the drawing number returns to the register. The individual packs keep their own bookmarks and page labels.
+## Choose paper sizes
+
+Set `paper` and `orientation` on the issue. Each pack inherits these settings and can override either one. Each entry in `sheets.json` can override the pack in the same way, even within one source PDF. Omit both fields throughout for A1 landscape.
+
+| Family | Accepted paper names |
+| --- | --- |
+| ISO | `A0`, `A1`, `A2`, `A3`, `A4` |
+| US engineering | `ANSI A`, `ANSI B`, `ANSI C`, `ANSI D`, `ANSI E` |
+| US architectural | `ARCH A`, `ARCH B`, `ARCH C`, `ARCH D`, `ARCH E`, `ARCH E1` |
+| Office | `Letter` (ANSI A), `Tabloid` or `Ledger` (ANSI B), `Legal` |
+
+Paper names are case insensitive. Orientation is `portrait` or `landscape`. For an A3 portrait register with A1 landscape architectural sheets, use these fields in the issue, replacing the example's `packs` list.
+
+~~~json
+{
+  "paper": "A3",
+  "orientation": "portrait",
+  "cover_image": "site.png",
+  "packs": [
+    {
+      "code": "A", "discipline": "Architecture", "sources": ["architecture"],
+      "paper": "A1", "orientation": "landscape"
+    }
+  ]
+}
+~~~
+
+To include a smaller schedule in that pack, add `"paper": "A4", "orientation": "portrait"` to its sheet entry and supply a 210 by 297 mm source page. Each page must match its declared size within 0.2 mm. The publisher never resizes a drawing to fit a different paper size. If the plot size changes, replot from the drafting program and check the scale entry.
+
+For a linked register, add a `cover_image` path or a list of image paths to cycle through on successive register pages. Register pages use the issue paper and start at G-001. Add up to five short strings in `notes`. The register paginates to fit, with P for portrait and L for landscape. Select a row to open its drawing and the drawing number to return. The individual packs keep their own bookmarks and page labels.
+
+The publisher uses black type and rules on white, with grayscale cover images. It preserves the source PDF artwork, including any colour-coded services. For a fully monochrome set, plot the source drawings with a black and white pen table and distinguish systems by line style and label.
 
 Use short, single-line WinAnsi text for title block fields. Keep the revision, pack codes, project code and drawing numbers to letters, digits, underscores and hyphens, starting with a letter or digit. Use a distinct number for every drawing across all packs. A scale entry can describe multiple scales or read NTS for a diagram.
 
@@ -80,8 +113,8 @@ The publisher checks the project identity and hashes of the IFC and plan against
 
 Revision and status apply to the entire set. Publish separate issues if these differ between sheets. Unexpected fields are rejected, as are issue notes without a cover image. The printed fields use WinAnsi. The project identity is compared as an exact Unicode key.
 
-The publisher rejects duplicate numbers, mismatched page counts, invalid page geometry and fields that would need to shrink below 2.5 mm. It places the title block at the original scale and writes a new directory with combined and discipline PDFs, a CSV register and `SHA256SUMS.txt`. Existing issues remain untouched.
+The publisher rejects duplicate numbers, mismatched page counts, invalid page geometry and fields that would need to shrink below 2.5 mm. It writes a new directory with combined and discipline PDFs, a CSV register and `SHA256SUMS.txt`. Each CSV row records the paper, orientation, width and height in mm. The scale column is `Scale` except for sets entirely on A1 landscape, which retain `Scale at A1`. Existing issues remain untouched.
 
-The optional text checker reports small labels, possible overlaps and text outside the field. It returns a nonzero status for findings. Coordinates in its report are millimetres from the **top left**. Use `--source` before applying the title block and omit it for finished drawings. Set `--minimum` for another nominal font size in mm. Detection uses approximate letter bounds for horizontal and vertical text. Inspect graphics, lines crossing text, diagonal labels, converted outlines and raster content visually. Verify a known dimension on a print at 100% before measuring from a sheet.
+The optional text checker detects the size of every page independently. It reports unsupported page sizes, small labels, possible overlaps and text outside the field. It returns a nonzero status for findings. Coordinates in its report are millimetres from the **top left**. Use `--source` before applying the title block and omit it for finished drawings. Set `--minimum` for another nominal font size in mm. Detection uses approximate letter bounds for horizontal and vertical text. Inspect graphics, lines crossing text, diagonal labels, converted outlines and raster content visually. Select the paper tray by PDF page size, print at 100% and verify a known dimension before measuring from a sheet.
 
 Run `python tests/section.py`, `python tests/drawings.py` and `python tests/check_drawings.py` for the respective regression tests.

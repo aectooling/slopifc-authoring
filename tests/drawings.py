@@ -8,6 +8,7 @@ import sys
 import unittest
 
 import pymupdf as pdf
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
 from pypdf.generic import NameObject, TextStringObject
@@ -15,6 +16,8 @@ from reportlab.pdfgen.canvas import Canvas
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.publish_drawings import A1, mm, publish
+from scripts.check_drawings import check
+from scripts.drawing_paper import SIZES, paper_for
 
 
 class DrawingTest(unittest.TestCase):
@@ -89,7 +92,6 @@ class DrawingTest(unittest.TestCase):
         self.rejects("Duplicate sheet")
 
     def test_register_navigation_and_discipline_labels(self):
-        from PIL import Image
         Image.new("RGBA", (20, 20), (255, 0, 0, 0)).save(self.root / "render.png")
         self.write("issue.json", {**self.issue, "cover_image": ["render.png"]})
         self.assertEqual(self.publish(), 3)
@@ -174,6 +176,100 @@ class DrawingTest(unittest.TestCase):
     def test_wrong_page_size(self):
         self.page("M", (842, 595))
         self.rejects("A1 landscape")
+
+    def test_issue_pack_sheet_overrides_and_scale(self):
+        self.issue.update(paper="A3", orientation="portrait")
+        self.issue["packs"][1].update(paper="ARCH D")
+        self.write("issue.json", self.issue)
+        self.page("A", (297 * mm, 420 * mm))
+        c = Canvas(str(self.root / "M/pages.pdf"))
+        for w, h in [(609.6, 914.4), (279.4, 215.9)]:
+            c.setPageSize((w * mm, h * mm))
+            c.line(25 * mm, 90 * mm, 125 * mm, 90 * mm)
+            c.showPage()
+        c.save()
+        detail = dict(title="Roof detail", subtitle="Parapet", scale="1:5")
+        self.write("M/sheets.json", [dict(detail, number="M-201"),
+                                     dict(detail, number="M-202", paper="Letter", orientation="landscape")])
+        self.assertEqual(self.publish(), 3)
+        with (self.out / "register.csv").open(encoding="utf-8-sig") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([r["Scale"] for r in rows], ["1:100", "1:5", "1:5"])
+        self.assertEqual([r["Paper"] for r in rows], ["A3", "ARCH D", "ANSI A"])
+        self.assertEqual([r["Orientation"] for r in rows], ["portrait", "portrait", "landscape"])
+        with pdf.open(self.out / "DC-01-P01.pdf") as combined, pdf.open(self.out / "DC-01-M-P01.pdf") as pack:
+            for i, page in enumerate(combined):
+                self.assertAlmostEqual(page.rect.width / mm, float(rows[i]["Width (mm)"]), places=3)
+                self.assertAlmostEqual(page.rect.height / mm, float(rows[i]["Height (mm)"]), places=3)
+                self.assertIn("SCALE AT " + rows[i]["Paper"], page.get_text())
+                self.assertEqual(list(check(page)), [])
+                if i:
+                    self.assertEqual(pack[i-1].rect, page.rect)
+                    self.assertEqual(pack[i-1].get_text(), page.get_text())
+                    line = page.get_drawings()[0]["rect"]
+                    self.assertAlmostEqual(line.width / mm, 100, places=3)
+                    self.assertAlmostEqual(line.x0 / mm, 25, places=3)
+
+    def test_mixed_register_link_rectangles_and_monochrome(self):
+        Image.new("RGB", (32, 24), "blue").save(self.root / "cover.png")
+        self.issue.update(paper="A4", cover_image="cover.png", notes=["Check scale before use"] * 5)
+        self.issue["packs"] = self.issue["packs"][:1]
+        self.write("issue.json", self.issue)
+        sheets = []
+        c = Canvas(str(self.root / "A/pages.pdf"))
+        for name in SIZES:
+            for orientation in ("portrait", "landscape"):
+                row = dict(number=f"A-{len(sheets)+1:03d}", title="Building section",
+                           subtitle="Grid 5", scale="1:50", paper=name, orientation=orientation)
+                sheets.append(row)
+                c.setPageSize(paper_for(row).points)
+                c.drawString(50 * mm, 88 * mm, "Body")
+                c.showPage()
+        c.save()
+        self.write("A/sheets.json", sheets)
+        covers = self.publish() - len(sheets)
+        self.assertGreater(covers, 1)
+        with pdf.open(self.out / "DC-01-P01.pdf") as doc:
+            dests = []
+            for page in doc:
+                self.assertEqual(list(check(page)), [], page.get_label())
+                if page.number < covers:
+                    self.assertAlmostEqual(page.rect.width / mm, 297, places=3)
+                    for link in page.get_links():
+                        dest = doc[link["page"]]
+                        dests.append(dest.get_label())
+                        self.assertIn(dest.get_label(), page.get_textbox(link["from"]))
+                        back, = dest.get_links()
+                        self.assertEqual(back["page"], page.number)
+                        self.assertIn(dest.get_label(), dest.get_textbox(back["from"]))
+                # A saturated cover must also print with neutral grays.
+                pixels = page.get_pixmap(matrix=pdf.Matrix(.2, .2)).samples
+                self.assertEqual(pixels[0::3], pixels[1::3])
+                self.assertEqual(pixels[0::3], pixels[2::3])
+            self.assertEqual(dests, [s["number"] for s in sheets])
+
+    def test_invalid_paper_and_wrong_orientation(self):
+        for value in ("A99", [], None):
+            self.write("issue.json", {**self.issue, "paper": value})
+            self.rejects("Unknown paper")
+        self.write("issue.json", {**self.issue, "orientation": "sideways"})
+        self.rejects("landscape or portrait")
+        self.write("issue.json", {**self.issue, "orientation": "portrait"})
+        self.rejects("A-101.*A1 portrait")
+
+    def test_non_a1_reserved_strip_and_crop(self):
+        self.register("A", "A-101", paper="A4", orientation="portrait")
+        c = Canvas(str(self.root / "A/pages.pdf"), pagesize=(210*mm, 297*mm))
+        c.line(30*mm, 42*mm, 110*mm, 42*mm)
+        c.showPage()
+        c.save()
+        self.rejects("reserved title block")
+        self.page("A", (210*mm, 297*mm))
+        writer = PdfWriter()
+        page = writer.add_page(PdfReader(self.root / "A/pages.pdf").pages[0])
+        page.cropbox.lower_left = (0, 5*mm)
+        writer.write(self.root / "A/pages.pdf")
+        self.rejects("A4 portrait")
 
     def test_missing_sheet(self):
         self.write("A/sheets.json", [])

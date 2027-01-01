@@ -1,4 +1,4 @@
-"""Flag small, overlapping and out-of-field labels in A1 PDFs for visual review."""
+"""Flag small, overlapping and out-of-field labels on standard drawing sheets."""
 import argparse
 from dataclasses import dataclass
 from math import isfinite
@@ -7,7 +7,10 @@ from pathlib import Path
 import pymupdf as pdf
 
 
-MM = 72 / 25.4
+if __package__:
+    from .drawing_paper import BORDER, MM, TITLE_TOP, detect_paper
+else:
+    from drawing_paper import BORDER, MM, TITLE_TOP, detect_paper
 
 
 @dataclass
@@ -45,14 +48,17 @@ def labels(page):
 
 
 def check(page, source=False, minimum=2.5):
-    if page.rotation or any(abs(n / MM - expected) > .2 for n, expected in
-                            zip(page.rect, (0, 0, 841, 594))):
-        yield "expected an unrotated 841 x 594 mm page"
+    paper = detect_paper(page.rect)
+    if (page.rotation or paper is None or
+            not all(paper.matches(box) for box in (page.mediabox, page.cropbox, page.trimbox))):
+        yield (f"expected an uncropped, unrotated standard sheet, got "
+               f"{page.rect.width/MM:.1f} x {page.rect.height/MM:.1f} mm")
         return
     if page.first_annot or page.first_widget:
         yield "review annotations or form fields are present"
     # PyMuPDF uses a top-left origin. The source field leaves space for the block.
-    limits = (18, 19, 823, 528) if source else (12, 12, 829, 582)
+    limits = ((18, 19, paper.width - 18, paper.height - TITLE_TOP - 9) if source else
+              (BORDER, BORDER, paper.width - BORDER, paper.height - BORDER))
     field = pdf.Rect(*(n * MM for n in limits)) + (-.5, -.5, .5, .5)
     items = sorted(labels(page), key=lambda t: t.box.x0)
     if not items:
