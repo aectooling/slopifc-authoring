@@ -2,7 +2,9 @@ dist/
 .env
 .env.*
 out/
+/output/pdf/
 .zig-cache/
+__pycache__/
 zig-out/
 .DS_Store
 

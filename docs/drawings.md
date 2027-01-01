@@ -1,0 +1,78 @@
+# IFC sections and A1 drawing sets
+
+These optional Python tools work with the native compiler's saved build. Use the [Reed Bank example](../examples/reedbank/README.md) or a project with a stable identity. Commands below run from the repository root. Use a virtual environment and install only the packages you need.
+
+| Tool | Install with pip |
+| --- | --- |
+| [Cut sections](../scripts/section.py) | `ifcopenshell numpy` and `ezdxf` for DXF |
+| [Publish PDFs](../scripts/publish_drawings.py) | `reportlab pypdf>=5` |
+| [Review plotted text](../scripts/check_drawings.py) | `pymupdf>=1.24.3` |
+
+## Take a cut through a saved IFC
+
+~~~sh
+slopifc-authoring build examples/reedbank/centre.slopifc -o out/rb
+python scripts/section.py out/rb/model.ifc z 1.2 out/plan.dxf
+python scripts/section.py out/rb/model.ifc x 10.5 out/aisle.json
+python scripts/section.py out/rb/model.ifc y 17.05 out/collar.dxf
+~~~
+
+Supply the plane normal and station in metres in the model coordinate system. The output axes are XY for Z cuts, YZ for X cuts and XZ for Y cuts. All cut coordinates are **millimetres at full size**. For a 1:100 plot, 10,000 drawing units span 100 mm on paper. The command creates a new file and fails if the target exists or the station misses all physical geometry.
+
+The cutter intersects tessellated product geometry, excludes spaces and opening objects and joins edges within each product. It rounds intersections to 0.01 mm to connect adjacent triangles. It takes the positive side at coincident faces and stops paths at branches. Curves are faceted. Geometry behind the plane, swing symbols, surface patterns, dimensions and annotations require separate drafting. Inspect cuts against the model, especially products without usable geometry and details lying exactly on the plane.
+
+DXF polylines sit on IFC class layers. Their `SLOPIFC` extended data contains the product GlobalId and the SHA-256 digest of the source IFC, in that order. JSON gives the same references in `products[].guid` and `ifc_sha256`, plus the cut plane, units, product names, classes and paths. Closed JSON paths repeat their first point.
+
+## Prepare the drawing inputs
+
+For this example create `out/drawing/architecture/pages.pdf` in your drafting program. Supply unrotated, uncropped A1 landscape pages measuring 841 by 594 mm. Use an origin at the lower left. Keep all drawing content inside x = 18 to 823 mm and y = 66 to 575 mm. Leave the border and bottom title block to the publisher.
+
+Beside this PDF, save `sheets.json` with one entry per page, in order.
+
+~~~json
+[
+  {
+    "number": "A-101",
+    "title": "Ground floor general arrangement",
+    "subtitle": "Rooms, circulation and IT fit-out",
+    "scale": "1:100"
+  }
+]
+~~~
+
+Save `out/drawing/issue.json` with the issue details and a list of packs. Paths in it are relative to this file. A pack can contain several source directories, each with its own PDF and sheet list.
+
+~~~json
+{
+  "code": "RB-DC01",
+  "project": "Reed Bank Data Centre",
+  "revision": "P01",
+  "date": "01 JAN 2027",
+  "status": "FICTIONAL TENDER STUDY / NOT FOR CONSTRUCTION",
+  "identity": "reed-bank-dc01",
+  "build": "../rb",
+  "packs": [
+    {"code": "A", "discipline": "Architecture", "sources": ["architecture"]}
+  ]
+}
+~~~
+
+For a linked register, add a `cover_image` path or a list of image paths to cycle through on successive register pages. The publisher reserves G-001 onwards for these pages. Add up to five short strings in `notes`. A register row opens its drawing and the drawing number returns to the register. The individual packs keep their own bookmarks and page labels.
+
+Use short, single-line WinAnsi text for title block fields. Keep the revision, pack codes, project code and drawing numbers to letters, digits, underscores and hyphens, starting with a letter or digit. Use a distinct number for every drawing across all packs. A scale entry can describe multiple scales or read NTS for a diagram.
+
+## Publish and review
+
+~~~sh
+python scripts/check_drawings.py --source out/drawing/architecture/pages.pdf
+python scripts/publish_drawings.py out/drawing/issue.json out/issue-P01
+python scripts/check_drawings.py out/issue-P01/RB-DC01-P01.pdf
+~~~
+
+The publisher checks the project identity and hashes of the IFC and plan against the saved manifest. For a frozen issue, copy the **full** `ifc_sha256` from the original manifest into the issue or individual sheet entries. This catches a different, internally consistent model replacing the original. A matching hash identifies the chosen build. It cannot establish whether manual drafting reflects that model.
+
+The publisher rejects duplicate numbers, mismatched page counts, invalid page geometry and fields that would need to shrink below 2.5 mm. It places the title block at the original scale and writes a new directory with combined and discipline PDFs, a CSV register and `SHA256SUMS.txt`. Existing issues remain untouched.
+
+The optional text checker reports small labels, possible overlaps and text outside the field. It returns a nonzero status for findings. Coordinates in its report are millimetres from the **top left**. Use `--source` before applying the title block and omit it for finished drawings. Set `--minimum` for another nominal font size in mm. Detection uses approximate letter bounds for horizontal and vertical text. Inspect graphics, lines crossing text, diagonal labels, converted outlines and raster content visually. Verify a known dimension on a print at 100% before measuring from a sheet.
+
+Run `python tests/section.py`, `python tests/drawings.py` and `python tests/check_drawings.py` for the respective regression tests.

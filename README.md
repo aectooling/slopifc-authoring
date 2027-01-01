@@ -50,6 +50,7 @@ Give each model a stable key with `project(identity: "quay-structure")` before i
 
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
 - [Reed Bank data centre](examples/reedbank/README.md) with three equipment scenarios and a roof-off coordination view
+- [Drawing tools](docs/drawings.md) for IFC sections, A1 title blocks, linked drawing registers and label checks
 - [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials, stairs and roofs
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
 - [Local libraries](examples/components/README.md) and the [layered studio](examples/components/studio.slopifc) with a [material catalogue](examples/components/materials.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
