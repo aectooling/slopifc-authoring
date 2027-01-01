@@ -162,7 +162,7 @@ _window_unit = (
     box(pitch - bar - 2mm, 24mm, clear_h - 2mm)
       |> move(bar + (i - 1) * pitch + 1mm, -12mm, bar + 1mm)
   )
-  unit = assemble(
+  pieces = assemble(
     frame: part(
       kind: :member,
       material: frame_mat,
@@ -170,13 +170,25 @@ _window_unit = (
     ),
     glass: part(kind: :plate, material: _glass, body: lights)
   )
-    |> aggregate(
-      :window,
-      role: if(panes == 1,
-        :single_panel,
-        if(panes == 2, :double_panel_vertical, :triple_panel_vertical)
+  # IFC4 has no six-panel partition enum. Carry the count in the order
+  # code and property set instead of calling the clerestory a triple.
+  unit = if(panes > 3,
+    pieces
+      |> aggregate(
+        :window,
+        role: :notdefined,
+        code: "RB-W-" <> text(panes) <> "P"
       )
-    )
+      |> properties("ReedBankWindow", {Panes: panes}),
+    pieces
+      |> aggregate(
+        :window,
+        role: if(panes == 1,
+          :single_panel,
+          if(panes == 2, :double_panel_vertical, :triple_panel_vertical)
+        )
+      )
+  )
   opening(w, h, sill: sill, fill: unit)
 end
 
@@ -346,7 +358,7 @@ _exterior_shell = walls(
       W_W02: _window_unit(2.6m, 2.6m, 0.9m, 2) |> at(_west_at(3.0m)),
       W_W01: _window_unit(3.6m, 1.1m, 4.0m, 2) |> at(_west_at(14.0m)),
       D_WEST_PERS: _solid_door(1.1m, 2.4m, mat: _door_navy)
-        |> at(_west_at(18.8m)),
+        |> at(_west_at(18.65m)),
       D_RCV: _receiving_door(3.4m, 3.6m) |> at(_west_at(receiving_door_y))
     },
     east: {
@@ -495,12 +507,14 @@ _plinth = part(
   role: :cladding,
   material: _basalt,
   body: [
-    # South plinth (broken at lobby glazing x = 18.7..29.3).
-    box(18.7m, 50mm, 470mm) |> move(0m, -50mm, -50mm),
-    box(18.7m, 50mm, 470mm) |> move(29.3m, -50mm, -50mm),
-    # West plinth (broken at personnel door 18.25..19.35 & loading door/bumpers 21.50..25.50).
-    box(50mm, 18.25m, 470mm) |> move(-50mm, 0m, -50mm),
-    box(50mm, 2.15m, 470mm) |> move(-50mm, 19.35m, -50mm),
+    # Stop at the lobby glazing. Step up where the threshold passes beneath.
+    box(17.8m, 50mm, 470mm) |> move(0m, -50mm, -50mm),
+    box(0.9m, 50mm, 420mm) |> move(17.8m, -50mm),
+    box(0.9m, 50mm, 420mm) |> move(29.3m, -50mm),
+    box(17.8m, 50mm, 470mm) |> move(30.2m, -50mm, -50mm),
+    # West plinth (broken at personnel door 18.10..19.20 & loading door/bumpers 21.50..25.50).
+    box(50mm, 18.10m, 470mm) |> move(-50mm, 0m, -50mm),
+    box(50mm, 2.30m, 470mm) |> move(-50mm, 19.20m, -50mm),
     box(50mm, 6.50m, 470mm) |> move(-50mm, 25.50m, -50mm),
     # East plinth (broken at east egress door 22.6..24.4).
     box(50mm, 22.6m, 470mm) |> move(width, 0m, -50mm),
@@ -751,7 +765,8 @@ _facade_relief = assemble(
 # ---------------------------------------------------------------------------
 # Spans x = 17.6..30.4 (12.8m wide), cantilevers south to y = -3.8m with a
 # dramatic tapered underside rising toward the canal and a copper slat soffit.
-_canopy_top_z = y -> 4.05m + (y / 3.8m) * 30mm
+_canopy_fall = 30mm / 3.8m
+_canopy_top_z = y -> 4.05m + y * _canopy_fall
 _canopy_bot_z = y -> 3.45m - (y / 3.8m) * 400mm
 
 _canopy_fin_profile = profile(ring([
@@ -774,6 +789,10 @@ _canopy_prow_fin = x ->
   extrude(_canopy_prow_profile, 130mm)
     |> place(frame((x + 65mm, 0m, 0m), z: (-1, 0, 0), x: (0, -1, 0)))
 
+_canopy_plate_t = 110mm
+# Rectangular wing plus the projecting trapezoidal prow, adjusted for slope.
+_canopy_plan_area = 12.8m * 3.8m + (4.8m + 3.8m) * 0.45m / 2
+_canopy_face_area = _canopy_plan_area * sqrt(1 + _canopy_fall * _canopy_fall)
 _canopy_deck_pts = [
   (17.6m, 0m, _canopy_top_z(0m)),
   (17.6m, -3.8m, _canopy_top_z(-3.8m)),
@@ -807,11 +826,16 @@ _canopy = assemble(
     ]
   ),
   top_wing: part(
-    kind: :slab,
-    role: :roof,
+    kind: :plate,
+    role: :sheet,
     material: _navy,
-    body: panel(_canopy_deck_pts, 110mm)
-  ),
+    body: panel(_canopy_deck_pts, _canopy_plate_t)
+  )
+    |> quantities("ReedBankCanopy", {
+      FaceArea: _canopy_face_area,
+      Thickness: _canopy_plate_t,
+      NetVolume: _canopy_face_area * _canopy_plate_t
+    }),
   copper_soffit: part(
     kind: :covering,
     role: :ceiling,
@@ -1001,15 +1025,13 @@ _coping_copper_lip = part(
 
 # Sculpted roof acoustic crown curbs over Hall A & Hall B + lobby ceiling baffles.
 _roof_accents = assemble(
-  hall_curbs: part(
+  hall_curbs: repeat(2, i -> part(
     kind: :slab,
     role: :roof,
     material: _navy,
-    body: [
-      box(14m, 1.4m, 340mm) |> move(8m, 15.3m, wall_height + 420mm),
-      box(14m, 1.4m, 340mm) |> move(26m, 15.3m, wall_height + 420mm)
-    ]
-  ),
+    body: box(14m, 1.4m, 340mm)
+      |> move(8m + 18m * i, 15.3m, wall_height + 420mm)
+  )),
   lobby_baffles: part(
     kind: :covering,
     role: :ceiling,
@@ -1060,7 +1082,7 @@ _spaces = assemble(
     "East Support & BMS", 42m + _hs, ext_t, width - ext_t, 6m - _hc
   ),
   G01_west_gallery: _room(
-    "West Logistics & Receiving Gallery", ext_t, 6m + _hc, 6m - _hc, 26m - _hc
+    "West Electrical & Receiving Gallery", ext_t, 6m + _hc, 6m - _hc, 26m - _hc
   ),
   H01_hall_a: _room("IT Hall A", 6m + _hc, 6m + _hc, 24m - _hc, 26m - _hc),
   H02_hall_b: _room("IT Hall B", 24m + _hc, 6m + _hc, 42m - _hc, 26m - _hc),
