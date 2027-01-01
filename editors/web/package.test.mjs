@@ -9,11 +9,31 @@ import {
   readdir,
   realpath,
   rm,
+  writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { compiler, wasm } from "./wasm.js";
+import { issuedFiles } from "./issued.mjs";
+
+test("published examples are optional and never pick up an unverified local issue", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "slopifc reference-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  assert.equal(issuedFiles(root).size, 0);
+  const folder = join(root, "output/pdf/Reed-Bank-P03");
+  await mkdir(folder, { recursive: true });
+  for (const name of [
+    "RB-DC01-P03.pdf",
+    "RB-DC01-A-P03.pdf",
+    "RB-DC01-S-P03.pdf",
+    "RB-DC01-MEP-P03.pdf",
+    "register.csv",
+    "another-project.pdf",
+  ])
+    await writeFile(join(folder, name), "unverified local content");
+  assert.equal(issuedFiles(root).size, 0);
+});
 
 test("a portable playground opens offline and saves a copy outside the examples", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "slopifc portable-"));
@@ -58,7 +78,11 @@ test("a portable playground opens offline and saves a copy outside the examples"
     assert.equal(digest(await readFile(join(cwd, path))), hash, path);
     names.add(path);
   }
-  for (const file of ["wasm/slopifc-compiler.wasm", "app.js", "Start playground.cmd"])
+  for (const file of [
+    "wasm/slopifc-compiler.wasm",
+    "app.js",
+    "Start playground.cmd",
+  ])
     assert(names.has(file), file);
 
   const project = { from: "examples", entry: "alder/house.slopifc" };
@@ -89,17 +113,44 @@ test("a portable playground opens offline and saves a copy outside the examples"
         assert.equal(response.status, status, path);
         return response.json();
       };
-      const { folder, examples, library, projects } = await post("/list", {});
+      const { folder, examples, library, projects, reedBankIssue } = await post(
+        "/list",
+        {},
+      );
       assert.equal(folder, expected);
+      const ref = "output/pdf/Reed-Bank-P03/RB-DC01-P03.pdf";
+      assert.equal(reedBankIssue, names.has(ref));
+      if (!args.length) {
+        const response = await fetch(origin + "/" + ref);
+        assert.equal(response.status, reedBankIssue ? 200 : 404);
+        if (reedBankIssue) {
+          assert.equal(response.headers.get("Content-Type"), "application/pdf");
+          assert.equal(
+            digest(new Uint8Array(await response.arrayBuffer())),
+            digest(await readFile(join(cwd, ref))),
+          );
+        }
+        assert.equal(
+          (await fetch(origin + "/output/pdf/other.pdf")).status,
+          404,
+        );
+      }
       if (!folder) {
         await post("/save", { folder, project }, 409);
         continue;
       }
       if (args[0] === "..") {
         assert.deepEqual(projects, []);
-        await post("/open", {
-          project: { from: "folder", entry: "playground/lib/std/roofs.slopifc" },
-        }, 403);
+        await post(
+          "/open",
+          {
+            project: {
+              from: "folder",
+              entry: "playground/lib/std/roofs.slopifc",
+            },
+          },
+          403,
+        );
         continue;
       }
       assert(library["std:roofs"]);

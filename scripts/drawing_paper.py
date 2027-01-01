@@ -1,18 +1,13 @@
 """Sheet sizes in millimetres, shared by the publisher and standalone PDF checker."""
 from dataclasses import dataclass
+import json
+from pathlib import Path
 
 
 MM = 72 / 25.4
 BORDER = 12
 TITLE_TOP = 57
-SIZES = {
-    "A0": (1189, 841), "A1": (841, 594), "A2": (594, 420),
-    "A3": (420, 297), "A4": (297, 210),
-    "ANSI A": (279.4, 215.9), "ANSI B": (431.8, 279.4), "ANSI C": (558.8, 431.8),
-    "ANSI D": (863.6, 558.8), "ANSI E": (1117.6, 863.6), "LEGAL": (355.6, 215.9),
-    "ARCH A": (304.8, 228.6), "ARCH B": (457.2, 304.8), "ARCH C": (609.6, 457.2),
-    "ARCH D": (914.4, 609.6), "ARCH E": (1219.2, 914.4), "ARCH E1": (1066.8, 762),
-}
+SIZES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
 ALIASES = {"LETTER": "ANSI A", "TABLOID": "ANSI B", "LEDGER": "ANSI B"}
 
 

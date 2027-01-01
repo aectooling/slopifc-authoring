@@ -4,6 +4,8 @@ Reed Bank is a fictional canal-side data centre for studying how a change to the
 
 ## Explore the project
 
+In the web app open **Worked examples → Reed Bank data centre**. Change the fit-out, then open **Drawings & exports** for a plan, building section, roof framing and chilled-water cut of your current model. The optional P03 reference contains the two A3 registers and 39 A1 drawings for the original 160-cabinet study. It stays fixed when the brief changes.
+
 Find **Reed Bank** in the playground. Start in [brief.slopifc](brief.slopifc). Choose **Options**, select a scenario and use **Try option**. Use **On disk** to return to the original project. In the source, switch `roof_on` off to see the halls and `landscape` off to isolate the building and plant. The roof switch hides the roof assembly including its steelwork.
 
 | Fit-out | Halls fitted | Cabinets per row | Cabinets | IT allowance | Estimated facility input |

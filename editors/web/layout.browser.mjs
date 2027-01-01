@@ -2,7 +2,9 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
+import { PDFDocument } from "pdf-lib";
 import { chromium } from "playwright";
 
 let server, origin, browser;
@@ -28,6 +30,75 @@ async function open(t, model, width, height) {
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
+
+test("worked examples follow the brief, cut the current geometry and export at paper size", async (t) => {
+  const page = await open(t, "reedbank/centre", 1250, 740);
+  const ready = (label) =>
+    page.waitForFunction(
+      (summary) =>
+        !document.querySelector("#study-open").disabled &&
+        document.querySelector("#study-count").textContent === summary,
+      label,
+    );
+  const option = (name) =>
+    page.locator("#study-choices").getByText(name, { exact: true }).click();
+  assert.equal(await page.locator("#worked a").count(), 3);
+  await ready("160 cabinets");
+  await option("Opening day");
+  await ready("80 cabinets");
+  await option("Expansion");
+  await ready("192 cabinets");
+  await option("Roof off");
+  await ready("192 cabinets");
+  await page.click("#study-open");
+  assert.equal(await page.locator("#drawing-list button").count(), 3);
+  assert.doesNotMatch(await page.innerText("#drawing-list"), /Roof framing/);
+  assert.match(await page.textContent("#drawing-plot"), /192 cabinets/);
+  await page.keyboard.press("Escape");
+  await option("Roof on");
+  await page.click("#study-open:enabled");
+  assert.equal(await page.locator("#drawing-list button").count(), 4);
+  await page.selectOption("#drawing-paper", "A3");
+  await page.selectOption("#drawing-orientation", "Portrait");
+  await page.click("#drawing-list button:nth-child(4)");
+  assert.match(await page.textContent("#drawing-plot"), /Chilled water/);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.click("#drawing-pdf"),
+  ]);
+  const doc = await PDFDocument.load(await readFile(await download.path()));
+  assert.equal(doc.getPageCount(), 4);
+  for (const sheet of doc.getPages()) {
+    assert.equal(Math.round((sheet.getWidth() * 25.4) / 72), 297);
+    assert.equal(Math.round((sheet.getHeight() * 25.4) / 72), 420);
+  }
+  await page.click("#drawing-close");
+  await page.click('#worked a[href*="alder/"]');
+  await ready("14 rooms");
+  await option("No garage");
+  await ready("13 rooms");
+  await page.click('#worked a[href*="outpatient/"]');
+  await ready("600 mm gap");
+  await option("750 mm");
+  await ready("750 mm gap");
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.click("#study-open");
+  assert.equal(await page.locator("#drawing-list button").count(), 2);
+  assert.match(await page.textContent("#drawing-plot"), /750 mm gap/);
+  assert.equal(await page.inputValue("#drawing-paper"), "A4");
+  assert.equal(await page.isVisible("#issued"), false);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+  await ready("600 mm gap");
+  await page.click("#coding");
+  await page.locator(".cm-content").press("Control+a");
+  await page.keyboard.insertText("bad =");
+  await page.waitForSelector("#study-open:disabled");
+  await page.waitForFunction(
+    () => document.querySelector("#study-count").textContent === "Check model",
+  );
+  assert.equal(await page.isVisible("#drawings"), false);
+});
 
 test("a dirty model leaves both toolbars inside their panes", async (t) => {
   const page = await open(t, "alder/house", 1120, 700);

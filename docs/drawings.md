@@ -8,6 +8,8 @@ These optional Python tools work with the native compiler's saved build. Use the
 | [Publish PDFs](../scripts/publish_drawings.py) | `reportlab "pypdf>=5" "pymupdf>=1.24.3"` |
 | [Review plotted text](../scripts/check_drawings.py) | `pymupdf>=1.24.3` |
 
+For live review drafts, open [Worked examples](../editors/web/README.md#follow-a-worked-example) in the web playground. It cuts the current preview meshes and exports monochrome PDF sheets directly in the browser. The tools below use a saved IFC and separately drafted sheet bodies for publication.
+
 ## Take a cut through a saved IFC
 
 ~~~sh

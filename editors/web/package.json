@@ -13,6 +13,7 @@
     "@codemirror/state": "^6.5.0",
     "@codemirror/view": "^6.36.0",
     "esbuild": "0.28.2",
-    "fflate": "0.8.4"
+    "fflate": "0.8.4",
+    "pdf-lib": "^1.17.1"
   }
 }

@@ -17,6 +17,22 @@ npm start --prefix editors/web -- C:/work/models
 
 The first three commands are needed once. Open the address that the last one prints. The folder is optional. Without one, **Ctrl+S** downloads your source files in a ZIP. The `examples` folder of this repository is always read-only, also when you open it or a folder around it.
 
+### Follow a worked example
+
+Press **Ctrl+K** and search for **Worked examples**. Open a project and use a preset or **Edit brief**. The changes go into the same editable files as the number controls. Press **Ctrl+Z** to undo a change.
+
+| Project | Try this | Check in Drawings & exports |
+| --- | --- | --- |
+| Reed Bank data centre | Compare Opening day, Both halls and Expansion (80, 160 and 192 cabinets) | Ground plan, building section, chilled water and roof framing. Turning the roof off removes the framing sheet. |
+| Alder Lane | Choose Wider house or No garage | Compare the plan extents and section before and after the change. |
+| Outpatient entrance | Increase the gap to 750 mm | The reception window moves. The sheet reports the gap between the modelled jambs. |
+
+Open **Drawings & exports** and select a sheet to inspect it. Pick the paper and orientation for the draft set. The web app chooses a plotted scale for each cut and shows it on the sheet. Print at 100%. Download the PDF, the IFC and schedules ZIP, or the editable project source.
+
+Draft sheets intersect the current preview triangles at fixed planes. They show cut outlines and overall extents in mm. Garden or site objects are omitted, and room names are shown where space permits. A cut that misses the geometry is skipped. These are review drafts. They do not include the manually drafted design details or engineering checks in an issued set.
+
+The optional Reed Bank P03 reference is a fixed 160-cabinet study. To include it in a source or portable build, place the four original P03 PDFs and `register.csv` from the study's Drawings folder in `output/pdf/Reed-Bank-P03/` before starting or packaging. Only a complete match to the bundled checksums is served. All three live examples work offline without the reference files.
+
 ### Make a portable copy
 
 After the three setup commands above, run this from the repository root. Choose a new destination folder.

@@ -10,6 +10,7 @@ import {
 import { basename, dirname, join, resolve } from "node:path";
 import { notices } from "../vscode/scripts/notices.mjs";
 import { buildClient } from "./build.mjs";
+import { issuedFiles } from "./issued.mjs";
 
 if (process.argv.length !== 3 || !process.argv[2])
   throw new Error("Usage: node editors/web/package.mjs NEW_FOLDER");
@@ -18,7 +19,7 @@ if (existsSync(destination))
   throw new Error("Choose a new folder. Already exists: " + destination);
 const web = import.meta.dirname;
 const root = resolve(web, "../..");
-const files = new Map();
+const files = issuedFiles(root);
 const include = (name, path) => files.set(name, readFileSync(path));
 
 for (const name of ["slopifc-compiler.wasm", "slopifc-lsp.wasm"])

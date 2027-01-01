@@ -53,6 +53,21 @@
             ><button id="coding">Code</button></span
           ><button id="close">Esc</button>
         </div>
+        <section id="study" hidden aria-label="Worked example">
+          <div>
+            <button id="study-brief">Edit brief</button>
+            <span id="study-count" role="status"></span>
+            <button id="study-open" aria-haspopup="dialog">
+              Drawings &amp; exports ↗
+            </button>
+          </div>
+          <p id="study-task"></p>
+          <div
+            id="study-choices"
+            role="group"
+            aria-label="Design options"
+          ></div>
+        </section>
         <form id="rules" hidden aria-label="Element constraints">
           <div class="rule-head">
             <b>Element constraints</b
@@ -190,6 +205,50 @@
         </div>
       </div>
     </div>
+    <dialog id="drawings" aria-labelledby="drawing-title">
+      <header>
+        <h2 id="drawing-title"></h2>
+        <button id="drawing-close" aria-label="Close drawings" autofocus>
+          ×
+        </button>
+      </header>
+      <div class="drawing-body">
+        <aside>
+          <h3>Current draft</h3>
+          <div id="drawing-list" role="group" aria-label="Preview sheet"></div>
+          <div class="paper-settings">
+            <label>Paper<select id="drawing-paper"></select></label>
+            <label
+              >Orientation<select id="drawing-orientation">
+                <option>Landscape</option>
+                <option>Portrait</option>
+              </select></label
+            >
+          </div>
+          <button id="drawing-pdf"></button>
+          <button id="drawing-bundle">
+            IFC, plan &amp; schedules <span>ZIP</span>
+          </button>
+          <button id="drawing-source">Editable source <span>ZIP</span></button>
+          <p id="drawing-note" role="status"></p>
+          <section id="issued" hidden>
+            <h3>Reed Bank · P03</h3>
+            <p>
+              Published study for 160 cabinets. These files stay fixed as you
+              edit.
+            </p>
+            <div id="issue-links"></div>
+          </section>
+        </aside>
+        <section class="drawing-stage" aria-label="Sheet preview">
+          <div id="drawing-plot"></div>
+          <div class="drawing-caption">
+            <span id="drawing-scale"></span>
+            <button id="drawing-zoom" aria-pressed="false">Zoom in</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
     <script src="/app.js"></script>
   </body>
 </html>
