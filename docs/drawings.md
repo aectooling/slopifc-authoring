@@ -5,7 +5,7 @@ These optional Python tools work with the native compiler's saved build. Use the
 | Tool | Install with pip |
 | --- | --- |
 | [Cut sections](../scripts/section.py) | `ifcopenshell numpy` and `ezdxf` for DXF |
-| [Publish PDFs](../scripts/publish_drawings.py) | `reportlab pypdf>=5` |
+| [Publish PDFs](../scripts/publish_drawings.py) | `reportlab "pypdf>=5" "pymupdf>=1.24.3"` |
 | [Review plotted text](../scripts/check_drawings.py) | `pymupdf>=1.24.3` |
 
 ## Take a cut through a saved IFC
@@ -19,13 +19,17 @@ python scripts/section.py out/rb/model.ifc y 17.05 out/collar.dxf
 
 Supply the plane normal and station in metres in the model coordinate system. The output axes are XY for Z cuts, YZ for X cuts and XZ for Y cuts. All cut coordinates are **millimetres at full size**. For a 1:100 plot, 10,000 drawing units span 100 mm on paper. The command creates a new file and fails if the target exists or the station misses all physical geometry.
 
-The cutter intersects tessellated product geometry, excludes spaces and opening objects and joins edges within each product. It rounds intersections to 0.01 mm to connect adjacent triangles. It takes the positive side at coincident faces and stops paths at branches. Curves are faceted. Geometry behind the plane, swing symbols, surface patterns, dimensions and annotations require separate drafting. Inspect cuts against the model, especially products without usable geometry and details lying exactly on the plane.
+The cutter intersects tessellated product geometry, excludes grids, spaces and opening objects and joins edges within each product. It stops and names the affected products if an IFC Body representation yields no usable mesh, even away from the cut. This check cannot detect missing parts of an otherwise usable mesh.
+
+The cutter rounds intersections to 0.01 mm to connect adjacent triangles. It takes the positive side at coincident faces and stops paths at branches. Curves are faceted. Geometry behind the plane, swing symbols, surface patterns, dimensions and annotations require separate drafting. Inspect cuts against the model, especially details lying exactly on the plane.
 
 DXF polylines sit on IFC class layers. Their `SLOPIFC` extended data contains the product GlobalId and the SHA-256 digest of the source IFC, in that order. JSON gives the same references in `products[].guid` and `ifc_sha256`, plus the cut plane, units, product names, classes and paths. Closed JSON paths repeat their first point.
 
+**Cuts combine all construction stages.** On IFCs with tasks the command warns that temporary and removed work may appear alongside the finished design. These JSON cuts contain `"stages": "all"`. DXFs carry a project name warning and a third `ALL_STAGES` extended data value. For a single phase, first export only the products present at that phase.
+
 ## Prepare the drawing inputs
 
-For this example create `out/drawing/architecture/pages.pdf` in your drafting program. Supply unrotated, uncropped A1 landscape pages measuring 841 by 594 mm. Use an origin at the lower left. Keep all drawing content inside x = 18 to 823 mm and y = 66 to 575 mm. Leave the border and bottom title block to the publisher.
+For this example create `out/drawing/architecture/pages.pdf` in your drafting program. Supply unrotated, uncropped A1 landscape pages measuring 841 by 594 mm. Flatten the visible CAD layers on export and remove review markups and form fields. Use an origin at the lower left. Keep all drawing content inside x = 18 to 823 mm and y = 66 to 575 mm. Leave the border and bottom title block to the publisher.
 
 Beside this PDF, save `sheets.json` with one entry per page, in order.
 
@@ -40,7 +44,7 @@ Beside this PDF, save `sheets.json` with one entry per page, in order.
 ]
 ~~~
 
-Save `out/drawing/issue.json` with the issue details and a list of packs. Paths in it are relative to this file. A pack can contain several source directories, each with its own PDF and sheet list.
+Save `out/drawing/issue.json` with the issue details and a list of packs. Copy the full `ifc_sha256` from `out/rb/manifest.json` for the model used to prepare the drawings. Replace the placeholder below. Paths are relative to the issue file. A pack can contain several source directories, each with its own PDF and sheet list.
 
 ~~~json
 {
@@ -50,6 +54,7 @@ Save `out/drawing/issue.json` with the issue details and a list of packs. Paths 
   "date": "01 JAN 2027",
   "status": "FICTIONAL TENDER STUDY / NOT FOR CONSTRUCTION",
   "identity": "reed-bank-dc01",
+  "ifc_sha256": "REPLACE_WITH_THE_64_CHARACTER_IFC_DIGEST",
   "build": "../rb",
   "packs": [
     {"code": "A", "discipline": "Architecture", "sources": ["architecture"]}
@@ -69,7 +74,9 @@ python scripts/publish_drawings.py out/drawing/issue.json out/issue-P01
 python scripts/check_drawings.py out/issue-P01/RB-DC01-P01.pdf
 ~~~
 
-The publisher checks the project identity and hashes of the IFC and plan against the saved manifest. For a frozen issue, copy the **full** `ifc_sha256` from the original manifest into the issue or individual sheet entries. This catches a different, internally consistent model replacing the original. A matching hash identifies the chosen build. It cannot establish whether manual drafting reflects that model.
+The publisher checks the project identity and hashes of the IFC and plan against the saved manifest. Provide the full `ifc_sha256` on the issue or on every sheet. Each supplied hash must match. This catches a different fit-out with the same project identity. A matching hash identifies the chosen build. It cannot establish whether manual drafting reflects that model.
+
+Revision and status apply to the entire set. Publish separate issues if these differ between sheets. Unexpected fields are rejected, as are issue notes without a cover image. The printed fields use WinAnsi. The project identity is compared as an exact Unicode key.
 
 The publisher rejects duplicate numbers, mismatched page counts, invalid page geometry and fields that would need to shrink below 2.5 mm. It places the title block at the original scale and writes a new directory with combined and discipline PDFs, a CSV register and `SHA256SUMS.txt`. Existing issues remain untouched.
 

@@ -7,6 +7,7 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+import sys
 
 import ifcopenshell
 import ifcopenshell.geom
@@ -72,25 +73,41 @@ def section(path, normal, station):
     model = ifcopenshell.open(str(path))
     settings = ifcopenshell.geom.settings()
     settings.set("use-world-coords", True)
-    iterator = ifcopenshell.geom.iterator(settings, model, 4,
-                                         exclude=["IfcSpace", "IfcOpeningElement"])
+    excluded = ["IfcSpace", "IfcOpeningElement", "IfcGrid"]
+    # The iterator can skip a failed body without raising an exception. Track
+    # representation coverage independently of whether a cut hits the product.
+    pending = {p.id(): p for p in model.by_type("IfcProduct")
+               if not any(p.is_a(kind) for kind in excluded) and p.Representation
+               and any((rep.RepresentationIdentifier or "").lower() == "body"
+                       for rep in p.Representation.Representations)}
+    iterator = ifcopenshell.geom.iterator(settings, model, 4, exclude=excluded)
     products = []
     for shape in iterator:
         vertices = get_shape_vertices(shape, shape.geometry)
-        if not len(vertices):
+        faces = get_faces(shape.geometry)
+        if not len(vertices) or not len(faces) or not np.isfinite(vertices).all():
             continue
-        paths = cut(vertices, get_faces(shape.geometry), axis, station)
+        pending.pop(shape.id, None)
+        paths = cut(vertices, faces, axis, station)
         if paths:
             products.append(dict(guid=shape.guid, name=shape.name or "", kind=shape.type, paths=paths))
+    if pending:
+        missing = ", ".join(f"{p.GlobalId} ({p.Name or p.is_a()})" for p in pending.values())
+        raise ValueError(f"Cannot verify a complete cut. Missing body geometry for {missing}")
     if not products:
         raise ValueError("Plane misses all physical geometry")
-    return dict(ifc_sha256=digest, axis=normal, station_m=station, units="mm",
-                axes="xyz".replace(normal, ""), products=sorted(products, key=lambda p: p["guid"]))
+    result = dict(ifc_sha256=digest, axis=normal, station_m=station, units="mm",
+                  axes="xyz".replace(normal, ""), products=sorted(products, key=lambda p: p["guid"]))
+    if model.by_type("IfcTask"):
+        result["stages"] = "all"
+    return result
 
 
 def dxf(data):
     import ezdxf
     drawing = ezdxf.new("R2010", units=ezdxf.units.MM)
+    if data.get("stages") == "all":
+        drawing.header["$PROJECTNAME"] = "ALL STAGES - includes temporary and removed work"
     drawing.appids.add("SLOPIFC")
     space = drawing.modelspace()
     for product in data["products"]:
@@ -101,7 +118,10 @@ def dxf(data):
             closed = poly[0] == poly[-1]
             line = space.add_lwpolyline(poly[:-1] if closed else poly, close=closed,
                                         dxfattribs={"layer": layer})
-            line.set_xdata("SLOPIFC", [(1000, product["guid"]), (1000, data["ifc_sha256"])])
+            tags = [(1000, product["guid"]), (1000, data["ifc_sha256"])]
+            if data.get("stages") == "all":
+                tags.append((1000, "ALL_STAGES"))
+            line.set_xdata("SLOPIFC", tags)
     drawing.set_modelspace_vport(height=100, center=(0, 0))
     from ezdxf import zoom
     zoom.extents(space)
@@ -120,10 +140,16 @@ def main():
     ext = args.output.suffix.lower()
     if ext not in (".json", ".dxf"):
         parser.error("Choose a .json or .dxf output")
-    data = section(args.model, args.axis, args.station)
-    text = dxf(data) if ext == ".dxf" else json.dumps(data, ensure_ascii=False)
-    with args.output.open("x", encoding="utf-8") as file:
-        file.write(text)
+    try:
+        data = section(args.model, args.axis, args.station)
+        if data.get("stages") == "all":
+            print("Warning: this IFC has tasks. The cut combines all stages, including any "
+                  "temporary and removed work.", file=sys.stderr)
+        text = dxf(data) if ext == ".dxf" else json.dumps(data, ensure_ascii=False)
+        with args.output.open("x", encoding="utf-8") as file:
+            file.write(text)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
     print(f"{len(data['products'])} intersected products on {data['axes'].upper()} in mm")
 
 

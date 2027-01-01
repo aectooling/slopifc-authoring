@@ -49,6 +49,8 @@ def check(page, source=False, minimum=2.5):
                             zip(page.rect, (0, 0, 841, 594))):
         yield "expected an unrotated 841 x 594 mm page"
         return
+    if page.first_annot or page.first_widget:
+        yield "review annotations or form fields are present"
     # PyMuPDF uses a top-left origin. The source field leaves space for the block.
     limits = (18, 19, 823, 528) if source else (12, 12, 829, 582)
     field = pdf.Rect(*(n * MM for n in limits)) + (-.5, -.5, .5, .5)

@@ -7,10 +7,12 @@ import json
 from pathlib import Path
 import re
 import shutil
-import tempfile
+from uuid import uuid4
 
+import pymupdf as pdf
 from pypdf import PdfReader, PdfWriter
 from pypdf.annotations import Link
+from pypdf.generic import NameObject
 from reportlab.lib.colors import HexColor
 from reportlab.lib.units import mm
 from reportlab.pdfgen.canvas import Canvas
@@ -37,7 +39,10 @@ def field(record, key):
     value = record.get(key)
     if not isinstance(value, str) or not value.strip() or not value.isprintable():
         raise ValueError(f"Missing or invalid {key} in {record!r}")
-    value.strip().encode("cp1252")  # The standard PDF fonts use WinAnsi.
+    try:
+        value.encode("cp1252")  # The standard PDF fonts use WinAnsi.
+    except UnicodeEncodeError as exc:
+        raise ValueError(f"Use WinAnsi characters in the printed {key} field: {value!r}") from exc
     return value.strip()
 
 
@@ -48,41 +53,108 @@ def code(record, key):
     return value
 
 
-def check_page(page, number):
+def check_keys(record, allowed, context):
+    if not isinstance(record, dict):
+        raise ValueError(f"{context}: expected a JSON object")
+    extra = sorted(record.keys() - allowed)
+    if extra:
+        raise ValueError(f"{context}: unsupported fields {', '.join(extra)}")
+
+
+def link_target(annotation):
+    action = annotation.get("/A")
+    if action is not None and action.get_object().get("/S") == "/GoTo":
+        return action.get_object(), "/D"
+    return annotation, "/Dest"
+
+
+def source_links(page, number, index):
+    offsets = {}
+    for pos, ref in enumerate(page.annotations or []):
+        annotation = ref.get_object()
+        if annotation.get("/Subtype") != "/Link":
+            raise ValueError(f"{number}: remove review annotations and form fields")
+        # Resolve names against the source catalogue before independent packs
+        # can collide on a destination such as "Sheet2" in the combined file.
+        link, key = link_target(annotation)
+        if key not in link:
+            continue
+        target = link[key]
+        if isinstance(target, str):
+            destination = page.pdf.named_destinations.get(target)
+            if destination is None:
+                raise ValueError(f"{number}: unknown link destination {target}")
+            link[NameObject(key)] = destination.dest_array
+        target = link[key]
+        if not isinstance(target, list) or not target:
+            raise ValueError(f"{number}: invalid internal link")
+        dest = page.pdf.get_page_number(target[0].get_object())
+        if dest is None or dest < 0:
+            raise ValueError(f"{number}: unresolved internal link")
+        offsets[pos] = dest - index
+    return offsets
+
+
+def check_page(page, rendered, number):
     # Cropping or rotating a sheet at merge time can silently invalidate the scale.
     for box in [page.mediabox, page.cropbox, page.trimbox]:
         if (page.rotation or page.user_unit != 1 or
                 any(abs(float(a) - b) > 0.2 * mm for a, b in zip(box, (0, 0, *A1)))):
             raise ValueError(f"{number}: supply an uncropped, unrotated A1 landscape page")
+    # An unmatched graphics state can carry a transform into the overlay.
+    contents = page.get_contents()
+    depth = 0
+    for _, op in contents.operations if contents is not None else ():
+        depth += (op == b"q") - (op == b"Q")
+        if depth < 0:
+            break
+    if depth:
+        raise ValueError(f"{number}: unbalanced PDF graphics state, re-export the sheet")
+    # Check actual ink as well as searchable text. A white mask can hide old
+    # revision text on paper while leaving it searchable in the issued file.
+    block = pdf.Rect(12 * mm, 537 * mm, 829 * mm, 582 * mm)
+    if (rendered.get_text(clip=block).strip() or
+            rendered.get_pixmap(clip=block, colorspace=pdf.csGRAY).samples.strip(b"\xff")):
+        raise ValueError(f"{number}: source content in the reserved title block")
 
 
 def collect(base, issue, model_hash):
     sheets, seen, packs = [], set(), set()
     for pack in issue["packs"]:
+        check_keys(pack, {"code", "discipline", "sources"}, "Pack")
         key, discipline = code(pack, "code"), field(pack, "discipline")
         if key.casefold() in packs:
             raise ValueError(f"Duplicate pack {key}")
         packs.add(key.casefold())
         pack["code"] = key
-        if not pack["sources"]:
+        if not isinstance(pack["sources"], list) or not pack["sources"]:
             raise ValueError(f"Empty pack {key}")
         for source in pack["sources"]:
             directory = base / source
             rows = load(directory / "sheets.json")
-            reader = PdfReader(directory / "pages.pdf")
-            if not rows or len(rows) != len(reader.pages):
+            data = (directory / "pages.pdf").read_bytes()
+            reader = PdfReader(BytesIO(data))
+            if "/OCProperties" in reader.trailer["/Root"]:
+                raise ValueError(f"{source}: flatten CAD layers before publishing")
+            if not isinstance(rows, list) or not rows or len(rows) != len(reader.pages):
                 raise ValueError(f"{source}: register count must match PDF pages")
-            for row, page in zip(rows, reader.pages):
-                number = code(row, "number")
-                if row.get("ifc_sha256", model_hash) != model_hash:
-                    raise ValueError(f"{number}: drawing references a different IFC")
-                if number.casefold() in seen:
-                    raise ValueError(f"Duplicate sheet {number}")
-                seen.add(number.casefold())
-                check_page(page, number)
-                sheets.append(dict(pack=key, discipline=discipline, number=number,
-                                   title=field(row, "title"), scale=field(row, "scale"),
-                                   subtitle=field(row, "subtitle"), page=page))
+            with pdf.open(stream=data, filetype="pdf") as doc:
+                for i, (row, page) in enumerate(zip(rows, reader.pages)):
+                    check_keys(row, {"number", "title", "scale", "subtitle", "ifc_sha256"},
+                               f"{source} page {i + 1}")
+                    number = code(row, "number")
+                    if "ifc_sha256" not in row and "ifc_sha256" not in issue:
+                        raise ValueError(f"{number}: supply ifc_sha256 on the issue or each sheet")
+                    if row.get("ifc_sha256", model_hash) != model_hash:
+                        raise ValueError(f"{number}: drawing references a different IFC")
+                    if number.casefold() in seen:
+                        raise ValueError(f"Duplicate sheet {number}")
+                    seen.add(number.casefold())
+                    check_page(page, doc[i], number)
+                    sheets.append(dict(pack=key, discipline=discipline, number=number,
+                                       title=field(row, "title"), scale=field(row, "scale"),
+                                       subtitle=field(row, "subtitle"), page=page,
+                                       links=source_links(page, number, i)))
     if not sheets:
         raise ValueError("No drawings to publish")
     return sheets
@@ -151,7 +223,7 @@ def cover(issue, rows, model, image, index, total):
     sheet.text(26, 558, issue["code"] + "    /    " + issue["date"], 350, 5, TEAL, True)
     sheet.text(26, 525, issue["project"], 443, 24, INK, True)
     sheet.text(26, 506, issue["status"], 445, 7, COPPER, True)
-    sheet.c.drawImage(str(image), 26, 163, 445, 323, preserveAspectRatio=True, anchor="c")
+    sheet.c.drawImage(str(image), 26, 163, 445, 323, preserveAspectRatio=True, anchor="c", mask="auto")
     sheet.line(26, 150, 471, 150, 0.6, TEAL)
     for j, note in enumerate(issue.get("notes", [])):
         if j >= 5:
@@ -197,16 +269,25 @@ def write_pack(path, rows, issue):
             parent = writer.add_outline_item(title=last, page_number=i)
         writer.add_outline_item(title=row["number"] + "   " + row["title"],
                                 page_number=i, parent=parent)
+    def link(src, dest, rect):
+        annotation = writer.add_annotation(src, Link(rect=rect, target_page_index=dest))
+        # pypdf 5 and 6 can write an integer, valid only for remote destinations.
+        annotation["/Dest"][0] = writer.pages[dest].indirect_reference
+
     # Add both directions only to the combined set, after every page exists.
     indices = {r["number"]: i for i, r in enumerate(rows)}
     for i, row in enumerate(rows):
+        # Source pages remain contiguous in each output. Earlier pypdf versions
+        # otherwise retain detached copies of forward-referenced pages.
+        for pos, offset in row.get("links", {}).items():
+            annotation = writer.pages[i].annotations[pos].get_object()
+            target, key = link_target(annotation)
+            target[key][0] = writer.pages[i + offset].indirect_reference
         for j, number in enumerate(row.get("targets", [])):
             dest = indices[number]
             y = 509 - j * 16
-            writer.add_annotation(i, Link(rect=(497*mm, (y-5)*mm, 814*mm, (y+11)*mm),
-                                          target_page_index=dest))
-            writer.add_annotation(dest, Link(rect=(710*mm, 12*mm, 787*mm, 57*mm),
-                                             target_page_index=i))
+            link(i, dest, (497*mm, (y-5)*mm, 814*mm, (y+11)*mm))
+            link(dest, i, (710*mm, 12*mm, 787*mm, 57*mm))
     writer.write(path)
 
 
@@ -215,12 +296,21 @@ def publish(register, output):
     issue = load(register)
     if output.exists():
         raise FileExistsError(f"Choose a new output directory: {output}")
+    check_keys(issue, {"code", "project", "revision", "date", "status", "identity", "build",
+                       "ifc_sha256", "packs", "cover_image", "notes"}, "Issue")
+    if "notes" in issue and not isinstance(issue["notes"], list):
+        raise ValueError("Use a list of issue notes")
+    if issue.get("notes") and not issue.get("cover_image"):
+        raise ValueError("Issue notes require a cover_image")
     prefix, revision = code(issue, "code"), code(issue, "revision")
-    for key in ("project", "status", "date", "identity"):
+    for key in ("project", "status", "date"):
         issue[key] = field(issue, key)
     build = base / issue["build"]
     model = load(build / "manifest.json")
-    if model.get("draft") or model["identity"] != issue["identity"]:
+    # Identity is an exact key in the build manifest, never printed on paper.
+    identity = issue.get("identity")
+    if (not isinstance(identity, str) or not identity.strip() or
+            model.get("draft") or model.get("identity") != identity):
         raise ValueError("Choose a saved build with the registered project identity")
     for filename, key in [("model.ifc", "ifc_sha256"), ("plan.json", "plan_sha256")]:
         if digest(build / filename) != model[key]:
@@ -243,7 +333,10 @@ def publish(register, output):
     if len({r["number"].lower() for r in rows}) != len(rows):
         raise ValueError("A drawing number conflicts with a register page")
     output.parent.mkdir(parents=True, exist_ok=True)
-    temp = Path(tempfile.mkdtemp(dir=output.parent))
+    # Inherit ordinary project-folder permissions on shared drives. A renamed
+    # private temporary directory would remain private after publication.
+    temp = output.parent / f".publishing-{uuid4().hex}"
+    temp.mkdir()
     try:
         write_pack(temp / f"{prefix}-{revision}.pdf", rows, issue)
         for pack in issue["packs"]:
@@ -272,4 +365,8 @@ if __name__ == "__main__":
     parser.add_argument("register", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    print(f"{publish(args.register, args.output)} sheets published in {args.output}")
+    try:
+        total = publish(args.register, args.output)
+    except (ValueError, OSError, KeyError) as exc:
+        parser.error(str(exc))
+    print(f"{total} sheets published in {args.output}")

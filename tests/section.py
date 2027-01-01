@@ -2,13 +2,19 @@
 from io import StringIO
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 import ezdxf
+import ifcopenshell
+from ifcopenshell.api.context import add_context
+from ifcopenshell.api.geometry import add_wall_representation, assign_representation
+from ifcopenshell.api.root import create_entity
+from ifcopenshell.api.unit import assign_unit
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from section import cut, dxf, join_edges, section
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.section import cut, dxf, join_edges, section
 
 
 class CutTests(unittest.TestCase):
@@ -38,6 +44,35 @@ class CutTests(unittest.TestCase):
     def test_junctions_are_separate_paths(self):
         edges = {((0, 0), (1, 0)), ((1, 0), (2, 0)), ((1, 0), (1, 1))}
         self.assertEqual(len(join_edges(edges)), 3)
+
+    def test_missing_body_does_not_look_like_a_plane_miss(self):
+        model = ifcopenshell.file(schema="IFC4")
+        create_entity(model, ifc_class="IfcProject")
+        assign_unit(model)
+        parent = add_context(model, context_type="Model")
+        body = add_context(model, context_type="Model", context_identifier="Body",
+                           target_view="MODEL_VIEW", parent=parent)
+        for name in ("North", "South"):
+            wall = create_entity(model, ifc_class="IfcWall", name=name)
+            rep = add_wall_representation(model, context=body, length=4, height=3, thickness=.2)
+            assign_representation(model, product=wall, representation=rep)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "walls.ifc"
+            create_entity(model, ifc_class="IfcTask", name="Strip out")
+            model.write(str(path))
+            result = section(path, "z", 1.2)
+            self.assertEqual(result["stages"], "all")
+            drawing = ezdxf.read(StringIO(dxf(result)))
+            self.assertIn("ALL STAGES", drawing.header["$PROJECTNAME"])
+            for poly in drawing.modelspace():
+                self.assertEqual(poly.get_xdata("SLOPIFC")[-1].value, "ALL_STAGES")
+            self.assertCountEqual([p["name"] for p in result["products"]], ["North", "South"])
+            self.assertEqual(max(x for x, y in result["products"][0]["paths"][0]), 4000)
+            rep.Items[0].Depth = 1e-9
+            model.write(str(path))
+            with self.assertRaisesRegex(ValueError, "Missing body geometry") as error:
+                section(path, "z", 1.2)
+            self.assertIn(wall.GlobalId, str(error.exception))
 
     def test_reopen_cad(self):
         paths = cut(self.vertices, self.faces, 2, 3)
