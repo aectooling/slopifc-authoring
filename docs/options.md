@@ -13,7 +13,7 @@ Open Alder Lane in the playground and choose **Options**. Select **Wider house**
 
 ## Try Reed Bank
 
-Open [Reed Bank](../examples/reedbank/README.md) and use **Options** to compare the 160-cabinet design with **Opening day · Hall A** or **Both halls · 24 per row**. The rack tags and locations persist when you add the four end bays. **Coordination · roof off** exposes the two halls. Select **On disk** and **Try option** to restore the base scheme before exporting.
+Open [Reed Bank](../examples/reedbank/README.md) and use **Options** to compare the 160-cabinet design with **Opening day · Hall A** or **Both halls · 24 per row**. The rack tags and locations persist when you add the four end bays. Fit-out options change only the fitted halls and row count. **Coordination · roof off** lifts the roof over your current fit-out. Select **On disk** and **Try option** to restore all the original settings before exporting.
 
 ## Portable options
 
