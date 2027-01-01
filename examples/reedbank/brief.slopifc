@@ -1,0 +1,10 @@
+# Reed Bank • DC-01. Change the fit-out without moving the building.
+# Cabinets per row, across four rows per fitted hall.
+racks_per_row = 20 in 12 .. 24
+# Fictional IT load per cabinet, in kW. Drives equipment tags and module counts.
+cabinet_kw = 10 in 8 .. 10
+hall_b = true
+roof_on = true
+landscape = true
+
+ground = level("Ground", 0m)

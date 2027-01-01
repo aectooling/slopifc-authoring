@@ -1,0 +1,192 @@
+# The west road serves goods and plant. Visitors arrive from the south.
+# The raised quay walk returns along the east edge of the site.
+import "./brief.slopifc" as b
+import "std:solids" as solids
+
+water = material("Reed Canal", appearance: rgb(79, 144, 153))
+concrete = material("Precast quay", appearance: rgb(171, 175, 168))
+stone = material("Light aggregate", appearance: rgb(218, 214, 203))
+road = material("Service road", appearance: rgb(95, 107, 119))
+grass = material("Rain garden", appearance: rgb(147, 168, 124))
+bark = material("Tree trunks", appearance: rgb(108, 86, 66))
+leaf = material("Alder", appearance: rgb(82, 122, 93))
+lime = material("Hornbeam", appearance: rgb(143, 167, 101))
+ash = material("Oiled ash", appearance: rgb(185, 130, 81))
+steel = material("Blue grey metalwork", appearance: rgb(46, 65, 82))
+orange = material("Copper orange enamel", appearance: rgb(227, 105, 48))
+paint = material("Line markings", appearance: rgb(239, 228, 192))
+grade = b.ground - 50mm
+# Continuous dock infill, stepped down beneath the ground slab.
+infill = part(
+  kind: :geographic_element,
+  role: :terrain,
+  material: material("Quay fill", appearance: rgb(162, 160, 152)),
+  body: [
+    box(66m, 61m, 1.45m) |> move(-10m, -10m, -1.85m),
+    box(66m, 10m, 190mm) |> move(-10m, -10m, -400mm),
+    box(66m, 19m, 190mm) |> move(-10m, 32m, -400mm),
+    box(10m, 32m, 190mm) |> move(-10m, 0m, -400mm),
+    box(8m, 32m, 190mm) |> move(48m, 0m, -400mm)
+  ]
+) |> place(on: b.ground)
+# Each surface ends at its neighbour. The building occupies the hole in the middle.
+bed = (x, y, w, d, finish) ->
+  slab(rect(w, d) |> move(x, y), 160mm, top: grade, material: finish)
+roads = assemble(
+  receiving: bed(-10m, -10m, 10m, 61m, road),
+  plant_access: bed(0m, 45m, 48m, 6m, road),
+  apron: bed(0m, 32m, 48m, 13m, concrete),
+  receiving_bay: part(
+    kind: :covering,
+    material: paint,
+    body: [
+      box(6.8m, 95mm, 4mm) |> move(-7.6m, 21.35m),
+      box(6.8m, 95mm, 4mm) |> move(-7.6m, 25.555m)
+    ]
+  ) |> place(on: grade),
+  edge: part(
+    kind: :covering,
+    material: paint,
+    body: (0 .. 17)
+      |> map(i -> box(90mm, 1.45m, 4mm) |> move(-8.5m, i * 3.3m - 9m))
+  ) |> place(on: grade),
+  gates: repeat(2, j ->
+    part(
+      kind: :covering,
+      material: paint,
+      body: (0 .. 7) |> map(i -> box(320mm, 3m, 4mm) |> move(i * 620mm, 0m))
+    ) |> place((9.65m + j * 24m, 45.5m, 0m), on: grade)
+  )
+)
+# One freestanding screen, divided by two 6 m wide service gates.
+screen = n -> part(
+  kind: :railing,
+  role: :fence,
+  material: steel,
+  body: (
+    (0 .. n * 2) |> map(i -> box(80mm, 130mm, 2.36m) |> move(i * 0.5m, 0m))
+  ) <> (
+    (0 .. 3) |> map(i ->
+      box(n * 1m + 80mm, 45mm, 150mm) |> move(0m, -45mm, 150mm + i * 650mm)
+    )
+  )
+)
+yard = assemble(
+  left: screen(8) |> move(0.85m, 44.8m),
+  centre: screen(17) |> move(15.46m, 44.8m),
+  right: screen(8) |> move(39.07m, 44.8m),
+  west: screen(10) |> place((0.5m, 34.9m, 0m), turn: 90deg),
+  east: screen(10) |> place((47.65m, 34.9m, 0m), turn: 90deg)
+) |> place(on: grade)
+
+# Alternate two crown sizes in each row.
+tree = (h, d, finish) -> assemble(
+  trunk: part(
+    kind: :geographic_element,
+    role: :tree,
+    material: bark,
+    body: solids.cone(220mm, 145mm, 1.7m, sides: 8)
+  ),
+  crown: part(
+    kind: :geographic_element,
+    role: :tree,
+    material: finish,
+    body: loft([
+      solids.circle_at(420mm, 1.7m, sides: 9),
+      solids.circle_at(d, h * 0.59, sides: 9),
+      solids.circle_at(d * 0.80, h * 0.84, sides: 9),
+      solids.circle_at(d * 0.34, h, sides: 9)
+    ])
+  )
+)
+grove = n -> repeat(n, i ->
+  if(mod(i, 2) == 0, tree(5.3m, 3.35m, leaf), tree(4.5m, 2.9m, lime))
+    |> move(i * 6m, 0m)
+)
+seat = assemble(
+  feet: part(
+    kind: :member,
+    material: steel,
+    body: [
+      box(130mm, 480mm, 375mm) |> move(180mm, 0m),
+      box(130mm, 480mm, 375mm) |> move(2.09m, 0m)
+    ]
+  ),
+  boards: part(
+    kind: :plate,
+    material: ash,
+    body: (0 .. 4)
+      |> map(i -> box(2.4m, 95mm, 75mm) |> move(0m, i * 104mm, 375mm))
+  )
+)
+# A freestanding 01 marker by the path. The strokes sit on the south face.
+marker = assemble(
+  blade: part(kind: :plate, material: steel, body: box(2.1m, 240mm, 2.45m)),
+  cap: part(kind: :plate, material: orange, body: box(2.1m, 240mm, 110mm))
+    |> move(0m, 0m, 2.45m),
+  number: part(
+    kind: :plate,
+    material: stone,
+    body: [
+      box(115mm, 20mm, 920mm) |> move(350mm, -20mm, 1.08m),
+      box(115mm, 20mm, 920mm) |> move(915mm, -20mm, 1.08m),
+      box(450mm, 20mm, 115mm) |> move(465mm, -20mm, 1.885m),
+      box(450mm, 20mm, 115mm) |> move(465mm, -20mm, 1.08m),
+      box(115mm, 20mm, 920mm) |> move(1.455m, -20mm, 1.08m),
+      box(160mm, 20mm, 115mm) |> move(1.295m, -20mm, 1.885m)
+    ]
+  )
+)
+front = assemble(
+  entry: bed(20m, -10m, 8m, 10m, stone),
+  gardens: repeat(2, i ->
+    assemble(
+      south: bed(0m, -10m, 20m, 2.4m, stone),
+      swale: bed(0m, -7.6m, 20m, 4.6m, grass),
+      north: bed(0m, -3m, 20m, 3m, stone),
+      trees: grove(3) |> place((3.4m, -5.4m, 0m), on: grade),
+      seat: seat |> place((8.4m, -2.9m, 0m), on: grade)
+    ) |> move(i * 28m, 0m)
+  ),
+  sign: marker |> place((17.7m, -7.35m, 0m), on: grade),
+  edge: repeat(2, i ->
+    part(kind: :plate, material: orange, body: box(85mm, 8.6m, 5mm))
+      |> place((20.3m + i * 7.315m, -10m, 0m), on: grade)
+  )
+)
+quay = assemble(
+  apron: bed(48m, -10m, 1.8m, 61m, stone),
+  trees: repeat(2, i ->
+    grove(4) |> place((51.6m, -6m + i * 34m, 0m), on: grade, turn: 90deg)
+  ),
+  verge: bed(49.8m, -10m, 3.6m, 61m, grass),
+  walk: bed(53.4m, -10m, 2.6m, 61m, stone),
+  edge: wall(
+    (56.15m, -10m),
+    (56.15m, 51m),
+    300mm,
+    from: grade - 1.8m,
+    to: grade,
+    material: concrete
+  ),
+  railing: part(
+    kind: :railing,
+    role: :fence,
+    material: steel,
+    body: ((0 .. 30) |> map(i -> box(65mm, 65mm, 1.1m) |> move(0m, i * 2m))) <>
+      [box(65mm, 60.065m, 60mm) |> move(0m, 0m, 1.1m)]
+  ) |> place((56.1m, -9.5m, 0m), on: grade),
+  canal: part(
+    kind: :geographic_element,
+    role: :water,
+    material: water,
+    body: box(7.7m, 61m, 1m)
+  ) |> move(56.3m, -10m, -1.85m)
+)
+model = assemble(
+  infill: infill,
+  roads: roads,
+  yard: yard,
+  plaza: front,
+  quay: quay
+)

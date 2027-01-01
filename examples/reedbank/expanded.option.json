@@ -1,0 +1,7 @@
+{
+  "name": "Both halls · 24 per row",
+  "parameters": [
+    { "file": "brief.slopifc", "name": "hall_b", "value": "true" },
+    { "file": "brief.slopifc", "name": "racks_per_row", "value": "24" }
+  ]
+}

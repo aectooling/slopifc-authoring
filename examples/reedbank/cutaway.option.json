@@ -1,0 +1,6 @@
+{
+  "name": "Coordination · roof off",
+  "parameters": [
+    { "file": "brief.slopifc", "name": "roof_on", "value": "false" }
+  ]
+}

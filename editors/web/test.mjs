@@ -989,6 +989,7 @@ test("a project opens where there is a number to drag", async () => {
   for (const { entry } of examples) {
     const { start, files } = await open({ from: "examples", entry });
     if (entry === alder.entry) assert.equal(start, "lib/datums.slopifc");
+    if (entry === "reedbank/centre.slopifc") assert.equal(start, "brief.slopifc");
     if (Object.keys(files).length === 1)
       assert.equal(start, entry.split("/").pop());
   }
@@ -1784,6 +1785,33 @@ test("Alder impact agrees with the native CLI and follows current edits", async 
   );
 });
 
+test("Reed Bank options switch the fit-out and roof from the same base", async () => {
+  const ref = { from: "examples", entry: "reedbank/centre.slopifc" };
+  const { entry: file, files } = await open(ref);
+  const project = { ...ref, file, was: files, sources: files, good: files };
+  const state = {}, button = { setAttribute() {} };
+  alternatives({
+    button,
+    current: () => project,
+    key: (p) => p.entry,
+    show: (update) => Object.assign(state, update),
+    compile: (_, data) => make.impact(data),
+    storageArea: { getItem: () => null },
+    note: (error) => { if (error) assert.fail(error); },
+    edit: (p, next) => { p.sources = p.good = next; },
+  });
+  await button.onclick();
+  assert.deepEqual(state.options.names, [
+    "On disk", "Opening day · Hall A", "Both halls · 24 per row", "Coordination · roof off",
+  ]);
+  for (const [index, setting] of [[1, "hall_b = false"], [2, "racks_per_row = 24"], [3, "roof_on = false"]]) {
+    await state.options.select(index);
+    state.options.apply();
+    assert.ok(project.sources["brief.slopifc"].includes(setting));
+  }
+  assert.ok(project.sources["brief.slopifc"].includes("racks_per_row = 20"));
+  assert.ok(project.sources["brief.slopifc"].includes("hall_b = true"));
+});
 test("switching options keeps a return path, persists named edits and ignores stale results", async () => {
   const { entry: file, files } = await open(alder);
   const project = { ...alder, file, was: files, sources: files, good: files };

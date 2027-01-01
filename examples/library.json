@@ -171,6 +171,7 @@
       "warehouse": "architecture, structure",
       "models/freezer": "architecture, structure",
       "models/servers": "architecture, services",
+      "reedbank/centre": "architecture, services, interior, landscape",
       "models/refinery": "services, structure"
     }
   },

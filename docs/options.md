@@ -11,6 +11,10 @@ Open Alder Lane in the playground and choose **Options**. Select **Wider house**
 - The report always reads from the selected baseline to the current edits. Amber marks changes, green marks additions. Removed objects appear in the lists. Choose an available product to locate it in the current model. Collapse the heading to see more of the model or close **Options** to restore its colours.
 - In VS Code, open the project and run **slopifc: Compare Design Option with Current Edits**. Pick a saved JSON option. The comparison follows unsaved source edits. **slopifc: Open Live IFC Preview** returns to normal viewing. VS Code uses saved option files and leaves the model text alone.
 
+## Try Reed Bank
+
+Open [Reed Bank](../examples/reedbank/README.md) and use **Options** to compare the 160-cabinet design with **Opening day · Hall A** or **Both halls · 24 per row**. The rack tags and locations persist when you add the four end bays. **Coordination · roof off** exposes the two halls. Select **On disk** and **Try option** to restore the base scheme before exporting.
+
 ## Portable options
 
 [Wider house](../examples/alder/wider.option.json) changes just one parameter.

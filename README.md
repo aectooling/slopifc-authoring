@@ -49,6 +49,7 @@ Give each model a stable key with `project(identity: "quay-structure")` before i
 `compile FILE` writes the resolved plan to stdout. `build` reopens the IFC, verifies product IDs, then publishes the model, plan, manifest and CSVs in a new directory. Use `schedule`, `orders` or `takeoff` to get one report on stdout. Try the [window order](examples/components/orders.slopifc) and [quantity takeoff](examples/components/quantities.slopifc).
 
 - [Native compiler](zig/main.zig) and [language reference](docs/language-reference.md)
+- [Reed Bank data centre](examples/reedbank/README.md) with three equipment scenarios and a roof-off coordination view
 - [Bundled component libraries](lib/std) for profiles, casements, fasteners, materials, stairs and roofs
 - [Editor setup](docs/editor-tooling.md), [VS Code extension](editors/vscode) and [generated API reference](docs/api-reference.md)
 - [Local libraries](examples/components/README.md) and the [layered studio](examples/components/studio.slopifc) with a [material catalogue](examples/components/materials.slopifc) and [material reference](docs/language-reference.md#materials-and-layers)
