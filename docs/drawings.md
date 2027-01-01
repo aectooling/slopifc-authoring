@@ -25,6 +25,8 @@ The cutter rounds intersections to 0.01 mm to connect adjacent triangles. It tak
 
 DXF polylines sit on IFC class layers. Their `SLOPIFC` extended data contains the product GlobalId and the SHA-256 digest of the source IFC, in that order. JSON gives the same references in `products[].guid` and `ifc_sha256`, plus the cut plane, units, product names, classes and paths. Closed JSON paths repeat their first point.
 
+For a component aggregated into an IFC element, the DXF layer uses the immediate parent class. For example, a door leaf appears on `IfcDoor`. Its extended data appends the parent GlobalId and component class after the optional `ALL_STAGES` marker. In JSON, `products[].parent` gives the parent GUID, name and class. The component keeps its own ID and paths, so the cut contains each line only once.
+
 **Cuts combine all construction stages.** On IFCs with tasks the command warns that temporary and removed work may appear alongside the finished design. These JSON cuts contain `"stages": "all"`. DXFs carry a project name warning and a third `ALL_STAGES` extended data value. For a single phase, first export only the products present at that phase.
 
 ## Prepare the drawing inputs

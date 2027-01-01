@@ -74,6 +74,9 @@ def section(path, normal, station):
     settings = ifcopenshell.geom.settings()
     settings.set("use-world-coords", True)
     excluded = ["IfcSpace", "IfcOpeningElement", "IfcGrid"]
+    # Assemblies such as doors often have geometry only on their components.
+    parents = {child.id(): rel.RelatingObject for rel in model.by_type("IfcRelAggregates")
+               if rel.RelatingObject.is_a("IfcElement") for child in rel.RelatedObjects}
     # The iterator can skip a failed body without raising an exception. Track
     # representation coverage independently of whether a cut hits the product.
     pending = {p.id(): p for p in model.by_type("IfcProduct")
@@ -90,7 +93,11 @@ def section(path, normal, station):
         pending.pop(shape.id, None)
         paths = cut(vertices, faces, axis, station)
         if paths:
-            products.append(dict(guid=shape.guid, name=shape.name or "", kind=shape.type, paths=paths))
+            product = dict(guid=shape.guid, name=shape.name or "", kind=shape.type, paths=paths)
+            parent = parents.get(shape.id)
+            if parent is not None:
+                product["parent"] = dict(guid=parent.GlobalId, name=parent.Name or "", kind=parent.is_a())
+            products.append(product)
     if pending:
         missing = ", ".join(f"{p.GlobalId} ({p.Name or p.is_a()})" for p in pending.values())
         raise ValueError(f"Cannot verify a complete cut. Missing body geometry for {missing}")
@@ -111,7 +118,7 @@ def dxf(data):
     drawing.appids.add("SLOPIFC")
     space = drawing.modelspace()
     for product in data["products"]:
-        layer = re.sub(r"[^A-Za-z0-9_-]", "_", product["kind"])
+        layer = re.sub(r"[^A-Za-z0-9_-]", "_", product.get("parent", product)["kind"])
         if layer not in drawing.layers:
             drawing.layers.add(layer)
         for poly in product["paths"]:
@@ -121,6 +128,8 @@ def dxf(data):
             tags = [(1000, product["guid"]), (1000, data["ifc_sha256"])]
             if data.get("stages") == "all":
                 tags.append((1000, "ALL_STAGES"))
+            if "parent" in product:
+                tags.extend([(1000, product["parent"]["guid"]), (1000, product["kind"])])
             line.set_xdata("SLOPIFC", tags)
     drawing.set_modelspace_vport(height=100, center=(0, 0))
     from ezdxf import zoom

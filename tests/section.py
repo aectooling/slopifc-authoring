@@ -7,6 +7,7 @@ import unittest
 
 import ezdxf
 import ifcopenshell
+from ifcopenshell.api.aggregate import assign_object
 from ifcopenshell.api.context import add_context
 from ifcopenshell.api.geometry import add_wall_representation, assign_representation
 from ifcopenshell.api.root import create_entity
@@ -73,6 +74,34 @@ class CutTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing body geometry") as error:
                 section(path, "z", 1.2)
             self.assertIn(wall.GlobalId, str(error.exception))
+
+    def test_component_and_assembly_survive_export(self):
+        model = ifcopenshell.file(schema="IFC4")
+        create_entity(model, ifc_class="IfcProject")
+        assign_unit(model)
+        context = add_context(model, context_type="Model")
+        body = add_context(model, context_type="Model", context_identifier="Body",
+                           target_view="MODEL_VIEW", parent=context)
+        door = create_entity(model, ifc_class="IfcDoor", name="Receiving")
+        leaf = create_entity(model, ifc_class="IfcPlate", name="Leaf")
+        rep = add_wall_representation(model, context=body, length=1, height=2, thickness=.04)
+        assign_representation(model, product=leaf, representation=rep)
+        assign_object(model, products=[leaf], relating_object=door)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "door.ifc"
+            model.write(str(path))
+            data = section(path, "z", 1.2)
+        product, = data["products"]
+        self.assertEqual((product["guid"], product["kind"]), (leaf.GlobalId, "IfcPlate"))
+        self.assertEqual(product["parent"], dict(guid=door.GlobalId, kind="IfcDoor", name="Receiving"))
+        for stage_tags in ([], ["ALL_STAGES"]):
+            if stage_tags:
+                data["stages"] = "all"
+            drawing = ezdxf.read(StringIO(dxf(data)))
+            poly, = drawing.modelspace()
+            self.assertEqual(poly.dxf.layer, "IfcDoor")
+            self.assertEqual([t.value for t in poly.get_xdata("SLOPIFC")],
+                             [leaf.GlobalId, data["ifc_sha256"], *stage_tags, door.GlobalId, "IfcPlate"])
 
     def test_reopen_cad(self):
         paths = cut(self.vertices, self.faces, 2, 3)

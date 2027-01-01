@@ -38,6 +38,6 @@ After `zig build`, run `python tests/reedbank.py` with IfcOpenShell and NumPy in
 
 ## Scope of the exercise
 
-The 160-cabinet base underlies the P01 drawing study. Plot a plan at Z = 1.2 m, cut along the west aisle at X = 10.5 m, or inspect a collar at Y = 17.05 m using the [drawing tools](../../docs/drawings.md). The optional [roof-off view](cutaway.option.json) is for inspection. Keep the roof on for quantities.
+The 160-cabinet base underlies the P02 drawing study. Plot a plan at Z = 1.2 m, cut along the west aisle at X = 10.5 m, or inspect a collar at Y = 17.05 m using the [drawing tools](../../docs/drawings.md). The optional [roof-off view](cutaway.option.json) is for inspection. Keep the roof on for quantities.
 
 The design has no surveyed site, approved brief, design calculations or regulatory assessment. Check frame stability, wall and frame intersections, foundations, delivery clearances, thresholds, roof falls, sleeves, utility entries, cable routes, fire strategy and equipment duties before relying on it. The indicative drainage, power, fire and lighting layouts on the drawings extend beyond the IFC. The extra nominal cooling module per aisle does not establish redundancy. This study is unsuitable for procurement or construction.
