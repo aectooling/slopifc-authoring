@@ -27,6 +27,8 @@ slopifc-authoring compare out/reedbank-base/model.ifc out/reedbank-expanded/mode
 
 Use the project identity `reed-bank-dc01` throughout. Each hall has four rows of 600 mm wide, 1,200 mm deep cabinets. Tags such as `A-01-03` identify the hall, row and permanent bay. The base uses bays 03 to 22. Expansion fills 01, 02, 23 and 24 while retaining existing IDs and positions. Switching between even and odd row counts moves the run by half a pitch. Count only `it_rack` in the schedule or use `ReedBankCount.Cabinets` in the takeoff. Fronts and markers are separate objects.
 
+Allow for overhead rework when expanding. The cooling layout adjusts to the row length and load. The default module length changes from 1,900 mm to about 1,957 mm, and the modules, branch connections and supports move. The Y = 17.05 m collar cut applies to the base scheme only. Use Y = 17.50 m to cut through a module in the expansion.
+
 After `zig build`, run `python tests/reedbank.py` with IfcOpenShell and NumPy installed to check the issued IFCs, equipment tags, cabinet positions and counts against the reports.
 
 - [Architecture](architecture.slopifc) contains the occupied spaces, desks, envelope, frame, slab entries, circulation and roof. The southwest corner is grid A/1. Ground floor level is 0 m.

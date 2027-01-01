@@ -688,7 +688,9 @@ yard_power = half -> assemble(
 # One gallery for each power path. Each unit of the line-up holds one UPS with its
 # battery and a length of switchboard. The gap faces the west personnel door.
 bank = 2.48m
-bank_ys = [10m, 12.5m, 15m, 19.4m]
+# Last section clears both the personnel opening ending at 19.20 and
+# the receiving opening starting at 21.80. Check working space separately.
+bank_ys = [10m, 12.5m, 15m, 19.25m]
 fronts = (n, step, w, h) ->
   (0 .. n - 1) |> map(i ->
     box(30mm, w, h, centred: true) |> move(0m, (i + 0.5) * step, 180mm)

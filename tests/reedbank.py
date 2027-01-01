@@ -8,8 +8,10 @@ import tempfile
 import unittest
 
 import ifcopenshell
+import ifcopenshell.geom
 from ifcopenshell.util.element import get_psets
 from ifcopenshell.util.placement import get_local_placement
+from ifcopenshell.util.shape import get_volume
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,6 +21,42 @@ WORKER = os.environ.get("SLOPIFC_WORKER", ROOT / "zig-out/bin" /
 
 
 class FitOut(unittest.TestCase):
+    def check_envelope(self, target, model, schedule, takeoff):
+        window, = [r for r in schedule if r["Mark"] == "W_S06"]
+        unit = model.by_guid(window["GlobalId"])
+        self.assertEqual(unit.PartitioningType, "NOTDEFINED")
+        self.assertEqual(get_psets(unit)["ReedBankWindow"]["Panes"], 6)
+        self.assertEqual(window["Type"], "RB-W-6P")
+        with (target / "orders.csv").open(encoding="utf-8-sig", newline="") as f:
+            order, = [r for r in csv.DictReader(f) if r["Type"] == window["Type"]]
+        self.assertEqual((order["Role"], order["OrderCount"]), ("NOTDEFINED", "1"))
+
+        self.assertFalse([r for r in takeoff if r["Basis"] == "unavailable"])
+        curbs = [r for r in takeoff if r["Path"].startswith("building/roof/accents/hall_curbs/")
+                 and r["Quantity"] == "NetVolume"]
+        self.assertEqual([(r["Basis"], float(r["Value"])) for r in curbs], [("measured", 6.664)] * 2)
+        canopy = {r["Quantity"]: float(r["Value"]) for r in takeoff if r["Set"] == "ReedBankCanopy"}
+        self.assertAlmostEqual(canopy["FaceArea"] * canopy["Thickness"], canopy["NetVolume"])
+
+        settings = ifcopenshell.geom.settings()
+        settings.set("use-world-coords", True)
+        elements = {e.Name: e for e in model.by_type("IfcElement")}
+
+        def shape(path):
+            return ifcopenshell.geom.create_shape(settings, elements["building/" + path])
+
+        wing = shape("canopy/top_wing")
+        self.assertAlmostEqual(get_volume(wing.geometry), canopy["NetVolume"])
+        plinth = shape("facade_relief/plinth")
+        x, y, z = np.array(plinth.geometry.verts).reshape(-1, 3).T
+        self.assertFalse(np.any((y < 0) & (z < 0) & (x > 17.8 + 1e-6) & (x < 30.2 - 1e-6)))
+        staff = shape("walls/exterior/west/D_WEST_PERS/fill/frame")
+        receiving = shape("walls/exterior/west/D_RCV/fill/frame")
+        board = ifcopenshell.geom.create_shape(settings, elements["plant/power/gallery_a/3/board"])
+        board_y = board.geometry.verts[1::3]
+        self.assertGreater(min(board_y), max(staff.geometry.verts[1::3]))
+        self.assertLess(max(board_y), min(receiving.geometry.verts[1::3]))
+
     def build(self, directory, scenario, halls, bays, modules):
         target = directory / scenario
         command = [WORKER, "build", EXAMPLE / "centre.slopifc"]
@@ -32,11 +70,14 @@ class FitOut(unittest.TestCase):
         expected = {f"{hall}-{row:02}-{bay:02}"
                     for hall in halls for row in range(1, 5) for bay in bays}
         with (target / "schedule.csv").open(encoding="utf-8-sig", newline="") as f:
-            racks = [r for r in csv.DictReader(f) if r["Role"] == "it_rack"]
+            schedule = list(csv.DictReader(f))
+        racks = [r for r in schedule if r["Role"] == "it_rack"]
         self.assertCountEqual([r["Mark"] for r in racks], expected)
         with (target / "takeoff.csv").open(encoding="utf-8-sig", newline="") as f:
-            counts = [r for r in csv.DictReader(f)
-                      if (r["Set"], r["Quantity"]) == ("ReedBankCount", "Cabinets")]
+            takeoff = list(csv.DictReader(f))
+        if scenario == "base":
+            self.check_envelope(target, model, schedule, takeoff)
+        counts = [r for r in takeoff if (r["Set"], r["Quantity"]) == ("ReedBankCount", "Cabinets")]
         self.assertCountEqual([r["GlobalId"] for r in counts], [r["GlobalId"] for r in racks])
         self.assertTrue(all(float(r["Value"]) == 1 for r in counts))
         cooling = [get_psets(e)["ReedBank_Concept"]["Tag"]
