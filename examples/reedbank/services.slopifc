@@ -1,0 +1,780 @@
+# Cooling, power and plant for Reed Bank. Tomas Vale, building services.
+# Heat leaves the halls in water, so each aisle needs two pipes in place of a large duct.
+# Sizes reserve space for a fictional concept. They are not a system design.
+import "./brief.slopifc" as b
+import "std:runs" as runs
+import "std:solids" as solids
+
+# Fixed plant sizes. The cabinet load comes from the brief and sets the module count.
+module_kw = 80
+chiller_kw = 550
+generator_kw = 950
+ups_kw = 500
+transformer_kva = 1600
+
+# Each aisle has two rows. One cooling module more than the load needs.
+cabinets_per_aisle = b.racks_per_row * 2
+aisle_kw = cabinets_per_aisle * b.cabinet_kw
+modules = ceil_count(aisle_kw / module_kw) + 1
+
+flow_blue = material("Chilled water flow", appearance: rgb(38, 174, 204))
+return_blue = material("Chilled water return", appearance: rgb(27, 62, 112))
+coil_blue = material("Cooling module casing", appearance: rgb(112, 190, 208))
+copper = material("Copper power", appearance: rgb(190, 108, 62))
+shell = material("Plant casing", appearance: rgb(222, 226, 224))
+skid = material("Plant skid", appearance: rgb(190, 196, 196))
+dark = material("Louvres and fans", appearance: rgb(44, 56, 68))
+pump_blue = material("Pump enamel", appearance: rgb(30, 92, 140))
+steel = material("Service supports", appearance: rgb(132, 142, 148))
+
+plinth = (w, d, h) -> part(
+  kind: :slab,
+  role: :base_slab,
+  material: skid,
+  body: box(w, d, h, centred: true)
+)
+tag = (piece, name, duty, serves) ->
+  piece
+    |> properties("ReedBank_Concept", {
+      Tag: name,
+      Allowance: duty,
+      Serves: serves
+    })
+
+# Valve on a horizontal north to south pipe. It fills 200 mm from its origin toward -Y.
+valve_y = part(
+  kind: :valve,
+  role: :isolating,
+  material: dark,
+  body: [
+    sweep(circle(240mm), line((0m, 0m, 0m), (0m, -200mm, 0m))),
+    extrude(circle(50mm), 130mm) |> move(0m, -100mm, 110mm),
+    extrude(circle(200mm), 25mm) |> move(0m, -100mm, 240mm)
+  ]
+)
+valve_z = part(
+  kind: :valve,
+  role: :isolating,
+  material: dark,
+  body: [
+    extrude(circle(240mm), 200mm),
+    sweep(circle(50mm), line((0m, -110mm, 100mm), (0m, -240mm, 100mm))),
+    sweep(circle(200mm), line((0m, -240mm, 100mm), (0m, -265mm, 100mm)))
+  ]
+)
+
+# Overhead route, drawn on the aisle centreline. All of it stays within
+# 900 mm of the centreline and between 3.1 m and 4.4 m, except the outlet collars.
+main_d = 165mm
+pipe_z = 3.98m
+bus_z = 4.18m
+valve_at = 27.5m
+hall_mid = 16m
+row_length = b.racks_per_row * 0.6m
+pitch = row_length / modules
+module_y = i -> hall_mid + row_length / 2 - (i + 0.5) * pitch
+module_l = pitch - 100mm
+module_top = 3.75m
+module_z = 3.1m
+# The collar ends level with the underside of the aisle canopy. It is 1.16 m wide
+# in a 1.2 m slot, and it belongs to the module, so both lift out together.
+collar_foot = 2.44m
+collar_plan = rect(1.16m, module_l) |> move(-580mm, -module_l / 2)
+collar = extrude(
+  profile(collar_plan, holes: [collar_plan |> offset(-25mm)]),
+  module_z - collar_foot
+) |> move(0m, 0m, collar_foot - module_z)
+# Coil faces look into the hall. The outlet faces down to the cold aisle.
+module = part(
+  kind: :unitary_equipment,
+  role: :air_conditioning_unit,
+  material: coil_blue,
+  body: [
+    collar,
+    box(1.16m, module_l, 80mm, centred: true),
+    box(1m, module_l - 80mm, 490mm, centred: true) |> move(0m, 0m, 80mm),
+    box(1.16m, module_l, 80mm, centred: true) |> move(0m, 0m, 570mm)
+  ] <> (
+    (0 .. 4) |> map(i ->
+      box(1.14m, module_l - 40mm, 30mm, centred: true)
+        |> move(0m, 0m, 145mm + i * 90mm)
+    )
+  )
+)
+
+# Flow sits west of the centreline and return sits east.
+main = (side, fitted) -> do
+  x = side * 200mm
+  colour = if(side < 0, flow_blue, return_blue)
+  first = valve_at - 200mm
+  last = if(fitted, module_y(modules - 1) - 300mm, 25.2m)
+  drops = if(fitted, 0 .. modules - 1, [])
+  runs.pipe(
+    [(x, first, pipe_z), (x, last, pipe_z)],
+    main_d,
+    material: colour,
+    back: side > 0,
+    tees: drops |> map(i -> runs.tee(
+      "m" <> text(i),
+      first - module_y(i),
+      d: 80mm,
+      toward: (0, 0, -1),
+      reach: pipe_z - module_top
+    ))
+  )
+end
+
+# Path A is west of the aisle and path B is east. A tap box serves each second cabinet.
+bus_north = 27.6m
+busbar = part(
+  kind: :cable_segment,
+  role: :busbar_segment,
+  material: copper,
+  body: [
+    box(110mm, bus_north - (hall_mid - row_length / 2), 160mm)
+      |> move(-55mm, hall_mid - row_length / 2, bus_z - 80mm)
+  ] <> (
+    (0 .. ceil_count(b.racks_per_row / 2) - 1) |> map(i ->
+      box(150mm, 260mm, 130mm, centred: true)
+        |> move(
+          0m, hall_mid - row_length / 2 + 600mm + i * 1.2m, bus_z - 210mm
+        )
+    )
+  )
+)
+end_feed = part(
+  kind: :electric_distribution_board,
+  role: :distribution_board,
+  material: copper,
+  body: box(260mm, 500mm, 420mm, centred: true)
+    |> move(0m, bus_north + 250mm, bus_z - 210mm)
+)
+# The cradle stops at the top of the route. Its rods to the roof belong to the structure.
+cradle = part(
+  kind: :discrete_accessory,
+  role: :bracket,
+  material: steel,
+  body: [
+    box(1.76m, 50mm, 40mm, centred: true) |> move(0m, 0m, 4.34m),
+    box(680mm, 50mm, 30mm, centred: true) |> move(0m, 0m, 3.86m)
+  ] <> (
+    [-320mm, 320mm]
+      |> map(x -> box(25mm, 25mm, 480mm, centred: true) |> move(x, 0m, 3.86m))
+  ) <> (
+    [-780mm, 780mm]
+      |> map(x -> box(60mm, 50mm, 80mm, centred: true) |> move(x, 0m, 4.26m))
+  )
+)
+
+aisle_water = (fitted, aisle) ->
+  assemble(
+    flow: main(-1, fitted),
+    return: main(1, fitted),
+    modules: repeat(if(fitted, modules, 0), i ->
+      module
+        |> tag(
+          "CM-" <> aisle <> "-" <> text(i + 1),
+          text(module_kw) <> " kW cooling module",
+          "Aisle " <> aisle
+        )
+        |> move(0m, module_y(i), module_z)
+    )
+  )
+    |> runs.connect(
+      if(fitted, 0 .. modules - 1, [])
+        |> map(i -> ("flow/tees/m" <> text(i), "modules/" <> text(i)))
+    )
+    |> runs.connect(
+      if(fitted, 0 .. modules - 1, [])
+        |> map(i -> ("modules/" <> text(i), "return/tees/m" <> text(i)))
+    )
+aisle_power = assemble(
+  a: assemble(feed: end_feed, bar: busbar) |> move(-780mm, 0m),
+  b: assemble(feed: end_feed, bar: busbar) |> move(780mm, 0m)
+)
+  |> feed("a/feed", "a/bar")
+  |> feed("b/feed", "b/bar")
+# Cradles hang between modules, so each module can still be drawn out.
+cradles = min(4, modules - 1)
+aisle_cradles = repeat(cradles, i -> do
+  gap = 1 + round_to(i * (modules - 2) / (cradles - 1), 1)
+  cradle |> move(0m, hall_mid + row_length / 2 - gap * pitch)
+end)
+
+# One pump room serves one hall. X is measured from the west edge of that hall's half.
+# The floor from x = 13.6 m to 16.2 m stays clear between the hall door and the yard door.
+aisles = [10.5m, 19.5m]
+pump_xs = [20.1m, 21.1m, 22.1m]
+header_d = 220mm
+flow_y = 28.6m
+back_y = 29.6m
+header_z = 4.6m
+pump = part(
+  kind: :pump,
+  role: :end_suction,
+  material: pump_blue,
+  body: [
+    box(420mm, 900mm, 60mm, centred: true),
+    box(200mm, 700mm, 260mm, centred: true) |> move(0m, -60mm, 60mm),
+    sweep(circle(460mm), line((0m, 60mm, 350mm), (0m, 300mm, 350mm))),
+    sweep(circle(220mm), line((0m, 300mm, 350mm), (0m, 500mm, 350mm))),
+    sweep(circle(330mm), line((0m, -480mm, 350mm), (0m, 60mm, 350mm))),
+    extrude(circle(165mm), 500mm) |> move(0m, 0m, 350mm)
+  ]
+)
+vessel_d = 1.5m
+vessel_h = 2.3m
+# Whole cubic metres, from the straight part of the vessel.
+vessel_volume = floor_count(3.1416 * vessel_d * vessel_d / 4 * vessel_h / 1m3)
+vessel = part(
+  kind: :tank,
+  role: :vessel,
+  material: coil_blue,
+  body: [
+    extrude(circle(vessel_d), vessel_h),
+    solids.cone(vessel_d, 500mm, 220mm) |> move(0m, 0m, vessel_h)
+  ]
+)
+floor_flange = part(
+  kind: :pipe_fitting,
+  role: :entry,
+  material: dark,
+  body: extrude(circle(360mm), 30mm)
+)
+
+pump_room = (fitted, hall) -> do
+  # Start of the run is the pump end, so flow passes toward both aisles.
+  supply = runs.pipe(
+    [(22.5m, flow_y, header_z), (9.9m, flow_y, header_z)],
+    header_d,
+    material: flow_blue,
+    tees: (
+      (0 .. 2) |> map(i -> runs.tee(
+        "p" <> text(i),
+        22.5m - pump_xs[i],
+        d: main_d,
+        toward: (0, 0, -1),
+        reach: 200mm
+      ))
+    ) <> (
+      (0 .. 1) |> map(i -> runs.tee(
+        "a" <> text(i),
+        22.5m - (aisles[i] - 200mm),
+        d: main_d,
+        toward: (0, 0, -1),
+        reach: 200mm
+      ))
+    )
+  )
+  collect = runs.pipe(
+    [(20m, back_y, pipe_z), (9.5m, back_y, pipe_z), (9.5m, back_y, 30mm)],
+    header_d,
+    material: return_blue,
+    tees: (0 .. 1) |> map(i -> runs.tee(
+      "a" <> text(i),
+      20m - (aisles[i] + 200mm),
+      d: main_d,
+      toward: (0, -1, 0),
+      reach: 200mm
+    ))
+  )
+  suction = runs.pipe(
+    [
+      (18.45m, back_y, 500mm), (22.1m, back_y, 500mm),
+      (22.1m, flow_y + 500mm, 500mm)
+    ],
+    header_d,
+    material: flow_blue,
+    tees: (0 .. 1) |> map(i -> runs.tee(
+      "p" <> text(i),
+      pump_xs[i] - 18.45m,
+      d: main_d,
+      toward: (0, -1, 0),
+      reach: 500mm
+    ))
+  )
+  assemble(
+    entry: runs.pipe(
+      [(16.4m, back_y, 30mm), (16.4m, back_y, 500mm), (16.95m, back_y, 500mm)],
+      header_d,
+      material: flow_blue
+    ),
+    flanges: assemble(
+      flow: floor_flange |> move(16.4m, back_y),
+      return: floor_flange |> move(9.5m, back_y)
+    ),
+    vessel_base: plinth(1.7m, 1.7m, 100mm) |> move(17.7m, back_y),
+    vessel: vessel
+      |> tag(
+        "BV-" <> hall,
+        text(vessel_volume) <> " m3 buffer vessel",
+        "Hall " <> hall
+      )
+      |> move(17.7m, back_y, 100mm),
+    suction: suction,
+    pump_base: plinth(2.8m, 1.2m, 150mm) |> move(21.1m, 28.55m),
+    pumps: repeat(3, i ->
+      pump
+        |> tag(
+          "P-" <> hall <> text(i + 1),
+          "One of " <> text(count(pump_xs)) <> ", sized for half the hall flow",
+          "Hall " <> hall
+        )
+        |> move(pump_xs[i], flow_y, 150mm)
+    ),
+    pump_valves: repeat(3, i -> valve_z |> move(pump_xs[i], flow_y, 1m)),
+    risers: repeat(3, i ->
+      part(
+        kind: :pipe_segment,
+        role: :rigid_segment,
+        material: flow_blue,
+        body: extrude(circle(main_d), header_z - 1.4m)
+      ) |> move(pump_xs[i], flow_y, 1.2m)
+    ),
+    supply: supply,
+    collect: collect,
+    drops: repeat(2, i -> runs.pipe(
+      [
+        (aisles[i] - 200mm, flow_y, header_z - 200mm),
+        (aisles[i] - 200mm, flow_y, pipe_z),
+        (aisles[i] - 200mm, valve_at, pipe_z)
+      ],
+      main_d,
+      material: flow_blue
+    )),
+    rises: repeat(2, i -> runs.pipe(
+      [
+        (aisles[i] + 200mm, back_y - 200mm, pipe_z),
+        (aisles[i] + 200mm, valve_at, pipe_z)
+      ],
+      main_d,
+      material: return_blue,
+      back: true
+    )),
+    flow_valves: repeat(2, i ->
+      valve_y |> move(aisles[i] - 200mm, valve_at, pipe_z)
+    ),
+    return_valves: repeat(2, i ->
+      valve_y |> move(aisles[i] + 200mm, valve_at, pipe_z)
+    ),
+    aisles: repeat(2, i ->
+      aisle_water(fitted, hall <> text(i + 1)) |> move(aisles[i], 0m)
+    )
+  )
+    |> feed("flanges/flow", "entry/legs/start")
+    |> feed("entry/legs/end", "vessel", "suction/legs/start")
+    |> runs.connect([
+      ("suction/tees/p0", "pumps/0"),
+      ("suction/tees/p1", "pumps/1"),
+      ("suction/legs/end", "pumps/2")
+    ])
+    |> runs.connect(
+      (0 .. 2) |> map(i -> ("pumps/" <> text(i), "pump_valves/" <> text(i)))
+    )
+    |> runs.connect(
+      (0 .. 2) |> map(i -> ("pump_valves/" <> text(i), "risers/" <> text(i)))
+    )
+    |> runs.connect(
+      (0 .. 2) |> map(i -> ("risers/" <> text(i), "supply/tees/p" <> text(i)))
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i ->
+        ("supply/tees/a" <> text(i), "drops/" <> text(i) <> "/legs/start")
+      )
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i ->
+        ("drops/" <> text(i) <> "/legs/end", "flow_valves/" <> text(i))
+      )
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i -> (
+        "flow_valves/" <> text(i),
+        "aisles/" <> text(i) <> "/flow/legs/start"
+      ))
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i -> (
+        "aisles/" <> text(i) <> "/return/legs/start",
+        "return_valves/" <> text(i)
+      ))
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i ->
+        ("return_valves/" <> text(i), "rises/" <> text(i) <> "/legs/start")
+      )
+    )
+    |> runs.connect(
+      (0 .. 1) |> map(i ->
+        ("rises/" <> text(i) <> "/legs/start", "collect/tees/a" <> text(i))
+      )
+    )
+    |> feed("collect/legs/end", "flanges/return")
+end
+
+# Pump starters and controls stand west of the door route and face the hall wall.
+controls = part(
+  kind: :electric_distribution_board,
+  role: :motor_control_centre,
+  material: shell,
+  body: [
+    box(2.4m, 600mm, 100mm, centred: true),
+    box(2.4m, 560mm, 2m, centred: true) |> move(0m, 20mm, 100mm)
+  ] <> (
+    (0 .. 3) |> map(i ->
+      box(570mm, 25mm, 1.84m, centred: true)
+        |> move(i * 600mm - 900mm, -272mm, 180mm)
+    )
+  )
+)
+
+# Air-cooled chiller, 6.4 m by 2.2 m. Connections face east.
+fan_xs = [-2.35m, -0.8m, 0.75m, 2.3m]
+fan_ys = [-530mm, 530mm]
+at_fans = solid ->
+  fan_xs |> map(x -> fan_ys |> map(y -> solid |> move(x, y, 0m)))
+flat = rows -> scan(rows, [], (all, row) -> all <> row)[count(rows)]
+chiller = aggregate(
+  assemble(
+    casing: part(
+      kind: :building_element_part,
+      material: shell,
+      body: [
+        box(6.4m, 2.2m, 160mm, centred: true),
+        box(1.1m, 1.9m, 940mm, centred: true) |> move(2.55m, 0m, 160mm),
+        box(6.4m, 2.2m, 130mm, centred: true) |> move(0m, 0m, 2.2m)
+      ] <> (
+        (0 .. 4) |> map(i ->
+          box(90mm, 2.1m, 1.1m, centred: true)
+            |> move(i * 1.565m - 3.13m, 0m, 1.1m)
+        )
+      )
+    ),
+    coils: part(
+      kind: :coil,
+      role: :dx_cooling_coil,
+      material: dark,
+      # Four coil panels on each side fit between the casing posts.
+      body: flat(
+        [-1, 1] |> map(s ->
+          (0 .. 3) |> map(i -> do
+            west = i * 1.565m - 3.085m
+            east = west + 1.475m
+            loft([
+              [
+                (west, s * 250mm, 1.1m), (east, s * 250mm, 1.1m),
+                (east, s * 400mm, 1.1m), (west, s * 400mm, 1.1m)
+              ],
+              [
+                (west, s * 850mm, 2.2m), (east, s * 850mm, 2.2m),
+                (east, s * 1m, 2.2m), (west, s * 1m, 2.2m)
+              ]
+            ])
+          end)
+        )
+      )
+    ),
+    machinery: part(
+      kind: :compressor,
+      role: :twin_screw,
+      material: pump_blue,
+      body: [
+        sweep(
+          circle(620mm),
+          line((-2.9m, -450mm, 560mm), (1.9m, -450mm, 560mm))
+        ),
+        sweep(
+          circle(480mm),
+          line((-2.5m, 450mm, 480mm), (-700mm, 450mm, 480mm))
+        ),
+        sweep(
+          circle(480mm),
+          line((-300mm, 450mm, 480mm), (1.5m, 450mm, 480mm))
+        )
+      ]
+    ),
+    cowls: part(
+      kind: :building_element_part,
+      material: shell,
+      body: flat(at_fans(extrude(chs(960mm, wall: 50mm), 200mm)))
+        |> map(s -> s |> move(0m, 0m, 2.33m))
+    ),
+    fans: part(
+      kind: :fan,
+      role: :propellor_axial,
+      material: dark,
+      body: flat(at_fans(extrude(circle(850mm), 20mm)))
+        |> map(s -> s |> move(0m, 0m, 2.33m))
+    ),
+    blades: part(
+      kind: :building_element_part,
+      material: coil_blue,
+      body: flat(
+        (0 .. 2) |> map(k -> flat(at_fans(
+          box(800mm, 110mm, 30mm, centred: true) |> place(turn: k * 60deg)
+        )))
+      ) |> map(s -> s |> move(0m, 0m, 2.39m))
+    )
+  ),
+  :chiller,
+  role: :air_cooled
+)
+
+# Generator in an acoustic container, 8.2 m by 2.6 m, louvred at both ends.
+slats = (n, w, step) ->
+  (0 .. n - 1)
+    |> map(i -> box(60mm, w, 90mm, centred: true) |> move(0m, 0m, i * step))
+generator = aggregate(
+  assemble(
+    container: part(
+      kind: :building_element_part,
+      material: shell,
+      body: [
+        box(8m, 2.5m, 200mm, centred: true),
+        box(8m, 2.6m, 2.6m, centred: true) |> move(0m, 0m, 200mm)
+      ]
+    ),
+    louvres: part(
+      kind: :air_terminal,
+      role: :louvre,
+      material: dark,
+      body: flat(
+        [-4.03m, 4.03m] |> map(x ->
+          slats(13, 2.2m, 170mm) |> map(s -> s |> move(x, 0m, 450mm))
+        )
+      ) <> flat(
+        [-1.325m, 1.325m] |> map(y ->
+          (0 .. 9) |> map(i ->
+            box(1.5m, 50mm, 80mm, centred: true)
+              |> move(-2.9m, y, 500mm + i * 170mm)
+          )
+        )
+      )
+    ),
+    doors: part(
+      kind: :building_element_part,
+      material: copper,
+      body: flat(
+        [-1.315m, 1.315m] |> map(y ->
+          [0m, 1.1m, 2.2m] |> map(x ->
+            box(950mm, 30mm, 2m, centred: true) |> move(x, y, 400mm)
+          )
+        )
+      )
+    ),
+    exhaust: part(
+      kind: :stack_terminal,
+      role: :cowl,
+      material: dark,
+      body: [
+        sweep(circle(600mm), line((400mm, 0m, 3.15m), (2.8m, 0m, 3.15m))),
+        extrude(circle(280mm), 1.5m) |> move(600mm, 0m, 3.15m)
+      ]
+    )
+  ),
+  :electric_generator,
+  role: :engine_generator
+)
+transformer = part(
+  kind: :transformer,
+  role: :voltage,
+  material: copper,
+  body: [
+    box(2.3m, 1.6m, 1.9m, centred: true),
+    box(2.5m, 1.8m, 120mm, centred: true) |> move(0m, 0m, 1.9m)
+  ] <> (
+    (0 .. 7) |> map(i ->
+      box(1.9m, 1.68m, 60mm, centred: true) |> move(0m, 0m, 400mm + i * 170mm)
+    )
+  )
+)
+
+# One half of the yard. The lane from x = 9.6 m to 14.4 m stays clear to the gate.
+grade = -50mm
+base_h = 200mm
+chiller_ys = [35.7m, 39.4m, 43.1m]
+yard_pipe = (x, z, shift, colour, back) -> do
+  far = chiller_ys[2] + shift
+  runs.pipe(
+    [(7.7m, far, z), (x, far, z), (x, 34.45m, z), (x, 34.45m, 100mm)],
+    header_d,
+    material: colour,
+    back: back,
+    tees: [1, 0] |> map(i -> runs.tee(
+      "c" <> text(i),
+      (x - 7.7m) + far - chiller_ys[i] - shift,
+      d: main_d,
+      toward: (-1, 0, 0),
+      reach: x - 7.7m
+    ))
+  )
+end
+yard_water = hall ->
+  assemble(
+    chillers: repeat(3, i ->
+      chiller
+        |> tag(
+          "CH-" <> hall <> text(i + 1),
+          text(chiller_kw) <> " kW air-cooled chiller",
+          "Hall " <> hall
+        )
+        |> move(4.5m, chiller_ys[i], grade + base_h)
+    ),
+    flow: yard_pipe(8.3m, 500mm, -400mm, flow_blue, false),
+    return: yard_pipe(8.85m, 950mm, 400mm, return_blue, true),
+    # Pipes go below ground here. The crossing to the pump room is not modelled.
+    chamber: part(
+      kind: :distribution_chamber_element,
+      role: :valve_chamber,
+      material: skid,
+      body: box(1.5m, 700mm, 150mm, centred: true)
+    ) |> move(8.575m, 34.45m, grade)
+  )
+    |> feed("chillers/2", "flow/legs/start")
+    |> runs.connect([
+      ("chillers/1", "flow/tees/c1"),
+      ("chillers/0", "flow/tees/c0")
+    ])
+    |> feed("flow/legs/end", "chamber", "return/legs/end")
+    |> runs.connect([
+      ("return/tees/c1", "chillers/1"),
+      ("return/tees/c0", "chillers/0")
+    ])
+    |> feed("return/legs/start", "chillers/2")
+yard_supports = assemble(
+  chiller_bases: repeat(3, i ->
+    plinth(6.6m, 2.3m, base_h) |> move(4.5m, chiller_ys[i], grade)
+  ),
+  pipe_feet: part(
+    kind: :discrete_accessory,
+    role: :bracket,
+    material: steel,
+    body: flat(
+      [37.6m, 41.3m] |> map(y -> [
+        box(120mm, 120mm, 440mm, centred: true) |> move(8.3m, y, grade),
+        box(120mm, 120mm, 890mm, centred: true) |> move(8.85m, y, grade)
+      ])
+    )
+  )
+)
+# Generators count from the west. Transformers carry the letter of their power path.
+yard_power = half -> assemble(
+  generator_bases: repeat(2, i ->
+    plinth(8.4m, 2.8m, base_h) |> move(18.9m, 36.1m + i * 3.8m, grade)
+  ),
+  generators: repeat(2, i ->
+    generator
+      |> tag(
+        "G-" <> text(half * 2 + i + 1),
+        text(generator_kw) <> " kW standby generator",
+        "Both paths"
+      )
+      |> move(18.9m, 36.1m + i * 3.8m, grade + base_h)
+  ),
+  transformer_bases: repeat(2, i ->
+    plinth(2.7m, 2m, base_h) |> move(16.4m + i * 5m, 43.3m, grade)
+  ),
+  transformers: repeat(2, i ->
+    transformer
+      |> tag(
+        "T-" <> if(i == 0, "A", "B") <> text(half + 1),
+        text(transformer_kva) <> " kVA transformer",
+        "Path " <> if(i == 0, "A", "B")
+      )
+      |> move(16.4m + i * 5m, 43.3m, grade + base_h)
+  )
+)
+
+# One gallery for each power path. Each unit of the line-up holds one UPS with its
+# battery and a length of switchboard. The gap faces the west personnel door.
+bank = 2.48m
+# Last section clears both the personnel opening ending at 19.20 and
+# the receiving opening starting at 21.80. Check working space separately.
+bank_ys = [10m, 12.5m, 15m, 19.25m]
+fronts = (n, step, w, h) ->
+  (0 .. n - 1) |> map(i ->
+    box(30mm, w, h, centred: true) |> move(0m, (i + 0.5) * step, 180mm)
+  )
+switchboard = part(
+  kind: :electric_distribution_board,
+  role: :switchboard,
+  material: shell,
+  body: [
+    box(760mm, bank, 100mm) |> move(20mm, 0m),
+    box(780mm, bank, 2m) |> move(0m, 0m, 100mm)
+  ] <> (fronts(4, bank / 4, 570mm, 1.84m) |> map(s -> s |> move(795mm, 0m)))
+)
+bus_over = part(
+  kind: :cable_segment,
+  role: :busbar_segment,
+  material: copper,
+  body: box(300mm, bank, 180mm) |> move(250mm, 0m, 2.1m)
+)
+cabinet = (w, role, finish) -> part(
+  kind: :electric_flow_storage_device,
+  role: role,
+  material: finish,
+  body: [box(860mm, w, 2m) |> move(40mm, 0m, 0m)] <>
+    (fronts(2, w / 2, w / 2 - 50mm, 1.7m) |> map(s -> s |> move(25mm, 0m)))
+)
+gallery = path -> repeat(4, i ->
+  assemble(
+    board: switchboard
+      |> tag(
+        "MSB-" <> path <> text(i + 1),
+        "Main switchboard section",
+        "Path " <> path
+      ),
+    bus: bus_over,
+    ups: cabinet(1.28m, :ups, copper)
+      |> tag(
+        "UPS-" <> path <> text(i + 1),
+        text(ups_kw) <> " kW UPS",
+        "Path " <> path
+      )
+      |> move(3.3m, 0m),
+    battery: cabinet(1.18m, :battery, dark)
+      |> tag(
+        "BAT-" <> path <> text(i + 1),
+        "Battery for UPS-" <> path <> text(i + 1),
+        "Path " <> path
+      )
+      |> move(3.3m, 1.3m)
+  ) |> move(900mm, bank_ys[i])
+)
+
+water = assemble(
+  hall_a: pump_room(true, "A"),
+  hall_b: pump_room(b.hall_b, "B") |> move(18m, 0m),
+  yard_west: yard_water("A"),
+  yard_east: yard_water("B") |> move(24m, 0m)
+) |> system("Chilled water", role: :chilledwater)
+
+power = assemble(
+  gallery_a: gallery("A"),
+  gallery_b: gallery("B") |> move(42m, 0m),
+  hall_a: repeat(2, i -> aisle_power |> move(aisles[i], 0m)),
+  hall_b: repeat(if(b.hall_b, 2, 0), i ->
+    aisle_power |> move(aisles[i] + 18m, 0m)
+  ),
+  controls_a: controls
+    |> tag("MCC-A", "Pump starters and controls", "Hall A")
+    |> move(12.3m, 27.95m),
+  controls_b: controls
+    |> tag("MCC-B", "Pump starters and controls", "Hall B")
+    |> move(30.3m, 27.95m),
+  yard_west: yard_power(0),
+  yard_east: yard_power(1) |> move(24m, 0m)
+) |> system("Power", role: :electrical)
+
+supports = assemble(
+  hall_a: repeat(2, i -> aisle_cradles |> move(aisles[i], 0m)),
+  hall_b: repeat(if(b.hall_b, 2, 0), i ->
+    aisle_cradles |> move(aisles[i] + 18m, 0m)
+  ),
+  yard_west: yard_supports,
+  yard_east: yard_supports |> move(24m, 0m)
+)
+
+model = assemble(water: water, power: power, supports: supports)
+  |> place(on: b.ground)

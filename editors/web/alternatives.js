@@ -2,6 +2,9 @@ import { snapshot, applyOption } from "./options.js";
 import { element } from "./dom.js";
 import wider from "../../examples/alder/wider.option.json" with { type: "json" };
 import compact from "../../examples/alder/compact.option.json" with { type: "json" };
+import opening from "../../examples/reedbank/opening.option.json" with { type: "json" };
+import expanded from "../../examples/reedbank/expanded.option.json" with { type: "json" };
+import cutaway from "../../examples/reedbank/cutaway.option.json" with { type: "json" };
 
 // Only run the second compilation when a comparison is visible. A pending
 // answer is valid only for the same project, revision and baseline.
@@ -28,6 +31,10 @@ export function alternatives({
           snapshot(example.name, p.file, applyOption(p.was, example)),
         );
     }
+    // Fit-out and cutaway choices compose. Apply only the settings in the
+    // option files, just as the native CLI does, to preserve the user's brief.
+    if (p.from === "examples" && p.entry === "reedbank/centre.slopifc")
+      variants.push(opening, expanded, cutaway);
     if (p.previous) variants.push(p.previous);
     return variants;
   }

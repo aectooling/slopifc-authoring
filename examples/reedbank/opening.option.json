@@ -1,0 +1,7 @@
+{
+  "name": "Opening day · Hall A",
+  "parameters": [
+    { "file": "brief.slopifc", "name": "hall_b", "value": "false" },
+    { "file": "brief.slopifc", "name": "racks_per_row", "value": "20" }
+  ]
+}

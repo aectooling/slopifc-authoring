@@ -126,16 +126,21 @@ export function describe(text, path) {
   return { title: name[0].toUpperCase() + name.slice(1), about: "" };
 }
 
-// Open where there is a number to change: the entry, or if it has none of its
-// own, the file with the most.
+// Prefer the entry. Among imports, explicit ranges signal design controls
+// more reliably than the number of unbounded construction dimensions.
 export function startOf(files, entry) {
-  const numbers = (file) =>
-    parameters(files[file]).filter((p) => p.digits).length;
-  if (numbers(entry)) return entry;
-  return Object.keys(files).reduce(
-    (best, file) => (numbers(file) > numbers(best) ? file : best),
-    entry,
-  );
+  if (parameters(files[entry]).some((p) => p.digits)) return entry;
+  let best = entry, ranges = 0, count = 0;
+  for (const [file, text] of Object.entries(files)) {
+    const numbers = parameters(text).filter((p) => p.digits);
+    const bounded = numbers.filter((p) => p.limits).length;
+    if (bounded > ranges || (bounded === ranges && numbers.length > count)) {
+      best = file;
+      ranges = bounded;
+      count = numbers.length;
+    }
+  }
+  return best;
 }
 
 // The entry and every local file it imports, by path from the entry's folder.

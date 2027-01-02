@@ -1,0 +1,32 @@
+# Reed Bank data centre. Lift the roof and fit out the second hall.
+# Edit brief.slopifc or import one of the accompanying design options.
+import "./brief.slopifc" as b
+import "./architecture.slopifc" as architecture
+import "./services.slopifc" as services
+import "./fitout.slopifc" as fitout
+import "./site.slopifc" as site
+
+axes = grid(
+  "DC-01",
+  x: {A: 0m,
+      B: 6m,
+      C: 24m,
+      D: 42m,
+      E: 48m
+      },
+  y: {"1": 0m,
+      "2": 6m,
+      "3": 11m,
+      "4": 16m,
+      "5": 21m,
+      "6": 26m,
+      "7": 32m
+      },
+  extension: 1m
+)
+assemble(
+  building: architecture.model,
+  plant: services.model,
+  it: fitout.model,
+  site: if(b.landscape, site.model, assemble())
+) |> project(identity: "reed-bank-dc01", levels: [b.ground], grid: axes)

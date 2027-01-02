@@ -1,0 +1,248 @@
+# REED BANK / DC-01. Cabinet positions and open-ended cold aisles.
+import "./brief.slopifc" as b
+
+# Fixed catalogue envelope. The design options change the quantity in brief.
+size = {width: 600mm, depth: 1200mm, height: 2150mm}
+pitch = lookup(size, "width")
+depth = lookup(size, "depth")
+height = lookup(size, "height")
+run = b.racks_per_row * pitch
+half = run / 2
+
+graphite = material("RB graphite cabinet", appearance: rgb(39, 48, 61))
+mesh = material("RB ventilated steel", appearance: rgb(76, 95, 111))
+amber = material("RB copper identification", appearance: rgb(245, 150, 55))
+cyan = material("RB cold aisle marking", appearance: rgb(16, 185, 205))
+canopy = material(
+  "RB tinted aisle canopy",
+  appearance: rgb(67, 207, 229, opacity: 0.36)
+)
+
+# The cabinet faces local +X. A recessed toe, split rear doors and a crown
+# share one type. Only the cabinet carries a count and a planning allowance.
+block = (x, y, z, w, d, h) -> box(w, d, h) |> move(x, y, z)
+cabinet = part(
+  "RB-IT-600",
+  kind: :furniture,
+  role: :it_rack,
+  material: graphite,
+  body: [
+    box(1080mm, 540mm, 80mm, centred: true),
+    box(1144mm, 594mm, 2020mm, centred: true) |> move(0m, 0m, 80mm),
+    block(-594mm, -287mm, 95mm, 22mm, 281mm, 1990mm),
+    block(-594mm, 6mm, 95mm, 22mm, 281mm, 1990mm),
+    block(572mm, -297mm, 80mm, 28mm, 35mm, 2020mm),
+    block(572mm, 262mm, 80mm, 28mm, 35mm, 2020mm),
+    box(depth, pitch, 50mm, centred: true) |> move(0m, 0m, height - 50mm)
+  ]
+)
+
+# Recessed intake panels, rear pulls and cable entry plates on the lid.
+fascia = part(
+  "RB-IT-FACE",
+  kind: :plate,
+  role: :rack_fascia,
+  material: mesh,
+  body: [
+    block(-480mm, -228mm, height, 280mm, 456mm, 12mm),
+    block(-160mm, -228mm, height, 280mm, 456mm, 12mm),
+    block(-600mm, -62mm, 890mm, 6mm, 36mm, 340mm),
+    block(-600mm, 26mm, 890mm, 6mm, 36mm, 340mm)
+  ] <> (
+    0 .. 7
+      |> map(i -> block(572mm, -252mm, 130mm + i * 240mm, 16mm, 504mm, 218mm))
+  )
+)
+
+# Number permanent bays from south to north. A 20-cabinet row uses 03–22.
+# Adding two fills the ends without moving existing assets. Changing between
+# odd and even counts shifts the centres half a pitch to keep the run centred.
+first = 1 + floor_count((24 - b.racks_per_row) / 2)
+digits = n -> if(n < 10, "0", "") <> text(n)
+stations = 0 .. b.racks_per_row - 1
+station = i -> (i + 0.5) * pitch - half
+row = (hall, aisle, number, x, turn) -> do
+  code = hall <> "-" <> digits(number)
+  tag = i -> code <> "-" <> digits(first + i)
+  locate = (piece, i) -> piece |> place((x, station(i), 0m), turn: turn)
+  rack = i ->
+    cabinet
+      |> properties("ReedBankIT", {
+        Tag: tag(i),
+        Hall: hall,
+        Row: code,
+        Bay: digits(first + i),
+        ColdAisle: aisle,
+        PlanningAllowance_kW: b.cabinet_kw,
+        Width: pitch,
+        Depth: depth,
+        Height: height
+      })
+      |> quantities("ReedBankCount", {Cabinets: 1})
+      |> locate(i)
+  assemble(
+    racks: stations |> map(i -> (tag(i), rack(i))) |> to_map(),
+    fronts: stations
+      |> map(i -> (tag(i) <> "-face", locate(fascia, i)))
+      |> to_map(),
+    # Long copper tabs mark every fourth position in a view from above.
+    markers: part(
+      kind: :plate,
+      role: :bay_markers,
+      material: amber,
+      body: (
+        stations |> map(i ->
+          block(
+            -580mm,
+            -210mm,
+            height,
+            65mm,
+            if(mod(first + i, 4) == 0, 420mm, 145mm),
+            12mm
+          ) |> locate(i)
+        )
+      ) <> (
+        stations |> map(i ->
+          block(588mm, 188mm, 1.1m, 12mm, 32mm, 198mm) |> locate(i)
+        )
+      )
+    )
+  )
+end
+
+# Read the aisle ID from either approach. These raised strokes sit entirely
+# on the header, above the 1.8 m clear passage between the cabinet faces.
+stroke = (x, z, w, h) -> block(x, 0m, z, w, 10mm, h)
+letter = hall -> if(hall == "A",
+  [
+    stroke(-200mm, 0mm, 32mm, 240mm),
+    stroke(-80mm, 0mm, 32mm, 240mm),
+    stroke(-168mm, 208mm, 88mm, 32mm),
+    stroke(-168mm, 92mm, 88mm, 32mm)
+  ],
+  [
+    stroke(-200mm, 0mm, 32mm, 240mm),
+    stroke(-168mm, 208mm, 98mm, 32mm),
+    stroke(-168mm, 104mm, 98mm, 32mm),
+    stroke(-168mm, 0mm, 110mm, 32mm),
+    stroke(-90mm, 136mm, 32mm, 72mm),
+    stroke(-78mm, 32mm, 32mm, 72mm)
+  ]
+)
+digit = number -> if(number == 1,
+  [
+    stroke(100mm, 32mm, 32mm, 208mm),
+    stroke(60mm, 194mm, 40mm, 32mm),
+    stroke(54mm, 0mm, 124mm, 32mm)
+  ],
+  [
+    stroke(42mm, 208mm, 148mm, 32mm),
+    stroke(158mm, 136mm, 32mm, 72mm),
+    stroke(42mm, 104mm, 148mm, 32mm),
+    stroke(42mm, 32mm, 32mm, 72mm),
+    stroke(42mm, 0mm, 148mm, 32mm)
+  ]
+)
+
+# Glazed shoulders leave a 1.20 m slot below the 1.16 m cooling modules.
+# The end headers fit in the 50 mm reserve beyond the last outlet.
+lid = run - 90mm
+side = x -> block(x, -lid / 2, height, 100mm, lid, 330mm)
+brackets = ceil_count(b.racks_per_row / 2)
+supports = x ->
+  1 .. brackets - 1 |> map(i ->
+    block(x, i * lid / brackets - lid / 2 - 20mm, 2.4m, 300mm, 40mm, 40mm)
+  )
+cover = assemble(
+  frame: part(
+    kind: :member,
+    role: :aisle_frame,
+    material: graphite,
+    body: [
+      side(-1m),
+      side(900mm),
+      block(-1.05m, -half + 10mm, height, 2.1m, 35mm, 370mm),
+      block(-1.05m, half - 45mm, height, 2.1m, 35mm, 370mm)
+    ] <> supports(-900mm) <> supports(600mm)
+  ),
+  glass: part(
+    kind: :plate,
+    role: :aisle_cap,
+    material: canopy,
+    body: [
+      block(-900mm, -lid / 2, 0m, 300mm, lid, 20mm),
+      block(600mm, -lid / 2, 0m, 300mm, lid, 20mm)
+    ]
+  ) |> move(0m, 0m, 2.44m),
+  edging: part(
+    kind: :plate,
+    role: :aisle_trim,
+    material: cyan,
+    body: [
+      block(-1m, -lid / 2, 2.48m, 100mm, lid, 40mm),
+      block(900mm, -lid / 2, 2.48m, 100mm, lid, 40mm)
+    ]
+  )
+)
+
+chevron = extrude(
+  profile(ring([
+    (-450mm, 0mm), (0mm, 225mm), (450mm, 0mm), (450mm, 120mm), (0mm, 345mm),
+    (-450mm, 120mm)
+  ])),
+  2mm
+)
+entry = (hall, number) -> assemble(
+  jambs: part(
+    kind: :plate,
+    role: :aisle_marking,
+    material: cyan,
+    body: [
+      block(-1.025m, 0m, 80mm, 80mm, 3mm, 2.02m),
+      block(945mm, 0m, 80mm, 80mm, 3mm, 2.02m)
+    ]
+  ),
+  sign: part(
+    kind: :plate,
+    role: :aisle_sign,
+    material: amber,
+    body: letter(hall) <> digit(number) <>
+      [stroke(-920mm, 97mm, 590mm, 46mm), stroke(330mm, 97mm, 590mm, 46mm)]
+  ) |> move(0m, 0m, 2.215m),
+  arrows: part(
+    kind: :covering,
+    role: :floor_marking,
+    material: cyan,
+    body: [chevron, chevron |> move(0m, 320mm)]
+  ) |> move(0m, 150mm)
+)
+lanes = part(
+  kind: :covering,
+  role: :floor_marking,
+  material: cyan,
+  body: [
+    block(-755mm, -half, 0m, 65mm, run, 2mm),
+    block(690mm, -half, 0m, 65mm, run, 2mm)
+  ]
+)
+
+pair = (hall, number) -> do
+  aisle = hall <> text(number)
+  end_sign = entry(hall, number)
+  assemble(
+    west: row(hall, aisle, 2 * number - 1, -1.5m, 0deg),
+    east: row(hall, aisle, 2 * number, 1.5m, 180deg),
+    cap: cover,
+    lines: lanes,
+    south: end_sign |> move(0m, -half),
+    north: end_sign |> place((0m, half, 0m), turn: 180deg)
+  )
+end
+hall = name -> assemble(
+  cold1: pair(name, 1) |> move(10.5m, 16m),
+  cold2: pair(name, 2) |> move(19.5m, 16m)
+)
+model = assemble(
+  A: hall("A"),
+  B: if(b.hall_b, hall("B") |> move(18m, 0m), assemble())
+) |> place(on: b.ground)

@@ -1,0 +1,1113 @@
+# REED BANK / DC-01 — Architectural Shell, Envelope, Structure & Room Layout
+# Project Architect: Mira Chan (fictional canal-side data centre concept;
+# illustrative design geometry only, no claims of compliance or final engineering).
+#
+# Coordination datum (metres):
+#   Floor top:  z = 0.00 (b.ground); exterior site datum around z = -0.05
+#   Footprint:  SW (0, 0) -> NE (48, 32), single storey, wall/roof soffit z = 6.00
+#   Zones:      South staff/support strip y = 0..6
+#               West gallery x = 0..6, IT Hall A x = 6..24,
+#               IT Hall B x = 24..42, East gallery x = 42..48 (all y = 6..26)
+#               North technical strip y = 26..32 split A/B at x = 24
+#   Openings:   South main entry centred at x = 24.0
+#               West receiving door centred at y = 23.5 (3.4m x 3.6m)
+#               Internal high-level service openings through y = 26 at
+#               x = 10.5, 19.5, 28.5, 37.5 (2.2m wide, z = 3.00..4.60)
+#               Buried-connection slab penetrations (300mm x 300mm) at
+#               x = 9.5, 16.4, 27.5, 34.4 along y = 29.6 (under plant flanges)
+#   Clearances: Racks y = 8.8..23.2 (z = 0..2.6); overhead services z = 3.1..4.4;
+#               primary roof girders z = 5.20..6.00 (800mm clear above services).
+
+import "std:profiles" as profiles
+import "./brief.slopifc" as b
+
+# ---------------------------------------------------------------------------
+# 1. Datums & Coordination Dimensions
+# ---------------------------------------------------------------------------
+width = 48m
+depth = 32m
+wall_height = 6m
+roof_soffit = b.ground + wall_height
+girder_soffit_z = 5.2m
+girder_depth = 800mm
+
+ext_t = 360mm
+core_t = 240mm
+staff_t = 160mm
+_hc = core_t / 2
+_hs = staff_t / 2
+
+# Key exported coordination references for downstream trades.
+receiving_door_y = 23.5m
+service_axes_x = [10.5m, 19.5m, 28.5m, 37.5m]
+slab_penetration_xs = [9.5m, 16.4m, 27.5m, 34.4m]
+slab_penetration_y = 29.6m
+
+# ---------------------------------------------------------------------------
+# 2. Architectural Material Palette
+# ---------------------------------------------------------------------------
+_chalk = material(
+  "Warm chalk precast panel",
+  category: "Precast concrete",
+  appearance: rgb(236, 231, 220)
+)
+_chalk_relief = material(
+  "Warm chalk fluted cassette",
+  category: "Precast concrete",
+  appearance: rgb(228, 222, 209)
+)
+_navy = material(
+  "Dark navy architectural steel",
+  category: "Steel",
+  appearance: rgb(28, 42, 58)
+)
+_copper = material(
+  "Weathered copper accent",
+  category: "Metal",
+  appearance: rgb(198, 108, 56)
+)
+_basalt = material(
+  "Basalt plinth stone",
+  category: "Stone",
+  appearance: rgb(74, 79, 85)
+)
+_concrete = material(
+  "Structural concrete slab",
+  category: "Concrete",
+  appearance: rgb(176, 174, 168)
+)
+_epoxy = material(
+  "Antistatic grey floor finish",
+  category: "Flooring",
+  appearance: rgb(198, 200, 202)
+)
+_insulation = material(
+  "Mineral wool core",
+  category: "Insulation",
+  appearance: rgb(214, 198, 146)
+)
+_lining = material(
+  "Acoustic interior wall lining",
+  category: "Gypsum",
+  appearance: rgb(243, 241, 236)
+)
+_glass = material(
+  "Canal solar glazing",
+  category: "Glass",
+  appearance: rgb(138, 178, 196, opacity: 0.30)
+)
+_door_navy = material(
+  "Navy steel technical door",
+  category: "Steel",
+  appearance: rgb(42, 58, 76)
+)
+_door_oak = material(
+  "Warm oak architectural door",
+  category: "Timber",
+  appearance: rgb(178, 136, 92)
+)
+_birch = material(
+  "Acoustic birch joinery",
+  category: "Timber",
+  appearance: rgb(206, 174, 132)
+)
+_roof_deck = material(
+  "Acoustic steel roof deck",
+  category: "Steel",
+  appearance: rgb(186, 190, 194)
+)
+_roof_membrane = material(
+  "Slate-grey roof membrane",
+  category: "Membrane",
+  appearance: rgb(88, 96, 104)
+)
+
+# Layered wall and slab assemblies.
+_ext_layers = layers("Reed Bank exterior insulated wall", [
+  layer(_chalk, 110mm),
+  layer(_insulation, 140mm),
+  layer(_lining, 110mm)
+])
+_core_layers = layers("Technical bulkhead", [
+  layer(_lining, 25mm), layer(_concrete, 190mm), layer(_lining, 25mm)
+])
+_staff_layers = layers("Staff acoustic partition", [
+  layer(_lining, 20mm),
+  layer(_insulation, 120mm),
+  layer(_lining, 20mm)
+])
+_slab_layers = layers("Ground data-hall slab", [
+  layer(_concrete, 360mm), layer(_epoxy, 40mm)
+])
+_roof_layers = layers("Insulated composite roof", [
+  layer(_roof_deck, 140mm),
+  layer(_insulation, 240mm),
+  layer(_roof_membrane, 40mm)
+])
+
+# ---------------------------------------------------------------------------
+# 3. Reusable Door & Window Constructors (Lean product count, rich detail)
+# ---------------------------------------------------------------------------
+_window_unit = (
+  w, h, sill, panes, frame_mat: _navy, frame_d: 110mm, bar: 55mm
+) -> do
+  clear_h = h - 2 * bar
+  pitch = (w - bar) / panes
+  rail_b = box(w, frame_d, bar) |> move(0m, -frame_d / 2)
+  rail_t = rail_b |> move(0m, 0m, h - bar)
+  uprights = (0 .. panes) |> map(i ->
+    box(bar, frame_d, clear_h) |> move(i * pitch, -frame_d / 2, bar)
+  )
+  lights = (1 .. panes) |> map(i ->
+    box(pitch - bar - 2mm, 24mm, clear_h - 2mm)
+      |> move(bar + (i - 1) * pitch + 1mm, -12mm, bar + 1mm)
+  )
+  pieces = assemble(
+    frame: part(
+      kind: :member,
+      material: frame_mat,
+      body: [rail_b, rail_t] <> uprights
+    ),
+    glass: part(kind: :plate, material: _glass, body: lights)
+  )
+  # IFC4 has no six-panel partition enum. Carry the count in the order
+  # code and property set instead of calling the clerestory a triple.
+  unit = if(panes > 3,
+    pieces
+      |> aggregate(
+        :window,
+        role: :notdefined,
+        code: "RB-W-" <> text(panes) <> "P"
+      )
+      |> properties("ReedBankWindow", {Panes: panes}),
+    pieces
+      |> aggregate(
+        :window,
+        role: if(panes == 1,
+          :single_panel,
+          if(panes == 2, :double_panel_vertical, :triple_panel_vertical)
+        )
+      )
+  )
+  opening(w, h, sill: sill, fill: unit)
+end
+
+_solid_door = (w, h, mat: _door_navy, double: false, frame_d: 100mm) -> do
+  bar = 55mm
+  jamb = box(bar, frame_d, h - bar) |> move(0m, -frame_d / 2)
+  head = box(w, frame_d, bar) |> move(0m, -frame_d / 2, h - bar)
+  clear_w = w - 2 * bar
+  clear_h = h - bar
+  leaves = if(double,
+    [
+      box(clear_w / 2 - 4mm, 48mm, clear_h) |> move(bar, -24mm),
+      box(clear_w / 2 - 4mm, 48mm, clear_h)
+        |> move(bar + clear_w / 2 + 4mm, -24mm)
+    ],
+    [box(clear_w, 48mm, clear_h) |> move(bar, -24mm)]
+  )
+  unit = assemble(
+    frame: part(
+      kind: :member,
+      material: _navy,
+      body: [jamb, jamb |> move(w - bar, 0m), head]
+    ),
+    leaf: part(kind: :plate, material: mat, body: leaves)
+  )
+    |> aggregate(
+      :door,
+      role: if(double, :double_door_single_swing, :single_swing_left)
+    )
+  opening(w, h, fill: unit)
+end
+
+_glazed_door = (w, h, double: true, transom_z: 0m, frame_mat: _navy) -> do
+  bar = 60mm
+  frame_d = 110mm
+  door_h = if(transom_z > 0m, transom_z, h)
+  stile = box(bar, frame_d, h) |> move(0m, -frame_d / 2)
+  head = box(w - 2 * bar, frame_d, bar) |> move(bar, -frame_d / 2, h - bar)
+  transom = if(transom_z > 0m,
+    [box(w - 2 * bar, frame_d, bar) |> move(bar, -frame_d / 2, door_h - bar)],
+    []
+  )
+  clear_w = w - 2 * bar
+  half_w = (clear_w - bar) / 2
+  leaf_bars = if(double,
+    [
+      box(bar, 65mm, door_h - bar - 140mm)
+        |> move(bar + half_w, -32.5mm, 140mm),
+      box(clear_w, 65mm, 140mm) |> move(bar, -32.5mm, 0m)
+    ],
+    [box(clear_w, 65mm, 140mm) |> move(bar, -32.5mm, 0m)]
+  )
+  lower_panes = if(double,
+    [
+      box(half_w - 2mm, 24mm, door_h - bar - 142mm)
+        |> move(bar + 1mm, -12mm, 141mm),
+      box(half_w - 2mm, 24mm, door_h - bar - 142mm)
+        |> move(bar + half_w + bar + 1mm, -12mm, 141mm)
+    ],
+    [
+      box(clear_w - 2mm, 24mm, door_h - bar - 142mm)
+        |> move(bar + 1mm, -12mm, 141mm)
+    ]
+  )
+  panes = lower_panes <> if(transom_z > 0m,
+    [
+      box(clear_w - 2mm, 24mm, h - door_h - bar - 2mm)
+        |> move(bar + 1mm, -12mm, door_h + 1mm)
+    ],
+    []
+  )
+  unit = assemble(
+    frame: part(
+      kind: :member,
+      material: frame_mat,
+      body: [stile, stile |> move(w - bar, 0m), head] <> transom <> leaf_bars
+    ),
+    glass: part(kind: :plate, material: _glass, body: panes)
+  )
+    |> aggregate(
+      :door,
+      role: if(double, :double_door_single_swing, :single_swing_left)
+    )
+  opening(w, h, fill: unit)
+end
+
+# Sectional overhead receiving door with horizontal rib relief and vision row.
+_receiving_door = (w, h) -> do
+  bar = 80mm
+  frame_d = 160mm
+  clear_w = w - 2 * bar
+  slats = 6
+  slat_h = (h - bar) / slats
+  slat_bodies = (0 .. slats - 1) |> map(i ->
+    box(clear_w, 55mm, slat_h - 14mm) |> move(bar, -27.5mm, i * slat_h + 7mm)
+  )
+  unit = assemble(
+    frame: part(
+      kind: :member,
+      material: _navy,
+      body: [
+        box(bar, frame_d, h) |> move(0m, -frame_d / 2),
+        box(bar, frame_d, h) |> move(w - bar, -frame_d / 2),
+        box(w, frame_d, bar) |> move(0m, -frame_d / 2, h - bar)
+      ]
+    ),
+    slats: part(kind: :plate, material: _door_navy, body: slat_bodies)
+  ) |> aggregate(:door, role: :rolling_up)
+  opening(w, h, fill: unit)
+end
+
+# High-level unobstructed service penetration (2.2m wide, z = 3.00..4.60).
+_service_penetration = opening(2.2m, 1.6m, sill: 3.0m)
+
+# ---------------------------------------------------------------------------
+# 4. Ground Slab (with Buried-Connection Penetrations) & Entry Threshold
+# ---------------------------------------------------------------------------
+_footprint = rect(width, depth)
+_slab_pen = x ->
+  rect(300mm, 300mm) |> move(x - 150mm, slab_penetration_y - 150mm)
+_slab = assemble(
+  main: slab(_footprint, _slab_layers, top: b.ground)
+    |> cut({
+      PEN_A1: _slab_pen(9.5m),
+      PEN_A2: _slab_pen(16.4m),
+      PEN_B1: _slab_pen(27.5m),
+      PEN_B2: _slab_pen(34.4m)
+    }),
+  entry_threshold: part(
+    kind: :slab,
+    role: :landing,
+    material: _basalt,
+    body: box(12.4m, 1.4m, 50mm) |> move(17.8m, -1.4m, -50mm)
+  ) |> place(on: b.ground)
+)
+
+# ---------------------------------------------------------------------------
+# 5. Exterior Perimeter & Internal Partition Walls (Joined on Centrelines)
+# ---------------------------------------------------------------------------
+_south_at = x -> x
+_east_at = y -> y
+_north_at = x -> width - x
+_west_at = y -> depth - y
+
+_exterior_shell = walls(
+  _footprint,
+  _ext_layers,
+  line: :outside,
+  from: b.ground,
+  to: roof_soffit
+)
+  |> host(
+    south: {
+      W_S01: _window_unit(3.2m, 2.6m, 0.9m, 2) |> at(_south_at(3.0m)),
+      W_S02: _window_unit(4.2m, 3.0m, 0.5m, 3) |> at(_south_at(9.0m)),
+      W_S03: _window_unit(4.2m, 3.0m, 0.5m, 3) |> at(_south_at(15.0m)),
+      W_S04: _window_unit(3.6m, 3.5m, 0.0m, 2) |> at(_south_at(20.5m)),
+      D_MAIN: _glazed_door(2.8m, 3.5m, double: true, transom_z: 2.6m)
+        |> at(_south_at(24.0m)),
+      W_S05: _window_unit(3.6m, 3.5m, 0.0m, 2) |> at(_south_at(27.5m)),
+      W_S06: _window_unit(10.6m, 1.0m, 4.3m, 6) |> at(_south_at(24.0m)),
+      W_S07: _window_unit(4.4m, 3.0m, 0.5m, 3) |> at(_south_at(33.0m)),
+      W_S08: _window_unit(4.4m, 3.0m, 0.5m, 3) |> at(_south_at(39.0m)),
+      W_S09: _window_unit(3.2m, 2.6m, 0.9m, 2) |> at(_south_at(45.0m))
+    },
+    west: {
+      W_W02: _window_unit(2.6m, 2.6m, 0.9m, 2) |> at(_west_at(3.0m)),
+      W_W01: _window_unit(3.6m, 1.1m, 4.0m, 2) |> at(_west_at(14.0m)),
+      D_WEST_PERS: _solid_door(1.1m, 2.4m, mat: _door_navy)
+        |> at(_west_at(18.65m)),
+      D_RCV: _receiving_door(3.4m, 3.6m) |> at(_west_at(receiving_door_y))
+    },
+    east: {
+      W_E01: _window_unit(2.6m, 2.6m, 0.9m, 2) |> at(_east_at(3.0m)),
+      W_E02: _window_unit(3.6m, 1.1m, 4.0m, 2) |> at(_east_at(14.0m)),
+      D_EAST_EXIT: _solid_door(1.8m, 2.6m, mat: _door_navy, double: true)
+        |> at(_east_at(23.5m))
+    },
+    north: {
+      D_PLANT_A: _solid_door(2.4m, 2.8m, mat: _door_navy, double: true)
+        |> at(_north_at(15.0m)),
+      D_PLANT_B: _solid_door(2.4m, 2.8m, mat: _door_navy, double: true)
+        |> at(_north_at(33.0m))
+    }
+  )
+
+_core_wall = (a, b_pt) ->
+  wall(a, b_pt, _core_layers, from: b.ground, to: roof_soffit)
+_staff_wall = (a, b_pt) ->
+  wall(a, b_pt, _staff_layers, from: b.ground, to: roof_soffit)
+
+_walls = assemble(
+  exterior: _exterior_shell,
+  # South hall/gallery bulkhead (y = 6.0m), segmented at x = 6, 24, 42.
+  south_bulkhead_w: _core_wall((0m, 6m), (6m, 6m))
+    |> host({D_LOG_WG: _solid_door(1.8m, 2.4m, double: true) |> at(3.0m)}),
+  south_bulkhead_a: _core_wall((6m, 6m), (24m, 6m))
+    |> host({
+      D_SEC_HA: _solid_door(1.2m, 2.4m) |> at(9.0m),
+      D_LOB_HA: _glazed_door(1.8m, 2.4m, double: true) |> at(15.0m)
+    }),
+  south_bulkhead_b: _core_wall((24m, 6m), (42m, 6m))
+    |> host({
+      D_LOB_HB: _glazed_door(1.8m, 2.4m, double: true) |> at(3.0m),
+      W_NOC_HB: _window_unit(5.4m, 1.8m, 1.0m, 3) |> at(11.5m),
+      D_NOC_HB: _solid_door(1.1m, 2.4m) |> at(16.2m)
+    }),
+  south_bulkhead_e: _core_wall((42m, 6m), (48m, 6m))
+    |> host({D_BMS_EG: _solid_door(1.8m, 2.4m, double: true) |> at(3.0m)}),
+  # North technical bulkhead (y = 26.0m), hosting high-level service openings.
+  north_bulkhead_w: _core_wall((0m, 26m), (6m, 26m))
+    |> host({D_WG_TA: _solid_door(2.0m, 2.6m, double: true) |> at(3.0m)}),
+  north_bulkhead_a: _core_wall((6m, 26m), (24m, 26m))
+    |> host({
+      SRV_A1: _service_penetration |> at(4.5m),
+      D_HA_TA: _solid_door(1.2m, 2.4m) |> at(9.0m),
+      SRV_A2: _service_penetration |> at(13.5m)
+    }),
+  north_bulkhead_b: _core_wall((24m, 26m), (42m, 26m))
+    |> host({
+      SRV_B1: _service_penetration |> at(4.5m),
+      D_HB_TB: _solid_door(1.2m, 2.4m) |> at(9.0m),
+      SRV_B2: _service_penetration |> at(13.5m)
+    }),
+  north_bulkhead_e: _core_wall((42m, 26m), (48m, 26m))
+    |> host({D_EG_TB: _solid_door(2.0m, 2.6m, double: true) |> at(3.0m)}),
+  # North-south hall & gallery bulkheads (x = 6, 24, 42; doors aligned to aisles).
+  west_gallery_wall: _core_wall((6m, 6m), (6m, 26m))
+    |> host({
+      D_WG_HA_S: _solid_door(1.8m, 2.4m, double: true) |> at(1.5m),
+      D_WG_HA_N: _solid_door(2.2m, 2.8m, double: true) |> at(18.4m)
+    }),
+  hall_divider: _core_wall((24m, 6m), (24m, 26m))
+    |> host({
+      D_HA_HB_S: _solid_door(1.8m, 2.4m, double: true) |> at(1.5m),
+      D_HA_HB_N: _solid_door(2.2m, 2.8m, double: true) |> at(18.4m)
+    }),
+  east_gallery_wall: _core_wall((42m, 6m), (42m, 26m))
+    |> host({
+      D_HB_EG_S: _solid_door(1.8m, 2.4m, double: true) |> at(1.5m),
+      D_HB_EG_N: _solid_door(2.2m, 2.8m, double: true) |> at(18.4m)
+    }),
+  tech_divider: _core_wall((24m, 26m), (24m, 32m))
+    |> host({D_TA_TB: _solid_door(1.6m, 2.4m, double: true) |> at(3.0m)}),
+  # South staff & support strip partitions (y = 0..6 on the 6m bay grid).
+  staff_x6: _staff_wall((6m, 0m), (6m, 6m))
+    |> host({D_STF_1: _solid_door(1.1m, 2.3m, mat: _door_oak) |> at(4.2m)}),
+  staff_x12: _staff_wall((12m, 0m), (12m, 6m))
+    |> host({D_STF_2: _solid_door(1.1m, 2.3m, mat: _door_oak) |> at(4.2m)}),
+  staff_x18: _staff_wall((18m, 0m), (18m, 6m))
+    |> host({
+      D_STF_3: _glazed_door(1.4m, 2.4m, double: false, frame_mat: _door_oak)
+        |> at(4.2m)
+    }),
+  staff_x30: _staff_wall((30m, 0m), (30m, 6m))
+    |> host({
+      W_LOB_NOC: _window_unit(2.0m, 2.2m, 0.6m, 2, frame_mat: _door_oak)
+        |> at(2.0m),
+      D_STF_4: _glazed_door(1.4m, 2.4m, double: false, frame_mat: _door_oak)
+        |> at(4.2m)
+    }),
+  staff_x42: _staff_wall((42m, 0m), (42m, 6m))
+    |> host({D_STF_5: _solid_door(1.1m, 2.3m, mat: _door_oak) |> at(4.2m)})
+) |> join()
+
+# ---------------------------------------------------------------------------
+# 6. Primary Structural Frame (Columns clear of halls, galleries & tech strip)
+# ---------------------------------------------------------------------------
+_col_profile = profiles.wide_flange(220mm, 260mm, 12mm, 18mm)
+_col_core = part(
+  kind: :column,
+  role: :column,
+  material: _navy,
+  body: [
+    extrude(_col_profile, girder_soffit_z - 25mm),
+    box(280mm, 320mm, 25mm, centred: true)
+      |> move(0m, 0m, girder_soffit_z - 25mm)
+  ]
+)
+_col_edge = part(
+  kind: :column,
+  role: :column,
+  material: _navy,
+  body: extrude(profiles.rhs(180mm, 180mm, 12mm), wall_height - 400mm)
+)
+
+_hall_ys = [6m, 11m, 16m, 21m, 26m]
+_frame_xs = [0.18m, 6m, 24m, 42m, 47.82m]
+_south_col_xs = [0.18m, 6m, 12m, 18m, 30m, 36m, 42m, 47.82m]
+
+_columns = assemble(
+  # 25 primary frame columns aligned on the 5 structural spine lines & 5 hall bays.
+  primary: repeat(count(_frame_xs), i -> repeat(count(_hall_ys), j ->
+    _col_core |> move(_frame_xs[i], _hall_ys[j], 0m)
+  )),
+  # South glazed-front perimeter columns (clear 12m portal across x = 18..30).
+  south_front: repeat(count(_south_col_xs), i ->
+    _col_edge |> move(_south_col_xs[i], 0.18m, 0m)
+  ),
+  # North perimeter columns on the 5 primary lines (clear of service axes & doors).
+  north_line: repeat(count(_frame_xs), i ->
+    _col_edge |> move(_frame_xs[i], depth - 0.18m, 0m)
+  )
+) |> place(on: b.ground)
+
+# ---------------------------------------------------------------------------
+# 7. Facade Relief: Dark Navy Ribs, Warm Chalk Cassettes & Copper Accents
+# ---------------------------------------------------------------------------
+_rib_z0 = 0.42m
+_rib_top = if(b.roof_on, wall_height + 920mm, wall_height)
+_rib_h = _rib_top - _rib_z0
+
+# Base basalt plinth skirting along solid wall segments (z = -0.05..0.42).
+_plinth = part(
+  kind: :covering,
+  role: :cladding,
+  material: _basalt,
+  body: [
+    # Stop at the lobby glazing. Step up where the threshold passes beneath.
+    box(17.8m, 50mm, 470mm) |> move(0m, -50mm, -50mm),
+    box(0.9m, 50mm, 420mm) |> move(17.8m, -50mm),
+    box(0.9m, 50mm, 420mm) |> move(29.3m, -50mm),
+    box(17.8m, 50mm, 470mm) |> move(30.2m, -50mm, -50mm),
+    # West plinth (broken at personnel door 18.10..19.20 & loading door/bumpers 21.50..25.50).
+    box(50mm, 18.10m, 470mm) |> move(-50mm, 0m, -50mm),
+    box(50mm, 2.30m, 470mm) |> move(-50mm, 19.20m, -50mm),
+    box(50mm, 6.50m, 470mm) |> move(-50mm, 25.50m, -50mm),
+    # East plinth (broken at east egress door 22.6..24.4).
+    box(50mm, 22.6m, 470mm) |> move(width, 0m, -50mm),
+    box(50mm, 7.6m, 470mm) |> move(width, 24.4m, -50mm),
+    # North plinth (broken at plant doors 13.8..16.2 and 31.8..34.2).
+    box(13.8m, 50mm, 470mm) |> move(0m, depth, -50mm),
+    box(15.6m, 50mm, 470mm) |> move(16.2m, depth, -50mm),
+    box(13.8m, 50mm, 470mm) |> move(34.2m, depth, -50mm)
+  ]
+)
+
+# South facade: major navy pilasters centred on 6m grid (x=18,30 split around canopy) + upper attic ribs.
+_south_full_pilasters = [0.09m, 6.0m, 12.0m, 36.0m, 42.0m, 47.91m]
+_south_canopy_pilasters = [18.0m, 30.0m]
+_south_upper_rib_xs = (0 .. 31)
+  |> map(i -> 0.75m + i * 1.5m)
+  |> filter(x -> x < 18.2m or x > 29.8m)
+_south_navy_ribs = part(
+  kind: :member,
+  role: :mullion,
+  material: _navy,
+  body: (
+    _south_full_pilasters
+      |> map(x -> box(180mm, 280mm, _rib_h) |> move(x - 90mm, -280mm, _rib_z0))
+  ) <> (
+    _south_canopy_pilasters |> map(x ->
+      box(180mm, 280mm, 3.40m - _rib_z0) |> move(x - 90mm, -280mm, _rib_z0)
+    )
+  ) <> (
+    _south_canopy_pilasters |> map(x ->
+      box(180mm, 280mm, _rib_top - 4.17m) |> move(x - 90mm, -280mm, 4.17m)
+    )
+  ) <> (
+    _south_upper_rib_xs |> map(x ->
+      box(75mm, 170mm, _rib_top - 3.67m) |> move(x - 37.5mm, -170mm, 3.67m)
+    )
+  )
+)
+
+# Deep copper-framed window reveals + bay-segmented horizontal datum cornice on south.
+_window_hood = (cx, w, sill, top_z) -> do
+  d = 240mm
+  t = 60mm
+  x0 = cx - w / 2 - t
+  [
+    box(w + 2 * t, d, t) |> move(x0, -d, top_z),
+    box(w + 2 * t, d, t) |> move(x0, -d, sill - t),
+    box(t, d, top_z - sill + 2 * t) |> move(x0, -d, sill - t),
+    box(t, d, top_z - sill + 2 * t) |> move(cx + w / 2, -d, sill - t)
+  ]
+end
+_south_datum_bays = [
+  (0.19m, 5.71m), (6.10m, 5.80m), (12.10m, 5.80m), (30.10m, 5.80m),
+  (36.10m, 5.80m), (42.10m, 5.71m)
+]
+_south_copper = part(
+  kind: :covering,
+  role: :cladding,
+  material: _copper,
+  body: (
+    _south_datum_bays
+      |> map((x0, w) -> box(w, 140mm, 100mm) |> move(x0, -140mm, 3.565m))
+  ) <> [
+    # Sculpted twin arrival portal blades flanking main glazed entry (clear under canopy soffit).
+    box(140mm, 620mm, 3.39m) |> move(22.38m, -620mm, 0m),
+    box(140mm, 620mm, 3.39m) |> move(25.48m, -620mm, 0m),
+    # Clerestory sill & head copper trim above the canopy.
+    box(10.8m, 160mm, 65mm) |> move(18.6m, -160mm, 4.235m),
+    box(10.8m, 160mm, 65mm) |> move(18.6m, -160mm, 5.30m)
+  ] <> _window_hood(3.0m, 3.2m, 0.9m, 3.5m) <> _window_hood(
+    9.0m, 4.2m, 0.5m, 3.5m
+  ) <> _window_hood(15.0m, 4.2m, 0.5m, 3.5m) <> _window_hood(
+    33.0m, 4.4m, 0.5m, 3.5m
+  ) <> _window_hood(39.0m, 4.4m, 0.5m, 3.5m) <> _window_hood(
+    45.0m, 3.2m, 0.9m, 3.5m
+  )
+)
+
+# West & East elevations: rhythmic dark-navy ribs centred on 2m module + chalk relief panels.
+_side_rib_ys = [
+  0.055m, 6.0m, 8.0m, 10.0m, 12.0m, 14.0m, 16.0m, 18.0m, 20.0m, 26.0m, 29.0m,
+  31.945m
+]
+_west_ribs = part(
+  kind: :member,
+  role: :mullion,
+  material: _navy,
+  body: (
+    _side_rib_ys
+      |> map(y -> box(240mm, 110mm, _rib_h) |> move(-240mm, y - 55mm, _rib_z0))
+  ) <> [
+    # Shortened ribs above west loading canopy.
+    box(240mm, 110mm, _rib_top - 4.12m) |> move(-240mm, 22.0m - 55mm, 4.12m),
+    box(240mm, 110mm, _rib_top - 4.12m) |> move(-240mm, 24.0m - 55mm, 4.12m)
+  ]
+)
+_east_ribs = part(
+  kind: :member,
+  role: :mullion,
+  material: _navy,
+  body: (
+    _side_rib_ys <> [22.0m, 24.0m] |> map(y -> do
+      over_door = y == 22.0m or y == 24.0m
+      z0 = if(over_door, 2.82m, _rib_z0)
+      h = _rib_top - z0
+      box(240mm, 110mm, h) |> move(width, y - 55mm, z0)
+    end)
+  )
+)
+
+# Proud warm-chalk architectural relief cassettes alternating in the flank & north bays.
+_cassette_ys = [6.15m, 10.15m, 16.15m, 26.15m]
+_north_cassette_xs = [3.12m, 9.12m, 18.12m, 27.12m, 36.12m, 42.12m]
+_side_cassettes = part(
+  kind: :covering,
+  role: :cladding,
+  material: _chalk_relief,
+  body: (
+    _cassette_ys |> map(y -> do
+      w = if(y == 26.15m, 2.75m, 1.75m)
+      box(45mm, w, 3.05m) |> move(-45mm, y, 0.48m)
+    end)
+  ) <> (
+    _cassette_ys |> map(y -> do
+      w = if(y == 26.15m, 2.75m, 1.75m)
+      box(45mm, w, 2.15m) |> move(-45mm, y, 3.72m)
+    end)
+  ) <> (
+    _cassette_ys |> map(y -> do
+      w = if(y == 26.15m, 2.75m, 1.75m)
+      box(45mm, w, 3.05m) |> move(width, y, 0.48m)
+    end)
+  ) <> (
+    _cassette_ys |> map(y -> do
+      w = if(y == 26.15m, 2.75m, 1.75m)
+      box(45mm, w, 2.15m) |> move(width, y, 3.72m)
+    end)
+  ) <> (
+    _north_cassette_xs
+      |> map(x -> box(2.76m, 45mm, 3.05m) |> move(x, depth, 0.48m))
+  ) <> (
+    _north_cassette_xs
+      |> map(x -> box(2.76m, 45mm, 2.15m) |> move(x, depth, 3.72m))
+  )
+)
+
+# Side copper datum trims (segmented between navy ribs) + West Loading Bay soffit & East hood.
+_west_datum_bays = [
+  (0.12m, 5.82m), (6.06m, 1.88m), (8.06m, 1.88m), (10.06m, 1.88m),
+  (12.06m, 1.88m), (14.06m, 1.88m), (16.06m, 1.88m), (18.06m, 1.88m),
+  (20.06m, 1.08m), (26.06m, 2.88m), (29.06m, 2.82m)
+]
+_east_datum_bays = [
+  (0.12m, 5.82m), (6.06m, 1.88m), (8.06m, 1.88m), (10.06m, 1.88m),
+  (12.06m, 1.88m), (14.06m, 1.88m), (16.06m, 1.88m), (18.06m, 1.88m),
+  (20.06m, 1.88m), (22.06m, 1.88m), (24.06m, 1.88m), (26.06m, 2.88m),
+  (29.06m, 2.82m)
+]
+_side_copper = part(
+  kind: :covering,
+  role: :cladding,
+  material: _copper,
+  body: (
+    _west_datum_bays
+      |> map((y0, len) -> box(110mm, len, 90mm) |> move(-110mm, y0, 3.57m))
+  ) <> (
+    _east_datum_bays
+      |> map((y0, len) -> box(110mm, len, 90mm) |> move(width, y0, 3.57m))
+  ) <> [
+    # Copper fascia soffit under the west loading canopy (clear of bumpers below).
+    box(1.8m, 4.6m, 60mm) |> move(-1.8m, 21.2m, 3.825m),
+    # East egress door copper header hood (clear below shortened ribs at z = 2.82).
+    box(900mm, 2.4m, 75mm) |> move(width, 22.3m, 2.72m)
+  ]
+)
+
+_west_loading_canopy = assemble(
+  hood: part(
+    kind: :slab,
+    role: :roof,
+    material: _navy,
+    body: box(1.85m, 4.66m, 220mm) |> move(-1.85m, 21.17m, 3.89m)
+  ),
+  bumpers: part(
+    kind: :member,
+    role: :frame,
+    material: _navy,
+    body: [
+      box(220mm, 220mm, 3.87m) |> move(-220mm, 21.52m, -50mm),
+      box(220mm, 220mm, 3.87m) |> move(-220mm, 25.26m, -50mm)
+    ]
+  )
+)
+
+# North plant-yard elevation: uniform 3m navy rib rhythm (adapted after closing y=32 wall openings).
+_north_full_ribs = [
+  0.06m, 3.0m, 6.0m, 9.0m, 12.0m, 18.0m, 21.0m, 24.0m, 27.0m, 30.0m, 36.0m,
+  39.0m, 42.0m, 45.0m, 47.94m
+]
+_north_ribs = part(
+  kind: :member,
+  role: :mullion,
+  material: _navy,
+  body: (
+    _north_full_ribs
+      |> map(x -> box(120mm, 220mm, _rib_h) |> move(x - 60mm, depth, _rib_z0))
+  ) <> [
+    # Shortened upper ribs centred over the two plant-yard doors (above copper rain hoods).
+    box(120mm, 220mm, _rib_top - 3.00m) |> move(15.0m - 60mm, depth, 3.00m),
+    box(120mm, 220mm, _rib_top - 3.00m) |> move(33.0m - 60mm, depth, 3.00m)
+  ]
+)
+
+_north_datum_bays = (0 .. 15) |> map(i -> do
+  x0 = if(i == 0, 0.13m, i * 3.0m + 0.07m)
+  x1 = if(i == 15, width - 0.13m, (i + 1) * 3.0m - 0.07m)
+  (x0, x1 - x0)
+end)
+_north_copper_accents = part(
+  kind: :covering,
+  role: :cladding,
+  material: _copper,
+  body: (
+    _north_datum_bays
+      |> map((x0, w) -> box(w, 110mm, 90mm) |> move(x0, depth, 3.57m))
+  ) <> [
+    # Plant-yard double door rain hoods at x = 15.0 and x = 33.0.
+    box(2.8m, 700mm, 85mm) |> move(13.6m, depth, 2.88m),
+    box(2.8m, 700mm, 85mm) |> move(31.6m, depth, 2.88m)
+  ]
+)
+
+_facade_relief = assemble(
+  plinth: _plinth,
+  south_navy_ribs: _south_navy_ribs,
+  south_copper_accents: _south_copper,
+  west_navy_ribs: _west_ribs,
+  east_navy_ribs: _east_ribs,
+  chalk_cassettes: _side_cassettes,
+  side_copper_accents: _side_copper,
+  west_loading_canopy: _west_loading_canopy,
+  north_navy_ribs: _north_ribs,
+  north_copper_accents: _north_copper_accents
+) |> place(on: b.ground)
+
+# ---------------------------------------------------------------------------
+# 8. Distinctive South Entrance Canopy — Cantilevered Tapered Canal-Prow Wing
+# ---------------------------------------------------------------------------
+# Spans x = 17.6..30.4 (12.8m wide), cantilevers south to y = -3.8m with a
+# dramatic tapered underside rising toward the canal and a copper slat soffit.
+_canopy_fall = 30mm / 3.8m
+_canopy_top_z = y -> 4.05m + y * _canopy_fall
+_canopy_bot_z = y -> 3.45m - (y / 3.8m) * 400mm
+
+_canopy_fin_profile = profile(ring([
+  (0.255m, _canopy_bot_z(-0.255m)),
+  (3.8m, _canopy_bot_z(-3.8m)),
+  (3.8m, _canopy_top_z(-3.8m) - 5mm),
+  (0.255m, _canopy_top_z(-0.255m) - 5mm)
+]))
+_canopy_fin = x ->
+  extrude(_canopy_fin_profile, 110mm)
+    |> place(frame((x + 55mm, 0m, 0m), z: (-1, 0, 0), x: (0, -1, 0)))
+
+_canopy_prow_profile = profile(ring([
+  (0.255m, _canopy_bot_z(-0.255m)),
+  (4.25m, _canopy_bot_z(-4.25m)),
+  (4.25m, _canopy_top_z(-4.25m) - 5mm),
+  (0.255m, _canopy_top_z(-0.255m) - 5mm)
+]))
+_canopy_prow_fin = x ->
+  extrude(_canopy_prow_profile, 130mm)
+    |> place(frame((x + 65mm, 0m, 0m), z: (-1, 0, 0), x: (0, -1, 0)))
+
+_canopy_plate_t = 110mm
+# Rectangular wing plus the projecting trapezoidal prow, adjusted for slope.
+_canopy_plan_area = 12.8m * 3.8m + (4.8m + 3.8m) * 0.45m / 2
+_canopy_face_area = _canopy_plan_area * sqrt(1 + _canopy_fall * _canopy_fall)
+_canopy_deck_pts = [
+  (17.6m, 0m, _canopy_top_z(0m)),
+  (17.6m, -3.8m, _canopy_top_z(-3.8m)),
+  (21.6m, -3.8m, _canopy_top_z(-3.8m)),
+  (22.1m, -4.25m, _canopy_top_z(-4.25m)),
+  (25.9m, -4.25m, _canopy_top_z(-4.25m)),
+  (26.4m, -3.8m, _canopy_top_z(-3.8m)),
+  (30.4m, -3.8m, _canopy_top_z(-3.8m)),
+  (30.4m, 0m, _canopy_top_z(0m))
+]
+# Clockwise seen from above so the soffit panel grows downward, clear below outrigger fins.
+_canopy_soffit_pts = [
+  (17.95m, -0.26m, _canopy_bot_z(-0.26m) - 5mm),
+  (30.05m, -0.26m, _canopy_bot_z(-0.26m) - 5mm),
+  (30.05m, -3.72m, _canopy_bot_z(-3.72m) - 5mm),
+  (26.35m, -3.72m, _canopy_bot_z(-3.72m) - 5mm),
+  (25.85m, -4.18m, _canopy_bot_z(-4.18m) - 5mm),
+  (22.15m, -4.18m, _canopy_bot_z(-4.18m) - 5mm),
+  (21.65m, -3.72m, _canopy_bot_z(-3.72m) - 5mm),
+  (17.95m, -3.72m, _canopy_bot_z(-3.72m) - 5mm)
+]
+
+_canopy = assemble(
+  outrigger_fins: part(
+    kind: :beam,
+    role: :beam,
+    material: _navy,
+    body: [
+      _canopy_fin(18.0m), _canopy_fin(20.0m), _canopy_prow_fin(22.2m),
+      _canopy_prow_fin(25.8m), _canopy_fin(28.0m), _canopy_fin(30.0m)
+    ]
+  ),
+  top_wing: part(
+    kind: :plate,
+    role: :sheet,
+    material: _navy,
+    body: panel(_canopy_deck_pts, _canopy_plate_t)
+  )
+    |> quantities("ReedBankCanopy", {
+      FaceArea: _canopy_face_area,
+      Thickness: _canopy_plate_t,
+      NetVolume: _canopy_face_area * _canopy_plate_t
+    }),
+  copper_soffit: part(
+    kind: :covering,
+    role: :ceiling,
+    material: _copper,
+    body: [panel(_canopy_soffit_pts, 40mm)] <> (
+      (0 .. 5) |> map(i -> do
+        y_s = -0.55m - i * 0.55m
+        z_s = _canopy_bot_z(y_s) - 92mm
+        box(12.2m, 55mm, 42mm) |> move(17.9m, y_s, z_s)
+      end)
+    )
+  ),
+  prow_fascia: part(
+    kind: :member,
+    role: :member,
+    material: _copper,
+    body: [
+      box(3.9m, 65mm, 245mm) |> move(22.05m, -4.32m, 3.885m),
+      box(4.02m, 60mm, 290mm) |> move(17.56m, -3.865m, 3.84m),
+      box(4.02m, 60mm, 290mm) |> move(26.42m, -3.865m, 3.84m)
+    ]
+  ),
+  wall_tie_bar: part(
+    kind: :member,
+    role: :beam,
+    material: _navy,
+    body: box(12.16m, 250mm, 545mm) |> move(17.92m, -250mm, 3.465m)
+  )
+) |> place(on: b.ground)
+
+# ---------------------------------------------------------------------------
+# 9. Interior Fixed Architectural Joinery (South Staff Strip ONLY — clear of halls)
+# ---------------------------------------------------------------------------
+_interior_joinery = assemble(
+  # Main lobby birch-and-copper reception counter facing south entrance.
+  reception_desk: assemble(
+    body: part(
+      kind: :furniture,
+      role: :desk,
+      material: _birch,
+      body: [
+        box(3.8m, 700mm, 1.02m) |> move(22.1m, 3.4m, 0m),
+        box(700mm, 1.1m, 1.02m) |> move(22.1m, 4.1m, 0m)
+      ]
+    ),
+    counter_trim: part(
+      kind: :furniture,
+      role: :worktop,
+      material: _copper,
+      body: box(3.92m, 820mm, 55mm) |> move(22.04m, 3.34m, 1.02m)
+    ),
+    acoustic_slats: part(
+      kind: :covering,
+      role: :cladding,
+      material: _birch,
+      body: (0 .. 11) |> map(i ->
+        box(75mm, 50mm, 3.6m) |> move(22.55m + i * 260mm, 5.81m, 0.35m)
+      )
+    )
+  ),
+  # Operations Control (NOC) console facing north observation window into IT Hall B.
+  noc_console: assemble(
+    desk: part(
+      kind: :furniture,
+      role: :desk,
+      material: _navy,
+      body: [
+        box(5.6m, 850mm, 760mm) |> move(32.7m, 3.1m, 0m),
+        box(5.6m, 120mm, 275mm) |> move(32.7m, 3.83m, 805mm)
+      ]
+    ),
+    worktop: part(
+      kind: :furniture,
+      role: :worktop,
+      material: _birch,
+      body: box(5.72m, 920mm, 45mm) |> move(32.64m, 3.06m, 760mm)
+    )
+  )
+) |> place(on: b.ground)
+
+# ---------------------------------------------------------------------------
+# 10. Separable Roof & Overhead Primary Steelwork (controlled by b.roof_on)
+# ---------------------------------------------------------------------------
+_girder_sec = profiles.wide_flange(240mm, girder_depth, 16mm, 26mm)
+_tie_sec = profiles.wide_flange(180mm, 400mm, 12mm, 18mm)
+_purlin_sec = profiles.wide_flange(140mm, 320mm, 10mm, 14mm)
+
+_ew_girder = y -> part(
+  kind: :beam,
+  role: :beam,
+  material: _navy,
+  body: extrude(_girder_sec, width - 0.36m)
+    |> place(frame(
+      (0.18m, y, girder_soffit_z + girder_depth / 2),
+      z: :x,
+      x: :y
+    ))
+)
+
+_ns_tie = (x, y0, len) ->
+  extrude(_tie_sec, len)
+    |> place(frame((x, y0, wall_height - 200mm), z: :y, x: (-1, 0, 0)))
+
+_south_tie_xs = [0.18m, 6m, 18m, 30m, 42m, 47.82m]
+_purlin_bay = y0 ->
+  [12.0m, 18.0m, 30.0m, 36.0m] |> map(x ->
+    extrude(_purlin_sec, 4.75m)
+      |> place(frame(
+        (x, y0 + 125mm, wall_height - 160mm),
+        z: :y,
+        x: (-1, 0, 0)
+      ))
+  )
+
+_roof_structure = assemble(
+  # 5 primary east-west long-span girders (z = 5.20..6.00; 800mm clear above services).
+  primary_girders: repeat(count(_hall_ys), i -> _ew_girder(_hall_ys[i])),
+  # North-south tie beams framed cleanly between girders & perimeter headers (no tie at x=24 over lobby).
+  tie_beams: part(
+    kind: :beam,
+    role: :beam,
+    material: _navy,
+    body: (_south_tie_xs |> map(x -> _ns_tie(x, 0.28m, 5.595m))) <> (
+      _frame_xs |> map(x -> _ns_tie(x, 26.125m, 5.595m))
+    ) <> [
+      extrude(_tie_sec, width - 0.56m)
+        |> place(frame((0.28m, 0.18m, wall_height - 200mm), z: :x, x: :y)),
+      extrude(_tie_sec, width - 0.56m)
+        |> place(frame(
+          (0.28m, depth - 0.18m, wall_height - 200mm),
+          z: :x,
+          x: :y
+        ))
+    ]
+  ),
+  # Secondary north-south purlins segmented between primary girder flanges (z = 5.68..6.00), clear of service axes.
+  purlins: part(
+    kind: :beam,
+    role: :purlin,
+    material: _navy,
+    body: _purlin_bay(6m) <> _purlin_bay(11m) <> _purlin_bay(16m) <>
+      _purlin_bay(21m)
+  )
+) |> place(on: b.ground)
+
+_parapet_base = roof_soffit
+_parapet_top = roof_soffit + 950mm
+_parapet_walls = walls(
+  _footprint,
+  layers("Insulated parapet upstand", [
+    layer(_chalk, 110mm),
+    layer(_insulation, 140mm),
+    layer(_navy, 110mm)
+  ]),
+  line: :outside,
+  from: _parapet_base,
+  to: _parapet_top
+)
+
+_coping = part(
+  kind: :covering,
+  role: :cladding,
+  material: _navy,
+  body: [
+    box(width + 80mm, 440mm, 90mm) |> move(-40mm, -40mm, wall_height + 950mm),
+    box(width + 80mm, 440mm, 90mm)
+      |> move(-40mm, depth - 400mm, wall_height + 950mm),
+    box(440mm, depth - 720mm, 90mm) |> move(-40mm, 360mm, wall_height + 950mm),
+    box(440mm, depth - 720mm, 90mm)
+      |> move(width - 400mm, 360mm, wall_height + 950mm)
+  ]
+) |> place(on: b.ground)
+
+_coping_copper_lip = part(
+  kind: :covering,
+  role: :cladding,
+  material: _copper,
+  body: [
+    box(width + 150mm, 34mm, 75mm) |> move(-75mm, -75mm, wall_height + 930mm),
+    box(width + 150mm, 34mm, 75mm)
+      |> move(-75mm, depth + 41mm, wall_height + 930mm),
+    box(34mm, depth + 82mm, 75mm) |> move(-75mm, -41mm, wall_height + 930mm),
+    box(34mm, depth + 82mm, 75mm)
+      |> move(width + 41mm, -41mm, wall_height + 930mm)
+  ]
+) |> place(on: b.ground)
+
+# Sculpted roof acoustic crown curbs over Hall A & Hall B + lobby ceiling baffles.
+_roof_accents = assemble(
+  hall_curbs: repeat(2, i -> part(
+    kind: :slab,
+    role: :roof,
+    material: _navy,
+    body: box(14m, 1.4m, 340mm)
+      |> move(8m + 18m * i, 15.3m, wall_height + 420mm)
+  )),
+  lobby_baffles: part(
+    kind: :covering,
+    role: :ceiling,
+    material: _birch,
+    body: (0 .. 8) |> map(i ->
+      box(10.8m, 65mm, 240mm)
+        |> move(18.6m, 0.9m + i * 560mm, wall_height - 700mm)
+    )
+  )
+) |> place(on: b.ground)
+
+_roof_assembly = assemble(
+  structure: _roof_structure,
+  deck: slab(
+    rect(width - 2 * ext_t, depth - 2 * ext_t) |> move(ext_t, ext_t),
+    _roof_layers,
+    top: roof_soffit + 420mm
+  ),
+  parapet: _parapet_walls,
+  coping: _coping,
+  coping_accent: _coping_copper_lip,
+  accents: _roof_accents
+)
+
+# ---------------------------------------------------------------------------
+# 11. Functional Room Spaces (Net clear footprints, zero overlaps)
+# ---------------------------------------------------------------------------
+_room = (name, x0, y0, x1, y1) ->
+  rect(x1 - x0, y1 - y0)
+    |> move(x0, y0)
+    |> space(name, from: b.ground, to: roof_soffit)
+
+_spaces = assemble(
+  S01_logistics: _room(
+    "Loading & Logistics Office", ext_t, ext_t, 6m - _hs, 6m - _hc
+  ),
+  S02_welfare: _room(
+    "Staff Welfare & Break", 6m + _hs, ext_t, 12m - _hs, 6m - _hc
+  ),
+  S03_security: _room(
+    "Security & Briefing", 12m + _hs, ext_t, 18m - _hs, 6m - _hc
+  ),
+  S04_lobby: _room("Main Entry Lobby", 18m + _hs, ext_t, 30m - _hs, 6m - _hc),
+  S05_noc: _room(
+    "Operations Control (NOC)", 30m + _hs, ext_t, 42m - _hs, 6m - _hc
+  ),
+  S06_bms: _room(
+    "East Support & BMS", 42m + _hs, ext_t, width - ext_t, 6m - _hc
+  ),
+  G01_west_gallery: _room(
+    "West Electrical & Receiving Gallery", ext_t, 6m + _hc, 6m - _hc, 26m - _hc
+  ),
+  H01_hall_a: _room("IT Hall A", 6m + _hc, 6m + _hc, 24m - _hc, 26m - _hc),
+  H02_hall_b: _room("IT Hall B", 24m + _hc, 6m + _hc, 42m - _hc, 26m - _hc),
+  G02_east_gallery: _room(
+    "East Electrical Gallery", 42m + _hc, 6m + _hc, width - ext_t, 26m - _hc
+  ),
+  T01_tech_a: _room(
+    "North Technical Strip A", ext_t, 26m + _hc, 24m - _hc, depth - ext_t
+  ),
+  T02_tech_b: _room(
+    "North Technical Strip B", 24m + _hc, 26m + _hc, width - ext_t,
+    depth - ext_t
+  )
+)
+
+# ---------------------------------------------------------------------------
+# 12. Exported Architectural Module Model
+# ---------------------------------------------------------------------------
+model = assemble(
+  slab: _slab,
+  walls: _walls,
+  columns: _columns,
+  facade_relief: _facade_relief,
+  canopy: _canopy,
+  interior_joinery: _interior_joinery,
+  roof: if(b.roof_on, _roof_assembly, assemble()),
+  spaces: _spaces
+)

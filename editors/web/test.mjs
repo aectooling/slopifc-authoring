@@ -989,6 +989,7 @@ test("a project opens where there is a number to drag", async () => {
   for (const { entry } of examples) {
     const { start, files } = await open({ from: "examples", entry });
     if (entry === alder.entry) assert.equal(start, "lib/datums.slopifc");
+    if (entry === "reedbank/centre.slopifc") assert.equal(start, "brief.slopifc");
     if (Object.keys(files).length === 1)
       assert.equal(start, entry.split("/").pop());
   }
@@ -1782,6 +1783,58 @@ test("Alder impact agrees with the native CLI and follows current edits", async 
       }),
     /same unit/,
   );
+});
+
+test("Reed Bank fit-outs and roof options retain unrelated draft edits", async () => {
+  const ref = { from: "examples", entry: "reedbank/centre.slopifc" };
+  const { entry: file, files } = await open(ref);
+  const sources = {
+    ...files,
+    "brief.slopifc": files["brief.slopifc"]
+      .replace("cabinet_kw = 10", "cabinet_kw = 9")
+      .replace("landscape = true", "landscape = false"),
+  };
+  const project = { ...ref, file, was: files, sources, good: sources };
+  const state = {},
+    button = { setAttribute() {} };
+  alternatives({
+    button,
+    current: () => project,
+    key: (p) => p.entry,
+    show: (update) => Object.assign(state, update),
+    compile: (_, data) => make.impact(data),
+    storageArea: { getItem: () => null },
+    note: (error) => {
+      if (error) assert.fail(error);
+    },
+    edit: (p, next) => {
+      p.sources = p.good = next;
+    },
+  });
+  await button.onclick();
+  assert.deepEqual(state.options.names, [
+    "On disk",
+    "Opening day · Hall A",
+    "Both halls · 24 per row",
+    "Coordination · roof off",
+  ]);
+  for (const [index, setting] of [
+    [1, "hall_b = false"],
+    [2, "racks_per_row = 24"],
+    [3, "roof_on = false"],
+  ]) {
+    await state.options.select(index);
+    state.options.apply();
+    const brief = project.sources["brief.slopifc"];
+    assert.ok(brief.includes(setting));
+    assert.ok(brief.includes("cabinet_kw = 9"));
+    assert.ok(brief.includes("landscape = false"));
+  }
+  assert.ok(project.sources["brief.slopifc"].includes("racks_per_row = 24"));
+  assert.ok(project.sources["brief.slopifc"].includes("hall_b = true"));
+  await state.options.select(0);
+  state.options.apply();
+  assert.deepEqual(project.sources, files);
 });
 
 test("switching options keeps a return path, persists named edits and ignores stale results", async () => {
