@@ -14,6 +14,17 @@ The playground works offline without npm, Zig or the IFC SDK.
 
 3. Press Ctrl+C in the terminal to stop the server.
 
+Worked examples
+
+Press Ctrl+K and search for Worked examples. Try the Reed Bank data centre,
+Alder Lane or Outpatient entrance. Use a preset or edit a number, then open
+Drawings & exports. Choose paper and orientation for a draft PDF from the
+current model. Print at 100%. Download the IFC package and editable source
+for the same design. Ctrl+Z undoes an edit.
+
+The draft cuts are for review only. The optional P03 PDFs are a separate
+Reed Bank reference for 160 cabinets and do not change with your edits.
+
 Saving your work
 
 Without a project folder, Ctrl+S downloads your source files as a ZIP.

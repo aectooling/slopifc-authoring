@@ -4,6 +4,8 @@ Reed Bank is a fictional canal-side data centre for studying how a change to the
 
 ## Explore the project
 
+In the web app open **Worked examples → Reed Bank data centre**. Change the fit-out, then open **Drawings & exports** for a plan, building section, roof framing and chilled-water cut of your current model. The optional P03 reference contains the two A3 registers and 39 A1 drawings for the original 160-cabinet study. It stays fixed when the brief changes.
+
 Find **Reed Bank** in the playground. Start in [brief.slopifc](brief.slopifc). Choose **Options**, select a scenario and use **Try option**. Use **On disk** to return to the original project. In the source, switch `roof_on` off to see the halls and `landscape` off to isolate the building and plant. The roof switch hides the roof assembly including its steelwork.
 
 | Fit-out | Halls fitted | Cabinets per row | Cabinets | IT allowance | Estimated facility input |
@@ -38,6 +40,6 @@ After `zig build`, run `python tests/reedbank.py` with IfcOpenShell and NumPy in
 
 ## Scope of the exercise
 
-The 160-cabinet base underlies the P01 drawing study. Plot a plan at Z = 1.2 m, cut along the west aisle at X = 10.5 m, or inspect a collar at Y = 17.05 m. The optional [roof-off view](cutaway.option.json) is for inspection. Keep the roof on for quantities.
+The 160-cabinet base underlies the P02 drawing study. Plot a plan at Z = 1.2 m, cut along the west aisle at X = 10.5 m, or inspect a collar at Y = 17.05 m using the [drawing tools](../../docs/drawings.md). The optional [roof-off view](cutaway.option.json) is for inspection. Keep the roof on for quantities.
 
 The design has no surveyed site, approved brief, design calculations or regulatory assessment. Check frame stability, wall and frame intersections, foundations, delivery clearances, thresholds, roof falls, sleeves, utility entries, cable routes, fire strategy and equipment duties before relying on it. The indicative drainage, power, fire and lighting layouts on the drawings extend beyond the IFC. The extra nominal cooling module per aisle does not establish redundancy. This study is unsuitable for procurement or construction.

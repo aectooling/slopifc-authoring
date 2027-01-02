@@ -372,4 +372,5 @@ try:
 finally:
     shutil.rmtree(scratch, ignore_errors=True)
 print(f"{count - len(failed)} of {count} passed")
-sys.exit(1 if failed else 0)
+if failed:
+    sys.exit(1)

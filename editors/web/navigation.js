@@ -4,6 +4,7 @@
 // The page only follows its address, so the browser's Back works too.
 
 import { element } from "./dom.js";
+import { studies } from "./studies.js";
 
 // The comma parts the two, so one in a name is written as %2C.
 const part = (path) => encodeURI(path).replaceAll(",", "%2C");
@@ -165,7 +166,32 @@ export function navigation({ unsaved, leave }) {
       "folder",
     );
     mine.button.title = folder ?? "";
-    const shelves = shelvesOf(catalogue, examples).map((shelf) => ({
+    const catalogueShelves = shelvesOf(catalogue, examples);
+    const featured = new Map();
+    for (const shelf of catalogueShelves)
+      for (const group of shelf.groups)
+        group.items = group.items.filter((p) => {
+          if (!studies.has(p.entry)) return true;
+          featured.set(
+            p.entry,
+            projectOf("examples", p, {
+              small: studies.get(p.entry).paper,
+              words: [
+                shelf.title,
+                group.name,
+                p.entry,
+                "worked examples drawings PDF plan section",
+              ].join(" "),
+            }),
+          );
+          return false;
+        });
+    const guides = groupOf(
+      "Worked examples",
+      [...studies.keys()].map((k) => featured.get(k)).filter(Boolean),
+    );
+    guides.always = true;
+    const shelves = catalogueShelves.map((shelf) => ({
       title: shelf.title,
       groups: shelf.groups.map(({ name, items }) =>
         groupOf(
@@ -183,7 +209,7 @@ export function navigation({ unsaved, leave }) {
       Object.keys(library).map((file) => ({ file, title: file })),
     );
     const own = folder ? [blank, mine] : [blank];
-    groups = [...own, ...shelves.flatMap((s) => s.groups), standard];
+    groups = [...own, guides, ...shelves.flatMap((s) => s.groups), standard];
     for (const { rows } of groups)
       for (const { key, link } of rows)
         if (key) markUnsaved(link, unsaved(key));
@@ -191,6 +217,12 @@ export function navigation({ unsaved, leave }) {
     const domOf = (g) => element("div", {}, g.button, g.list);
     $("shelves").replaceChildren(
       element("section", {}, blank.list, ...(folder ? [domOf(mine)] : [])),
+      element(
+        "section",
+        { id: "worked" },
+        element("h2", { textContent: "Worked examples" }),
+        guides.list,
+      ),
       ...shelves.map((s) =>
         element(
           "section",

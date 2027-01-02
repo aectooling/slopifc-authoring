@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { issuedFiles } from "./issued.mjs";
 import {
   inside,
   list,
@@ -115,9 +116,11 @@ const inTurn = (work) => {
 };
 
 // Every request but the page itself. `project` is { from, entry }.
+const issued = issuedFiles(root);
 const actions = {
   "/list": async () => ({
     folder,
+    reedBankIssue: issued.size > 0,
     library,
     catalogue,
     projects: folder ? await list(folder, readOnly) : [],
@@ -156,10 +159,13 @@ const mime = {
   ico: "image/x-icon",
   woff2: "font/woff2",
   wasm: "application/wasm",
+  pdf: "application/pdf",
+  csv: "text/csv;charset=utf-8",
 };
 const pages = new Map([["/favicon.ico", [mime.ico, ""]]]);
 const page = (name, data, path = "/" + name) =>
   pages.set(path, [mime[name.split(".").at(-1)], data]);
+for (const [path, data] of issued) page(path, data);
 if (import.meta.portable) {
   for (const name of ["app.js", "app.css", "worker.js"])
     page(name, readFileSync(join(here, name)));

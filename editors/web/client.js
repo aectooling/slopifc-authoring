@@ -26,6 +26,8 @@ import {
 import { compiling } from "./compile.js";
 import { fileFor, starterWithIdentity } from "./delivery.js";
 import { alternatives } from "./alternatives.js";
+import { studyPanel } from "./study-panel.js";
+import "./study.css";
 import { constraints } from "./constraints.js";
 import {
   draftRecovery,
@@ -644,6 +646,7 @@ async function build(checked) {
       };
       if (p === current) {
         rules.update(p);
+        studies.update();
         showError();
         refreshOptions();
       }
@@ -1071,6 +1074,7 @@ const link = (textContent, onclick) =>
   element("button", { textContent, onclick });
 function heading() {
   const p = current;
+  studies.update();
   const files = [
     ...Object.keys(p.sources).map((file) => ({
       file,
@@ -1412,6 +1416,19 @@ const rules = constraints({
       }),
     ),
 });
+const studies = studyPanel({
+  current: () => current,
+  commit: () => !typing || panel.commit("Check the highlighted input. "),
+  edit(file, text) {
+    if (!(file in current.sources)) return note("Missing file " + file);
+    if (current.active !== file) goTo(file);
+    choose(false);
+    if (text !== undefined && current.sources[file] !== text)
+      applySource(current, file, text);
+  },
+  download,
+  warn: note,
+});
 const refreshOptions = alternatives({
   button: $("#options"),
   show,
@@ -1606,6 +1623,7 @@ function draw(p, bytes, accepted) {
   p.products = scene.products;
   p.minimums = scene.constraints?.filter((r) => r.minimum);
   drawn = p;
+  studies.drawn(p, scene);
   show({ scene, model: keyOf(p), stale: false, impact: undefined });
   rules.update(p, scene);
   refreshOptions();
@@ -1798,6 +1816,7 @@ async function start() {
     return worker;
   };
   ({ folder, library } = found);
+  studies.issued(found.reedBankIssue);
   text = wasm(language);
   compile = compiling(worker({ compiler }));
   // Up to three more compilers try numbers, and leave a core for the page.
